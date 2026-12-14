@@ -3,6 +3,14 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.9: valle de las minas privadas
+- Las ocho minas están ahora en un valle con relieve: cada una es una boca excavada en la roca, con entibado, raíles, vagoneta y montones de mineral, y un patio llano delante.
+- El cartel del dueño cuelga de cadenas en la entrada y «Mejorar mina» es un puesto de madera con su yunque. Camino de tierra, faroles, vallas, bosque y playa alrededor.
+- Los islotes del mar usan la paleta natural.
+- Verificador de mapa (`MapCheck`): busca objetos solapados, piezas flotando y piezas hundidas. Encontró y se corrigieron 937 piezas sueltas, sobre todo en las Islas Flotantes, tejadillos, faroles, bancos y vallas.
+- Las plantas solo se colocan donde hay sitio libre.
+- Solapes: 0 · Flotantes: 0 · Excepciones: 131 (nubes, nubarrones y bases de las Islas Flotantes, que flotan a propósito).
+
 ## v0.1.8: misiones, robots y encargos
 - Catorce personajes con misiones: la Jefa Bujía y Chispa en la plaza y uno en cada zona. Dan monedas, tuercas, robots y cajas.
 - Los robots tienen rareza y función, se guardan en un almacén y suben de nivel con tuercas. Al conseguir uno sale girando en pantalla.

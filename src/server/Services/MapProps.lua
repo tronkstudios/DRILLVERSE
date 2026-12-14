@@ -235,7 +235,7 @@ function Props.bench(m, cf)
 		box(m, 6.4, 0.6, 0.3, cf * C(0, 2.7 + i * 0.85, 1.4), tone(WOOD, i + 2))
 	end
 	for _, x in { -2.4, 2.4 } do
-		box(m, 0.9, 1.5, 2.4, cf * C(x, 0.75, 0), STONE[2], SOLID)
+		box(m, 0.9, 1.5, 3.2, cf * C(x, 0.75, 0.3), STONE[2], SOLID)
 		box(m, 0.5, 2.8, 0.4, cf * C(x, 2.6, 1.7), BEAM)
 	end
 end
@@ -260,13 +260,13 @@ function Props.fence(m, from, to, broken)
 	local step = diff.Magnitude / n
 	for i = 0, n do
 		local h = 3.6 + i % 3 * 0.35
-		box(m, 0.9, h, 0.9, cf * C(0, h / 2, -step * i), tone(WOOD, i), SOLID)
+		box(m, 0.9, h + 3, 0.9, cf * C(0, h / 2 - 1.5, -step * i), tone(WOOD, i), SOLID)
 		box(m, 1.2, 0.35, 1.2, cf * C(0, h + 0.1, -step * i), light(BEAM, 0.14))
 		if i < n then
 			local middle = -step * (i + 0.5)
 			box(m, 0.5, 0.6, step + 0.7, cf * C(0, 2.8, middle), tone(WOOD, i + 1), SOLID)
 			if broken and i % 3 == 1 then
-				box(m, 0.5, 0.6, step * 0.55, cf * C(0.9, 0.35, middle + 1), dark(WOOD[2], 0.1))
+				box(m, 0.5, 0.6, step + 0.5, cf * C(0, 1.5, middle) * A(math.rad(11), 0, 0), dark(WOOD[2], 0.1))
 			else
 				box(m, 0.5, 0.6, step + 0.7, cf * C(0, 1.4, middle), tone(WOOD, i + 2), SOLID)
 			end
@@ -334,6 +334,9 @@ function Props.board(m, cf, width, height, title, rows)
 		for _, s in { -1, 1 } do
 			box(m, width + 4.4, 0.6, 1.5, cf * C(0, y + i * 0.6, s * (2.2 - i * 0.95)), i % 2 == 0 and RGB(122, 78, 58) or RGB(136, 90, 66), SOLID)
 		end
+	end
+	for _, s in { -1, 1 } do -- brazos que sostienen el tejadillo
+		box(m, 1, 0.7, 5.4, cf * C(s * (width / 2 + 0.9), height + 5.2, 0), BEAM)
 	end
 	box(m, width + 4.8, 0.5, 1, cf * C(0, y + 1.75, 0), RGB(104, 66, 50))
 	return face
@@ -405,6 +408,7 @@ local function house(m, cf, o)
 	-- Cartel colgado del dintel, por delante del alero, y faroles.
 	hangingSign(m, cf * C(0, h - 1.7, -d / 2 - 1.3), w * 0.46, 2.8, o.title)
 	for _, s in { -1, 1 } do
+		box(m, 0.4, 0.4, 1, cf * C(s * (w / 2 - 3.4), h + 0.1, -d / 2 - 0.45), IRON, SOFT)
 		lantern(m, cf * C(s * (w / 2 - 3.4), h - 4, -d / 2 - 0.6), 0.6)
 		box(m, 0.2, 2.2, 0.2, cf * C(s * (w / 2 - 3.4), h - 0.9, -d / 2 - 0.6), IRON, SOFT)
 	end
@@ -425,7 +429,7 @@ end
 -- Baldas con cosas en la pared del fondo.
 local function shelves(m, at, w, colors)
 	for i = 0, 1 do
-		box(m, w, 0.4, 1.8, at * C(0, 4.6 + i * 2.6, 0), light(WOOD[3], 0.05))
+		box(m, w, 0.4, 2.2, at * C(0, 4.6 + i * 2.6, 0.2), light(WOOD[3], 0.05))
 		for _, s in { -1, 1 } do
 			box(m, 0.4, 1, 1.4, at * C(s * (w / 2 - 1), 4 + i * 2.6, 0.1), BEAM, SOFT)
 		end
@@ -487,6 +491,7 @@ function Props.robotShop(parent, cf)
 	for i = 0, 2 do
 		box(m, 6, 0.4, 1, bench * C(0, 2.2, -1.05 + i * 1.05), tone(WOOD, i), SOLID)
 	end
+	box(m, 1.2, 1.2, 1.2, bench * C(0, 3, 0), STONE[2])
 	Models.minerDisplay(m, "Dron", bench * C(0, 2.4, 0), 0.8)
 	Props.crate(m, cf * C(-11, 0, -13), 3, RGB(176, 128, 72))
 	Props.barrel(m, cf * C(-14.4, 0, -11.6))
@@ -590,8 +595,9 @@ function Props.headframe(parent, cf)
 		box(m, 9, 0.5, 2.1, top * C(0, 0.3, -3.2 + i * 2.14), tone(WOOD, i), SOLID)
 	end
 	for _, x in { -2.4, 2.4 } do
-		box(m, 1, 4, 1, top * C(x, 2.4, 0), BEAM)
+		box(m, 1, 4.6, 1, top * C(x, 2.7, 0), BEAM)
 	end
+	box(m, 7.4, 0.6, 0.8, top * C(0, 5.1, 0), BEAM)
 	box(m, 6, 0.6, 0.6, top * C(0, 2.8, 0), IRON)
 	box(m, 0.8, 3.8, 2.2, top * C(0, 2.8, 0), RGB(120, 84, 60))
 	box(m, 0.8, 2.2, 3.8, top * C(0, 2.8, 0), RGB(120, 84, 60))
@@ -631,8 +637,8 @@ function Props.bridge(parent, a, b, width)
 		end
 		box(m, 0.6, 0.6, length, cf * C(s * (width / 2 - 0.2), 3.9, -length / 2), WOOD[3], SOLID)
 		box(m, 0.5, 0.5, length, cf * C(s * (width / 2 - 0.2), 2.3, -length / 2), WOOD[1], SOLID)
-		for _, t in { 0.24, 0.76 } do
-			masonry(m, cf * C(s * (width / 2 - 1.4), -6, -length * t), 2.6, 5, 2.6, 2, 2)
+		for _, t in { 0.38, 0.62 } do
+			masonry(m, cf * C(s * (width / 2 - 1.4), -5, -length * t), 2.6, 4, 2.6, 2, 2)
 		end
 	end
 	return m
@@ -751,6 +757,55 @@ function Props.stump(m, pos)
 	box(m, 3.8, 0.6, 1.4, C(pos + V(0, 0.3, 0)), dark(bark, 0.15))
 	box(m, 2.4, 0.3, 2.4, C(pos + V(0, 1.7, 0)), RGB(198, 168, 122))
 	box(m, 1.2, 0.2, 1.2, C(pos + V(0, 1.9, 0)), RGB(176, 144, 100))
+end
+
+------------------------------------------------------------------ AGRUPAR Y PLANTAR
+-- Modelo con el atributo Objeto: MapCheck comprueba que no se meta en otros.
+function Props.group(parent, name)
+	local m = Instance.new("Model")
+	m.Name = name
+	m:SetAttribute("Objeto", true)
+	m.Parent = parent
+	return m
+end
+
+for key, name in {
+	barrel = "Barril", crate = "Caja", sack = "Saco", pot = "Maceta", bench = "Banco", lamp = "Farola", fence = "Valla",
+	signpost = "Poste", board = "Tablon", drillShop = "Tienda", robotShop = "Tienda", sellShop = "Tienda", sellStand = "Puesto",
+	headframe = "Torre", bridge = "Puente", oak = "Roble", pine = "Pino", boulder = "Penasco", bush = "Arbusto", tuft = "Mata",
+	log = "Tronco", stump = "Tocon",
+} do
+	local make = Props[key]
+	Props[key] = function(parent, ...)
+		return make(Props.group(parent, name), ...)
+	end
+end
+
+-- Huecos que pide cada planta: { ancho, desde, hasta } por unidad de tamaño.
+local ROOM = {
+	oak = { { 4.4, 0.4, 6 }, { 17, 5.6, 21 } }, pine = { { 3.2, 0.4, 4 }, { 10.4, 3.8, 20 } },
+	bush = { { 5.6, 0.4, 3.4 } }, boulder = { { 1.8, 0.1, 1 } }, log = { { 10.4, 0.4, 3 } },
+	stump = { { 4.2, 0.4, 2.2 } }, tuft = { { 4.4, 0.4, 2.2 } },
+}
+
+-- Planta solo si hay sitio: nada dentro de otra cosa, ni copas metidas en una ladera.
+-- what = función de aquí; extra = tamaño (árboles, peñascos) o color de las flores.
+function Props.plant(what, parent, pos, rng, extra)
+	local k = type(extra) == "number" and extra or 1
+	for _, r in ROOM[what] do
+		local h = (r[3] - r[2]) * k
+		if #workspace:GetPartBoundsInBox(C(pos + V(0, r[2] * k + h / 2, 0)), V(r[1] * k, h, r[1] * k)) > 0 then
+			return false
+		end
+	end
+	if what == "log" then
+		Props.log(parent, C(pos) * A(0, math.rad(rng:NextInteger(0, 1) * 90), 0), 9)
+	elseif what == "stump" then
+		Props.stump(parent, pos)
+	else
+		Props[what](parent, pos, rng, extra)
+	end
+	return true
 end
 
 return Props

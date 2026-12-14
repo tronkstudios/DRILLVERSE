@@ -1,6 +1,6 @@
 -- Construye el mundo entero de bloques, sin portales: todo se recorre a pie.
 --   La plaza, la superficie y la Pradera ya usan el estilo natural (ver MapNatural).
---   Plaza en el centro de la superficie, con la calle de las minas al sur.
+--   Plaza en el centro de la superficie, con el valle de las minas al sur (MapMines).
 --   Al norte, una gran avenida une las tres regiones:
 --     1 Superficie (y 0) -> escalinata -> 2 Subsuelo, en una mina a cielo abierto
 --     (y -40) -> gran escalera -> 3 Alturas (y 40) -> camino a la parcela reservada.
@@ -11,13 +11,14 @@ local Lighting = game:GetService("Lighting")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
-local Mine = require(Shared.Config.Mine)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Quests = require(Shared.Config.Quests)
 local Settle = require(Shared.Settle)
 local CartService = require(script.Parent.CartService)
 local MapNatural = require(script.Parent.MapNatural)
+local MapMines = require(script.Parent.MapMines)
+local Relief = require(script.Parent.MapRelief)
 local MapGates = require(script.Parent.MapGates)
 local ZoneGates = require(script.Parent.ZoneGates)
 local MapThemes = require(script.Parent.MapThemes)
@@ -32,7 +33,6 @@ local HUB = 140       -- media anchura de la plaza
 local HALF = 70       -- media anchura de cada zona
 local SEA = -8
 local ROAD = 8        -- media anchura de la avenida
-local STREET_END = 430
 local WOOD, FENCE = RGB(186, 124, 70), RGB(252, 252, 255)
 local GRASS, SAND = RGB(98, 206, 70), RGB(240, 208, 146)
 
@@ -169,81 +169,6 @@ local function prompt(parent, action, object, distance)
 	p.RequiresLineOfSight = false
 	p.Parent = parent
 	return p
-end
-
------------------------------------------------------------------- CALLE DE LAS MINAS
--- Cada parcela mira a la calle con su -Z local.
-local function buildPlot(parent, id, size, floor)
-	local west = id % 2 == 1 -- impares a un lado de la calle, pares al otro
-	local row = math.ceil(id / 2) - 1
-	local center = V(west and -46 or 46, 0, 186 + row * 66)
-	local cf = CFrame.lookAt(center, center + V(west and 1 or -1, 0, 0))
-	local plot = newModel("Mina" .. id)
-	plot:SetAttribute("Plot", id)
-	plot:SetAttribute("Center", cf)
-	local half = size / 2
-	for i = 0, 3 do
-		for j = 0, 3 do
-			box(plot, 12, 1, 12, cf * C(-18 + i * 12, floor - 0.5, -18 + j * 12), (i + j) % 2 == 0 and RGB(150, 112, 78) or RGB(166, 126, 90), { Name = "Tile", CanCollide = true, CastShadow = false })
-		end
-	end
-	local function edge(x0, z0, x1, z1)
-		fenceLine(plot, (cf * C(x0, floor, z0)).Position, (cf * C(x1, floor, z1)).Position, RGB(255, 170, 60), 12)
-	end
-	local e = half - 1
-	edge(-e, -e, -e, e)
-	edge(e, -e, e, e)
-	edge(-e, -e, -9, -e)
-	edge(9, -e, e, -e)
-
-	-- Pared de roca con la boca de la mina al fondo.
-	local stone = RGB(128, 132, 148)
-	for i = -4, 4 do
-		if i ~= 0 then
-			local h = 14 - math.abs(i) * 2
-			box(plot, 5, h, 4, cf * C(i * 5 + (i > 0 and 0.5 or -0.5), floor + h / 2, 20.6), i % 2 == 0 and stone or dark(stone, 0.12), { CanCollide = true })
-			box(plot, 4, h * 0.45, 2, cf * C(i * 5, floor + h * 0.22, 17.9), light(stone, 0.08), { CanCollide = true })
-		end
-	end
-	box(plot, 7, 9, 2, cf * C(0, floor + 4.5, 21.5), RGB(26, 22, 32), { CanCollide = true })
-	box(plot, 12, 4, 4.4, cf * C(0, floor + 11.5, 20.6), stone)
-	for _, s in { -1, 1 } do
-		box(plot, 1.2, 9, 1.4, cf * C(s * 3.6, floor + 4.5, 18.6), WOOD, { CanCollide = true })
-		box(plot, 0.3, 0.3, 7, cf * C(s * 1.2, floor + 0.15, 17), RGB(170, 176, 196))
-		-- Arco con el nombre del dueño: el cartel queda por encima de los postes.
-		box(plot, 2.4, 10, 2.4, cf * C(s * 10, floor + 5, -23), WOOD, { CanCollide = true })
-		box(plot, 3.2, 1, 3.2, cf * C(s * 10, floor + 10.4, -23), RGB(255, 170, 60))
-	end
-	box(plot, 9.4, 1.4, 1.6, cf * C(0, floor + 9.4, 18.6), dark(WOOD, 0.15))
-	Models.cart(plot, cf * C(0, floor, 15.4), RGB(255, 206, 50), 0)
-	Models.sign(plot, cf * C(0, floor + 13.6, -23), 24, 4.4, "MINA LIBRE", ORANGE, "NameSign")
-
-	local _, counter = Models.upgradeStand(plot, cf * C(16, floor, -14) * A(0, math.rad(90), 0))
-	counter.Name = "UpgradeCounter"
-	prompt(counter, "Mejorar", "Tu mina y tus robots", 11)
-	Models.lamp(plot, (cf * C(-20, floor, -19)).Position, RGB(255, 226, 140))
-	plot.Parent = parent
-end
-
-local function buildStreet(service)
-	local street = newModel("CalleDeLasMinas")
-	local r = { -90, HUB, 90, STREET_END }
-	ground(street, r, 0, GRASS)
-	cliff(street, r, 0, SEA - 2, GRASS, RGB(156, 104, 62), RGB(140, 142, 150))
-	road(street, V(0, 0, HUB), V(0, 0, STREET_END - 12), ROAD)
-	for _, s in { -1, 1 } do
-		fenceLine(street, V(s * 89, 0, HUB + 2), V(s * 89, 0, STREET_END - 1), ORANGE, 16)
-		for row = 0, 4 do
-			Models.lamp(street, V(s * 13, 0, 153 + row * 66), RGB(255, 226, 140))
-			Models.pine(street, V(s * 80, 0, 153 + row * 66), RGB(60, 165, 90))
-		end
-	end
-	fenceLine(street, V(-89, 0, STREET_END - 1), V(89, 0, STREET_END - 1), ORANGE, 16)
-	Models.signpost(street, V(-34, 0, 152), { { "Plaza", ORANGE, "N" }, { "Minas privadas", ORANGE, "S" } })
-	for id = 1, Mine.PLOTS do
-		buildPlot(street, id, service.PLOT_SIZE, service.PLOT_FLOOR)
-	end
-	return street
 end
 
 ------------------------------------------------------------------ REGIONES
@@ -586,26 +511,37 @@ local function buildScenery()
 		local s = i % 2 == 0 and 1 or -1
 		box(scenery, 12 + i % 3 * 6, 0.4, 2.4, C(s * (330 + i * 37 % 300), SEA + 0.1, 400 - i * 37), RGB(142, 188, 200), { Name = "Wave", CastShadow = false })
 	end
-	for i, r in { { -270, -722, 270, HUB }, { -90, HUB, 90, STREET_END } } do -- playa y espuma
+	for i, r in { { -270, -722, 270, HUB }, MapMines.BOUNDS } do -- playa y espuma
 		local cx, cz, w, d = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2, r[3] - r[1], r[4] - r[2]
 		box(scenery, w + 44, 1, d + 44, C(cx, SEA + 0.1 + i * 0.13, cz), RGB(224, 246, 255), { Name = "Foam", CastShadow = false })
 		box(scenery, w + 30, 2, d + 30, C(cx, SEA + 0.5 + i * 0.13, cz), RGB(222, 204, 160), { Name = "Beach", CanCollide = true, CastShadow = false })
 	end
-	for i, p in { V(-400, SEA, 60), V(420, SEA, -120), V(-430, SEA, -420), V(400, SEA, -560), V(-260, SEA, 330), V(260, SEA, 380) } do -- islotes
+	for i, p in { V(-400, SEA, 60), V(420, SEA, -120), V(-430, SEA, -420), V(400, SEA, -560), V(-290, SEA, 350), V(290, SEA, 400) } do -- islotes
 		local w = 28 + i % 3 * 8
-		box(scenery, w + 10, 2, w + 10, C(p + V(0, 0.6, 0)), RGB(255, 232, 170))
-		box(scenery, w, 6, w, C(p + V(0, 3.4, 0)), RGB(156, 104, 62))
-		box(scenery, w + 1, 1.6, w + 1, C(p + V(0, 6.8, 0)), GRASS)
-		Models.tree(scenery, p + V(-6, 7.6, 3), RGB(86, 200, 84), rng)
-		Models.pine(scenery, p + V(7, 7.6, -5), RGB(60, 165, 90))
+		box(scenery, w + 10, 2, w + 10, C(p + V(0, 0.6, 0)), Relief.GROUND.sand)
+		box(scenery, w * 0.8, 1.2, w + 16, C(p + V(0, 0.4, 0)), Relief.GROUND.sand2)
+		box(scenery, w, 4, w * 0.86, C(p + V(0, 3, 0)), Relief.ROCK)
+		box(scenery, w * 0.84, 4.4, w, C(p + V(0, 3, 0)), dark(Relief.ROCK, 0.06))
+		box(scenery, w + 0.8, 1.4, w * 0.86 + 0.8, C(p + V(0, 5.5, 0)), Relief.GROUND.grass)
+		box(scenery, w * 0.84 + 0.8, 1.6, w + 0.8, C(p + V(0, 5.6, 0)), Relief.GROUND.meadow)
+		box(scenery, w * 0.5, 4, w * 0.44, C(p + V(-w * 0.16, 8, w * 0.16)), Relief.SOIL)
+		box(scenery, w * 0.5 + 0.8, 1.4, w * 0.44 + 0.8, C(p + V(-w * 0.16, 10, w * 0.16)), Relief.GROUND.grass2)
+		Props.oak(scenery, p + V(-w * 0.18, 10.7, w * 0.16), rng, 1.1)
+		Props.pine(scenery, p + V(w * 0.28, 6.4, -w * 0.26), rng, 1.1)
+		Props.bush(scenery, p + V(w * 0.26, 6.4, w * 0.2), rng)
+		Props.boulder(scenery, p + V(-w * 0.28, 6.4, -w * 0.28), rng, 4)
 	end
+	local clouds = Instance.new("Model")
+	clouds.Name = "Nubes"
+	clouds:SetAttribute("AllowFloating", true)
+	clouds.Parent = scenery
 	for i = 0, 35 do -- nubes a los dos lados de la avenida
 		local s = i % 2 == 0 and 1 or -1
 		local p = V(s * (190 + i * 53 % 260), 170 + i % 5 * 16, 400 - i * 78)
 		local w = 40 + i % 4 * 10
-		box(scenery, w, 10, 24, C(p), FENCE, { CastShadow = false })
-		box(scenery, w * 0.6, 16, 18, C(p + V(w * 0.1, 3, 0)), FENCE, { CastShadow = false })
-		box(scenery, w * 0.5, 7, 18, C(p + V(w * 0.6, -0.6, 2)), FENCE, { CastShadow = false })
+		box(clouds, w, 10, 24, C(p), FENCE, { CastShadow = false })
+		box(clouds, w * 0.6, 16, 18, C(p + V(w * 0.1, 3, 0)), FENCE, { CastShadow = false })
+		box(clouds, w * 0.5, 7, 18, C(p + V(w * 0.6, -0.6, 2)), FENCE, { CastShadow = false })
 	end
 	return scenery
 end
@@ -654,11 +590,13 @@ function MapBuilder.build(service)
 	setupLighting()
 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
 	task.wait()
+	MapMines.build(service)
+	task.wait()
 	local hub = MapNatural.buildHub(prompt)
 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
 	QuestNpcs.build(hub, CFrame.lookAt(V(-13, 2, 46), V(-4, 2, 62)), "Bujia")
 	QuestNpcs.build(hub, CFrame.lookAt(V(13, 2, 46), V(4, 2, 62)), "Chispa")
-	for _, build in { buildStreet, buildUnderground, buildHeights, buildLand, buildScenery } do
+	for _, build in { buildUnderground, buildHeights, buildLand, buildScenery } do
 		build(service).Parent = map
 		task.wait()
 	end
@@ -667,6 +605,8 @@ function MapBuilder.build(service)
 		build(field, service).Parent = map
 		task.wait()
 	end
+	MapNatural.plant()
+	MapMines.plant()
 	local left = Settle.fix(map)
 	if left > 0 then
 		warn("[MapBuilder] quedan", left, "caras que pueden parpadear")

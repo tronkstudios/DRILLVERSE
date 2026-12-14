@@ -1,23 +1,20 @@
 -- Estilo natural del mapa: colinas escalonadas, caminos de tierra, arroyo, puentes de
 -- madera y campos de minería llanos, rectangulares y con bordillo.
--- MUESTRA: de momento cubre la plaza, toda la superficie y la Pradera (zona 1).
+-- Aquí están la plaza, toda la superficie y la Pradera (zona 1); las minas, en MapMines.
 --
--- El relieve es una rejilla de 4 studs: cada casilla tiene altura y tipo de suelo, y las
--- casillas iguales se juntan en losas grandes. La altura sale de los sitios llanos
+-- La rejilla y las losas las hace MapRelief. La altura sale de los sitios llanos
 -- (FLATS, PATHS): cerca de ellos el suelo es llano; al alejarse sube en escalones.
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Models = require(Shared.Models)
 local Props = require(script.Parent.MapProps)
 local MapGates = require(script.Parent.MapGates)
+local Relief = require(script.Parent.MapRelief)
 
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 
-local CELL = 4
 local X0, X1, Z0, Z1 = -272, 272, -720, 140
-local COLS, ROWS = (X1 - X0) / CELL, (Z1 - Z0) / CELL
-local BASE = -4          -- cara de arriba del zócalo que sostiene todo el relieve
 local WATER = 0.2        -- nivel del arroyo
 local FIELD = 76         -- media anchura reservada a cada campo
 
@@ -25,13 +22,8 @@ local MapNatural = {}
 MapNatural.STYLED = { [1] = true } -- zonas que ya usan buildField de aquí
 MapNatural.SPAWN = V(0, 2, 62)
 
--- Colores del suelo, todos apagados y de la misma familia.
-local GROUND = {
-	grass = RGB(122, 156, 84), grass2 = RGB(113, 147, 79), meadow = RGB(134, 163, 90),
-	dirt = RGB(172, 142, 102), dirt2 = RGB(160, 131, 94),
-	stone = RGB(168, 162, 150), stone2 = RGB(156, 150, 139), bed = RGB(146, 132, 106),
-}
-local SOIL, ROCK = RGB(132, 104, 76), RGB(136, 131, 123)
+local GROUND, ROCK = Relief.GROUND, Relief.ROCK
+local grid -- relieve de la superficie; se calcula al construir
 
 ------------------------------------------------------------------ TRAZADO
 -- Discos y rectángulos llanos: { x, z, medio ancho, medio fondo, altura, disco? }.
@@ -63,31 +55,6 @@ local POND = { 60, -456, 21 }
 -- Peñas con forma fija (la cascada): { x, z, medio ancho, medio fondo, altura }.
 local CRAGS = { { 46, -198, 38, 24, 10 }, { 46, -206, 24, 18, 17 } }
 
--- Distancia de un punto a una línea quebrada y altura del camino en ese punto.
-local function along(points, x, z)
-	local best, height = math.huge, 0
-	for i = 1, #points - 1 do
-		local a, b = points[i], points[i + 1]
-		local dx, dz = b[1] - a[1], b[2] - a[2]
-		local t = math.clamp(((x - a[1]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz), 0, 1)
-		local px, pz = a[1] + dx * t - x, a[2] + dz * t - z
-		local d = math.sqrt(px * px + pz * pz)
-		if d < best then
-			best, height = d, a[3] + (b[3] - a[3]) * t
-		end
-	end
-	return best, height
-end
-
-local function flatDistance(f, x, z)
-	local dx, dz = math.abs(x - f[1]), math.abs(z - f[2])
-	if f[6] then
-		return math.max(0, math.sqrt(dx * dx + dz * dz) - f[3])
-	end
-	dx, dz = math.max(0, dx - f[3]), math.max(0, dz - f[4])
-	return math.sqrt(dx * dx + dz * dz)
-end
-
 -- Altura y tipo de suelo de un punto.
 local function sample(x, z)
 	local wobble = math.noise(x / 11, z / 11, 7.3)
@@ -99,7 +66,7 @@ local function sample(x, z)
 		near = math.min(near, d)
 	end
 	for i, f in FLATS do
-		local d = flatDistance(f, x, z)
+		local d = Relief.flatDistance(f, x, z)
 		add(d, f[5])
 		if d == 0 then
 			inside = { f[5], i }
@@ -107,13 +74,13 @@ local function sample(x, z)
 	end
 	local kind, pathHeight
 	for _, path in PATHS do
-		local d, h = along(path[2], x, z)
+		local d, h = Relief.along(path[2], x, z)
 		add(math.max(0, d - path[1] - 2), h)
 		if d < path[1] + wobble * 2.6 then
 			kind, pathHeight = "dirt", h
 		end
 	end
-	local ds, hs = along(STREAM[2], x, z)
+	local ds, hs = Relief.along(STREAM[2], x, z)
 	local pond = math.sqrt((x - POND[1]) ^ 2 + (z - POND[2]) ^ 2) - POND[3]
 	add(math.max(0, ds - STREAM[1] - 3), hs)
 	if ds < STREAM[1] + wobble * 2 or pond < wobble * 5 then
@@ -149,147 +116,9 @@ local function sample(x, z)
 	return height, patch > 0.16 and "meadow" or patch < -0.2 and "grass2" or "grass", near
 end
 
--- Rejilla de casillas, calculada una sola vez por construcción.
-local heights, kinds, nears
-local function grid()
-	heights, kinds, nears = {}, {}, {}
-	for i = 0, COLS - 1 do
-		heights[i], kinds[i], nears[i] = {}, {}, {}
-		for j = 0, ROWS - 1 do
-			heights[i][j], kinds[i][j], nears[i][j] = sample(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL)
-		end
-	end
-end
-
-local function cellAt(x, z)
-	return math.clamp(math.floor((x - X0) / CELL), 0, COLS - 1), math.clamp(math.floor((z - Z0) / CELL), 0, ROWS - 1)
-end
-
 -- Altura del suelo bajo un punto de la superficie.
 function MapNatural.heightAt(x, z)
-	local i, j = cellAt(x, z)
-	return heights[i][j]
-end
-
--- ¿Es llano el cuadrado alrededor de un punto?
-local function isFlat(x, z, reach)
-	local h = MapNatural.heightAt(x, z)
-	for dx = -reach, reach, CELL do
-		for dz = -reach, reach, CELL do
-			if MapNatural.heightAt(x + dx, z + dz) ~= h then
-				return false
-			end
-		end
-	end
-	return true
-end
-
------------------------------------------------------------------- RELIEVE
--- Junta casillas iguales en rectángulos. same(i, j) devuelve la clave o nil.
-local function merge(keyOf, emit)
-	local used = {}
-	for i = 0, COLS - 1 do
-		used[i] = {}
-	end
-	for j = 0, ROWS - 1 do
-		for i = 0, COLS - 1 do
-			local key = not used[i][j] and keyOf(i, j)
-			if key then
-				local w = 1
-				while i + w < COLS and w < 40 and not used[i + w][j] and keyOf(i + w, j) == key do
-					w += 1
-				end
-				local d = 1
-				while j + d < ROWS and d < 40 do
-					local whole = true
-					for k = 0, w - 1 do
-						if used[i + k][j + d] or keyOf(i + k, j + d) ~= key then
-							whole = false
-							break
-						end
-					end
-					if not whole then
-						break
-					end
-					d += 1
-				end
-				for a = 0, w - 1 do
-					for b = 0, d - 1 do
-						used[i + a][j + b] = true
-					end
-				end
-				emit(i, j, w, d)
-			end
-		end
-	end
-end
-
-local function lowestAround(i, j, w, d)
-	local low = math.huge
-	local function look(a, b)
-		if a < 0 or b < 0 or a >= COLS or b >= ROWS then
-			low = math.min(low, BASE)
-		else
-			low = math.min(low, heights[a][b])
-		end
-	end
-	for a = i, i + w - 1 do
-		look(a, j - 1)
-		look(a, j + d)
-	end
-	for b = j, j + d - 1 do
-		look(i - 1, b)
-		look(i + w, b)
-	end
-	return low
-end
-
-local function terrain(model)
-	local count = 0
-	merge(function(i, j)
-		return kinds[i][j] .. heights[i][j]
-	end, function(i, j, w, d)
-		local kind, top = kinds[i][j], heights[i][j]
-		local low = lowestAround(i, j, w, d)
-		local cx, cz = X0 + (i + w / 2) * CELL, Z0 + (j + d / 2) * CELL
-		local sx, sz = w * CELL, d * CELL
-		local path = kind == "dirt" or kind == "stone" or kind == "stone2"
-		local skin = math.min(top - BASE, (path or kind == "bed") and 2 or 1.4)
-		box(model, sx, skin, sz, C(cx, top - skin / 2, cz), GROUND[kind], { Name = "Ground", CanCollide = true, CastShadow = top - low > 2 })
-		-- Talud: tierra bajo la hierba y piedra en los escalones altos.
-		local y = top - skin
-		local floor = math.max(BASE, low - 1)
-		if y > floor then
-			local drop = y - floor
-			local soil = drop > 6 and 2.6 or drop
-			box(model, sx - 0.3, soil, sz - 0.3, C(cx, y - soil / 2, cz), (i + j) % 2 == 0 and SOIL or light(SOIL, 0.05), { Name = "Ground", CanCollide = true })
-			if drop > soil then
-				box(model, sx - 0.7, drop - soil, sz - 0.7, C(cx, y - soil - (drop - soil) / 2, cz), (i + j) % 2 == 0 and ROCK or dark(ROCK, 0.05), { Name = "Ground", CanCollide = true })
-			end
-		end
-		count += 1
-		if count % 250 == 0 then
-			task.wait()
-		end
-	end)
-	merge(function(i, j)
-		return kinds[i][j] == "bed" and "agua" or nil
-	end, function(i, j, w, d)
-		box(model, w * CELL, 1.4, d * CELL, C(X0 + (i + w / 2) * CELL, WATER - 0.7, Z0 + (j + d / 2) * CELL), RGB(104, 154, 164), {
-			Name = "Stream", Transparency = 0.28, CastShadow = false, Reflectance = 0.04,
-		})
-	end)
-end
-
--- Zócalo de roca de toda la superficie, en bandas, hasta bajo el mar.
-local function plinth(model)
-	local cx, cz, w, d = (X0 + X1) / 2, (Z0 + Z1) / 2, X1 - X0, Z1 - Z0
-	local y = BASE
-	for i, h in { 5, 7, 8, 10, 12 } do
-		local out = (i - 1) * 1.6
-		box(model, w + out * 2, h, d + (i > 2 and 0 or out) * 2, C(cx, y - h / 2, cz), i % 2 == 0 and ROCK or light(ROCK, 0.07), { Name = "Ground", CanCollide = true })
-		y -= h
-	end
+	return grid:heightAt(x, z)
 end
 
 ------------------------------------------------------------------ VEGETACIÓN Y DETALLES
@@ -297,38 +126,30 @@ end
 local function plants(model, rng)
 	local nature = Instance.new("Model")
 	nature.Name = "Vegetacion"
-	for gx = X0 + 8, X1 - 8, 15 do
-		for gz = Z0 + 8, Z1 - 8, 15 do
-			local x = math.floor((gx + rng:NextNumber(-5, 5)) / CELL) * CELL + 2
-			local z = math.floor((gz + rng:NextNumber(-5, 5)) / CELL) * CELL + 2
-			local i, j = cellAt(x, z)
-			local near, kind = nears[i][j], kinds[i][j]
-			local roll = rng:NextNumber()
-			if near > 5 and kind ~= "bed" and kind ~= "dirt" then
-				local p = V(x, heights[i][j], z)
-				local wood = math.noise(x / 70, z / 70, 12.9)
-				if roll < 0.34 + wood * 0.9 and near > 8 then
-					if math.noise(x / 60, z / 60, 21.5) > 0 then
-						Props.oak(nature, p, rng, rng:NextNumber(0.85, 1.25))
-					else
-						Props.pine(nature, p, rng, rng:NextNumber(0.85, 1.35))
-					end
-				elseif roll < 0.5 then
-					Props.bush(nature, p, rng)
-				elseif roll < 0.6 and isFlat(x, z, 4) then
-					Props.boulder(nature, p, rng, rng:NextInteger(4, 8))
-				elseif roll < 0.64 and isFlat(x, z, 8) then
-					Props.log(nature, C(p) * A(0, math.rad(rng:NextInteger(0, 1) * 90), 0), 9)
-				elseif roll < 0.67 then
-					Props.stump(nature, p)
-				elseif roll < 0.95 then
-					Props.tuft(nature, p, rng, roll > 0.82 and RGB(228, 214, 190) or roll > 0.76 and RGB(196, 146, 140) or nil)
-				end
-			end
-		end
-		task.wait()
-	end
 	nature.Parent = model
+	grid:scatter(rng, 15, function(p, kind, near, roll)
+		if near <= 5 or kind == "bed" or kind == "dirt" then
+			return
+		end
+		local x, z = p.X, p.Z
+		if roll < 0.34 + math.noise(x / 70, z / 70, 12.9) * 0.9 and near > 8 then
+			if math.noise(x / 60, z / 60, 21.5) > 0 then
+				Props.plant("oak", nature, p, rng, rng:NextNumber(0.85, 1.25))
+			else
+				Props.plant("pine", nature, p, rng, rng:NextNumber(0.85, 1.35))
+			end
+		elseif roll < 0.5 then
+			Props.plant("bush", nature, p, rng)
+		elseif roll < 0.6 and grid:isFlat(x, z, 4) then
+			Props.plant("boulder", nature, p, rng, rng:NextInteger(4, 8))
+		elseif roll < 0.64 and grid:isFlat(x, z, 8) then
+			Props.plant("log", nature, p, rng)
+		elseif roll < 0.67 then
+			Props.plant("stump", nature, p, rng)
+		elseif roll < 0.95 then
+			Props.plant("tuft", nature, p, rng, roll > 0.82 and RGB(228, 214, 190) or roll > 0.76 and RGB(196, 146, 140) or nil)
+		end
+	end)
 end
 
 -- Matas y flores en la orilla de los caminos: rompen la línea sin estorbar el paso.
@@ -342,14 +163,13 @@ local function waysides(model, rng)
 			for t = 8, length - 6, 13 do
 				for _, s in { -1, 1 } do
 					local p = from:Lerp(to, t / length) + side * s * (path[1] + rng:NextNumber(3, 6))
-					local ci, cj = cellAt(p.X, p.Z)
-					local kind = kinds[ci][cj]
+					local height, kind = grid:at(p.X, p.Z)
 					if (kind == "grass" or kind == "meadow" or kind == "grass2") and rng:NextNumber() < 0.6 then
-						local at = V(p.X, heights[ci][cj], p.Z)
+						local at = V(p.X, height, p.Z)
 						if rng:NextNumber() < 0.25 then
-							Props.boulder(model, at, rng, rng:NextNumber(1.8, 3))
+							Props.plant("boulder", model, at, rng, rng:NextNumber(1.8, 3))
 						else
-							Props.tuft(model, at, rng, rng:NextNumber() < 0.4 and RGB(228, 214, 190) or nil)
+							Props.plant("tuft", model, at, rng, rng:NextNumber() < 0.4 and RGB(228, 214, 190) or nil)
 						end
 					end
 				end
@@ -405,20 +225,18 @@ end
 -- tiendas ni zonas. prompt(parte, acción, objeto, distancia) lo pone MapBuilder.
 function MapNatural.buildSurface(prompt)
 	local rng = Random.new(1987)
-	grid()
+	grid = Relief.new({ x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = -4, water = WATER, sample = sample })
 	local model = Instance.new("Model")
 	model.Name = "Superficie"
 	model.Parent = workspace.Map -- se ve crecer y no entra todo de golpe
-	plinth(model)
-	terrain(model)
+	grid:plinth(model, { 5, 7, 8, 10, 12 })
+	grid:terrain(model)
 	local detail = Instance.new("Model")
 	detail.Name = "Detalles"
 	detail.Parent = model
 	waterfall(detail)
 	pond(detail, rng)
 	Props.bridge(detail, V(24, 2.2, -350), V(52, 2.2, -350), 12)
-	waysides(detail, rng)
-	plants(model, rng)
 
 	-- Señales en los cruces, con los nombres de verdad.
 	Props.signpost(detail, V(6, MapNatural.heightAt(6, -330), -330), {
@@ -440,6 +258,14 @@ function MapNatural.buildSurface(prompt)
 		Props.fence(detail, V(f[1], h, f[2]), V(f[3], h, f[4]), i % 2 == 0)
 	end
 	return model
+end
+
+-- Plantas de toda la superficie. Va lo último: solo ocupan el sitio que queda libre.
+function MapNatural.plant()
+	local rng = Random.new(1988)
+	local model = workspace.Map.Superficie
+	waysides(model.Detalles, rng)
+	plants(model, rng)
 end
 
 ------------------------------------------------------------------ PLAZA
@@ -500,10 +326,10 @@ function MapNatural.buildHub(prompt)
 	for _ = 1, 46 do
 		local angle, r = rng:NextNumber(0, math.pi * 2), rng:NextNumber(40, 94)
 		local x, z = math.cos(angle) * r, math.sin(angle) * r
-		local i, j = cellAt(x, z)
+		local _, kind = grid:at(x, z)
 		local busy = (math.abs(math.abs(x) - 54) < 18 and math.abs(z + 60) < 26) or (x > 58 and math.abs(z - 8) < 16)
-		if not busy and (kinds[i][j] == "grass" or kinds[i][j] == "meadow") then
-			Props.tuft(hub, V(x, Y, z), rng, rng:NextNumber() < 0.45 and RGB(228, 214, 190) or nil)
+		if not busy and (kind == "grass" or kind == "meadow") then
+			Props.plant("tuft", hub, V(x, Y, z), rng, rng:NextNumber() < 0.45 and RGB(228, 214, 190) or nil)
 		end
 	end
 	Props.fence(hub, V(-12, Y, 98), V(-40, Y, 90), false)

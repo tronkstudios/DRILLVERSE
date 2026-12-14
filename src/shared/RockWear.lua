@@ -103,7 +103,7 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 		local y = p.cf.Position.Y
 		local bottom, top = y - halfY, y + halfY
 		local upright = up.Y > 0.99
-		if index > 1 and isOre(p.color) and bottom > cut - height * 0.08 then
+		if index > 1 and isOre(p.color) and bottom > cut - height * 0.2 then
 			-- Trocitos (mineral) pegados al borde roto: se caen con él, así no quedan en el aire.
 			table.insert(fallen, p)
 		elseif top <= cut + 0.02 then

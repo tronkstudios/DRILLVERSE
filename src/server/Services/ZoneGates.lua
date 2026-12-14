@@ -109,7 +109,7 @@ function T.coral(m, cf, field)
 			b(s * (13.5 + off), 2.6 + i * 2, 0, 3.4, 2.2, 3.4, i % 2 == 0 and pink or orange, SOLID)
 		end
 		for i = 1, 3 do -- ramas
-			b(s * (13.5 + 3), 5 + i * 3.6, 0, 3, 0.9, 0.9, light(pink, 0.15))
+			b(s * (13.5 + 2.4), 5 + i * 3.6, 0, 4.4, 0.9, 0.9, light(pink, 0.15))
 			b(s * (13.5 + 4.2), 6 + i * 3.6, 0, 0.9, 2.4, 0.9, light(pink, 0.15))
 		end
 		b(s * 13.5, 7, -1.9, 1.8, 1.4, 0.4, RGB(255, 240, 226)) -- concha
@@ -123,7 +123,7 @@ function T.coral(m, cf, field)
 	for _, piece in { { 0, 1.5, 3.4, 0.8 }, { 0, -1.5, 3.4, 0.8 }, { 1.5, 0, 0.8, 3.4 }, { -1.5, 0, 0.8, 3.4 } } do
 		box(m, piece[3], piece[4], 0.7, ring * C(piece[1], piece[2], 0), (piece[1] + piece[2]) % 3 == 0 and WHITE or RGB(240, 60, 60))
 	end
-	return title(m, cf, field.name, RGB(50, 190, 215), WHITE, 25)
+	return title(m, cf, field.name, RGB(50, 190, 215), WHITE, 24.2)
 end
 
 -- Cantera Vieja: andamio con vigas cruzadas, dinamita y polea con cubo.
@@ -209,7 +209,7 @@ function T.mine(m, cf, field)
 	for z = -12, 0, 3 do
 		b(0, 0.05, z, 10, 0.2, 1.2, darkBeam)
 	end
-	local danger = b(0, 15.4, -1.9, 9, 2, 0.4, RGB(255, 200, 40))
+	local danger = b(0, 15.9, -1.9, 9, 2, 0.4, RGB(255, 200, 40))
 	Models.writeOn(danger, "PELIGRO", RGB(40, 30, 20))
 	return title(m, cf, field.name, RGB(255, 176, 50), RGB(60, 42, 30), 23.5)
 end

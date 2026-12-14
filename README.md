@@ -5,15 +5,21 @@ taladros, abre zonas nuevas y monta tu propia mina con robots que pican solos.
 
 ## Estado
 
-El mundo nuevo (mapa versión 10), los robots que acompañan, los encargos, los cofres, el
-álbum y las mecánicas de zona están escritos, pero **todavía no se han ejecutado en Studio**.
+En desarrollo, sin publicar. Las miniversiones v0.1.N van sumando piezas hasta la **v0.2**; la **v1.0** será
+la que se lance al público. Qué trae cada una y qué falta por comprobar: `CHANGELOG.md`.
+
+Pendiente: llevar el estilo natural del mapa a las otras 11 zonas (hechas: plaza, Pradera y minas privadas), subir los sonidos y logos propios,
+iconos de minerales, probar en móvil y mando, y dar de alta los productos de Robux.
 
 ## Contenido
 
 - Plaza de 280 x 280 con tiendas, puesto de venta, tablones de clasificación y calle de minas privadas.
 - 3 regiones a pie con 12 zonas. Cada una tiene 5 minerales (uno raro), una mecánica propia,
-  3 encargos y un cofre escondido. La siguiente se abre con potencia y con los encargos hechos.
+  un personaje con misiones, un tablón con 3 encargos que suben de nivel y, desde la segunda, enemigos (menos en Islas Flotantes). La siguiente se abre con potencia y con los encargos hechos.
 - 14 taladros, 4 mejoras y álbum de minerales raros (+5 % de monedas cada uno). No hay renacimientos.
+- Misiones que dan robots, cajas y tuercas. Los robots tienen rareza, función y nivel.
+- Combate: temblores, enemigos por zona, habilidad de cada taladro, choque de taladros y PvP opcional.
+- Carretillas para correr más y mechas en la última fase (`docs/README_MECHAS.md`).
 - Mina privada mejorable. Los robots pican en ella; con "Mis robots" eliges cuáles te acompañan.
 - Clasificaciones globales: monedas ganadas, rocas rotas y enemigos derrotados.
 - Robux: robot dorado, nivel de mina, hueco extra y pase x2. Los IDs van en `src/shared/Config/Products.lua`.

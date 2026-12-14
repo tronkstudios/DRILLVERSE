@@ -429,7 +429,8 @@ function T.islands(o)
 	local spots = {}
 	for i, s in { { 50, 0, 40 }, { -2, 0, 44 }, { -52, 0, 34 }, { 0, -51, 36 }, { 0, 51, 36 } } do
 		local at, w = P(s[1], 0, s[2]), s[3]
-		box(m, w, 2, w, C(at + V(0, -1, 0)), i % 2 == 0 and light(grass, 0.1) or grass, { CanCollide = true })
+		local ground = box(m, w, 2, w, C(at + V(0, -1, 0)), i % 2 == 0 and light(grass, 0.1) or grass, { CanCollide = true })
+		ground:SetAttribute("AllowFloating", true) -- la isla flota; lo de encima, no
 		box(m, w + 1, 1.4, w + 1, C(at + V(0, -2.2, 0)), dark(grass, 0.2), SOLID)
 		for k = 0, 3 do
 			box(m, w - 3 - k * 7, 5, w - 3 - k * 7, C(at + V(0, -5.2 - k * 5, 0)), k < 1 and soil or (k % 2 == 0 and stone or dark(stone, 0.12)), SOLID)
@@ -455,6 +456,8 @@ function T.islands(o)
 			box(m, size.X, 0.8, size.Z, C(from + dir * len * (i - 0.5) / n + V(0, -0.4, 0)), i % 2 == 0 and WOOD or dark(WOOD, 0.14), SOLID)
 		end
 		for _, s in { -1, 1 } do
+			local beam = across * 0.7 + along * (len + 1) -- larguero bajo las tablas
+			box(m, beam.X, 0.6, beam.Z, C((from + to) / 2 + across * s * 3.4 + V(0, -1, 0)), dark(WOOD, 0.3), SOLID)
 			local size = across * 0.6 + along * len
 			box(m, size.X, 0.6, size.Z, C((from + to) / 2 + across * s * 5 + V(0, 3.4, 0)), WHITE, SOLID)
 			for _, e in { from + dir * 0.8, to - dir * 0.8 } do
@@ -477,11 +480,11 @@ function T.islands(o)
 	end
 	for i = 0, 5 do -- islotes de adorno y nubes bajas
 		local a = o.c + V(({ -44, 44, -44, 44, 62, -62 })[i + 1], ({ 14, 20, 24, 12, 34, 30 })[i + 1], ({ -44, -42, 44, 42, 60, -60 })[i + 1])
-		box(m, 10, 2, 10, C(a), light(grass, 0.15))
+		box(m, 10, 2, 10, C(a), light(grass, 0.15)):SetAttribute("AllowFloating", true)
 		box(m, 7, 3, 7, C(a - V(0, 2.4, 0)), soil)
 		box(m, 3.6, 3, 3.6, C(a - V(0, 5.2, 0)), stone)
 		Models.crystal(m, a + V(0, 1, 0), i % 2 == 0 and RGB(255, 150, 220) or RGB(120, 220, 255), o.rng)
-		box(m, 24, 5, 14, C(a + V(0, -30, 0)), WHITE, { CastShadow = false })
+		box(m, 24, 5, 14, C(a + V(0, -30, 0)), WHITE, { CastShadow = false }):SetAttribute("AllowFloating", true)
 		box(m, 14, 8, 10, C(a + V(2, -29, 0)), WHITE, { CastShadow = false })
 	end
 	chest(o, -64, 0)
@@ -521,8 +524,8 @@ function T.scrap(o)
 	end)
 	scatter(o, 7, 5, function(p) -- ruedas apiladas
 		for i = 0, 2 do
-			box(m, 4.4, 1.3, 3.2, C(p + V(0, 0.7 + i * 1.5, 0)), RGB(50, 52, 64), SOLID)
-			box(m, 3.2, 1.2, 4.4, C(p + V(0, 0.7 + i * 1.5, 0)), RGB(62, 64, 78))
+			box(m, 4.4, 1.3, 3.2, C(p + V(0, 0.65 + i * 1.3, 0)), RGB(50, 52, 64), SOLID)
+			box(m, 3.2, 1.2, 4.4, C(p + V(0, 0.65 + i * 1.3, 0)), RGB(62, 64, 78))
 		end
 	end)
 	scatter(o, 6, 4, function(p) -- farolas torcidas no: postes con luz verde
@@ -560,11 +563,11 @@ function T.storm(o)
 	scatter(o, 6, 5, function(p) Models.crystal(m, p, RGB(130, 170, 255), o.rng) end)
 	for i = 0, 5 do -- nubarrones
 		local p = P(-48 + i * 19, 52 + i % 3 * 5, (i % 2 == 0 and -1 or 1) * (24 + i * 5))
-		box(m, 26, 6, 18, C(p), RGB(96, 102, 134), { CastShadow = false })
+		box(m, 26, 6, 18, C(p), RGB(96, 102, 134), { CastShadow = false }):SetAttribute("AllowFloating", true)
 		box(m, 16, 10, 13, C(p + V(2, 2, 0)), RGB(116, 122, 156), { CastShadow = false })
 		if i % 2 == 0 then
 			box(m, 1.6, 6, 1.6, C(p + V(0, -6, 0)), bolt, NEON)
-			box(m, 1.6, 5, 1.6, C(p + V(1.8, -10, 0)), bolt, NEON)
+			box(m, 1.6, 5, 1.6, C(p + V(1.2, -10, 0)), bolt, NEON)
 		end
 	end
 end
