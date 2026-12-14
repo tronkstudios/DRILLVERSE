@@ -3,6 +3,10 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.5: carretillas
+- Carretillas en la plaza y junto a las puertas de las zonas (menos en Islas Flotantes): se cogen con E y corres 2,2 veces más rápido.
+- Saltar o sacar el taladro te baja, y la carretilla vuelve a su sitio.
+
 ## v0.1.4: mapa natural (muestra) y puertas temáticas
 - La superficie ya no es plana: terrazas, bosque, arroyo y caminos entre la plaza y las cuatro primeras zonas.
 - La plaza y la Pradera Pedrusca tienen el estilo nuevo; las otras once zonas siguen con el de antes.

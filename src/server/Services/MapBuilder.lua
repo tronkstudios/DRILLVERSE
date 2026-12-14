@@ -15,6 +15,7 @@ local Mine = require(Shared.Config.Mine)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Settle = require(Shared.Settle)
+local CartService = require(script.Parent.CartService)
 local MapNatural = require(script.Parent.MapNatural)
 local MapGates = require(script.Parent.MapGates)
 local ZoneGates = require(script.Parent.ZoneGates)
@@ -494,6 +495,10 @@ local function buildField(field, service)
 		CollectionService:AddTag(barrier, "FieldBarrier")
 	end
 
+	if field.theme ~= "islands" then -- allí la puerta cuelga sobre el vacío
+		CartService.stand(model, gate * C(19, -2, -16))
+	end
+
 	-- Sitios libres en el borde, en rejilla de 1 stud; nunca delante de la puerta.
 	local used = {}
 	local function reserve(x, z, size)
@@ -541,6 +546,7 @@ local function buildNaturalField(field, service)
 		local at = P(56, 0.3, 40)
 		return Props.board(model, CFrame.lookAt(at, at - V(f, 0, 0)), 16, 10, "ENCARGOS", lines)
 	end)
+	CartService.stand(model, CFrame.lookAt(P(60, 0.3, 20), P(60, 0.3, 0)))
 	placeRocks(model, field, service, P, 54)
 	return model
 end
@@ -634,7 +640,8 @@ function MapBuilder.build(service)
 	setupLighting()
 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
 	task.wait()
-	MapNatural.buildHub(prompt)
+	local hub = MapNatural.buildHub(prompt)
+	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
 	for _, build in { buildStreet, buildUnderground, buildHeights, buildLand, buildScenery } do
 		build(service).Parent = map
 		task.wait()

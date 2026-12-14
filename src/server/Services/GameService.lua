@@ -15,6 +15,7 @@ local NumberFormat = require(Shared.NumberFormat)
 
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
+local CartService = require(script.Parent.CartService)
 local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
 local PlotService = require(script.Parent.PlotService)
@@ -401,6 +402,11 @@ function handlers.Sell(player)
 		end
 	end
 	return false, "Ve a un puesto de VENDER"
+end
+
+function handlers.LeaveCart(player)
+	CartService.leave(player.Character)
+	return true
 end
 
 local function openChest(player, chest)
