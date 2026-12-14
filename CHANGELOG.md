@@ -3,6 +3,13 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.7: combate
+- Las zonas tiemblan al picar (todas menos la Pradera y las Islas Flotantes) y, al llenarse la barra, brotan enemigos con su tema.
+- Se ataca con clic o F, se esquiva con Q y cada taladro tiene su habilidad con R.
+- Si golpeáis a la vez hay choque de taladros: se machaca la tecla para ganarlo, con cámara de lado, sin paneles y sin rocas tapando.
+- Los robots que te siguen te ayudan. El PvP es opcional y empieza apagado.
+- Sin comprobar todavía: PvP, robots peleando, daño de cada habilidad, móvil y mando.
+
 ## v0.1.6: intro de LDF y Tronkstudios
 - Al entrar sale el logo de LDF y luego un taladro cruza la pantalla tallando el de Tronkstudios, con destello final.
 - Se salta con cualquier tecla, clic, toque o el botón «Saltar».
