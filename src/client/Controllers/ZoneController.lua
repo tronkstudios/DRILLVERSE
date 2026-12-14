@@ -80,11 +80,13 @@ end
 
 function ZoneController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseZona", ResetOnSpawn = false })
-	panel = Ui.frame(gui, {
-		Size = UDim2.fromOffset(300, 150), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8),
+	-- El hueco de arriba (84) es el de la barra de monedas y mochila: nunca se pisan.
+	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(300, 240), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8), BackgroundTransparency = 1 })
+	Ui.scaled(corner)
+	panel = Ui.frame(corner, {
+		Size = UDim2.fromOffset(300, 150), Position = UDim2.fromOffset(0, 62),
 		BackgroundColor3 = Ui.COLORS.panel, BackgroundTransparency = 0.12, Visible = false,
 	})
-	Ui.scaled(panel)
 	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 6), TextColor3 = Color3.fromRGB(255, 214, 90) })
 	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 32), Position = UDim2.fromOffset(10, 34), TextWrapped = true, TextStrokeTransparency = 1 })
 	for i = 1, 3 do

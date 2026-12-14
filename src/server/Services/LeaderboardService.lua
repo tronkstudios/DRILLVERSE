@@ -54,7 +54,7 @@ local function globalEntries(board)
 	for _, player in Players:GetPlayers() do
 		local data = DataService.get(player)
 		if data then
-			board.ordered:SetAsync(tostring(player.UserId), math.floor(math.min(board.value(data), 2 ^ 53)), { player.UserId })
+			board.ordered:SetAsync(tostring(player.UserId), math.floor(math.min(board.value(data), 2 ^ 53)))
 		end
 	end
 	local entries = {}

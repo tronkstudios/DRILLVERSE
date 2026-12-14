@@ -6,12 +6,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Products = require(Shared.Config.Products)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
+local VERSION = require(Shared.Config.Version)
+local DrillShop = require(script.Parent.DrillShop)
+local SoundController = require(script.Parent.SoundController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -76,17 +78,25 @@ local function button(parent, props, icon, vertical, onClick)
 	end
 	make("UITextSizeConstraint", label, { MaxTextSize = 22 })
 	b.Parent = parent
-	b.Activated:Connect(onClick)
+	b.Activated:Connect(function()
+		SoundController.play("click")
+		onClick()
+	end)
 	return { frame = b, label = label }
 end
 
 local function request(action, arg)
 	task.spawn(function()
-		remotes.Request:InvokeServer(action, arg)
+		if remotes.Request:InvokeServer(action, arg) then
+			SoundController.play("buy")
+		end
 	end)
 end
 
 local function toast(message)
+	if string.find(message, "Mochila llena", 1, true) then
+		SoundController.play("bag_full")
+	end
 	local t = ui.toast
 	t.Label.Text = message
 	t.Visible = true
@@ -190,6 +200,8 @@ local function buildTop(gui)
 	Icons.new(bagBox, "bag", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
 	ui.bag = text(bagBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0 / 25", ZIndex = 2 })
 	ui.power = text(top, { Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 56) })
+	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
+	version.Text = "Drillverse " .. VERSION
 end
 
 local function buildSide(gui)
@@ -207,25 +219,10 @@ local function buildSide(gui)
 	end
 end
 
+-- Tienda de taladros con dos pestañas (mejorar y comprar) y los modelos en 3D: ver DrillShop.lua.
 local function buildDrillPanel(gui)
-	local list = panel(gui, "Drills", "Taladros", "drill", COLORS.orange)
-	local current
-	current, ui.drillName, ui.drillStats = row(list, 1, "drill", 0.5)
-	ui.buyDrill = button(current, { Size = UDim2.new(0.5, -10, 1, -12), Position = UDim2.new(0.5, 4, 0, 6), BackgroundColor3 = COLORS.green }, "coin", false, function()
-		request("Drill")
-	end)
-	ui.upgrades = {}
-	local icons = { Power = "up", Speed = "clock", Backpack = "bag", Luck = "gem" }
-	for kind, up in Upgrades do
-		local r, name, detail = row(list, 1 + up.order, icons[kind], 0.62)
-		name.Text = up.name
-		ui.upgrades[kind] = {
-			detail = detail,
-			button = rowButton(r, "coin", COLORS.blue, function()
-				request("Upgrade", kind)
-			end),
-		}
-	end
+	ui.shop = DrillShop.create(gui, { request = request })
+	ui.panels.Drills = ui.shop.frame
 end
 
 local function buildMinerPanel(gui)
@@ -328,21 +325,9 @@ local function render()
 	ui.bag.Text = string.format("%d / %d", state.backpackCount, state.backpackCapacity)
 	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
 	ui.bagFill.BackgroundColor3 = state.backpackCount >= state.backpackCapacity and COLORS.red or COLORS.blue
-	ui.power.Text = string.format("Potencia %s   |   x%.1f monedas", NumberFormat(state.power), state.multiplier)
+	ui.power.Text = string.format("Potencia %s   |   x%.1f monedas", NumberFormat(state.power, true), state.multiplier)
 
-	ui.drillName.Text = state.drillName
-	ui.drillStats.Text = string.format("%s de potencia, %.1f golpes/s", NumberFormat(state.power), state.hitsPerSecond)
-	if state.nextDrillName then
-		ui.buyDrill.label.Text = string.format("%s\n%s", state.nextDrillName, NumberFormat(state.nextDrillPrice))
-		ui.buyDrill.frame.BackgroundColor3 = affordable(state.nextDrillPrice) and COLORS.green or COLORS.grey
-	else
-		ui.buyDrill.label.Text = "¡El mejor!"
-		ui.buyDrill.frame.BackgroundColor3 = COLORS.grey
-	end
-	for kind, item in ui.upgrades do
-		item.detail.Text = string.format("Nivel %d de %d", state.upgrades[kind], Upgrades[kind].maxLevel)
-		setPrice(item.button, state.upgradeCosts[kind], COLORS.blue)
-	end
+	ui.shop.render(state)
 
 	local free = state.minerCount < state.minerSlots
 	ui.minerSlots.Text = string.format("Huecos %d / %d. Trabajan solos en tu mina.", state.minerCount, state.minerSlots)
@@ -382,6 +367,7 @@ function HudController.start(onState)
 	end)
 	remotes.Notify.OnClientEvent:Connect(toast)
 	remotes.Sold.OnClientEvent:Connect(function(amount)
+		SoundController.play("sell")
 		toast("+" .. NumberFormat(amount) .. " monedas")
 	end)
 	remotes.OpenShop.OnClientEvent:Connect(showPanel)

@@ -22,9 +22,6 @@ local ICONS = {
 	robot = {
 		"...kr...", ".kkkkkk.", "kbbbbbbk", "kkckkckk", "kbbbbbbk", ".kssssk.", "kbkbbkbk", ".kk..kk.",
 	},
-	rebirth = {
-		"..kkkk..", ".kppppk.", "kpkkkppk", "kpkppkpk", "kpkpkkpk", "kvpkkkvk", ".kvvvvk.", "..kkkk..",
-	},
 	lock = {
 		"..kkkk..", ".kskksk.", ".ksk.ksk", "kkkkkkkk", "kyyyyyyk", "kyokkoyk", "kooooook", ".kkkkkk.",
 	},
