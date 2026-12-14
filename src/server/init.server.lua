@@ -6,11 +6,13 @@ local MapService = require(Services.MapService)
 local GameService = require(Services.GameService)
 local MinerService = require(Services.MinerService)
 local MonetizationService = require(Services.MonetizationService)
+local LeaderboardService = require(Services.LeaderboardService)
 
 DataService.start()
 MapService.start()
+MinerService.start() -- antes que GameService, para oír la carga de cada jugador
 GameService.start()
-MinerService.start()
 MonetizationService.start()
+LeaderboardService.start()
 
 print("[Drillverse] servidor listo")

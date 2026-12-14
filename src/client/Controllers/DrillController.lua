@@ -32,52 +32,49 @@ local function rockUnderPointer()
 	params.FilterDescendantsInstances = CollectionService:GetTagged("Rock")
 	local result = workspace:Raycast(ray.Origin, ray.Direction * 250, params)
 	local hit = result and result.Instance
+	local weak = hit ~= nil and hit.Name == "Weak" -- cubo brillante de la Cueva de Cristal
 	while hit and not hit:HasTag("Rock") do
 		hit = hit.Parent
 		if hit == workspace then
 			return nil
 		end
 	end
-	return hit
+	return hit, weak
 end
 
-local function punch(rock, tool)
-	local original = rock:GetAttribute("BaseSize") or rock.Size
-	rock:SetAttribute("BaseSize", original)
-	rock.Size = original * 0.93
-	TweenService:Create(rock, TweenInfo.new(0.12, Enum.EasingStyle.Back), { Size = original }):Play()
-	-- Pequeño retroceso del taladro.
-	local handle = tool:FindFirstChild("Handle")
-	if handle then
-		local spark = Instance.new("Sparkles")
-		spark.SparkleColor = Color3.fromRGB(255, 230, 120)
-		spark.Parent = handle
-		task.delay(0.15, function()
-			spark:Destroy()
-		end)
+local function cube(position, size, color, velocity, life)
+	local part = Instance.new("Part")
+	part.Size = Vector3.one * size
+	part.Color = color
+	part.Material = Enum.Material.SmoothPlastic
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Position = position
+	part.AssemblyLinearVelocity = velocity
+	part.AssemblyAngularVelocity = Vector3.new(math.random(-12, 12), math.random(-12, 12), math.random(-12, 12))
+	part.Parent = workspace
+	TweenService:Create(part, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = Vector3.one * 0.05 }):Play()
+	task.delay(life, part.Destroy, part)
+end
+
+-- Cada golpe saca unos cubitos del color del mineral.
+local function punch(rock)
+	local color = rock:GetAttribute("OreColor") or rock.Color
+	local top = rock.Position + Vector3.new(0, rock.Size.Y / 2, 0)
+	for _ = 1, 3 do
+		cube(top, 0.35, color, Vector3.new(math.random(-12, 12), math.random(14, 26), math.random(-12, 12)), 0.4)
 	end
 end
 
+-- Al romperse, la roca salta en cubos.
 local function burst(position, color)
-	local part = Instance.new("Part")
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Transparency = 1
-	part.Position = position
-	part.Parent = workspace
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(color)
-	emitter.Size = NumberSequence.new(0.8, 0)
-	emitter.Speed = NumberRange.new(15, 30)
-	emitter.SpreadAngle = Vector2.new(180, 180)
-	emitter.Lifetime = NumberRange.new(0.4, 0.8)
-	emitter.Acceleration = Vector3.new(0, -40, 0)
-	emitter.Parent = part
-	emitter:Emit(35)
-	task.delay(1.5, function()
-		part:Destroy()
-	end)
+	for i = 1, 10 do
+		local offset = Vector3.new(math.random() - 0.5, math.random() * 0.5, math.random() - 0.5) * 3
+		local tone = i % 3 == 0 and Color3.fromRGB(150, 150, 160) or color
+		cube(position + offset, 0.5 + math.random() * 0.8, tone, Vector3.new(math.random(-22, 22), math.random(20, 42), math.random(-22, 22)), 0.7)
+	end
 end
 
 function DrillController.setHitsPerSecond(value)
@@ -113,12 +110,14 @@ function DrillController.start()
 		if now - lastHit < 1 / hitsPerSecond then
 			return
 		end
-		local tool = equippedDrill()
-		local rock = tool and rockUnderPointer()
+		if not equippedDrill() then
+			return
+		end
+		local rock, weak = rockUnderPointer()
 		if rock then
 			lastHit = now
-			punch(rock, tool)
-			remotes.Drill:FireServer(rock)
+			punch(rock)
+			remotes.Drill:FireServer(rock, weak)
 		end
 	end)
 

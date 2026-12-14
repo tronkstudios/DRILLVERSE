@@ -1,18 +1,25 @@
--- Las puertas de los campos se abren solo para ti (en tu pantalla) cuando
--- tienes potencia suficiente. El servidor también lo comprueba al taladrar.
+-- Las puertas de las zonas se abren solo para ti (en tu pantalla) cuando tienes la
+-- potencia y los encargos que piden. El servidor también lo comprueba al taladrar.
 local CollectionService = game:GetService("CollectionService")
 
+local CLOSED_TRANSPARENCY = 0.4
+
 local BarrierController = {}
-local power = 0
+local zones = 1 -- última zona abierta
 
 local function refresh(barrier)
-	local open = power >= (barrier:GetAttribute("RequiredPower") or math.huge)
+	local open = zones >= (barrier:GetAttribute("FieldId") or math.huge)
 	barrier.CanCollide = not open
-	barrier.Transparency = open and 1 or 0
+	barrier.Transparency = open and 1 or CLOSED_TRANSPARENCY
+	for _, child in barrier:GetChildren() do
+		if child:IsA("SurfaceGui") then
+			child.Enabled = not open
+		end
+	end
 end
 
-function BarrierController.setPower(value)
-	power = value
+function BarrierController.setZones(value)
+	zones = value
 	for _, barrier in CollectionService:GetTagged("FieldBarrier") do
 		refresh(barrier)
 	end
