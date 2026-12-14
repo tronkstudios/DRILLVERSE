@@ -2,6 +2,8 @@
 -- ni cilindros. Si más adelante hay modelos de Blender, sustituye estas funciones
 -- por clones de los tuyos (mismos nombres).
 local Settle = require(script.Parent.Settle)
+local DrillModels = require(script.Parent.DrillModels)
+local Drills = require(script.Parent.Config.Drills)
 
 local Models = {}
 
@@ -330,6 +332,17 @@ DRILL_BUILDERS[14] = function(tool, h) -- Barrena Infinita
 	glow.Parent = h
 end
 
+-- Los taladros con diseño de brazo (guantelete sin mango) salen de DrillModels;
+-- el resto (el pico) usa los constructores de arriba.
+local function buildDrill(into, handle, drill)
+	local design = DrillModels.designOf(drill)
+	if design then
+		DrillModels.build(into, handle, design, { box = box, group = group })
+	else
+		DRILL_BUILDERS[drill.id](into, handle)
+	end
+end
+
 function Models.drillTool(drill)
 	local tool = Instance.new("Tool")
 	tool.Name = drill.name
@@ -337,7 +350,7 @@ function Models.drillTool(drill)
 	tool.RequiresHandle = true
 	tool:SetAttribute("DrillId", drill.id)
 	local handle = P(tool, { Name = "Handle", CFrame = CFrame.new() })
-	DRILL_BUILDERS[drill.id](tool, handle)
+	buildDrill(tool, handle, drill)
 	weldAll(tool, handle)
 	handle.Anchored = false
 	-- Empuñadura vertical en la mano, broca hacia delante (-Z). El pico se agarra más abajo.
@@ -350,7 +363,7 @@ function Models.drillDisplay(parent, drillId, cf, scale)
 	local model = Instance.new("Model")
 	model.Name = "Expo"
 	local root = P(model, { Name = "Handle", CFrame = CFrame.new() })
-	DRILL_BUILDERS[drillId](model, root)
+	buildDrill(model, root, Drills[drillId])
 	Settle.fix(model)
 	model.PrimaryPart = root
 	model:ScaleTo(scale or 1)
