@@ -3,6 +3,13 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.3: golpes, rocas que se rompen y números
+- El personaje mueve brazo, tronco y piernas al picar, se acerca solo a la roca y apunta a lo que queda de ella.
+- Funciona con los avatares actuales de Roblox (AnimationConstraint) y con los de antes.
+- El pico da un golpe por clic; con los taladros basta con mantener pulsado.
+- Las rocas se rompen desde arriba en tres etapas, con cascotes.
+- Números de daño en rocas y jugadores y de lo conseguido al romper una roca.
+
 ## v0.1.2: tienda nueva, efectos y sonidos
 - Tienda de taladros con dos pestañas (mejorar y comprar) y los modelos girando en 3D.
 - Efectos y sonidos de golpe, rotura, compra, venta y mochila llena.

@@ -13,6 +13,7 @@ local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local VERSION = require(Shared.Config.Version)
 local DrillShop = require(script.Parent.DrillShop)
+local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -323,6 +324,7 @@ end
 local function render()
 	ui.coins.Text = NumberFormat(state.coins)
 	ui.bag.Text = string.format("%d / %d", state.backpackCount, state.backpackCapacity)
+	FloatingNumbers.backpack(state.backpackCount)
 	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
 	ui.bagFill.BackgroundColor3 = state.backpackCount >= state.backpackCapacity and COLORS.red or COLORS.blue
 	ui.power.Text = string.format("Potencia %s   |   x%.1f monedas", NumberFormat(state.power, true), state.multiplier)
