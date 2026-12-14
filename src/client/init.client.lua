@@ -1,6 +1,10 @@
 -- Arranque del cliente de Drillverse.
 local Controllers = script:WaitForChild("Controllers")
 
+-- La intro va antes que nada: tapa la pantalla mientras carga el juego.
+local IntroController = require(Controllers:WaitForChild("IntroController"))
+IntroController.start()
+
 local DrillController = require(Controllers:WaitForChild("DrillController"))
 local BarrierController = require(Controllers:WaitForChild("BarrierController"))
 local AmbienceController = require(Controllers:WaitForChild("AmbienceController"))

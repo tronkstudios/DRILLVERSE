@@ -3,6 +3,11 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.6: intro de LDF y Tronkstudios
+- Al entrar sale el logo de LDF y luego un taladro cruza la pantalla tallando el de Tronkstudios, con destello final.
+- Se salta con cualquier tecla, clic, toque o el botón «Saltar».
+- Pendiente: los logos son de texto y faltan sus sonidos hasta subir a Roblox `assets/intro` y `assets/sounds/intro_*.ogg`.
+
 ## v0.1.5: carretillas
 - Carretillas en la plaza y junto a las puertas de las zonas (menos en Islas Flotantes): se cogen con E y corres 2,2 veces más rápido.
 - Saltar o sacar el taladro te baja, y la carretilla vuelve a su sitio.
