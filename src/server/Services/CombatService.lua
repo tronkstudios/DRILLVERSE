@@ -26,6 +26,7 @@ local NumberFormat = require(Shared.NumberFormat)
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
 local GameService = require(script.Parent.GameService)
+local MissionService = require(script.Parent.MissionService)
 
 local ENEMY_TAG = "DrillEnemy"
 local RISE_TIME = 1.1
@@ -449,6 +450,7 @@ local function killEnemy(enemy, player: Player?, noDash: boolean?)
 			local bonus = 1 + math.min(streak - 1, Combat.STREAK_MAX) * Combat.STREAK_BONUS
 			local gained = GameService.addCoins(player, data, enemy.reward * bonus)
 			data.enemiesBeaten = (data.enemiesBeaten or 0) + 1 -- clasificación de enemigos derrotados
+			MissionService.event(player, data, "enemies", { amount = 1 })
 			GameService.sync(player)
 			local text = string.format("⚔️ ¡%s atravesado! +%s monedas", enemy.model:GetAttribute("EnemyName"), NumberFormat(gained))
 			if streak > 1 then

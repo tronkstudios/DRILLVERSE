@@ -461,14 +461,32 @@ MINER_BUILDERS.MechaDorado = function(m, root)
 end
 
 -- Altura del centro de cada robot sobre el suelo, para que pisen y no floten.
-Models.MINER_HEIGHT = { Minibot = 1.1, Topo = 1.2, Dron = 5, Excavadora = 1, MechaDorado = 2.5 }
+-- Los robots nuevos están en RobotModels (se carga al usarlo: RobotModels usa Models).
+Models.MINER_HEIGHT = setmetatable({ Minibot = 1.1, Topo = 1.2, Dron = 5, Excavadora = 1, MechaDorado = 2.5 }, {
+	__index = function(_, id)
+		return require(script.Parent.RobotModels).HEIGHT[id] or 2
+	end,
+})
+
+-- Los que vuelan taladran desde arriba.
+function Models.isFlyer(minerId)
+	if minerId == "Dron" then
+		return true
+	end
+	local spec = require(script.Parent.RobotModels).SPECS[minerId]
+	return spec ~= nil and spec.kind == "flyer"
+end
 
 -- El Root queda anclado: para mover el robot basta con mover esa pieza.
 function Models.miner(minerId)
 	local m = Instance.new("Model")
 	m.Name = minerId
 	local root = P(m, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
-	MINER_BUILDERS[minerId](m, root)
+	if MINER_BUILDERS[minerId] then
+		MINER_BUILDERS[minerId](m, root)
+	else
+		require(script.Parent.RobotModels).build(m, root, minerId)
+	end
 	m.PrimaryPart = root
 	weldAll(m, root)
 	return m

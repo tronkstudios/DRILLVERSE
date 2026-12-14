@@ -1,5 +1,7 @@
--- Panel "Mis robots": uno por fila, con un botón para que te acompañe o vuelva a la mina.
--- Es independiente de HudController: tiene su propia pantalla y su propio botón.
+-- Panel "Mis robots": uno por fila con su rareza, su función y su nivel.
+--   * Te acompaña / En la mina.
+--   * Subir de nivel con tuercas (suben todos los de ese tipo).
+--   * Almacén: los que no caben en la mina. Se pueden sacar o desguazar (dan tuercas).
 -- Se abre con su botón y también en la tienda de robots y en el puesto de tu mina.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,58 +14,138 @@ local Ui = require(script.Parent.Ui)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = Ui.COLORS
+local RGB = Color3.fromRGB
 
 local SquadController = {}
 local panel, list, summary
-local rows = {} -- [n] = { frame, name, detail, button, label, id, follow }
+local rows = {}
+local gameState, questState = nil, nil
+
+local function call(remote, ...)
+	local args = table.pack(...)
+	task.spawn(function()
+		remote:InvokeServer(table.unpack(args, 1, args.n))
+	end)
+end
 
 local function newRow(index)
-	local row = { frame = Ui.frame(list, { Size = UDim2.new(1, -14, 0, 54), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
-	Icons.new(row.frame, "robot", { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(0, 8, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
-	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -206, 0, 23), Position = UDim2.fromOffset(50, 6) })
-	row.detail = Ui.text(row.frame, { Size = UDim2.new(1, -206, 0, 17), Position = UDim2.fromOffset(50, 31), TextStrokeTransparency = 1 })
-	row.button, row.label = Ui.button(row.frame, { Size = UDim2.new(0, 142, 1, -12), Position = UDim2.new(1, -148, 0, 6) }, nil, function()
-		task.spawn(function()
-			remotes.Request:InvokeServer("SetFollower", { id = row.id, follow = not row.follow })
-		end)
+	local row = { frame = Ui.frame(list, { Size = UDim2.new(1, -14, 0, 64), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
+	row.stripe = Ui.make("Frame", row.frame, { Size = UDim2.new(0, 6, 1, 0), BorderSizePixel = 0 })
+	Icons.new(row.frame, "robot", { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(0, 12, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
+	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -250, 0, 22), Position = UDim2.fromOffset(52, 5) })
+	row.detail = Ui.text(row.frame, { Size = UDim2.new(1, -250, 0, 15), Position = UDim2.fromOffset(52, 28), TextStrokeTransparency = 1 })
+	row.role = Ui.text(row.frame, { Size = UDim2.new(1, -250, 0, 14), Position = UDim2.fromOffset(52, 45), TextStrokeTransparency = 1, TextColor3 = RGB(210, 206, 226) })
+	row.main, row.mainLabel = Ui.button(row.frame, { Size = UDim2.new(0, 96, 1, -12), Position = UDim2.new(1, -196, 0, 6) }, nil, function()
+		if row.stored then
+			call(remotes.Robots, "Deploy", row.id)
+		else
+			call(remotes.Request, "SetFollower", { id = row.id, follow = not row.follow })
+		end
+	end)
+	row.side, row.sideLabel = Ui.button(row.frame, { Size = UDim2.new(0, 90, 1, -12), Position = UDim2.new(1, -96, 0, 6) }, nil, function()
+		if row.stored then
+			call(remotes.Robots, "Scrap", row.id)
+		else
+			call(remotes.Robots, "Upgrade", row.id)
+		end
 	end)
 	rows[index] = row
 	return row
 end
 
-function SquadController.render(state)
-	local n = 0
+local function roleText(def)
+	local role = Miners.ROLES[def.role]
+	local text = role.text
+	if role.bonus then
+		text = string.format(text, role.bonus[def.rarity])
+	end
+	return role.name .. ": " .. text
+end
+
+local function render()
+	if not questState then
+		return
+	end
+	-- Primero los de la mina (los que acompañan arriba), luego el almacén.
+	local entries = {}
 	for _, def in Miners.list do
-		local info = state.miners[def.id]
-		for i = 1, info.count do
-			n += 1
-			local row = rows[n] or newRow(n)
-			row.id, row.follow = def.id, i <= info.followers
-			row.name.Text = info.count > 1 and def.name .. " " .. i or def.name
-			row.detail.Text = string.format("Potencia %s, nivel %d", NumberFormat(info.power), info.level)
-			row.label.Text = row.follow and "Te acompaña" or "En la mina"
-			row.button.BackgroundColor3 = row.follow and COLORS.green or COLORS.blue
-			row.frame.Visible = true
+		local info = questState.robots[def.id]
+		if info then
+			for i = 1, info.active do
+				table.insert(entries, { def = def, info = info, follow = i <= info.followers, n = i, total = info.active })
+			end
+			for i = 1, info.stored do
+				table.insert(entries, { def = def, info = info, stored = true, n = i, total = info.stored })
+			end
 		end
 	end
-	for i = n + 1, #rows do
+	table.sort(entries, function(a, b)
+		local ka = (a.stored and 2 or a.follow and 0 or 1)
+		local kb = (b.stored and 2 or b.follow and 0 or 1)
+		if ka ~= kb then
+			return ka < kb
+		end
+		local ra, rb = Miners.RARITY[a.def.rarity].order, Miners.RARITY[b.def.rarity].order
+		if ra ~= rb then
+			return ra > rb
+		end
+		return a.def.order < b.def.order
+	end)
+	for i, entry in entries do
+		local row = rows[i] or newRow(i)
+		local def, info = entry.def, entry.info
+		local rarity = Miners.RARITY[def.rarity]
+		row.id, row.follow, row.stored = def.id, entry.follow, entry.stored
+		row.frame.LayoutOrder = i
+		row.stripe.BackgroundColor3 = rarity.color
+		row.name.Text = entry.total > 1 and def.name .. " " .. entry.n or def.name
+		row.name.TextColor3 = rarity.color
+		row.detail.Text = string.format("%s · potencia %s · nivel %d", rarity.name, NumberFormat(info.power, true), info.level)
+		row.role.Text = roleText(def)
+		if entry.stored then
+			row.mainLabel.Text = "Sacar"
+			row.main.BackgroundColor3 = COLORS.blue
+			row.sideLabel.Text = "Desguazar +" .. rarity.scrap
+			row.side.BackgroundColor3 = COLORS.red
+		else
+			row.mainLabel.Text = entry.follow and "Te acompaña" or "En la mina"
+			row.main.BackgroundColor3 = entry.follow and COLORS.green or COLORS.blue
+			local cost = info.upgradeCost
+			row.sideLabel.Text = cost and ("Subir\n" .. cost .. " tuercas") or "Máximo"
+			row.side.BackgroundColor3 = cost and questState.tuercas >= cost and COLORS.orange or COLORS.grey
+		end
+		row.frame.Visible = true
+	end
+	for i = #entries + 1, #rows do
 		rows[i].frame.Visible = false
 	end
-	summary.Text = n == 0 and "Aún no tienes robots: cómpralos en su tienda"
-		or string.format("Te acompañan %d de %d. El resto pica en tu mina.", state.escortCount, state.maxEscorts)
+	if #entries == 0 then
+		summary.Text = "Aún no tienes robots: habla con la Jefa Bujía en la plaza"
+	else
+		summary.Text = string.format("Tuercas %s · En la mina %d / %d · Te acompañan %d de %d",
+			NumberFormat(questState.tuercas), questState.used, questState.slots,
+			gameState and gameState.escortCount or 0, gameState and gameState.maxEscorts or 0)
+	end
+end
+
+-- Lo llama HudController con el estado del juego.
+function SquadController.render(state)
+	gameState = state
+	render()
 end
 
 function SquadController.start()
-	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseRobots", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseRobots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), BackgroundTransparency = 1 })
 	Ui.scaled(corner)
 	local _, title = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.orange }, "robot", function()
 		panel.Visible = not panel.Visible
+		Players.LocalPlayer:SetAttribute("OpenPanel", panel.Visible and "Robots" or nil)
 	end)
 	title.Text = "Mis robots"
 
 	panel = Ui.frame(gui, {
-		Size = UDim2.fromOffset(430, 370), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
+		Size = UDim2.fromOffset(520, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
 	Ui.scaled(panel)
@@ -81,7 +163,16 @@ function SquadController.start()
 	Ui.make("UIListLayout", list, { Padding = UDim.new(0, 9), SortOrder = Enum.SortOrder.LayoutOrder })
 	Ui.make("UIPadding", list, { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingBottom = UDim.new(0, 5) })
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	Players.LocalPlayer:GetAttributeChangedSignal("OpenPanel"):Connect(function()
+		if Players.LocalPlayer:GetAttribute("OpenPanel") == "Misiones" then
+			panel.Visible = false
+		end
+	end)
 
+	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
+		questState = state
+		render()
+	end)
 	-- En la tienda de robots y en el puesto de la mina, se abre junto al panel de compra.
 	remotes.OpenShop.OnClientEvent:Connect(function(key)
 		local wide = workspace.CurrentCamera.ViewportSize.X > 1150 -- en móvil taparía la tienda

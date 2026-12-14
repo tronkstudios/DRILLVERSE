@@ -229,24 +229,26 @@ end
 local function buildMinerPanel(gui)
 	local list = panel(gui, "Miners", "Robots mineros", "robot", COLORS.blue)
 	ui.minerSlots = text(list, { Size = UDim2.new(1, -16, 0, 24), LayoutOrder = 0 })
+	-- La tienda vende el robot común de cada zona abierta y el Robot Dorado. Los demás
+	-- salen de misiones y cajas; se suben de nivel con tuercas en "Mis robots".
 	ui.miners = {}
 	for i, def in Miners.list do
-		local isRobux = def.currency == "robux"
-		local r, name, detail = row(list, i, "robot", 0.46, isRobux and COLORS.golden or nil)
-		ui.miners[def.id] = {
-			name = name,
-			detail = detail,
-			buy = button(r, { Size = UDim2.new(0.27, -6, 1, -12), Position = UDim2.new(0.46, 0, 0, 6), BackgroundColor3 = isRobux and COLORS.robux or COLORS.green }, isRobux and "gem" or "coin", false, function()
-				if isRobux then
-					buyProduct(def.id)
-				else
-					request("BuyMiner", def.id)
-				end
-			end),
-			upgrade = button(r, { Size = UDim2.new(0.27, -6, 1, -12), Position = UDim2.new(0.73, 0, 0, 6), BackgroundColor3 = COLORS.purple }, "up", false, function()
-				request("UpgradeMiner", def.id)
-			end),
-		}
+		if def.currency ~= "quest" then
+			local isRobux = def.currency == "robux"
+			local r, name, detail = row(list, i, "robot", 0.6, isRobux and COLORS.golden or nil)
+			ui.miners[def.id] = {
+				row = r,
+				name = name,
+				detail = detail,
+				buy = rowButton(r, isRobux and "gem" or "coin", isRobux and COLORS.robux or COLORS.green, function()
+					if isRobux then
+						buyProduct(def.id)
+					else
+						request("BuyMiner", def.id)
+					end
+				end),
+			}
+		end
 	end
 	local r, name, detail = row(list, 99, "gem", 0.62, COLORS.golden)
 	name.Text = "Pase x2 monedas"
@@ -335,14 +337,16 @@ local function render()
 	ui.minerSlots.Text = string.format("Huecos %d / %d. Trabajan solos en tu mina.", state.minerCount, state.minerSlots)
 	for _, def in Miners.list do
 		local info, item = state.miners[def.id], ui.miners[def.id]
-		item.name.Text = string.format("%s x%d", def.name, info.count)
-		item.detail.Text = string.format("Potencia %s, nivel %d", NumberFormat(info.power), info.level)
-		if def.currency == "robux" then
-			item.buy.label.Text = "Robux"
-		else
-			setPrice(item.buy, def.price, COLORS.green, free)
+		if item then
+			item.row.Visible = def.currency == "robux" or info.forSale
+			item.name.Text = string.format("%s x%d", def.name, info.count)
+			item.detail.Text = string.format("%s · potencia %s", Miners.ROLES[def.role].name, NumberFormat(info.power, true))
+			if def.currency == "robux" then
+				item.buy.label.Text = "Robux"
+			else
+				setPrice(item.buy, info.price, COLORS.green, free)
+			end
 		end
-		setPrice(item.upgrade, info.upgradeCost, COLORS.purple, info.count > 0)
 	end
 	ui.pass.label.Text = state.doubleCoins and "Activo" or "Robux"
 

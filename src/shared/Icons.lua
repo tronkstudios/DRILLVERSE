@@ -43,6 +43,9 @@ local ICONS = {
 	sword = { -- dos taladros cruzados (combate)
 		"ks....sk", "stk..kts", ".ktkktk.", "..kttk..", "..kttk..", ".kykkyk.", "kyk..kyk", "kk....kk",
 	},
+	star = { -- misiones
+		"...kk...", "..kyyk..", "kkkyykkk", "kyyyyyyk", ".kyyyyk.", "..kyyk..", ".kyykyk.", ".kk..kk.",
+	},
 	clock = {
 		"..kkkk..", ".kwwwwk.", "kwwkwwwk", "kwwkwwwk", "kwwkkkwk", "kwwwwwwk", ".kwwwwk.", "..kkkk..",
 	},

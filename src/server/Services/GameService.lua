@@ -48,7 +48,9 @@ local function snapshot(data)
 			followers = data.followers[def.id] or 0,
 			level = data.minerLevels[def.id] or 0,
 			power = Formulas.minerPower(data, def.id),
-			upgradeCost = Formulas.minerUpgradeCost(data, def.id) or false,
+			upgradeCost = Formulas.minerUpgradeCost(data, def.id) or false, -- en tuercas
+			price = def.currency == "coins" and Formulas.minerPrice(def) or false,
+			forSale = Formulas.minerForSale(data, def),
 		}
 	end
 	local mineCosts = {}
@@ -82,6 +84,7 @@ local function snapshot(data)
 		album = data.album,
 		multiplier = Formulas.coinMultiplier(data),
 		doubleCoins = data.doubleCoins,
+		tuercas = data.tuercas,
 	}
 end
 
@@ -185,6 +188,9 @@ function GameService.collect(player, data, rock, def, value)
 	elseif shinies > 0 then
 		GameService.notify(player, "¡" .. def.id .. " brillante! (x5 de valor)")
 	end
+	if shinies > 0 then
+		MissionService.event(player, data, "shiny", { zone = fieldId, amount = shinies })
+	end
 	if not rock:GetAttribute("OwnerId") then
 		MissionService.progress(player, data, fieldId, "break")
 		MissionService.progress(player, data, fieldId, "ore", def.id)
@@ -270,6 +276,7 @@ function GameService.sell(player)
 		total += entry.value * (entry.normal + entry.shiny * Formulas.SHINY_MULTIPLIER)
 	end
 	total = GameService.addCoins(player, data, total)
+	MissionService.event(player, data, "sell", { amount = total })
 	data.backpack = {}
 	data.backpackCount = 0
 	remotes.Sold:FireClient(player, total)
@@ -316,37 +323,23 @@ end
 
 function handlers.BuyMiner(player, data, minerId)
 	local def = type(minerId) == "string" and Formulas.minerDef(minerId)
-	if not def or def.currency ~= "coins" then
+	if not def or not Formulas.minerForSale(data, def) then
 		return false
 	end
 	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
-		return false, "No caben más robots: amplía los huecos en tu mina"
+		return false, "No caben más robots: guarda uno en el almacén o amplía los huecos"
 	end
-	if data.coins < def.price then
+	local price = Formulas.minerPrice(def)
+	if data.coins < price then
 		return false, "Te faltan monedas"
 	end
-	data.coins -= def.price
+	data.coins -= price
 	data.miners[def.id] = (data.miners[def.id] or 0) + 1
 	minerChanged:Fire(player)
 	return true, "¡" .. def.name .. " ya trabaja en tu mina!"
 end
 
-function handlers.UpgradeMiner(player, data, minerId)
-	local def = type(minerId) == "string" and Formulas.minerDef(minerId)
-	if not def or (data.miners[def.id] or 0) == 0 then
-		return false, "Primero consigue ese robot"
-	end
-	local cost = Formulas.minerUpgradeCost(data, def.id)
-	if not cost then
-		return false, "Nivel máximo"
-	end
-	if data.coins < cost then
-		return false, "Te faltan monedas"
-	end
-	data.coins -= cost
-	data.minerLevels[def.id] = (data.minerLevels[def.id] or 0) + 1
-	return true, def.name .. " sube a nivel " .. data.minerLevels[def.id]
-end
+-- Subir de nivel un robot ahora cuesta tuercas: lo hace MissionService (remote "Robots").
 
 -- arg = { id = robot, follow = true|false }: uno más te acompaña o uno vuelve a la mina.
 function handlers.SetFollower(player, data, arg)
@@ -437,6 +430,7 @@ local function onRequest(player, action, arg)
 		GameService.notify(player, message)
 	end
 	GameService.sync(player)
+	MissionService.sync(player) -- robots que te siguen, taladro, nivel de mina...
 	return success
 end
 
@@ -468,6 +462,7 @@ local function onPlayerAdded(player)
 	if player.Character then
 		task.spawn(onCharacter, player.Character)
 	end
+	MissionService.playerLoaded(player, data) -- antes de los robots: convierte datos viejos
 	minerChanged:Fire(player)
 	MissionService.tryUnlock(player, data)
 	GameService.sync(player)

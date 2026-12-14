@@ -9,6 +9,7 @@ local GameService = require(Services.GameService)
 local MinerService = require(Services.MinerService)
 local MonetizationService = require(Services.MonetizationService)
 local LeaderboardService = require(Services.LeaderboardService)
+local QuestNpcs = require(Services.QuestNpcs)
 
 DataService.start()
 MapService.start()
@@ -18,5 +19,6 @@ GameService.start()
 CombatService.start() -- necesita el mapa y los remotos de GameService
 MonetizationService.start()
 LeaderboardService.start()
+QuestNpcs.start() -- después de MapService y GameService: conecta los personajes del mapa
 
 print("[Drillverse] servidor listo")

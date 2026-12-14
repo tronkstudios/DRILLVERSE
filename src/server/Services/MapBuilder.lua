@@ -14,6 +14,7 @@ local Fields = require(Shared.Config.Fields)
 local Mine = require(Shared.Config.Mine)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
+local Quests = require(Shared.Config.Quests)
 local Settle = require(Shared.Settle)
 local CartService = require(script.Parent.CartService)
 local MapNatural = require(script.Parent.MapNatural)
@@ -21,6 +22,7 @@ local MapGates = require(script.Parent.MapGates)
 local ZoneGates = require(script.Parent.ZoneGates)
 local MapThemes = require(script.Parent.MapThemes)
 local Props = require(script.Parent.MapProps)
+local QuestNpcs = require(script.Parent.QuestNpcs)
 
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
@@ -414,6 +416,15 @@ local function missionBoard(field, make)
 	face:AddTag("MissionBoard")
 end
 
+-- Personaje de misiones de la zona, mirando a quien entra por la puerta.
+local function questNpc(model, field, at, toward)
+	for _, npc in Quests.NPCS do
+		if npc.place == field.id then
+			QuestNpcs.build(model, CFrame.lookAt(at, toward), npc.id)
+		end
+	end
+end
+
 -- Pone las 20 rocas de la zona; sin sitios fijos, repartidas a reach studs del centro.
 local function placeRocks(model, field, service, P, reach, spots)
 	local rocks = Instance.new("Folder")
@@ -532,6 +543,8 @@ local function buildField(field, service)
 		local boardAt = field.theme == "islands" and P(60, 0, 12) or P(60, 0, 32)
 		return Models.board(model, CFrame.lookAt(boardAt, boardAt - V(f, 0, 0)), 16, 11, "ENCARGOS", accent, lines)
 	end)
+	local islands = field.theme == "islands"
+	questNpc(model, field, islands and P(64, 0, -4) or P(60, 0, 18), islands and P(74, 0, 4) or P(72, 0, 6))
 	placeRocks(model, field, service, P, 40, spots)
 	return model
 end
@@ -547,6 +560,7 @@ local function buildNaturalField(field, service)
 		return Props.board(model, CFrame.lookAt(at, at - V(f, 0, 0)), 16, 10, "ENCARGOS", lines)
 	end)
 	CartService.stand(model, CFrame.lookAt(P(60, 0.3, 20), P(60, 0.3, 0)))
+	questNpc(model, field, P(58, 0.3, -18), P(70, 0.3, -6))
 	placeRocks(model, field, service, P, 54)
 	return model
 end
@@ -642,6 +656,8 @@ function MapBuilder.build(service)
 	task.wait()
 	local hub = MapNatural.buildHub(prompt)
 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
+	QuestNpcs.build(hub, CFrame.lookAt(V(-13, 2, 46), V(-4, 2, 62)), "Bujia")
+	QuestNpcs.build(hub, CFrame.lookAt(V(13, 2, 46), V(4, 2, 62)), "Chispa")
 	for _, build in { buildStreet, buildUnderground, buildHeights, buildLand, buildScenery } do
 		build(service).Parent = map
 		task.wait()

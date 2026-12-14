@@ -5,6 +5,7 @@ local Fields = require(Shared.Config.Fields)
 local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
+local Quests = require(Shared.Config.Quests)
 
 local Formulas = {}
 
@@ -15,8 +16,14 @@ Formulas.SHINY_MULTIPLIER = 5
 Formulas.UPGRADE_GROWTH = 1.15
 Formulas.ALBUM_BONUS = 0.05 -- +5 % de monedas por cada mineral raro del álbum
 
-function Formulas.power(data)
+-- Potencia del taladro sin ayudas: es la que pide cada puerta.
+function Formulas.basePower(data)
 	return Drills[data.drill].power * (1 + Upgrades.Power.perLevel * data.upgrades.Power)
+end
+
+-- Potencia con la que golpeas: la del taladro más lo que suman tus robots mecánicos.
+function Formulas.power(data)
+	return Formulas.basePower(data) * (1 + Formulas.roleBonus(data, "mecanico", true) / 100)
 end
 
 function Formulas.hitsPerSecond(data)
@@ -28,7 +35,7 @@ function Formulas.backpackCapacity(data)
 end
 
 function Formulas.shinyChance(data)
-	return Formulas.BASE_SHINY_CHANCE + Upgrades.Luck.perLevel * data.upgrades.Luck
+	return Formulas.BASE_SHINY_CHANCE + Upgrades.Luck.perLevel * data.upgrades.Luck + Formulas.roleBonus(data, "buscador", true) / 100
 end
 
 function Formulas.coinMultiplier(data)
@@ -50,14 +57,39 @@ function Formulas.upgradeCost(data, kind)
 end
 
 ------------------------------------------------------------------ ZONAS Y ENCARGOS
+-- Los tres encargos de cada zona se repiten por niveles (Quests.BOARD).
+-- data.missions[zona][i] = progreso del nivel actual; data.boardLevels[zona][i] = niveles hechos.
 function Formulas.missionProgress(data, fieldId, index)
 	local progress = data.missions[tostring(fieldId)]
 	return progress and progress[index] or 0
 end
 
+function Formulas.boardLevel(data, fieldId, index)
+	local levels = data.boardLevels[tostring(fieldId)]
+	return levels and levels[index] or 0
+end
+
+-- Meta del nivel level (1 = el primero) del encargo index de la zona.
+function Formulas.boardGoal(fieldId, index, level)
+	local base = Fields[fieldId].missions[index].goal
+	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base)
+end
+
+-- Premio del nivel level: monedas (antes del multiplicador) y tuercas.
+function Formulas.boardReward(fieldId, level)
+	local B = Quests.BOARD
+	return math.floor(Fields[fieldId].requiredPower * B.REWARD_BASE * B.REWARD_GROWTH ^ (level - 1)), B.TUERCAS * level
+end
+
+-- El nivel que toca ahora del encargo (el siguiente sin hacer).
+function Formulas.boardCurrent(data, fieldId, index)
+	return Formulas.boardLevel(data, fieldId, index) + 1
+end
+
+-- La zona siguiente se abre con el nivel 1 de los tres encargos.
 function Formulas.missionsDone(data, fieldId)
-	for i, mission in Fields[fieldId].missions do
-		if Formulas.missionProgress(data, fieldId, i) < mission.goal then
+	for i in Fields[fieldId].missions do
+		if Formulas.boardLevel(data, fieldId, i) < 1 then
 			return false
 		end
 	end
@@ -71,17 +103,42 @@ function Formulas.fieldUnlocked(data, fieldId)
 	if not field then
 		return false
 	end
-	return data.zones >= fieldId or (data.zones == fieldId - 1 and Formulas.power(data) >= field.requiredPower and Formulas.missionsDone(data, fieldId - 1))
+	return data.zones >= fieldId or (data.zones == fieldId - 1 and Formulas.basePower(data) >= field.requiredPower and Formulas.missionsDone(data, fieldId - 1))
 end
 
 ------------------------------------------------------------------ ROBOTS
 function Formulas.minerDef(minerId)
-	for _, def in Miners.list do
-		if def.id == minerId then
-			return def
+	return Miners.byId[minerId]
+end
+
+-- Potencia base de los robots: la de tu zona más alta.
+function Formulas.robotBase(data)
+	return Fields[math.clamp(data.zones, 1, #Fields)].requiredPower
+end
+
+-- Suma lo que dan los robots de una función: escorts = solo los que te acompañan;
+-- false = solo los que están en la mina. En puntos (5 = +5 %).
+function Formulas.roleBonus(data, role, escorts)
+	local total = 0
+	for id, count in data.miners do
+		local def = Miners.byId[id]
+		local bonus = def and def.role == role and Miners.ROLES[role].bonus
+		if bonus then
+			local following = math.min(data.followers[id] or 0, count)
+			total += bonus[def.rarity] * (escorts and following or count - following)
 		end
 	end
-	return nil
+	return total
+end
+
+-- Precio en monedas de un robot de tienda: según el taladro de su zona.
+function Formulas.minerPrice(def)
+	return math.floor(Drills[def.zone].price * Miners.SHOP_PRICE + 40)
+end
+
+-- Los comunes salen en la tienda cuando abres su zona.
+function Formulas.minerForSale(data, def)
+	return def.currency == "coins" and def.zone <= data.zones
 end
 
 function Formulas.minerCount(data)
@@ -95,17 +152,22 @@ end
 function Formulas.minerPower(data, minerId)
 	local def = Formulas.minerDef(minerId)
 	local level = data.minerLevels[minerId] or 0
-	return def.power * (1 + Miners.UPGRADE_BONUS * level)
+	return Formulas.robotBase(data) * Miners.RARITY[def.rarity].mult * Miners.ROLES[def.role].power * (1 + Miners.LEVEL_BONUS * level)
 end
 
-function Formulas.minerUpgradeCost(data, minerId)
+-- Daño en combate: los guardianes pegan el doble.
+function Formulas.minerCombatPower(data, minerId)
 	local def = Formulas.minerDef(minerId)
+	return Formulas.minerPower(data, minerId) * (def.role == "guardian" and 2 or 1)
+end
+
+-- Coste en tuercas del siguiente nivel (todos los robots de ese tipo suben juntos).
+function Formulas.minerUpgradeCost(data, minerId)
 	local level = data.minerLevels[minerId] or 0
 	if level >= Miners.MAX_LEVEL then
 		return nil
 	end
-	local base = def.currency == "robux" and 5000 or def.price
-	return math.floor(base * 0.5 * Miners.UPGRADE_GROWTH ^ level)
+	return math.floor(Miners.UPGRADE_BASE * Miners.UPGRADE_GROWTH ^ level)
 end
 
 ------------------------------------------------------------------ MINA PRIVADA
@@ -118,7 +180,16 @@ function Formulas.mineTier(data)
 end
 
 function Formulas.mineSlots(data)
-	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots
+	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots + (data.questSlots or 0)
+end
+
+-- Robots guardados en el almacén (los que no caben en la mina).
+function Formulas.storedCount(data)
+	local total = 0
+	for _, count in data.stored do
+		total += count
+	end
+	return total
 end
 
 -- Cuántos robots pueden acompañar al jugador a la vez.
@@ -148,9 +219,10 @@ function Formulas.mineUpgradeCost(data, kind)
 end
 
 -- Vida y valor de una roca dentro de la mina privada.
+-- Los acarreadores que trabajan en la mina suben el valor de todo lo que se pica allí.
 function Formulas.mineRock(data, def)
-	local tier = Formulas.mineTier(data) - 1
-	return math.ceil(def.hp * Mine.TIER_SOFTNESS ^ tier), def.value * Mine.TIER_VALUE ^ tier * (1 + Mine.VALUE_BONUS * data.mine.Level)
+	local carry = math.min(Formulas.roleBonus(data, "acarreador", false) / 100, Mine.MAX_ROLE_BONUS)
+	return math.ceil(def.hp * Mine.ROCK_HP), def.value * Mine.ROCK_VALUE * (1 + Mine.VALUE_BONUS * data.mine.Level) * (1 + carry)
 end
 
 return Formulas

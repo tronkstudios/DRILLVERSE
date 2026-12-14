@@ -22,6 +22,7 @@ local MapService = require(script.Parent.MapService)
 local PlotService = require(script.Parent.PlotService)
 local GameService = require(script.Parent.GameService)
 local MechanicsService = require(script.Parent.MechanicsService)
+local MissionService = require(script.Parent.MissionService)
 
 local ORES_PER_ROCK = 4  -- media de minerales por roca (3 a 5)
 local MINE_SPEED = 13    -- studs por segundo en la mina
@@ -151,7 +152,7 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 	local side = (miner.position - rock.Position) * FLAT
 	side = side.Magnitude > 0.1 and side.Unit or Vector3.xAxis
 	local goal
-	if miner.id == "Dron" then -- su broca mira hacia abajo: taladra desde arriba
+	if Models.isFlyer(miner.id) then -- su broca mira hacia abajo: taladra desde arriba
 		goal = Vector3.new(rock.Position.X, baseY + rock:GetAttribute("Height") + 1.8, rock.Position.Z) + side * 0.5
 	else
 		goal = rock.Position + side * (rock:GetAttribute("Radius") + 1.6)
@@ -160,10 +161,18 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 	local push = 0
 	if (goal - miner.position).Magnitude < 1.5 and ready(miner, now) then
 		push = 0.7
-		local def, value = GameService.damageRock(rock, Formulas.minerPower(data, miner.id), player)
+		local power = Formulas.minerPower(data, miner.id)
+		local robot = Formulas.minerDef(miner.id)
+		if robot.role == "especialista" and rock:GetAttribute("FieldId") == robot.zone and not rock:GetAttribute("OwnerId") then
+			power *= 3 -- los especialistas, en su zona, triple
+		end
+		local def, value = GameService.damageRock(rock, power, player)
 		if def then
 			miner.target = nil
 			data.rocksBroken += 1
+			if rock:GetAttribute("OwnerId") then
+				MissionService.event(player, data, "mine", { amount = 1 })
+			end
 			if rock:GetAttribute("Giant") then -- la geoda gigante reparte su propio premio
 				MechanicsService.broken(player, data, rock, def, value)
 			else
@@ -220,7 +229,7 @@ local function escort(player, squad, miner, data, root, rocks, taken, now, dt)
 		if (at - miner.position).Magnitude < 3 and ready(miner, now) then
 			push = 1.4
 			if squad.onHit then
-				task.spawn(squad.onHit, miner.id, Formulas.minerPower(data, miner.id), miner.model)
+				task.spawn(squad.onHit, miner.id, Formulas.minerCombatPower(data, miner.id), miner.model)
 			end
 		end
 		move(miner, at, -out, ESCORT_SPEED, dt, now, push)
@@ -298,7 +307,7 @@ function MinerService.getFollowers(player)
 	local squad, data = squads[player], DataService.get(player)
 	for _, miner in squad and data and squad.list or {} do
 		if miner.escort then
-			table.insert(result, { id = miner.id, model = miner.model, power = Formulas.minerPower(data, miner.id) })
+			table.insert(result, { id = miner.id, model = miner.model, power = Formulas.minerCombatPower(data, miner.id) })
 		end
 	end
 	return result

@@ -33,7 +33,14 @@ local function defaultData()
 		followers = {},      -- [minerId] = cuántos te acompañan (el resto está en la mina)
 		mine = { Level = 0, Slots = 0, Respawn = 0, ExtraSlots = 0, Escort = 0 }, -- mina privada
 		zones = 1,           -- última zona abierta
-		missions = {},       -- ["zona"] = { progreso de cada encargo }
+		missions = {},       -- ["zona"] = { progreso del nivel actual de cada encargo }
+		boardLevels = {},    -- ["zona"] = { niveles hechos de cada encargo }
+		tuercas = 0,         -- para subir de nivel a los robots
+		stored = {},         -- [robotId] = cuántos hay en el almacén (no caben en la mina)
+		questSlots = 0,      -- huecos ganados con misiones
+		quests = {},         -- [personaje] = { step = misión actual, progress = n }
+		chispa = { done = 0 }, -- misión sin fin actual: { kind, goal, zone, ore, progress }
+		mythics = {},        -- [robotId] = true cuando ya se ha dado
 		album = {},          -- [mineral raro] = true
 		chests = {},         -- ["zona"] = true
 		rocksBroken = 0,

@@ -1,36 +1,60 @@
--- Al entrar en una zona enseña su nombre, su mecánica y tus encargos, y escribe tu
--- progreso en los tablones de encargos del mapa (etiqueta "MissionBoard").
+-- Al entrar en una zona enseña su nombre, su mecánica y tus encargos, y pinta los
+-- tablones de encargos del mapa (etiqueta "MissionBoard") con el encargo exacto, su
+-- nivel, tu progreso y el premio. Los encargos se repiten: cada nivel pide más y paga más.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
+local Quests = require(Shared.Config.Quests)
+local Formulas = require(Shared.Formulas)
+local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
 
 local HALF = 70 -- media anchura de una zona
+local RGB = Color3.fromRGB
+local GOLD, GREEN, WHITE = RGB(255, 214, 90), RGB(120, 255, 140), Color3.new(1, 1, 1)
 local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local ZoneController = {}
 local panel, title, hint
 local lines = {}
-local state = nil
+local gameState = nil -- estado del juego (monedas, multiplicador...)
+local quest = nil  -- estado de misiones (niveles de los tablones)
 local current = nil
 
-local function describe(mission)
-	return mission.text or (mission.kind == "break" and "Rompe rocas de la zona") or "Consigue " .. mission.ore
-end
-
-local function progress(fieldId, index)
-	local list = state and state.missions[tostring(fieldId)]
-	return list and list[index] or 0
-end
-
-local function missionText(field, index)
+------------------------------------------------------------------ DATOS DE UN ENCARGO
+-- Devuelve el texto exacto, el nivel que toca, el progreso, la meta y el premio.
+local function describe(field, index)
 	local mission = field.missions[index]
-	return string.format("%s  %d/%d", describe(mission), progress(field.id, index), mission.goal)
+	local key = tostring(field.id)
+	local levels = quest and quest.boardLevels[key]
+	local progressList = quest and quest.missions[key]
+	local level = (levels and levels[index] or 0) + 1
+	local goal = Formulas.boardGoal(field.id, index, level)
+	local text
+	if mission.kind == "break" then
+		text = string.format("Rompe %d rocas", goal)
+	elseif mission.kind == "ore" then
+		text = string.format("Consigue %d de %s", goal, mission.ore)
+	else
+		text = string.format("%s: %d", mission.text, goal)
+	end
+	local coins, tuercas = Formulas.boardReward(field.id, level)
+	coins = math.floor(coins * (gameState and gameState.multiplier or 1))
+	local reward = string.format("%s monedas + %d tuercas", NumberFormat(coins), tuercas)
+	if level % Quests.BOARD.CRATE_EVERY == 0 then
+		reward ..= " + " .. Quests.CRATES[Quests.REGION_CRATE[field.region]].name
+	end
+	return {
+		text = text, level = level, goal = goal, reward = reward,
+		progress = math.min(progressList and progressList[index] or 0, goal),
+	}
 end
 
+------------------------------------------------------------------ PANEL DE LA ESQUINA
 local function refreshPanel()
 	local field = current and Fields[current]
 	panel.Visible = field ~= nil
@@ -39,33 +63,100 @@ local function refreshPanel()
 	end
 	title.Text = field.name
 	hint.Text = field.hint
+	local open = (gameState and gameState.zones or 1) >= field.id
 	for i, line in lines do
-		local done = progress(field.id, i) >= field.missions[i].goal
-		line.Text = missionText(field, i)
-		line.TextColor3 = done and Color3.fromRGB(120, 255, 140) or Color3.new(1, 1, 1)
+		local info = describe(field, i)
+		line.text.Text = string.format("%s  (nivel %d)", info.text, info.level)
+		line.bar.Size = UDim2.fromScale(open and info.progress / info.goal or 0, 1)
+		line.count.Text = string.format("%d / %d", info.progress, info.goal)
+		line.reward.Text = "Premio: " .. info.reward
 	end
 end
 
-local function refreshBoard(board)
-	local field = Fields[board:GetAttribute("Missions")]
-	local gui = board:WaitForChild("List", 5)
-	if not gui then
+------------------------------------------------------------------ TABLONES DEL MAPA
+-- Tarjeta de un encargo dentro del tablón.
+local function card(gui, index)
+	local frame = Ui.make("Frame", gui, {
+		Name = "Card" .. index, Size = UDim2.new(1, -24, 0.27, -8), Position = UDim2.new(0, 12, 0.12 + (index - 1) * 0.27, 4),
+		BackgroundColor3 = RGB(36, 32, 52), BorderSizePixel = 0,
+	})
+	Ui.make("UICorner", frame, { CornerRadius = UDim.new(0, 12) })
+	Ui.make("UIStroke", frame, { Thickness = 3, Color = RGB(255, 206, 50) })
+	local c = { frame = frame }
+	c.badge = Ui.make("TextLabel", frame, {
+		Size = UDim2.new(0.2, 0, 0.36, 0), Position = UDim2.new(0.79, 0, 0.06, 0), BackgroundColor3 = RGB(255, 206, 50),
+		Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = RGB(40, 30, 20),
+	})
+	Ui.make("UICorner", c.badge, { CornerRadius = UDim.new(0.3, 0) })
+	c.text = Ui.text(frame, { Size = UDim2.new(0.76, 0, 0.36, 0), Position = UDim2.new(0.02, 0, 0.06, 0), TextColor3 = WHITE })
+	local back = Ui.make("Frame", frame, {
+		Size = UDim2.new(0.62, 0, 0.22, 0), Position = UDim2.new(0.02, 0, 0.47, 0), BackgroundColor3 = RGB(70, 64, 92), BorderSizePixel = 0,
+	})
+	Ui.make("UICorner", back, { CornerRadius = UDim.new(0.5, 0) })
+	c.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
+	Ui.make("UICorner", c.bar, { CornerRadius = UDim.new(0.5, 0) })
+	c.count = Ui.text(frame, { Size = UDim2.new(0.33, 0, 0.26, 0), Position = UDim2.new(0.66, 0, 0.45, 0), TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Right })
+	c.reward = Ui.text(frame, { Size = UDim2.new(0.96, 0, 0.24, 0), Position = UDim2.new(0.02, 0, 0.73, 0), TextColor3 = GOLD })
+	return c
+end
+
+local boards = {} -- [cara del tablón] = { gui, cards, header, footer }
+
+local function buildBoard(face)
+	local old = face:FindFirstChild("List")
+	if old then
+		old.Enabled = false -- el texto que trae el mapa se cambia por las tarjetas
+	end
+	local gui = Ui.make("SurfaceGui", face, {
+		Name = "Encargos", Face = Enum.NormalId.Front, SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+		PixelsPerStud = 40, LightInfluence = 0, ResetOnSpawn = false,
+	})
+	local b = { gui = gui, cards = {} }
+	b.header = Ui.text(gui, { Size = UDim2.new(1, -24, 0.1, 0), Position = UDim2.new(0, 12, 0.015, 0), TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Center })
+	for i = 1, 3 do
+		b.cards[i] = card(gui, i)
+	end
+	b.footer = Ui.text(gui, { Size = UDim2.new(1, -24, 0.07, 0), Position = UDim2.new(0, 12, 0.925, 0), TextColor3 = RGB(200, 196, 220), TextXAlignment = Enum.TextXAlignment.Center })
+	boards[face] = b
+	return b
+end
+
+local function refreshBoard(face)
+	local field = Fields[face:GetAttribute("Missions")]
+	if not field then
 		return
 	end
-	for i in field.missions do
-		local label = gui:WaitForChild("R" .. i, 5)
-		if label then
-			label.Text = missionText(field, i)
-		end
+	local b = boards[face] or buildBoard(face)
+	local open = (gameState and gameState.zones or 1) >= field.id
+	b.header.Text = open and "Encargos de " .. field.name or "Encargos (zona cerrada)"
+	local unlocking = true
+	for i, c in b.cards do
+		local info = describe(field, i)
+		c.text.Text = info.text
+		c.badge.Text = "Nv " .. info.level
+		c.bar.Size = UDim2.fromScale(open and info.progress / info.goal or 0, 1)
+		c.count.Text = string.format("%d / %d", open and info.progress or 0, info.goal)
+		c.reward.Text = "Premio: " .. info.reward
+		unlocking = unlocking and info.level == 1
+	end
+	local nextField = Fields[field.id + 1]
+	if unlocking and nextField then
+		b.footer.Text = "Haz el nivel 1 de los tres para abrir " .. nextField.name
+	else
+		b.footer.Text = "Se repiten: cada nivel pide más y paga más"
+	end
+end
+
+local function refreshAll()
+	refreshPanel()
+	for _, face in CollectionService:GetTagged("MissionBoard") do
+		task.spawn(refreshBoard, face)
 	end
 end
 
 function ZoneController.render(newState)
-	state = newState
-	refreshPanel()
-	for _, board in CollectionService:GetTagged("MissionBoard") do
-		task.spawn(refreshBoard, board)
-	end
+	gameState = newState
+	refreshAll()
 end
 
 local function zoneAt(position)
@@ -81,19 +172,30 @@ end
 function ZoneController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseZona", ResetOnSpawn = false })
 	-- El hueco de arriba (84) es el de la barra de monedas y mochila: nunca se pisan.
-	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(300, 240), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8), BackgroundTransparency = 1 })
+	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(320, 330), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8), BackgroundTransparency = 1 })
 	Ui.scaled(corner)
 	panel = Ui.frame(corner, {
-		Size = UDim2.fromOffset(300, 150), Position = UDim2.fromOffset(0, 62),
+		Size = UDim2.fromOffset(320, 170), Position = UDim2.fromOffset(0, 62),
 		BackgroundColor3 = Ui.COLORS.panel, BackgroundTransparency = 0.12, Visible = false,
 	})
-	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 6), TextColor3 = Color3.fromRGB(255, 214, 90) })
-	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 32), Position = UDim2.fromOffset(10, 34), TextWrapped = true, TextStrokeTransparency = 1 })
+	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), TextColor3 = GOLD })
+	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 27), TextWrapped = true, TextStrokeTransparency = 1 })
 	for i = 1, 3 do
-		lines[i] = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 46 + i * 24) })
+		local y = 56 + (i - 1) * 38
+		local line = {}
+		line.text = Ui.text(panel, { Size = UDim2.new(1, -90, 0, 16), Position = UDim2.fromOffset(10, y) })
+		local back = Ui.make("Frame", panel, { Size = UDim2.new(1, -20, 0, 5), Position = UDim2.fromOffset(10, y + 17), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0 })
+		line.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
+		line.count = Ui.text(panel, { Size = UDim2.new(0, 70, 0, 15), Position = UDim2.new(1, -80, 0, y), TextXAlignment = Enum.TextXAlignment.Right })
+		line.reward = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 12), Position = UDim2.fromOffset(10, y + 23), TextColor3 = GOLD, TextStrokeTransparency = 1 })
+		lines[i] = line
 	end
 	gui.Parent = player:WaitForChild("PlayerGui")
 	CollectionService:GetInstanceAddedSignal("MissionBoard"):Connect(refreshBoard)
+	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
+		quest = state
+		refreshAll()
+	end)
 
 	task.spawn(function()
 		while true do

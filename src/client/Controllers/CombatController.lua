@@ -274,7 +274,7 @@ local function buildUi()
 	-- Interruptor de PvP (voluntario; solo cuenta dentro de los campos).
 	local pvp = Instance.new("TextButton")
 	pvp.AnchorPoint = Vector2.new(1, 0.5)
-	pvp.Position = UDim2.new(1, -14, 0.5, 90)
+	pvp.Position = UDim2.new(1, -126, 0.5, 128)
 	pvp.Size = UDim2.fromOffset(120, 44)
 	pvp.Font = Enum.Font.FredokaOne
 	pvp.TextScaled = true

@@ -3,6 +3,13 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.8: misiones, robots y encargos
+- Catorce personajes con misiones: la Jefa Bujía y Chispa en la plaza y uno en cada zona. Dan monedas, tuercas, robots y cajas.
+- Los robots tienen rareza y función, se guardan en un almacén y suben de nivel con tuercas. Al conseguir uno sale girando en pantalla.
+- Los tablones de encargos enseñan el encargo exacto, el nivel, el progreso y el premio. Son siempre los mismos tres y cada nivel pide más y paga más.
+- Paneles «Misiones» y «Mis robots»; el de la zona ocupa menos. Los robots que te siguen pelean a tu lado.
+- Sin comprobar todavía: misiones a partir de la cuarta de la Jefa Bujía, las de Chispa y las de cada zona, robots legendarios y míticos por misión, móvil y mando.
+
 ## v0.1.7: combate
 - Las zonas tiemblan al picar (todas menos la Pradera y las Islas Flotantes) y, al llenarse la barra, brotan enemigos con su tema.
 - Se ataca con clic o F, se esquiva con Q y cada taladro tiene su habilidad con R.

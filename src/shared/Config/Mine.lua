@@ -10,10 +10,12 @@ return {
 	LEVELS_PER_TIER = 2, -- cada 2 niveles llegan los minerales del campo siguiente
 	VALUE_BONUS = 0.10,  -- +10 % de valor por nivel de mina
 
-	-- Los minerales son los de las zonas que ya has abierto, pero más blandos para que
-	-- los robots puedan con ellos: la vida se multiplica por esto en cada zona.
-	TIER_SOFTNESS = 0.6,
-	TIER_VALUE = 0.8,   -- el valor baja menos que la vida: subir la mina siempre compensa
+	-- Los minerales son los de las zonas que ya has abierto. Tienen una cuarta parte de
+	-- la vida y una quinta parte del valor (80 % por golpe) de su zona. Así cada robot
+	-- mejor se nota: la mina ya no se queda sin rocas que romper.
+	ROCK_HP = 0.25,
+	ROCK_VALUE = 0.2,
+	MAX_ROLE_BONUS = 1.0, -- tope del valor extra de los acarreadores (+100 %)
 	BASE_ESCORTS = 3,   -- robots que pueden acompañarte a la vez
 
 	upgrades = {
