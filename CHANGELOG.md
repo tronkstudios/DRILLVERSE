@@ -3,6 +3,12 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## v0.1.4: mapa natural (muestra) y puertas temáticas
+- La superficie ya no es plana: terrazas, bosque, arroyo y caminos entre la plaza y las cuatro primeras zonas.
+- La plaza y la Pradera Pedrusca tienen el estilo nuevo; las otras once zonas siguen con el de antes.
+- Cada zona tiene una puerta con su tema: troncos y flores, setas gigantes, coral...
+- Fuera los cofres que quedaban a la vista: de momento solo hay uno, escondido junto a la Pradera.
+
 ## v0.1.3: golpes, rocas que se rompen y números
 - El personaje mueve brazo, tronco y piernas al picar, se acerca solo a la roca y apunta a lo que queda de ella.
 - Funciona con los avatares actuales de Roblox (AnimationConstraint) y con los de antes.

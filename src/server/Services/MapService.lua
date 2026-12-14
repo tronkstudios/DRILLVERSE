@@ -13,10 +13,10 @@ local MapBuilder = require(script.Parent.MapBuilder)
 local V, RGB = Vector3.new, Color3.fromRGB
 
 local MapService = {}
-MapService.VERSION = 10 -- súbela al cambiar el mapa para que se reconstruya solo
+MapService.VERSION = 11 -- súbela al cambiar el mapa para que se reconstruya solo
 MapService.PLOT_SIZE = 48
 MapService.PLOT_FLOOR = 0.6
-MapService.spawnCFrame = CFrame.new(0, 5, 84) -- en la plaza, mirando al norte
+MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
 -- Borde de entrada de la parcela de mechas, a la altura del suelo y mirando hacia dentro.
 MapService.MOUNTAIN_ORIGIN = CFrame.new(MapBuilder.LAND.edge)
 MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners)

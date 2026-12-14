@@ -19,7 +19,7 @@ local WEIGHT = { 42, 24, 18, 12, 4 }
 local Fields = {
 	-------------------------------------------------------------- Región 1: Superficie
 	{
-		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 2, -350), entry = "E",
+		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 8, -350), entry = "E",
 		ground = RGB(98, 204, 66), accent = RGB(255, 190, 40), soil = RGB(156, 104, 62), stone = RGB(150, 152, 162),
 		mechanic = "streak", hint = "Rompe la roca marcada antes de 8 segundos para subir la racha",
 		rocks = {

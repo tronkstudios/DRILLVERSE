@@ -33,16 +33,17 @@ local function tower(m, p, w, h, steps, shrink, a, b)
 	return p + V(0, h * steps, 0)
 end
 
-local function chest(o, x, z, y)
-	local cf = C(o.P(x, y or 0, z))
+-- Cofre escondido de una zona, sobre el punto at.
+function MapThemes.chest(m, at, id)
+	local cf = C(at)
 	local gold = RGB(255, 206, 50)
-	local body = box(o.m, 4.4, 2.2, 3, cf * C(0, 1.1, 0), RGB(150, 84, 44), { Name = "Chest", CanCollide = true })
-	box(o.m, 4.8, 1.4, 3.4, cf * C(0, 2.9, 0), RGB(176, 102, 54), SOLID)
+	local body = box(m, 4.4, 2.2, 3, cf * C(0, 1.1, 0), RGB(150, 84, 44), { Name = "Chest", CanCollide = true })
+	box(m, 4.8, 1.4, 3.4, cf * C(0, 2.9, 0), RGB(176, 102, 54), SOLID)
 	for _, s in { -1.5, 1.5 } do
-		box(o.m, 0.6, 3.8, 3.8, cf * C(s, 1.9, 0), gold)
+		box(m, 0.6, 3.8, 3.8, cf * C(s, 1.9, 0), gold)
 	end
-	box(o.m, 1, 1.2, 4.2, cf * C(0, 2.2, 0), gold)
-	body:SetAttribute("Chest", o.id)
+	box(m, 1, 1.2, 4.2, cf * C(0, 2.2, 0), gold)
+	body:SetAttribute("Chest", id)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Abrir"
 	prompt.ObjectText = "Cofre escondido"
@@ -51,6 +52,10 @@ local function chest(o, x, z, y)
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = body
 end
+
+-- En las zonas que aún no tienen el estilo natural no hay cofre: quedaban a la vista y
+-- sobraban. Cada zona recupera el suyo, escondido, al pasarla a MapNatural.
+local function chest() end
 
 local function giantMushroom(m, p, color, h)
 	local stem = RGB(250, 238, 214)

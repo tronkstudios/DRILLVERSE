@@ -1,5 +1,6 @@
 -- Construye el mundo entero de bloques, sin portales: todo se recorre a pie.
---   Plaza (280 x 280) en el centro de la superficie, con la calle de las minas al sur.
+--   La plaza, la superficie y la Pradera ya usan el estilo natural (ver MapNatural).
+--   Plaza en el centro de la superficie, con la calle de las minas al sur.
 --   Al norte, una gran avenida une las tres regiones:
 --     1 Superficie (y 0) -> escalinata -> 2 Subsuelo, en una mina a cielo abierto
 --     (y -40) -> gran escalera -> 3 Alturas (y 40) -> camino a la parcela reservada.
@@ -14,7 +15,11 @@ local Mine = require(Shared.Config.Mine)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Settle = require(Shared.Settle)
+local MapNatural = require(script.Parent.MapNatural)
+local MapGates = require(script.Parent.MapGates)
+local ZoneGates = require(script.Parent.ZoneGates)
 local MapThemes = require(script.Parent.MapThemes)
+local Props = require(script.Parent.MapProps)
 
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
@@ -163,125 +168,6 @@ local function prompt(parent, action, object, distance)
 	return p
 end
 
------------------------------------------------------------------- PLAZA
-local function plazaTone(x, z, i, j)
-	local ring = math.max(math.abs(x), math.abs(z))
-	local even = (i + j) % 2 == 0
-	if math.abs(x) < 10 then -- la avenida cruza la plaza
-		return even and SAND or light(SAND, 0.25)
-	elseif ring > 120 then
-		return RGB(86, 178, 255)
-	elseif ring < 40 then -- gran claro central
-		return even and RGB(255, 196, 96) or RGB(255, 216, 140)
-	end
-	return even and RGB(232, 226, 218) or RGB(216, 210, 206)
-end
-
-local function buildHub()
-	local hub = newModel("Plaza")
-	for i = 0, 13 do
-		for j = 0, 13 do
-			local x, z = -130 + i * 20, -130 + j * 20
-			box(hub, 20, 1, 20, C(x, 0, z), plazaTone(x, z, i, j), { Name = "Tile", CanCollide = true, CastShadow = false })
-		end
-	end
-
-	-- Calle de tiendas al norte y venta al este, separadas y lejos del paso.
-	local function shop(make, key, action, object, at, look)
-		local cf = CFrame.lookAt(at, look)
-		local model, counter = make(hub, cf)
-		Models.resize(model, cf, 1.4)
-		counter:SetAttribute("Shop", key)
-		prompt(counter, action, object, 20)
-	end
-	shop(Models.drillShop, "Drills", "Abrir tienda", "Taladros", V(-62, 0.5, -104), V(-62, 0.5, 0))
-	shop(Models.robotShop, "Miners", "Abrir tienda", "Robots mineros", V(62, 0.5, -104), V(62, 0.5, 0))
-	shop(Models.sellShop, "Sell", "Vender mochila", "Vender", V(112, 0.5, -14), V(0, 0.5, -14))
-
-	-- Rincón de clasificaciones, al oeste.
-	local empty = {}
-	for i = 1, 10 do
-		empty[i] = i .. ".  ---"
-	end
-	for i, def in { { "Coins", "MONEDAS GANADAS", RGB(236, 156, 30) }, { "Rocks", "ROCAS ROTAS", RGB(52, 150, 224) }, { "Enemies", "ENEMIGOS DERROTADOS", RGB(222, 70, 74) } } do
-		local at = V(-124, 0.5, -62 + (i - 1) * 42)
-		box(hub, 10, 0.6, 30, C(at + V(0, 0.3, 0)), RGB(90, 94, 120), { CanCollide = true })
-		local face = Models.board(hub, CFrame.lookAt(at, at + V(1, 0, 0)), 24, 22, def[2], def[3], empty)
-		face:SetAttribute("Leaderboard", def[1])
-	end
-
-	-- Fuente con el taladro gigante (sureste) y tablones de novedades (suroeste).
-	Models.statue(hub, V(84, 0.5, 88))
-	for _, s in { -1, 1 } do
-		Models.bench(hub, CFrame.lookAt(V(84 + s * 24, 0.5, 88), V(84 + s * 40, 0.5, 88)))
-	end
-	for i, def in {
-		{ "NOVEDADES", RGB(232, 76, 86), { "12 zonas, todas a pie", "60 minerales", "Tus robots te acompañan", "Encargos en cada zona" } },
-		{ "CÓDIGOS", RGB(46, 160, 220), { "Muy pronto podrás", "canjear códigos", "aquí mismo" } },
-	} do
-		local at = V(-96 + (i - 1) * 36, 0.5, 112)
-		Models.board(hub, CFrame.lookAt(at, at - V(0, 0, 1)), 18, 11, def[1], def[2], def[3])
-	end
-
-	-- Señales: dentro de la plaza, a los lados del paso.
-	local r1, r2, r3 = REGIONS[1], REGIONS[2], REGIONS[3]
-	Models.signpost(hub, V(28, 0.5, 44), {
-		{ "Zonas de minerales", r1.color, "N" }, { "Vender", RGB(40, 166, 80), "E" }, { "Minas privadas", ORANGE, "S" },
-	})
-	Models.signpost(hub, V(-28, 0.5, -124), { { r3.name, r3.color, "N" }, { r2.name, r2.color, "N" }, { r1.name, r1.color, "N" } })
-
-	-- Arcos de salida: regiones (norte) y minas privadas (sur), limpios por las dos caras.
-	local function arch(z, front, back, color)
-		for _, s in { -1, 1 } do
-			box(hub, 7, 1.6, 7, C(s * 18, 1.1, z), RGB(62, 68, 98), { CanCollide = true })
-			for i = 0, 3 do
-				box(hub, 4.6, 5, 4.6, C(s * 18, 4.4 + i * 5, z), i % 2 == 0 and color or FENCE, { CanCollide = true })
-			end
-			box(hub, 6, 1.6, 6, C(s * 18, 22.7, z), RGB(62, 68, 98))
-		end
-		local title = Models.sign(hub, C(0, 28, z), 42, 8, front, color)
-		for _, gui in title:GetChildren() do
-			if gui:IsA("SurfaceGui") and gui.Face == Enum.NormalId.Front then
-				gui.Label.Text = back
-			end
-		end
-	end
-	arch(-136, "ZONAS DE MINERALES", "DRILLVERSE", r1.color)
-	arch(136, "DRILLVERSE", "MINAS PRIVADAS", ORANGE)
-
-	-- Verde y luces solo en el borde: el centro queda libre.
-	local leaf = { RGB(86, 200, 84), RGB(255, 160, 196), RGB(150, 214, 70) }
-	for i, p in { V(-128, 0, -128), V(128, 0, -128), V(-128, 0, 128), V(128, 0, 128), V(128, 0, 36), V(-128, 0, 62) } do
-		box(hub, 13, 1.4, 13, C(p + V(0, 0.9, 0)), RGB(250, 246, 236), { CanCollide = true })
-		box(hub, 11, 1.8, 11, C(p + V(0, 1, 0)), RGB(84, 186, 74), { CanCollide = true })
-		Models.tree(hub, p + V(0, 1.9, 0), leaf[i % 3 + 1], rng)
-	end
-	for _, s in { -1, 1 } do
-		for _, z in { -70, 0, 110 } do
-			Models.lamp(hub, V(s * 18, 0.5, z), RGB(255, 226, 140))
-		end
-		Models.planter(hub, C(s * 40, 0.5, 134), 22)
-		Models.planter(hub, C(s * 108, 0.5, -134), 22)
-		fenceLine(hub, V(s * 24, 0, 139), V(s * 139, 0, 139), ORANGE, 14)
-		fenceLine(hub, V(s * 24, 0, -139), V(s * 139, 0, -139), ORANGE, 14)
-		fenceLine(hub, V(s * 139, 0, -139), V(s * 139, 0, 139), ORANGE, 14)
-	end
-
-	-- Punto de aparición, al sur del claro y mirando a las tiendas.
-	box(hub, 18, 0.8, 18, C(0, 0.6, 84), RGB(62, 68, 98), { CanCollide = true })
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Anchored = true
-	spawn.Size = V(15, 0.8, 15)
-	spawn.CFrame = C(0, 1, 84)
-	spawn.Color = RGB(255, 150, 50)
-	spawn.Material = Enum.Material.SmoothPlastic
-	spawn.TopSurface = Enum.SurfaceType.Smooth
-	spawn.Neutral = true
-	spawn.Duration = 0
-	spawn.Parent = hub
-	return hub
-end
-
 ------------------------------------------------------------------ CALLE DE LAS MINAS
 -- Cada parcela mira a la calle con su -Z local.
 local function buildPlot(parent, id, size, floor)
@@ -418,33 +304,6 @@ local function lampRow(parent, top, z0, z1, color)
 	end
 end
 
-local function buildSurface()
-	local model = newModel("Superficie")
-	local r = { -270, -720, 270, HUB }
-	ground(model, r, 0, GRASS)
-	cliff(model, r, 0, -46, GRASS, RGB(156, 104, 62), RGB(140, 142, 150))
-	road(model, V(0, 0, -HUB), V(0, 0, -720), ROAD)
-	connect(model, 1)
-	lampRow(model, 0, -170, -690, RGB(255, 226, 140))
-	for _, s in { -1, 1 } do
-		fenceLine(model, V(s * 269, 0, -719), V(s * 269, 0, 139), RGB(255, 170, 60), 22)
-		fenceLine(model, V(s * 92, 0, 139), V(s * 269, 0, 139), RGB(255, 170, 60), 22)
-		fenceLine(model, V(s * 14, 0, -719), V(s * 269, 0, -719), RGB(255, 170, 60), 22)
-	end
-	local greens = { RGB(86, 200, 84), RGB(150, 214, 70), RGB(255, 160, 196) }
-	local makers = {
-		function(m, p) Models.tree(m, p, greens[rng:NextInteger(1, 3)], rng) end,
-		function(m, p) Models.bush(m, p, RGB(76, 186, 84)) end,
-		function(m, p) Models.pine(m, p, RGB(60, 165, 90)) end,
-		function(m, p) Models.flower(m, p, rng) end,
-	}
-	groves(model, 0, {
-		{ -56, -200 }, { 48, -216 }, { -190, -190 }, { 180, -210 }, { -110, -240 }, { 110, -235 }, { -230, -110 }, { 200, -100 }, { -210, 20 }, { 190, 60 },
-		{ -56, -300 }, { 46, -420 }, { -150, -478 }, { 150, -478 }, { -230, -476 }, { 220, -470 }, { 52, -530 }, { -60, -560 }, { -120, -700 }, { 120, -704 }, { -220, -702 }, { 210, -700 },
-	}, makers)
-	return model
-end
-
 -- Mina a cielo abierto: paredes en terrazas hacia dentro y escalinata de bajada.
 local function buildUnderground()
 	local model = newModel("Subsuelo")
@@ -542,6 +401,47 @@ local function buildLand()
 end
 
 ------------------------------------------------------------------ ZONAS
+-- Tablón de encargos (el cliente escribe tu progreso). make(líneas) devuelve la pizarra.
+local function missionBoard(field, make)
+	local lines = {}
+	for i, mission in field.missions do
+		lines[i] = mission.text or mission.kind == "break" and "Rompe rocas de la zona" or "Consigue " .. (mission.ore or "")
+	end
+	lines[4] = field.hint
+	local face = make(lines)
+	face:SetAttribute("Missions", field.id)
+	face:AddTag("MissionBoard")
+end
+
+-- Pone las 20 rocas de la zona; sin sitios fijos, repartidas a reach studs del centro.
+local function placeRocks(model, field, service, P, reach, spots)
+	local rocks = Instance.new("Folder")
+	rocks.Name = "Rocks"
+	rocks.Parent = model
+	if not spots then
+		spots = {}
+		for _ = 1, 20 do
+			for _ = 1, 160 do
+				local x, z = rng:NextInteger(-reach, reach), rng:NextInteger(-reach, reach)
+				local p = P(x, 0, z)
+				local free = math.abs(z) > 9 or x < 20 -- paso libre desde la puerta
+				free = free and not (x > 40 and math.abs(z) > 26) -- tablón y carro
+				for _, other in spots do
+					free = free and (other - p).Magnitude >= 15
+				end
+				if free then
+					table.insert(spots, p)
+					break
+				end
+			end
+		end
+	end
+	for _, p in spots do
+		local _, place = service.spawnRock(field, p, rocks)
+		place()
+	end
+end
+
 local function buildField(field, service)
 	local model = newModel(field.name)
 	local c, f = field.center, field.entry == "E" and 1 or -1
@@ -577,24 +477,19 @@ local function buildField(field, service)
 	end
 	wall(model, P(-HALF, -2, -HALF), P(-HALF, -2, HALF), 34)
 
-	-- Arco de entrada: nombre limpio arriba y el requisito debajo, en la puerta.
+	-- Puerta con el tema de la zona (MapGates las rústicas, ZoneGates el resto) y, en el hueco,
+	-- la barrera con el requisito.
 	local gate = CFrame.lookAt(P(HALF - 2, 0, 0), P(HALF + 10, 0, 0))
-	for _, s in { -1, 1 } do
-		box(model, 6, 1.4, 6, gate * C(s * 13, 0.7, 0), dark(accent, 0.5), { CanCollide = true })
-		for i = 0, 3 do
-			box(model, 4, 4, 4, gate * C(s * 13, 3 + i * 4, 0), i % 2 == 0 and accent or FENCE, { CanCollide = true })
-		end
-		box(model, 5.4, 1.4, 5.4, gate * C(s * 13, 17.7, 0), dark(accent, 0.4))
+	local title = MapGates.build(field.theme, model, gate, field.name)
+	local high = title and MapGates.BARRIER or ZoneGates.OPENING.height
+	if not title then
+		ZoneGates.build(model, gate, field)
 	end
-	box(model, 22, 2.2, 3, gate * C(0, 17.6, 0), dark(accent, 0.3))
-	local title = box(model, 36, 7, 2, gate * C(0, 23, 0), REGIONS[field.region].color, { Name = "ZoneSign" })
-	box(model, 37.2, 8.2, 1.4, gate * C(0, 23, 0), FENCE)
-	Models.writeOn(title, field.name)
 	if field.id > 1 then -- la primera zona está siempre abierta
-		local barrier = box(model, 22, 16.4, 0.8, gate * C(0, 8.3, 0), accent, {
+		local barrier = box(model, 22, high - 0.2, 0.8, gate * C(0, high / 2, 0), accent, {
 			Name = "Barrier", Material = Enum.Material.Neon, Transparency = 0.4, CanCollide = true, CastShadow = false,
 		})
-		Models.writeOn(barrier, NumberFormat(field.requiredPower) .. " de potencia\ny los encargos de\n" .. Fields[field.id - 1].name)
+		Models.writeOn(barrier, (title and "\n" or "") .. NumberFormat(field.requiredPower) .. " de potencia\ny los encargos de\n" .. Fields[field.id - 1].name)
 		barrier:SetAttribute("FieldId", field.id)
 		CollectionService:AddTag(barrier, "FieldBarrier")
 	end
@@ -628,47 +523,32 @@ local function buildField(field, service)
 	reserve(56, 32, 22) -- tablón de encargos
 	spots = MapThemes.build(field, { m = model, c = c, f = f, P = P, rng = rng, edge = edge, reserve = reserve })
 
-	-- Tablón de encargos, junto a la puerta (el cliente escribe tu progreso).
-	local boardAt = field.theme == "islands" and P(60, 0, 12) or P(60, 0, 32)
-	local lines = {}
-	for i, mission in field.missions do
-		lines[i] = mission.text or mission.kind == "break" and "Rompe rocas de la zona" or "Consigue " .. (mission.ore or "")
-	end
-	lines[4] = field.hint
-	local face = Models.board(model, CFrame.lookAt(boardAt, boardAt - V(f, 0, 0)), 16, 11, "ENCARGOS", accent, lines)
-	face:SetAttribute("Missions", field.id)
-	face:AddTag("MissionBoard")
+	missionBoard(field, function(lines)
+		local boardAt = field.theme == "islands" and P(60, 0, 12) or P(60, 0, 32)
+		return Models.board(model, CFrame.lookAt(boardAt, boardAt - V(f, 0, 0)), 16, 11, "ENCARGOS", accent, lines)
+	end)
+	placeRocks(model, field, service, P, 40, spots)
+	return model
+end
 
-	local rocks = Instance.new("Folder")
-	rocks.Name = "Rocks"
-	rocks.Parent = model
-	if not spots then -- 20 rocas en el claro central
-		spots = {}
-		for _ = 1, 20 do
-			for _ = 1, 120 do
-				local p = P(rng:NextInteger(-40, 40), 0, rng:NextInteger(-40, 40))
-				local free = math.abs(p.Z - c.Z) > 9 or (p.X - c.X) * f < 20
-				for _, other in spots do
-					free = free and (other - p).Magnitude >= 15
-				end
-				if free then
-					table.insert(spots, p)
-					break
-				end
-			end
-		end
-	end
-	for _, p in spots do
-		local _, place = service.spawnRock(field, p, rocks)
-		place()
-	end
+-- Zona con el estilo natural: el campo lo hace MapNatural; aquí, los encargos y las rocas.
+local function buildNaturalField(field, service)
+	local f = field.entry == "E" and 1 or -1
+	local model, P = MapNatural.buildField(field, function(m, at)
+		MapThemes.chest(m, at, field.id)
+	end)
+	missionBoard(field, function(lines)
+		local at = P(56, 0.3, 40)
+		return Props.board(model, CFrame.lookAt(at, at - V(f, 0, 0)), 16, 10, "ENCARGOS", lines)
+	end)
+	placeRocks(model, field, service, P, 54)
 	return model
 end
 
 ------------------------------------------------------------------ MAR Y CIELO
 local function buildScenery()
 	local scenery = newModel("Entorno")
-	local blue = RGB(58, 176, 244)
+	local blue = RGB(86, 146, 168)
 	local function sea(x0, z0, x1, z1)
 		box(scenery, x1 - x0, 8, z1 - z0, C((x0 + x1) / 2, SEA - 4, (z0 + z1) / 2), blue, { Name = "Water", CanCollide = true, CastShadow = false })
 	end
@@ -684,12 +564,12 @@ local function buildScenery()
 	end
 	for i = 0, 70 do -- olas en filas ordenadas, a los lados
 		local s = i % 2 == 0 and 1 or -1
-		box(scenery, 12 + i % 3 * 6, 0.4, 2.4, C(s * (330 + i * 37 % 300), SEA + 0.1, 400 - i * 37), RGB(150, 222, 255), { Name = "Wave", CastShadow = false })
+		box(scenery, 12 + i % 3 * 6, 0.4, 2.4, C(s * (330 + i * 37 % 300), SEA + 0.1, 400 - i * 37), RGB(142, 188, 200), { Name = "Wave", CastShadow = false })
 	end
 	for i, r in { { -270, -722, 270, HUB }, { -90, HUB, 90, STREET_END } } do -- playa y espuma
 		local cx, cz, w, d = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2, r[3] - r[1], r[4] - r[2]
 		box(scenery, w + 44, 1, d + 44, C(cx, SEA + 0.1 + i * 0.13, cz), RGB(224, 246, 255), { Name = "Foam", CastShadow = false })
-		box(scenery, w + 30, 2, d + 30, C(cx, SEA + 0.5 + i * 0.13, cz), RGB(255, 232, 170), { Name = "Beach", CanCollide = true, CastShadow = false })
+		box(scenery, w + 30, 2, d + 30, C(cx, SEA + 0.5 + i * 0.13, cz), RGB(222, 204, 160), { Name = "Beach", CanCollide = true, CastShadow = false })
 	end
 	for i, p in { V(-400, SEA, 60), V(420, SEA, -120), V(-430, SEA, -420), V(400, SEA, -560), V(-260, SEA, 330), V(260, SEA, 380) } do -- islotes
 		local w = 28 + i % 3 * 8
@@ -711,13 +591,13 @@ local function buildScenery()
 end
 
 local function setupLighting()
-	Lighting.ClockTime = 14
+	Lighting.ClockTime = 15.2
 	Lighting.GeographicLatitude = 22
-	Lighting.Brightness = 2.1
+	Lighting.Brightness = 2.3
 	Lighting.ExposureCompensation = 0
-	Lighting.Ambient = RGB(150, 146, 150)
-	Lighting.OutdoorAmbient = RGB(158, 156, 160)
-	Lighting.ColorShift_Top = RGB(255, 246, 226)
+	Lighting.Ambient = RGB(112, 112, 118)
+	Lighting.OutdoorAmbient = RGB(128, 128, 132)
+	Lighting.ColorShift_Top = RGB(255, 238, 208)
 	Lighting.EnvironmentDiffuseScale = 0.25
 	Lighting.EnvironmentSpecularScale = 0.1
 	Lighting.GlobalShadows = true
@@ -728,9 +608,9 @@ local function setupLighting()
 		end
 		e.Parent = Lighting
 	end
-	effect("Atmosphere", { Density = 0.26, Offset = 0.05, Color = RGB(206, 236, 255), Decay = RGB(150, 206, 250), Glare = 0, Haze = 1 })
-	effect("ColorCorrectionEffect", { Saturation = 0.14, Contrast = 0.06, Brightness = 0.02 })
-	effect("BloomEffect", { Intensity = 0.3, Size = 18, Threshold = 1.7 })
+	effect("Atmosphere", { Density = 0.3, Offset = 0.1, Color = RGB(204, 216, 220), Decay = RGB(168, 184, 190), Glare = 0, Haze = 1.2 })
+	effect("ColorCorrectionEffect", { Saturation = 0.02, Contrast = 0.08, Brightness = 0 })
+	effect("BloomEffect", { Intensity = 0.12, Size = 18, Threshold = 1.9 })
 	local blur = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 	if blur then
 		blur.Enabled = false -- desenfocaba el fondo
@@ -752,12 +632,16 @@ function MapBuilder.build(service)
 	map:SetAttribute("Version", 0) -- a medias: si algo falla, el servidor lo rehace
 	map.Parent = workspace
 	setupLighting()
-	for _, build in { buildHub, buildStreet, buildSurface, buildUnderground, buildHeights, buildLand, buildScenery } do
+	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
+	task.wait()
+	MapNatural.buildHub(prompt)
+	for _, build in { buildStreet, buildUnderground, buildHeights, buildLand, buildScenery } do
 		build(service).Parent = map
 		task.wait()
 	end
 	for _, field in Fields do
-		buildField(field, service).Parent = map
+		local build = MapNatural.STYLED[field.id] and buildNaturalField or buildField
+		build(field, service).Parent = map
 		task.wait()
 	end
 	local left = Settle.fix(map)
