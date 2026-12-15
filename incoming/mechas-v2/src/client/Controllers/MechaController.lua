@@ -1372,6 +1372,7 @@ function rigOf(model)
 		waist = waist, w0 = waist and waist.C0, lungeAt = -10, recoilAt = -10, windupFrom = -10, windupTo = -10, step = 1,
 		l0 = hipL.C0, r0 = hipR.C0,
 		phase = 0, angle = 0, scale = model:GetAttribute("Scale") or 0.2,
+		springs = {}, spd = 0, yaw = nil, turn = 0, accel = 0, landAt = -10, steamAt = os.clock() + math.random() * 3,
 		nozzles = {}, flameAt = 0, auraAt = 0, fly = 0,
 	}
 	for _, d in model:GetDescendants() do
@@ -1431,6 +1432,23 @@ local function setTrails(rig, on)
 	end
 end
 
+-- Muelle amortiguado: rig.springs[key] persigue target con inercia (k rigidez, d freno).
+local function spring(rig, key, target, dt, k, d)
+	local state = rig.springs[key]
+	if not state then
+		state = { x = target, v = 0 }
+		rig.springs[key] = state
+	end
+	local steps = math.clamp(math.ceil(dt * 120), 1, 6)
+	local h = dt / steps
+	for _ = 1, steps do
+		state.v += (target - state.x) * k * h
+		state.v *= math.exp(-d * h)
+		state.x += state.v * h
+	end
+	return state.x
+end
+
 local function stepRigs(dt, now)
 	local cameraPosition = workspace.CurrentCamera.CFrame.Position
 	local mine = state.mounted and myMecha() or nil
@@ -1471,12 +1489,43 @@ local function stepRigs(dt, now)
 						flameCube(at, UP * 6 * rig.scale, 1.1 * rig.scale, strand == 0 and RGB(255, 255, 255) or RGB(120, 255, 200), 0.7)
 					end
 				end
-				rig.phase += speed * dt * 0.3 / rig.scale
-				local swing = math.sin(rig.phase) * math.clamp(speed / 16, 0, 1) * 0.6
+				-- Todo va con muelles: cada articulación persigue su pose con inercia y un poco
+				-- de rebote, así el mecha pesa y no se mueve a saltos. Los grandes, más lentos.
+				local heavy = math.sqrt(math.max(rig.scale, 0.6))
+				local stiff, damp = 140 / heavy, 15 / math.sqrt(heavy)
+				local function sp(key, target, k, d)
+					return spring(rig, key, target, dt, (k or 1) * stiff, (d or 1) * damp)
+				end
+				-- Velocidad suavizada, aceleración y giro (para inclinarse en las curvas).
+				local lastSpd = rig.spd
+				rig.spd += (speed - rig.spd) * math.min(1, dt * 6)
+				rig.accel += ((rig.spd - lastSpd) / math.max(dt, 1 / 240) - rig.accel) * math.min(1, dt * 4)
+				local look = primary.CFrame.LookVector
+				local yaw = math.atan2(-look.X, -look.Z)
+				if rig.yaw then
+					local delta = (yaw - rig.yaw + math.pi) % (math.pi * 2) - math.pi
+					rig.turn += (math.clamp(delta / math.max(dt, 1 / 240), -3, 3) - rig.turn) * math.min(1, dt * 5)
+				end
+				rig.yaw = yaw
+				-- Aterrizaje: al dejar de volar, flexiona las rodillas y amortigua.
+				if rig.wasFlying and not flying then
+					rig.landAt = now
+				end
+				rig.wasFlying = flying
+				local land = math.max(0, 1 - (now - rig.landAt) / 0.6)
+				land = land * land
+
+				rig.phase += rig.spd * dt * 0.3 / rig.scale
+				local walk = math.clamp(rig.spd / 16, 0, 1)
+				local swing = math.sin(rig.phase) * walk * 0.6
 				-- Volando, las piernas se quedan atrás y tiemblan un poco.
 				local trail = rig.fly * (0.5 + math.sin(now * 9) * 0.04)
-				rig.hipL.C0 = rig.l0 * CFrame.Angles(swing - trail, 0, 0)
-				rig.hipR.C0 = rig.r0 * CFrame.Angles(-swing - trail * 0.7, 0, 0)
+				local idle = 1 - math.max(walk, rig.fly)
+				local sway = math.sin(now * 0.7 + rig.scale * 5) * idle -- cambia el peso de pierna en reposo
+				local hipL = sp("hipL", swing - trail + sway * 0.03)
+				local hipR = sp("hipR", -swing - trail * 0.7 - sway * 0.03)
+				rig.hipL.C0 = rig.l0 * CFrame.Angles(hipL, 0, 0)
+				rig.hipR.C0 = rig.r0 * CFrame.Angles(hipR, 0, 0)
 				-- Pisadas: cada vez que una pierna cruza el centro, polvo y temblor según el tamaño.
 				local foot = math.sin(rig.phase) >= 0 and 1 or -1
 				if foot ~= rig.step then
@@ -1490,89 +1539,98 @@ local function stepRigs(dt, now)
 						addShake(0.18 * rig.scale, at)
 					end
 				end
-				-- Rodillas: se doblan al levantar la pierna, y se recogen en el aire.
-				local walk = math.clamp(speed / 16, 0, 1)
+				-- Rodillas: siempre un poco dobladas (postura con peso), más al levantar la pierna,
+				-- al aterrizar y recogidas en el aire.
 				local lift = math.cos(rig.phase)
+				local stance = 0.1 + land * 0.55
+				local kneeL = sp("kneeL", math.max(0, lift) * 0.9 * walk + rig.fly * 0.65 + stance + math.max(0, sway) * 0.06)
+				local kneeR = sp("kneeR", math.max(0, -lift) * 0.9 * walk + rig.fly * 0.4 + stance + math.max(0, -sway) * 0.06)
 				if rig.KneeL then
-					rig.KneeL.motor.C0 = rig.KneeL.c0 * CFrame.Angles(-(math.max(0, lift) * 0.9 * walk + rig.fly * 0.65), 0, 0)
+					rig.KneeL.motor.C0 = rig.KneeL.c0 * CFrame.Angles(-kneeL, 0, 0)
 				end
 				if rig.KneeR then
-					rig.KneeR.motor.C0 = rig.KneeR.c0 * CFrame.Angles(-(math.max(0, -lift) * 0.9 * walk + rig.fly * 0.4), 0, 0)
+					rig.KneeR.motor.C0 = rig.KneeR.c0 * CFrame.Angles(-kneeR, 0, 0)
 				end
 				-- Tobillos: deshacen el giro de cadera y rodilla para que el pie pise plano; en el
 				-- aire, las puntas van hacia abajo.
 				if rig.AnkleL then
-					rig.AnkleL.motor.C0 = rig.AnkleL.c0 * CFrame.Angles(-(swing - trail) + math.max(0, lift) * 0.9 * walk + rig.fly * 1.1, 0, 0)
+					rig.AnkleL.motor.C0 = rig.AnkleL.c0 * CFrame.Angles(-hipL + kneeL * (1 - rig.fly) + rig.fly * 1.1, 0, 0)
 				end
 				if rig.AnkleR then
-					rig.AnkleR.motor.C0 = rig.AnkleR.c0 * CFrame.Angles(-(-swing - trail * 0.7) + math.max(0, -lift) * 0.9 * walk + rig.fly * 0.8, 0, 0)
+					rig.AnkleR.motor.C0 = rig.AnkleR.c0 * CFrame.Angles(-hipR + kneeR * (1 - rig.fly) + rig.fly * 0.8, 0, 0)
 				end
-				-- Cola: ondea siempre y se mueve más al andar.
+				-- Cola: ondea siempre, más al andar, y se va hacia fuera en las curvas.
 				if rig.Tail then
-					local wag = math.sin(now * 2.4 + rig.scale * 3) * (0.18 + 0.25 * walk)
+					local wag = sp("tail", math.sin(now * 2.4 + rig.scale * 3) * (0.18 + 0.25 * walk) - rig.turn * 0.25, 0.5, 0.7)
 					rig.Tail.motor.C0 = rig.Tail.c0 * CFrame.Angles(-0.15, wag, 0)
 					if rig.TailTip then
-						rig.TailTip.motor.C0 = rig.TailTip.c0 * CFrame.Angles(-0.1, math.sin(now * 2.4 + rig.scale * 3 - 0.9) * (0.25 + 0.3 * walk), 0)
+						local tip = sp("tailTip", math.sin(now * 2.4 + rig.scale * 3 - 0.9) * (0.25 + 0.3 * walk) - rig.turn * 0.3, 0.4, 0.6)
+						rig.TailTip.motor.C0 = rig.TailTip.c0 * CFrame.Angles(-0.1, tip, 0)
 					end
 				end
 				-- Brazos: el del taladro se recoge al cargar y se estira al golpear; el otro
 				-- bracea al andar. Volando, uno apunta al frente y el otro va hacia atrás.
-				local breathe = math.sin(now * 2 + rig.scale * 7)
+				local breathe = math.sin(now * 1.6 + rig.scale * 7)
 				local charge = now < rig.windupTo and math.clamp((now - rig.windupFrom) / math.max(rig.windupTo - rig.windupFrom, 0.05), 0, 1) or 0
 				local strike = (now - rig.lungeAt) / 0.32
 				strike = strike >= 0 and strike < 1 and math.sin(strike * math.pi) or 0
 				-- Mandíbula: se abre al cargar el golpe y al golpear, como un rugido.
 				if rig.Jaw then
-					rig.Jaw.motor.C0 = rig.Jaw.c0 * CFrame.Angles(-(charge * 0.55 + strike * 0.4), 0, 0)
+					rig.Jaw.motor.C0 = rig.Jaw.c0 * CFrame.Angles(-sp("jaw", charge * 0.55 + strike * 0.4, 1.5), 0, 0)
 				end
 				local kick = (now - rig.recoilAt) / 0.4
 				kick = kick >= 0 and kick < 1 and math.sin(kick * math.pi) or 0
-				local drillShoulder = breathe * 0.03 - charge * 0.45 + strike * 0.5 - kick * 0.3 + rig.fly * 0.3
-				local drillElbow = charge * 0.5 - strike * 0.15 + kick * 0.4
+				-- El golpe va con muelles más vivos (sale rápido y rebota al volver).
+				local drillShoulder = sp("drillShoulder", breathe * 0.05 - charge * 0.45 + strike * 0.55 - kick * 0.3 + rig.fly * 0.3, 1.8, 0.8)
+				local drillElbow = sp("drillElbow", 0.12 + charge * 0.5 - strike * 0.2 + kick * 0.4 + walk * 0.1, 1.8, 0.8)
+				local armSwing = sp("armSwing", swing, 0.8, 1)
 				if rig.ShoulderR then
-					rig.ShoulderR.motor.C0 = rig.ShoulderR.c0 * CFrame.Angles(drillShoulder - swing * 0.2, 0, 0.04 + breathe * 0.02)
+					rig.ShoulderR.motor.C0 = rig.ShoulderR.c0 * CFrame.Angles(drillShoulder - armSwing * 0.2, 0, 0.04 + breathe * 0.03 + rig.turn * 0.03)
 				end
 				if rig.ElbowR then
 					rig.ElbowR.motor.C0 = rig.ElbowR.c0 * CFrame.Angles(drillElbow, 0, 0)
 				end
 				if rig.twin then
 					if rig.ShoulderL then
-						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(drillShoulder + swing * 0.2, 0, -0.04 - breathe * 0.02)
+						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(drillShoulder + armSwing * 0.2, 0, -0.04 - breathe * 0.03 + rig.turn * 0.03)
 					end
 					if rig.ElbowL then
 						rig.ElbowL.motor.C0 = rig.ElbowL.c0 * CFrame.Angles(drillElbow, 0, 0)
 					end
 				else
+					local shoulderL = sp("shoulderL", -swing * 0.7 + breathe * 0.04 - rig.fly * 0.9 + kick * 0.3, 0.9, 1)
+					-- El codo va un poco por detrás del hombro: el antebrazo se balancea solo.
+					local elbowL = sp("elbowL", 0.25 + walk * 0.25 + math.max(0, -swing) * 0.5 + rig.fly * 0.5 + charge * 0.6, 0.6, 0.7)
 					if rig.ShoulderL then
-						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(-swing * 0.7 + breathe * 0.03 - rig.fly * 0.9 + kick * 0.3, 0, -0.06 - breathe * 0.02)
+						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(shoulderL, 0, -0.06 - breathe * 0.03 + rig.turn * 0.03)
 					end
 					if rig.ElbowL then
-						rig.ElbowL.motor.C0 = rig.ElbowL.c0 * CFrame.Angles(0.2 + walk * 0.25 + math.max(0, -swing) * 0.5 + rig.fly * 0.5 + charge * 0.6, 0, 0)
+						rig.ElbowL.motor.C0 = rig.ElbowL.c0 * CFrame.Angles(elbowL, 0, 0)
 					end
 				end
 				-- Palancas de la cabina: hacia delante al andar o volar, alternando con la zancada.
 				local push = walk * 0.3 + rig.fly * 0.45 + strike * 0.4
 				if rig.LeverL then
-					rig.LeverL.motor.C0 = rig.LeverL.c0 * CFrame.Angles(-(push + math.sin(rig.phase) * 0.15 * walk), 0, 0)
+					rig.LeverL.motor.C0 = rig.LeverL.c0 * CFrame.Angles(-sp("leverL", push + math.sin(rig.phase) * 0.15 * walk + rig.turn * 0.1, 2), 0, 0)
 				end
 				if rig.LeverR then
-					rig.LeverR.motor.C0 = rig.LeverR.c0 * CFrame.Angles(-(push - math.sin(rig.phase) * 0.15 * walk), 0, 0)
+					rig.LeverR.motor.C0 = rig.LeverR.c0 * CFrame.Angles(-sp("leverR", push - math.sin(rig.phase) * 0.15 * walk - rig.turn * 0.1, 2), 0, 0)
 				end
 				-- Alas: plegadas en tierra, abiertas y batiendo en el aire.
-				local spread = breathe * 0.03 + rig.fly * (0.35 + math.sin(now * 10) * 0.06)
+				local spread = sp("wings", breathe * 0.03 + rig.fly * (0.35 + math.sin(now * 10) * 0.06), 0.7)
 				if rig.WingL then
 					rig.WingL.motor.C0 = rig.WingL.c0 * CFrame.Angles(0, 0, -spread)
 				end
 				if rig.WingR then
 					rig.WingR.motor.C0 = rig.WingR.c0 * CFrame.Angles(0, 0, spread)
 				end
-				-- Cuerpo: respira, se balancea al andar, se echa atrás al cargar y embiste al golpear.
+				-- Cuerpo: respira, carga el peso de una pierna a otra, se inclina al acelerar y en
+				-- las curvas, se echa atrás al cargar, embiste al golpear y se agacha al aterrizar.
 				if rig.waist and rig.w0 then
-					local lean = math.sin(now * 2 + rig.scale * 7) * 0.015 - math.clamp(speed / 30, 0, 1) * 0.08
-					local twist = math.sin(rig.phase) * math.clamp(speed / 16, 0, 1) * 0.07
-					if now < rig.windupTo then
-						lean += 0.28 * math.clamp((now - rig.windupFrom) / math.max(rig.windupTo - rig.windupFrom, 0.05), 0, 1)
-					end
+					local lean = breathe * 0.02 - walk * 0.08 - math.clamp(rig.accel / 60, -0.12, 0.12)
+					local twist = math.sin(rig.phase) * walk * 0.08 - rig.turn * 0.12
+					local roll = math.sin(rig.phase) * walk * 0.05 + sway * 0.025 - rig.turn * 0.06
+					lean += 0.28 * charge
 					local lunge = (now - rig.lungeAt) / 0.32
 					if lunge >= 0 and lunge < 1 then
 						lean -= math.sin(lunge * math.pi) * 0.3
@@ -1582,9 +1640,21 @@ local function stepRigs(dt, now)
 					if recoil >= 0 and recoil < 1 then
 						lean += math.sin(recoil * math.pi) * 0.22
 					end
-					-- Al andar el cuerpo baja un poco en cada zancada.
-					local bob = -math.abs(math.sin(rig.phase)) * 0.35 * walk * rig.scale
-					rig.waist.C0 = rig.w0 * CFrame.new(0, bob, 0) * CFrame.Angles(lean, twist, 0)
+					-- Baja en cada pisada (dos veces por zancada), respira y amortigua al aterrizar.
+					local bob = (-(1 - math.cos(rig.phase * 2)) * 0.25 * walk + breathe * 0.06 * idle - land * 0.9) * rig.scale
+					rig.waist.C0 = rig.w0 * CFrame.new(0, sp("bob", bob, 1.2), 0)
+						* CFrame.Angles(sp("lean", lean, 1.2, 0.9), sp("twist", twist), sp("roll", roll, 0.8))
+				end
+				-- Vapor en reposo: soplidos de humo por las toberas de la espalda.
+				if idle > 0.8 and now >= rig.steamAt and #rig.nozzles > 0 then
+					rig.steamAt = now + 2.5 + math.random() * 3
+					for _, nozzle in rig.nozzles do
+						for _ = 1, 3 do
+							local jitter = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 4 * rig.scale
+							flameCube(nozzle.Position, (UP * 10 + jitter) * math.max(rig.scale, 0.5),
+								(1 + math.random()) * rig.scale, math.random() < 0.5 and RGB(235, 235, 240) or RGB(200, 205, 215), 1.1 + math.random() * 0.4)
+						end
+					end
 				end
 				if #rig.spins > 0 then
 					local fast = (model == mine and now < spinBoostUntil) or (windups[model] and now < windups[model])

@@ -305,3 +305,11 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
 
 - Superficie de cada sector (`sectorSurface` en MechaWorld): cráteres con anillo de rocas y fondo brillante, vetas de luz en escalera, campos de cristales, antenas con baliza que parpadea (tag `SpaceBlink`), restos de una estación espacial y rocas flotando encima (tag `SpaceDrift`). Crece con el sector. Devuelve las huellas y los objetivos y enemigos no aparecen encima (margen 50). Simulado en los 4 sectores: 0 solapes.
 - Ambiente en el cliente al entrar en un sector: bloom y tinte del sector, polvo estelar alrededor de la cámara, estrellas fugaces cada 1,5 a 4,5 s, balizas parpadeando y rocas flotantes meciéndose. Se quita todo al salir.
+
+## Animación más viva (MechaController.stepRigs)
+
+- Todas las articulaciones van con muelles amortiguados (`spring`): persiguen su pose con inercia y un pequeño rebote; los mechas grandes van más lentos y pesados.
+- Al andar: dos bajadas de cuerpo por zancada, carga de peso de pierna a pierna (balanceo lateral), torsión contraria a la zancada y codos que se balancean con retraso.
+- Inclinación al acelerar y frenar, y en las curvas el cuerpo se inclina y gira con retraso; la cola se abre hacia fuera.
+- Reposo: rodillas algo dobladas, respiración más marcada, cambio de peso lento y soplidos de vapor por las toberas cada pocos segundos.
+- Golpe con anticipación, embestida y rebote al volver; aterrizaje con flexión de rodillas.
