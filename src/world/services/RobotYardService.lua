@@ -8,8 +8,9 @@
 --   se gasta, grúa que gira hacia cada pieza, andamio que sube y las piezas del mecha cayendo de
 --   abajo arriba en metal pelado; al final se pintan y se encienden las luces. Va con la hora
 --   real (MechaService la termina aunque no estés aquí).
--- * Sin obra, la parcela es tu peana: MechaService pone ahí el mecha que tengas equipado, con
---   su aviso para subirte y su animación (MechaService.setDock / clearDock).
+-- * El mecha se construye como maqueta a escala: los grandes son del tamaño de un planeta.
+-- * Sin obra, la parcela es tu sitio para subirte: MechaService pone ahí el aviso y la
+--   animación de subir al mecha equipado (MechaService.setDock / clearDock), sin estatua.
 --
 -- Remoto: ReplicatedStorage.RobotYard.Open (el servidor pide al cliente abrir la tienda de mechas).
 local Players = game:GetService("Players")
@@ -34,7 +35,8 @@ local rad = math.rad
 local RobotYardService = {}
 
 local BUILD_TICK = 0.5       -- pasos de las obras
-local PARCEL = RobotSizes.PARCEL -- lado de cada parcela (cabe el mecha XXL, que pisa unos 30 x 30)
+local MAQUETTE_HEIGHT = 22   -- alto máximo de la maqueta del mecha en obra
+local PARCEL = RobotSizes.PARCEL -- lado de cada parcela
 
 local CONCRETE = RGB(168, 166, 160)
 local STEEL = RGB(150, 156, 168)
@@ -359,6 +361,13 @@ local function mechaModel(player, def, at)
 			d.Enabled = false -- en obra, sin luces ni efectos (la peana enseña el mecha de verdad)
 		end
 	end
+	-- Los mechas grandes son enormes (los XXL, como planetas): en la parcela se construye una
+	-- maqueta a escala que cabe en ella. El mecha de verdad solo se ve al subirte.
+	local _, full = model:GetBoundingBox()
+	local fit = math.min(MAQUETTE_HEIGHT / full.Y, (PARCEL - 6) / math.max(full.X, full.Z), 1)
+	if fit < 1 then
+		model:ScaleTo(model:GetScale() * fit)
+	end
 	model:PivotTo(at)
 	local box, size = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + V(0, at.Y - (box.Y - size.Y / 2), 0))
@@ -376,7 +385,7 @@ local function startConstruction(player, info, build)
 	site.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	local robot = mechaModel(player, def, parcel.cf * C(0, 0.6, 0))
 	local _, extents = robot:GetBoundingBox()
-	local height = robot:GetAttribute("Height") or extents.Y
+	local height = extents.Y
 	local foot = math.min(math.max(extents.X, extents.Z) + 2, PARCEL - 3)
 
 	-- Cimientos: losa de hormigón con varillas que asoman.
