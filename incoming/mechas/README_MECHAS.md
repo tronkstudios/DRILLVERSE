@@ -221,11 +221,12 @@ avatares R6 y con los mechas más grandes, que usan un HipHeight muy alto), la a
 - El servidor ancla al piloto, lanza `Climb` a todos los clientes y espera `climb + key` segundos
   (entre 4,7 y 6,5 según el tamaño del mecha) antes de montar el mecha de verdad.
 - Cada cliente mueve al piloto en su pantalla (`events.Climb` en MechaController): corre al pie,
-  trepa por pierna y pecho mano sobre mano, entra por el cristal `Hatch`, se sienta y gira la
-  llave. Las articulaciones van por `Motor6D.Transform`, sin animaciones subidas a Roblox.
+  trepa por pierna y pecho mano sobre mano, entra por la boca abierta (motor `Jaw`), la
+  mandíbula se cierra, se sienta y gira la llave; se encienden ojos, pecho y rodillas. Las articulaciones van por `Motor6D.Transform`, sin animaciones subidas a Roblox.
   Con cuerpo R6 solo se mueve el recorrido.
 - Mientras trepa hay un mecha parado local (`MechaEsperando`); se borra al llegar el de verdad.
-- La cámara sigue al piloto y se acerca a la cabina; no hay rayos ni espirales.
+- La cámara sigue al piloto, se acerca a la boca y pasa al interior de la cabina. Efectos:
+  vapor, chispas, polvo y temblor; sonidos en `MechaConfig.Sounds` (id 0 = sonido incorporado).
 
 ## Caras a ras y emojis
 
@@ -236,3 +237,18 @@ avatares R6 y con los mechas más grandes, que usan un HipHeight muy alto), la a
 ## Formas de montaña
 
 `STYLES.mountain` admite `shape` o `shapes = { ... }` con: hill, mountain, peak, ridge, mesa, arch.
+
+## Cabina con cara
+
+La cabina es la cabeza del mecha: frente macizo con ojos (`Eye`), dientes y mandíbula
+articulada (`Jaw`). A los lados solo hay una rendija de cristal y dentro una luz de consola.
+
+## Combinaciones
+
+- `Config.fusedDef(cuerpo, compañero)`: 64 parejas. La mitad izquierda del modelo es del
+  compañero (colores, hombrera y su taladro), más su adorno de cabeza y un emblema.
+- Nombre: `Config.fusionName`. Forma de juntarse: `Config.fusionStyle` (backpack, twins, dive),
+  según la diferencia de tamaño; servidor y cliente cambian recorrido y efectos.
+- Habilidad propia `F<cuerpo>_<compañero>`: el golpe del cuerpo y, medio segundo después, el
+  del compañero. El poder es la suma de los dos por `Fusion.POWER_BONUS`.
+- El piloto del cuerpo mueve; el compañero lleva taladro, ataque y habilidad.

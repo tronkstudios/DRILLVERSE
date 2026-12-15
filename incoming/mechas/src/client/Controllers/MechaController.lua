@@ -5,6 +5,7 @@ local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -643,6 +644,34 @@ local function titleCard(top, title, color, seconds)
 	end)
 end
 
+-- Sonidos de la fase de mechas (Config.Sounds). Con position suena en 3D en ese punto.
+local function sfx(name, position, pitch)
+	local def = Config.Sounds[name]
+	if not def then
+		return
+	end
+	local sound = Instance.new("Sound")
+	local own = def.id and def.id ~= 0
+	sound.SoundId = own and "rbxassetid://" .. tostring(def.id) or def.fallback
+	sound.Volume = def.volume or 0.5
+	local vary = def.vary or 0
+	sound.PlaybackSpeed = (own and 1 or def.speed or 1) * (pitch or 1) * (1 + (math.random() * 2 - 1) * vary)
+	local holder = sound
+	if position then
+		holder = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Position = position }, workspace)
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = 40
+		sound.RollOffMaxDistance = 600
+		sound.Parent = holder
+	else
+		sound.Parent = SoundService
+	end
+	sound:Play()
+	task.delay(8, function()
+		holder:Destroy()
+	end)
+end
+
 -- Cinemática de embarque, sin rayos ni espirales: la cámara sigue al piloto mientras trepa
 -- por el mecha, se acerca a la cabina cuando entra, se sienta y gira la llave, y al
 -- arrancar el motor se aleja a un plano desde abajo con el cartel del nombre.
@@ -669,8 +698,8 @@ local function boardCinematic(ground, scale, seconds, title, climb, key)
 		-- Sigue al piloto: de lado y algo por debajo mientras trepa; al entrar en la cabina
 		-- se acerca hasta verlo sentarse y girar la llave a través del cristal.
 		local floorY = 16.2 * scale
-		local cabinEye = (ground * CFrame.new(2.4 * unit, floorY + 3.4, -(2.65 * unit + 5.5))).Position
-		local cabinLook = (ground * CFrame.new(0, floorY + 2.7, -0.4)).Position
+		local cabinEye = (ground * CFrame.new(3 * unit, floorY + 3 * unit, -(2.65 * unit + 7 + 3 * unit))).Position
+		local cabinLook = (ground * CFrame.new(0, floorY + 2 * unit, -2.5 * unit)).Position
 		local back = math.clamp(height * 0.55, 13, 60)
 		local connection
 		connection = RunService.RenderStepped:Connect(function()
@@ -687,6 +716,13 @@ local function boardCinematic(ground, scale, seconds, title, climb, key)
 			local follow = CFrame.lookAt(eye, root.Position + UP * 0.8)
 			local close = math.clamp((t - (climb - 0.9)) / 0.9, 0, 1)
 			close = close * close * (3 - 2 * close)
+			if t >= climb + 0.3 then
+				-- La boca ya se ha cerrado: plano dentro de la cabina, con el piloto a los mandos.
+				local sway = math.sin(t * 2.2) * 0.08
+				camera.CFrame = CFrame.lookAt((ground * CFrame.new(1.5 + sway, floorY + 3.5, -1.9)).Position, (ground * CFrame.new(-0.2, floorY + 2.9, 0.5)).Position)
+				camera.FieldOfView = 76
+				return
+			end
 			camera.CFrame = follow:Lerp(CFrame.lookAt(cabinEye, cabinLook), close)
 			camera.FieldOfView = 62 - 12 * close
 		end)
@@ -700,6 +736,7 @@ local function boardCinematic(ground, scale, seconds, title, climb, key)
 		shockwave(ground.Position + UP, 40 * size, RGB(225, 215, 195), 0.8)
 		burst(ground.Position + UP * 2, RGB(210, 200, 180), 40, 1.6 * size, 50)
 		addShake(2)
+		sfx("title")
 		camera.CFrame = view(0.4, 0.05, 0.9)
 		camera.FieldOfView = 62
 		TweenService:Create(camera, TweenInfo.new(math.max(seconds - ignition - 0.3, 0.3), Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { CFrame = view(0.22, 0.62, 1.15), FieldOfView = 50 }):Play()
@@ -1465,30 +1502,70 @@ function events.FusionAsk(name, seconds)
 end
 
 -- Fusión (la ven todos): rayos entre los dos mechas, espiral de fuego y estallido final.
-function events.Fusion(position, modelA, modelB, scale, color, seconds)
+-- style (Config.fusionStyle): "dive" picado con espiral, "backpack" el pequeño se acopla a
+-- la espalda del grande, "twins" chocan en el aire. Cada uno tiene sus efectos y su final.
+function events.Fusion(position, modelA, modelB, scale, color, seconds, style)
 	local size = math.max(scale, 0.6)
 	local began = os.clock()
+	local function pivot(model)
+		return typeof(model) == "Instance" and model.Parent and model:GetPivot().Position or nil
+	end
+	sfx("fusion_fly", position)
 	task.spawn(function()
+		local ring = 0
 		while os.clock() - began < seconds do
 			local t = os.clock() - began
-			local a = typeof(modelA) == "Instance" and modelA.Parent and modelA:GetPivot().Position
-			local b = typeof(modelB) == "Instance" and modelB.Parent and modelB:GetPivot().Position
-			if a and b then
-				beam(a + UP * 12 * size, b + UP * 12 * size, 1.5 * size, color, 0.15)
-			end
-			for strand = 0, 2 do
-				local turn = t * 7 + strand * math.pi * 2 / 3
-				local radius = (26 - 20 * t / seconds) * size
-				local at = position + Vector3.new(math.cos(turn) * radius, t / seconds * 30 * size, math.sin(turn) * radius)
-				burst(at, strand == 0 and Color3.new(1, 1, 1) or color, 3, 1.2 * size, 10)
+			local a, b = pivot(modelA), pivot(modelB)
+			if style == "backpack" then
+				-- Estela de fuego tras el pequeño y anclajes que se encienden en la espalda.
+				if b then
+					flameCube(b + UP * 6 * size, -UP * 12 * size, 1.6 * size, color, 0.5)
+					flameCube(b + UP * 4 * size, -UP * 8 * size, 1.1 * size, Color3.new(1, 1, 1), 0.4)
+				end
+				if a and t > seconds * 0.55 then
+					burst(a + UP * 16 * size, RGB(255, 220, 110), 2, 0.6 * size, 30)
+				end
+			elseif style == "twins" then
+				-- Anillos que se cierran entre los dos mientras se acercan.
+				if a and b and math.floor(t / 0.25) > ring then
+					ring = math.floor(t / 0.25)
+					local middle = (a + b) / 2 + UP * 12 * size
+					shockwave(middle, math.max((a - b).Magnitude * 0.5, 8 * size), ring % 2 == 0 and color or Color3.new(1, 1, 1), 0.35)
+				end
+				if a then
+					flameCube(a + UP * 4 * size, -UP * 10 * size, 1.4 * size, RGB(255, 190, 70), 0.4)
+				end
+				if b then
+					flameCube(b + UP * 4 * size, -UP * 10 * size, 1.4 * size, color, 0.4)
+				end
+			else
+				if a and b then
+					beam(a + UP * 12 * size, b + UP * 12 * size, 1.5 * size, color, 0.15)
+				end
+				for strand = 0, 2 do
+					local turn = t * 7 + strand * math.pi * 2 / 3
+					local radius = (26 - 20 * t / seconds) * size
+					local at = position + Vector3.new(math.cos(turn) * radius, t / seconds * 30 * size, math.sin(turn) * radius)
+					burst(at, strand == 0 and Color3.new(1, 1, 1) or color, 3, 1.2 * size, 10)
+				end
 			end
 			addShake(0.4, position)
 			task.wait(0.06)
 		end
-		flash(position + UP * 14 * size, Color3.new(1, 1, 1), 26 * size, 0.6)
+		local centre = pivot(modelA) or position + UP * 14 * size
+		sfx("fusion_lock", centre)
+		sfx("fusion_boom", centre)
+		flash(centre, Color3.new(1, 1, 1), (style == "twins" and 34 or 26) * size, 0.6)
 		shockwave(position + UP, 70 * size, color, 0.9)
-		shockwave(position + UP * 14 * size, 45 * size, Color3.new(1, 1, 1), 0.6)
-		burst(position + UP * 14 * size, color, 60, 2 * size, 70)
+		if style == "twins" then
+			shockwave(centre, 60 * size, Color3.new(1, 1, 1), 0.7)
+			shockwave(centre, 90 * size, color, 1)
+		elseif style == "backpack" then
+			burst(centre + UP * 10 * size, RGB(255, 220, 110), 40, 0.8 * size, 60)
+		else
+			shockwave(position + UP * 14 * size, 45 * size, Color3.new(1, 1, 1), 0.6)
+		end
+		burst(centre, color, 60, 2 * size, 70)
 		addShake(3, position)
 	end)
 end
@@ -1601,7 +1678,19 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 	ghost:PivotTo(ground * CFrame.new(0, 0.2 * s, 0))
 	ghost.Parent = workspace
 	CollectionService:AddTag(ghost, "Mecha")
-	local hatch = ghost:FindFirstChild("Hatch")
+	-- Empieza apagado y con la boca cerrada: los ojos se encienden al girar la llave.
+	local eyes = {}
+	for _, d in ghost:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == "Eye" then
+			table.insert(eyes, { part = d, color = d.Color })
+			d.Material = Enum.Material.SmoothPlastic
+			d.Color = RGB(22, 24, 32)
+		end
+	end
+	local jawMotor = ghost:FindFirstChild("Jaw", true)
+	local jawRest = jawMotor and jawMotor:IsA("Motor6D") and jawMotor.C0 or nil
+	local mouth = (ground * CFrame.new(0, floorY + 1.4 * u, -(2.5 * u + 0.6))).Position
+	local chestAt = (ground * CFrame.new(0, 13.6 * s, -3.6 * s)).Position
 
 	local joints = {}
 	if humanoid.RigType == Enum.HumanoidRigType.R15 then
@@ -1623,7 +1712,7 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 		V3(legX, 5.6 * s, -(2.3 * s + 1.3)),          -- rodilla
 		V3(legX * 0.7, 9.6 * s, -(2.9 * s + 1.3)),    -- cadera
 		V3(0, 13.2 * s, -front),                      -- pecho
-		V3(0, floorY + 2.7, -(2.65 * u + 1.1)),       -- cristal de la cabina
+		V3(0, floorY + 2.3, -(2.5 * u + 1.5)),        -- la boca abierta
 	}
 	local lift = humanoid.RigType == Enum.HumanoidRigType.R15 and SIT_SEAT_LIFT or humanoid.HipHeight + 2
 	local seat = V3(0, floorY + lift + root.Size.Y / 2, 0)
@@ -1659,15 +1748,52 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 	local total = climb + key
 	local began = os.clock()
 	local turned = false
-	if hatch then
-		task.delay(vaultAt - 0.25, function()
-			TweenService:Create(hatch, TweenInfo.new(0.25), { Transparency = 1 }):Play()
-		end)
-		task.delay(climb + 0.15, function()
-			TweenService:Create(hatch, TweenInfo.new(0.3), { Transparency = 0.55 }):Play()
-		end)
+	local grips = 0
+	-- Momentos de efectos y sonido, por orden. Los ve y oye todo el que esté cerca.
+	local function steam(at, count)
+		burst(at, RGB(235, 238, 245), count, 0.9 * u, 14 * u)
 	end
-
+	local cues = {
+		{ 0, function()
+			sfx("jaw_open", mouth)
+			sfx("steam", mouth)
+			steam(mouth + ground.RightVector * 2 * u, 10)
+			steam(mouth - ground.RightVector * 2 * u, 10)
+		end },
+		{ 0.15, function()
+			sfx("step", root.Position)
+		end },
+		{ 0.4, function()
+			sfx("step", root.Position)
+		end },
+		{ vaultAt, function()
+			sfx("vault", mouth)
+		end },
+		{ climb + 0.3, function()
+			-- La mandíbula se cierra de golpe: chispas, anillo y vapor.
+			sfx("jaw_close", mouth)
+			burst(mouth, RGB(255, 220, 110), 18, 0.5 * u, 40 * u)
+			shockwave(mouth, 7 * u, Color3.new(1, 1, 1), 0.35)
+			steam(mouth, 8)
+			if mine then
+				addShake(0.9)
+			end
+		end },
+		{ climb + 0.45, function()
+			sfx("sit", mouth)
+		end },
+		{ total - 0.25, function()
+			-- Arranca el motor: vapor por los hombros, polvo en el suelo y toberas.
+			sfx("engine", ground.Position)
+			sfx("thrusters", ground.Position)
+			for _, side in { -1, 1 } do
+				steam((ground * CFrame.new(side * 7 * s, 17 * s, 2 * s)).Position, 16)
+				steam((ground * CFrame.new(side * 3 * s, 1.5 * s, -2 * s)).Position, 10)
+			end
+			shockwave(ground.Position + UP, 30 * math.max(s, 0.6), RGB(225, 215, 195), 0.7)
+		end },
+	}
+	local nextCue = 1
 	local connection
 	local function finish()
 		connection:Disconnect()
@@ -1687,6 +1813,21 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 		end
 		local cf, phase = place(math.min(t, climb))
 		root.CFrame = ground * cf
+		while cues[nextCue] and t >= cues[nextCue][1] do
+			cues[nextCue][2]()
+			nextCue += 1
+		end
+		if jawMotor and jawRest then
+			local open = ease(t / 0.6) * (1 - ease((t - climb - 0.05) / 0.25))
+			jawMotor.C0 = jawRest * CFrame.Angles(-math.rad(105) * open, 0, 0)
+		end
+		-- Cada agarre: golpe metálico y polvo en la mano que sube.
+		if t > runTime and t < vaultAt and math.floor(phase / math.pi) > grips then
+			grips = math.floor(phase / math.pi)
+			local hand = (ground * cf * CFrame.new(grips % 2 == 0 and 1 or -1, 2.4, -0.9)).Position
+			sfx("grip", hand)
+			burst(hand, RGB(200, 200, 205), 3, 0.3, 8)
+		end
 		-- Mezcla de posturas: correr, trepar, encogerse y sentarse.
 		local wRun = 1 - ease((t - (runTime - 0.15)) / 0.3)
 		local wSit = ease((t - (climb - 0.35)) / 0.35)
@@ -1704,9 +1845,27 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 			turned = true
 			local console = (ground * CFrame.new(0, floorY + 1.6, -1.75)).Position
 			flash(console, def.glow, 3, 0.35)
+			sfx("key", console)
 			if mine then
 				addShake(0.6)
 			end
+			-- Los sistemas despiertan de arriba abajo: ojos, núcleo del pecho y rodillas.
+			for _, eye in eyes do
+				eye.part.Material = Enum.Material.Neon
+				eye.part.Color = eye.color
+				flash(eye.part.Position, eye.color, 2.5 * u, 0.4)
+			end
+			sfx("system", mouth)
+			task.delay(0.18, function()
+				flash(chestAt, def.glow, 4 * math.max(s, 0.6), 0.4)
+				sfx("system", chestAt, 1.25)
+			end)
+			task.delay(0.36, function()
+				for _, side in { -1, 1 } do
+					flash((ground * CFrame.new(side * 2.5 * s, 5 * s, -2.2 * s)).Position, def.glow, 2.5 * math.max(s, 0.6), 0.4)
+				end
+				sfx("system", ground.Position, 1.5)
+			end)
 		end
 	end)
 end
@@ -1895,7 +2054,7 @@ function abilityFx.vortex(def, origin, dir, unit, color)
 	end)
 end
 
-function events.Ability(model, key, origin, dir, unit, points)
+function events.Ability(model, key, origin, dir, unit, points, quiet)
 	local def = Config.Abilities[key]
 	local fx = def and abilityFx[def.shape]
 	if not def or not fx or typeof(model) ~= "Instance" then
@@ -1918,7 +2077,7 @@ function events.Ability(model, key, origin, dir, unit, points)
 		flash(point, color, unit * 0.25, 0.3)
 		burst(point, color, 16, unit * 0.04, 60)
 	end
-	if mine then
+	if mine and not quiet then
 		showBanner(string.upper(def.name), color, 1.2)
 		if def.dash then
 			drillThrough(origin + dir * def.length * unit * 0.5, def.length * unit * 0.5 - 18)

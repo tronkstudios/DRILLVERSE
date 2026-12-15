@@ -189,7 +189,8 @@ end
 --   shoulders = "block" | "spike" | "wide" | "cannon"
 --   back      = "thrusters" | "wings" | "halo" | "tanks"
 --   drill     = "cone" | "lance" | "giga" | "twin"
--- Articulaciones (Motor6D): Waist, HipL/R, KneeL/R, ShoulderL/R, ElbowL/R, DrillSpin(2), WingL/R.
+-- Articulaciones (Motor6D): Waist, HipL/R, KneeL/R, ShoulderL/R, ElbowL/R, DrillSpin(2), WingL/R, Jaw.
+-- def.fusion = { main, accent, glow, shoulders, drill }: mitad izquierda del compañero (mecha combinado).
 -- La cabina va siempre cerrada, con asiento y palancas; el piloto conduce sentado.
 -- withPilot: pone un muñeco de piloto dentro de la cabina (para los enemigos).
 local DRILL_SHAPES = {
@@ -206,6 +207,18 @@ function MechaModels.mecha(def, scale, withPilot)
 	local shade = dark(main, 0.35)
 	local steel = RGB(70, 75, 90)
 	local neon = { Material = NEON }
+	-- Mecha combinado (def.fusion): la mitad izquierda es del compañero, con sus colores,
+	-- su hombrera y su taladro. Así cada pareja tiene un modelo propio.
+	local fusion = def.fusion
+	local function sideMain(side)
+		return fusion and side < 0 and fusion.main or main
+	end
+	local function sideAccent(side)
+		return fusion and side < 0 and fusion.accent or accent
+	end
+	local function sideGlow(side)
+		return fusion and side < 0 and fusion.glow or glow
+	end
 
 	local model = Instance.new("Model")
 	model.Name = def.name or "Mecha"
@@ -232,22 +245,23 @@ function MechaModels.mecha(def, scale, withPilot)
 	for _, side in { -1, 1 } do
 		local x = side * legX
 		local tag = side < 0 and "L" or "R"
+		local lm, la, lg = sideMain(side), sideAccent(side), sideGlow(side)
 		local thigh = {
 			b(2.6 * legW, 3.4, 2.8 * legW, x, 7.3, 0, steel),
-			b(3 * legW, 2.2, 0.6, x, 7.6, -1.4 * legW - 0.3, main),                    -- blindaje del muslo
-			b(0.6, 1.6, 2 * legW, x + side * (1.3 * legW + 0.3), 7.6, 0, accent),       -- placa lateral
+			b(3 * legW, 2.2, 0.6, x, 7.6, -1.4 * legW - 0.3, lm),                    -- blindaje del muslo
+			b(0.6, 1.6, 2 * legW, x + side * (1.3 * legW + 0.3), 7.6, 0, la),       -- placa lateral
 		}
 		local shin = {
-			b(3.2 * legW, 1.5, 3.6 * legW, x, 4.9, -0.2, accent),                       -- rodillera
-			b(1.4 * legW, 0.8, 0.6, x, 5, -0.2 - 1.8 * legW - 0.3, glow, neon),         -- luz de la rodilla
-			b(3 * legW, 3.4, 3.2 * legW, x, 2.9, 0, main),
+			b(3.2 * legW, 1.5, 3.6 * legW, x, 4.9, -0.2, la),                       -- rodillera
+			b(1.4 * legW, 0.8, 0.6, x, 5, -0.2 - 1.8 * legW - 0.3, lg, neon),         -- luz de la rodilla
+			b(3 * legW, 3.4, 3.2 * legW, x, 2.9, 0, lm),
 			b(1, 2.6, 0.6, x, 3, 1.6 * legW + 0.3, steel),                              -- pistón del gemelo
 			b(3.6 * legW, 1.4, 5.2 * legW, x, 0.7, -0.8, shade),
-			b(3.6 * legW, 0.5, 1, x, 1.2, -2.7 * legW - 0.4, glow, neon),
+			b(3.6 * legW, 0.5, 1, x, 1.2, -2.7 * legW - 0.4, lg, neon),
 			b(2.4 * legW, 0.8, 1.2, x, 0.4, -0.8 + 2.6 * legW + 0.6, steel),            -- talón
 		}
 		if design.legs == "heavy" then
-			table.insert(shin, b(1, 3, 3.4, x + side * 2.4, 3.2, 0, accent)) -- placa lateral
+			table.insert(shin, b(1, 3, 3.4, x + side * 2.4, 3.2, 0, la)) -- placa lateral
 		end
 		table.insert(groups, { name = "Hip" .. tag, parts = thigh, joint = C(x * s, 9 * s, 0) })
 		table.insert(groups, { name = "Knee" .. tag, parts = shin, parent = thigh[1], joint = C(x * s, 5.6 * s, 0) })
@@ -270,6 +284,10 @@ function MechaModels.mecha(def, scale, withPilot)
 	b(0.4, 3, 0.4, -(torsoW / 2 - 0.8), 13.4, -3, glow, neon)
 	b(0.4, 3, 0.4, torsoW / 2 - 0.8, 13.4, -3, glow, neon)
 	b(1.2, 4.6, 0.6, 0, 13.4, 3.1, steel)
+	if fusion then
+		b(3, 0.9, 0.5, 0, 11.4, -3.05, fusion.main) -- emblema del compañero bajo el pecho
+		b(1, 0.5, 0.2, 0, 11.4, -3.4, fusion.glow, neon)
+	end
 	if design.build == "bulky" then
 		b(1.4, 4.2, 4.4, -torsoW / 2 - 0.3, 13.3, 0, accent)
 		b(1.4, 4.2, 4.4, torsoW / 2 + 0.3, 13.3, 0, accent)
@@ -296,10 +314,37 @@ function MechaModels.mecha(def, scale, withPilot)
 	hb(5.4, wall, 0.6, 0, wallY, 2.4, main)
 	hb(0.6, wall, 0.6, -2.4, wallY, -2.4, accent)
 	hb(0.6, wall, 0.6, 2.4, wallY, -2.4, accent)
-	-- Cristal delantero: por aquí entra el piloto (el cliente lo abre al subir).
-	hb(4.2, wall, 0.3, 0, wallY, -2.5, glow, { Material = Enum.Material.Glass, Transparency = 0.55, Name = "Hatch" })
-	hb(0.3, wall, 4.2, -2.5, wallY, 0, glow, glass)
-	hb(0.3, wall, 4.2, 2.5, wallY, 0, glow, glass)
+	-- La cabina es la cabeza: frente con ojos, dientes y una mandíbula (motor "Jaw") que se
+	-- abre hacia fuera para que entre el piloto. A los lados, solo una rendija de cristal.
+	local headStyle = design.head or "fin"
+	hb(4.2, 2.6, 0.4, 0, 20.3, -2.5, main)
+	if headStyle == "mono" then
+		hb(3.4, 0.8, 0.2, 0, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" }) -- ojo único
+	else
+		hb(1.3, 0.7, 0.2, -1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
+		hb(1.3, 0.7, 0.2, 1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
+		hb(0.5, 1.6, 0.3, 0, 20.2, -2.85, accent)
+	end
+	for _, x in { -1.5, -0.5, 0.5, 1.5 } do
+		hb(0.6, 0.4, 0.4, x, 18.8, -2.5, WHITE) -- dientes de arriba
+	end
+	local jaw = {
+		hb(4.2, 2.4, 0.4, 0, 17.4, -2.5, accent, { Name = "JawPlate" }),
+		hb(3.2, 0.3, 0.2, 0, 18.3, -2.8, glow, neon),
+	}
+	if headStyle == "jaw" then
+		table.insert(jaw, hb(6.2, 1.4, 1.2, 0, 16.9, -3.3, accent)) -- mentón grande
+		table.insert(jaw, hb(0.8, 0.8, 0.5, -1.6, 16.9, -4.15, glow, neon))
+		table.insert(jaw, hb(0.8, 0.8, 0.5, 1.6, 16.9, -4.15, glow, neon))
+	else
+		table.insert(jaw, hb(2.2, 0.9, 0.3, 0, 16.8, -2.85, main))
+	end
+	table.insert(groups, { name = "Jaw", parts = jaw, parent = torso, joint = C(0, floorY, -2.5 * u) })
+	for _, side in { -1, 1 } do
+		hb(0.3, 3, 4.2, side * 2.5, 17.7, 0, main)
+		hb(0.3, 1.4, 4.2, side * 2.5, 19.9, 0, glow, glass)
+		hb(0.3, 1, 4.2, side * 2.5, 21.1, 0, main)
+	end
 	local roof = 16.2 + wall + 0.3 -- centro del techo
 	hb(5.4, 0.6, 5.4, 0, roof, 0, main)
 	hb(5.8, 0.8, 1.2, 0, roof + 0.3, -2.4, accent)
@@ -312,7 +357,13 @@ function MechaModels.mecha(def, scale, withPilot)
 		ib(2.4, 4, 0.5, 0, 2, 1.15, RGB(40, 42, 54))
 		ib(2, 0.4, 0.5, 0, 4.2, 1.15, accent)
 		ib(2.4, 1.4, 0.7, 0, 0.7, -1.75, steel)
-		ib(2, 0.3, 0.5, 0, 1.55, -1.75, glow, neon)
+		local screen = ib(2, 0.3, 0.5, 0, 1.55, -1.75, glow, neon)
+		local lamp = Instance.new("PointLight") -- la cabina es cerrada: luz de la consola
+		lamp.Color = glow
+		lamp.Brightness = 1.4
+		lamp.Range = 9
+		lamp.Shadows = false
+		lamp.Parent = screen
 		for _, side in { -1, 1 } do
 			local lever = {
 				ib(0.3, 1.8, 0.3, side * 1.5, 0.9, -1.4, RGB(30, 30, 40)),
@@ -340,23 +391,20 @@ function MechaModels.mecha(def, scale, withPilot)
 		hb(1, 3.6, 1, 0, roof + 2.1, 2.3, accent)
 		hb(0.6, 0.6, 0.6, 0, roof + 4.2, 2.3, glow, neon)
 	elseif head == "mono" then
-		hb(5, 1.1, 0.5, 0, 16.9, -3, glow, neon) -- ojo único
 		hb(1, 2.2, 2.4, -3.2, wallY, 0.6, accent)
 		hb(1, 2.2, 2.4, 3.2, wallY, 0.6, accent)
 		hb(0.4, 2.6, 0.4, 3.2, wallY + 2.4, 0.6, steel)
 	elseif head == "jaw" then
-		hb(6.2, 1.4, 1.6, 0, 16.9, -3.2, accent) -- mentón
-		hb(0.8, 0.8, 0.5, -1.6, 16.9, -4.1, glow, neon)
-		hb(0.8, 0.8, 0.5, 1.6, 16.9, -4.1, glow, neon)
 		hb(0.4, 3.4, 0.4, -2.4, roof + 2, 2.2, steel)
 		hb(0.4, 2.4, 0.4, 2.4, roof + 1.5, 2.2, steel)
 	end
 
 	-- Hombros. Cada hombro, con su brazo, gira sobre el torso (ShoulderL / ShoulderR).
 	local arms = { [-1] = {}, [1] = {} }
-	local shoulders = design.shoulders or "block"
 	for _, side in { -1, 1 } do
 		local x = side * ax
+		local shoulders = fusion and side < 0 and fusion.shoulders or design.shoulders or "block"
+		local main, accent, glow = sideMain(side), sideAccent(side), sideGlow(side)
 		local function sh(...)
 			table.insert(arms[side], (b(...)))
 		end
@@ -387,8 +435,9 @@ function MechaModels.mecha(def, scale, withPilot)
 	drill.Name = "Drill"
 	drill.Parent = model
 	local tipAttachment = nil
-	local function drillArm(x, motorName)
+	local function drillArm(x, motorName, shape)
 		local side = x > 0 and 1 or -1
+		local main, accent, glow = sideMain(side), sideAccent(side), sideGlow(side)
 		table.insert(arms[side], b(2.4, 3, 2.6, x, 11.4, 0, steel))
 		-- Antebrazo: gira en el codo (ElbowL / ElbowR) y lleva el taladro.
 		local forearm = b(shape.forearm, shape.forearm, 5.2, x, 10, -2.2, main, { Name = "Forearm" })
@@ -411,7 +460,7 @@ function MechaModels.mecha(def, scale, withPilot)
 		table.insert(groups, { name = motorName, parts = parts, parent = forearm, joint = C(x * s, 10 * s, -5.5 * s) })
 		return tip
 	end
-	local tip = drillArm(ax, "DrillSpin")
+	local tip = drillArm(ax, "DrillSpin", shape)
 	tipAttachment = Instance.new("Attachment")
 	tipAttachment.Name = "DrillTip"
 	tipAttachment.Parent = tip
@@ -420,8 +469,10 @@ function MechaModels.mecha(def, scale, withPilot)
 	sparks.EmissionDirection = Enum.NormalId.Front
 
 	-- Brazo izquierdo: puño, o un segundo taladro en los diseños "twin".
-	if design.drill == "twin" then
-		drillArm(-ax, "DrillSpin2")
+	if fusion then
+		drillArm(-ax, "DrillSpin2", DRILL_SHAPES[fusion.drill or "cone"] or DRILL_SHAPES.cone) -- el taladro del compañero
+	elseif design.drill == "twin" then
+		drillArm(-ax, "DrillSpin2", shape)
 	else
 		table.insert(arms[-1], b(2.4, 4, 2.6, -ax, 10.8, 0, steel))
 		local lower = {

@@ -155,20 +155,101 @@ Config.Fusion = {
 	MAX_SCALE = 5.2,
 }
 
--- Mecha combinado: cuerpo del primero, colores y piezas del segundo, doble taladro y aura.
+-- MECHAS COMBINADOS. Cada pareja (cuerpo + compañero) tiene su modelo, su nombre, su
+-- habilidad y su forma de fusionarse. El cuerpo lo pone el mecha más fuerte (su piloto
+-- mueve); el compañero pone la mitad izquierda (colores, hombrera y taladro), el adorno de
+-- la cabeza y el ataque extra (su piloto lleva los ataques). El poder es la suma de los dos.
+local FUSION_NOUN = { "Chatarrero", "Rompepiedras", "Titán", "Coloso", "Rompecielos", "Cometa", "Devoraestrellas", "Taladro" }
+local FUSION_EPITHET = { "de Chatarra", "de Piedra", "Carmesí", "Volcánico", "Celeste", "Blanco", "Estelar", "del Fin" }
+local BACK_RANK = { thrusters = 1, tanks = 2, wings = 3, halo = 4 }
+
+function Config.fusionName(body, partner)
+	if body.id == partner.id then
+		return (FUSION_NOUN[body.id] or body.name) .. " Gemelo"
+	end
+	return (FUSION_NOUN[body.id] or body.name) .. " " .. (FUSION_EPITHET[partner.id] or partner.name)
+end
+
+-- Cómo se juntan, según la diferencia de tamaño (partner / body):
+--   "backpack": el pequeño salta a la espalda del grande y se acopla.
+--   "twins":    tamaños parecidos; suben girando uno alrededor del otro y chocan.
+--   "dive":     el compañero despega y cae en picado sobre el cuerpo.
+function Config.fusionStyle(body, partner)
+	local ratio = math.min(body.scale, partner.scale) / math.max(body.scale, partner.scale)
+	if ratio < 0.5 then
+		return "backpack"
+	elseif ratio >= 0.72 then
+		return "twins"
+	end
+	return "dive"
+end
+
 function Config.fusedDef(body, partner)
 	local def = table.clone(body)
-	def.name = body.name .. " + " .. partner.name
+	def.name = Config.fusionName(body, partner)
 	def.scale = math.min(math.max(body.scale, partner.scale) * Config.Fusion.SCALE, Config.Fusion.MAX_SCALE)
-	def.accent, def.glow = partner.main, partner.glow
 	local design = table.clone(body.design or {})
 	local other = partner.design or {}
-	design.drill, design.back = "twin", "halo"
-	design.head, design.shoulders = other.head or design.head, other.shoulders or design.shoulders
+	design.head = other.head or design.head
+	if (BACK_RANK[other.back or "thrusters"] or 1) > (BACK_RANK[design.back or "thrusters"] or 1) then
+		design.back = other.back
+	end
 	def.design = design
+	def.fusion = { main = partner.main, accent = partner.accent, glow = partner.glow, shoulders = other.shoulders or "block", drill = other.drill or "cone" }
+	def.ability = Config.fusionAbility(body, partner)
 	def.aura = true
 	return def
 end
+
+-- Habilidad de cada combinación: el golpe del cuerpo y, medio segundo después, el del
+-- compañero (combo), con nombre propio. Hay una por pareja: "F<cuerpo>_<compañero>".
+local ABILITY_SHORT = {
+	Embestida = "Embestida", Pisoton = "Pisotón", Lanza = "Lanza", Erupcion = "Erupción",
+	Salva = "Salva", Helice = "Hélice", AgujeroNegro = "Agujero Negro", GigaFin = "Giga Taladro",
+}
+local ABILITY_TAIL = {
+	Embestida = "de Chatarra", Pisoton = "del Seísmo", Lanza = "Espiral", Erupcion = "de Lava",
+	Salva = "de Cañones", Helice = "de Doble Hélice", AgujeroNegro = "del Vacío", GigaFin = "del Fin",
+}
+function Config.fusionAbility(body, partner)
+	return "F" .. body.id .. "_" .. partner.id
+end
+for _, body in Config.Mechas do
+	for _, partner in Config.Mechas do
+		local first, second = Config.Abilities[body.ability], Config.Abilities[partner.ability]
+		local ability = table.clone(first)
+		ability.name = body.id == partner.id and ABILITY_SHORT[body.ability] .. " Doble"
+			or ABILITY_SHORT[body.ability] .. " " .. ABILITY_TAIL[partner.ability]
+		ability.icon = "FUSIÓN"
+		ability.cooldown = math.max(first.cooldown, second.cooldown) + 1
+		ability.mult = first.mult * 1.2
+		ability.combo = partner.ability -- segundo golpe: la habilidad del compañero
+		ability.comboMult = 0.7
+		ability.comboDelay = 0.5
+		Config.Abilities[Config.fusionAbility(body, partner)] = ability
+	end
+end
+
+-- SONIDOS de la fase de mechas. id = audio subido a Roblox (0 = usa el sonido incorporado
+-- "fallback" con el tono cambiado). Cámbialos aquí cuando haya audios propios.
+local S = "rbxasset://sounds/"
+Config.Sounds = {
+	jaw_open   = { id = 0, fallback = S .. "unsheath.wav", speed = 0.45, volume = 0.9 },
+	steam      = { id = 0, fallback = S .. "swoosh.wav", speed = 0.55, volume = 0.6 },
+	grip       = { id = 0, fallback = S .. "action_jump_land.mp3", speed = 1.9, volume = 0.35, vary = 0.2 },
+	step       = { id = 0, fallback = S .. "action_jump_land.mp3", speed = 1.4, volume = 0.3, vary = 0.15 },
+	vault      = { id = 0, fallback = S .. "swoosh.wav", speed = 1.25, volume = 0.6 },
+	jaw_close  = { id = 0, fallback = S .. "collide.wav", speed = 0.55, volume = 1 },
+	sit        = { id = 0, fallback = S .. "action_jump_land.mp3", speed = 0.8, volume = 0.5 },
+	key        = { id = 0, fallback = S .. "switch.wav", speed = 0.9, volume = 1 },
+	system     = { id = 0, fallback = S .. "electronicpingshort.wav", speed = 1, volume = 0.5 },
+	engine     = { id = 0, fallback = S .. "impact_explosion_03.mp3", speed = 0.6, volume = 0.55 },
+	thrusters  = { id = 0, fallback = S .. "Rocket whoosh 01.wav", speed = 0.6, volume = 0.7 },
+	title      = { id = 0, fallback = S .. "bass.wav", speed = 0.7, volume = 0.9 },
+	fusion_fly = { id = 0, fallback = S .. "Rocket whoosh 01.wav", speed = 0.9, volume = 0.8 },
+	fusion_lock = { id = 0, fallback = S .. "collide.wav", speed = 0.75, volume = 1 },
+	fusion_boom = { id = 0, fallback = S .. "impact_explosion_03.mp3", speed = 0.8, volume = 0.8 },
+}
 
 Config.PRICE_SECONDS = 1500 -- precio = poder del mecha anterior * este número
 

@@ -588,13 +588,32 @@ local function startFusion(a, b)
 	local total = (powerOf(driver) + powerOf(gunner)) * Config.Fusion.POWER_BONUS
 	local def = Config.fusedDef(dr.def, gr.def)
 	local fraction = math.max(dr.hp / dr.maxHp, gr.hp / gr.maxHp)
-	fireAll("Fusion", ground.Position, dr.model, gr.model, def.scale, def.glow, 1.8)
+	-- Cada pareja se junta a su manera, según la diferencia de tamaño.
+	local style = Config.fusionStyle(dr.def, gr.def)
+	fireAll("Fusion", ground.Position, dr.model, gr.model, def.scale, gr.def.glow, 1.8, style)
 	Models.setEmitters(gr.model, "Thrust", true)
 	Models.setEmitters(dr.model, "Thrust", true)
-	-- El mecha del artillero despega y cae en picado sobre el del piloto.
-	tween(gr.root, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { CFrame = gr.root.CFrame + UP * 40 * def.scale })
-	task.wait(1.05)
-	tween(gr.root, 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { CFrame = dr.root.CFrame + UP * 8 * def.scale })
+	local out = Enum.EasingDirection.Out
+	if style == "backpack" then
+		-- El pequeño salta por encima del grande y se acopla a su espalda.
+		tween(gr.root, 1, Enum.EasingStyle.Quad, out, { CFrame = dr.root.CFrame * C(0, 22 * dr.def.scale, 10 * dr.def.scale) })
+		task.wait(1.05)
+		tween(gr.root, 0.7, Enum.EasingStyle.Back, Enum.EasingDirection.In, { CFrame = dr.root.CFrame * C(0, 4 * dr.def.scale, 5 * dr.def.scale) })
+	elseif style == "twins" then
+		-- Tamaños parecidos: suben a la vez, cada uno por un lado, y chocan en el centro.
+		local centre = dr.root.CFrame + UP * 30 * def.scale
+		local apart = 26 * def.scale
+		tween(dr.root, 1, Enum.EasingStyle.Quad, out, { CFrame = centre * C(apart, 0, 0) * CFrame.Angles(0, math.rad(-90), 0) })
+		tween(gr.root, 1, Enum.EasingStyle.Quad, out, { CFrame = centre * C(-apart, 0, 0) * CFrame.Angles(0, math.rad(90), 0) })
+		task.wait(1.05)
+		tween(dr.root, 0.7, Enum.EasingStyle.Quart, Enum.EasingDirection.In, { CFrame = centre })
+		tween(gr.root, 0.7, Enum.EasingStyle.Quart, Enum.EasingDirection.In, { CFrame = centre })
+	else
+		-- El mecha del artillero despega y cae en picado sobre el del piloto.
+		tween(gr.root, 1, Enum.EasingStyle.Quad, out, { CFrame = gr.root.CFrame + UP * 40 * def.scale })
+		task.wait(1.05)
+		tween(gr.root, 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { CFrame = dr.root.CFrame + UP * 8 * def.scale })
+	end
 	task.wait(0.75)
 	busyPlayers[driver], busyPlayers[gunner] = nil, nil
 	local intact = riders[driver] == dr and riders[gunner] == gr and driver.Parent and gunner.Parent
@@ -1437,6 +1456,19 @@ local function onAbility(player, aim)
 				end
 			end)
 		end
+	end
+	-- Mecha combinado: medio segundo después cae el golpe del compañero.
+	local second = def.combo and Config.Abilities[def.combo]
+	if second then
+		task.delay(def.comboDelay or 0.5, function()
+			if riders[player] ~= rider or rider.busy then
+				return
+			end
+			local at = groundUnder(rider).Position
+			local strike = table.clone(second)
+			strike.mult = second.mult * (def.comboMult or 0.7)
+			fireAll("Ability", rider.model, def.combo, at, dir, unit, abilityStrike(player, rider, strike, at, dir), true)
+		end)
 	end
 	-- Enemigos a pie que pille por medio: su habilidad equivalente, con el poder del mecha.
 	if def.hook then
