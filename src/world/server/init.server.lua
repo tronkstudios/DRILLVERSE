@@ -14,6 +14,7 @@ local MonetizationService = require(Services.MonetizationService)
 local MechaService = require(Services.MechaService)
 local PortalService = require(Services.PortalService)
 local WorldService = require(Services.WorldService)
+local RobotYardService = require(Services.RobotYardService)
 
 -- Cada arranque va protegido: si uno falla, avisa y los demás siguen (antes un fallo dejaba
 -- sin crear PortalRemotes y el cliente se quedaba esperando para siempre).
@@ -33,5 +34,6 @@ start("CombatService", CombatService) -- necesita el mapa y los remotos de GameS
 start("MonetizationService", MonetizationService)
 start("MechaService", MechaService)   -- base de mechas al norte y espacio encima; vuelo con OpenWorld
 start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
+start("RobotYardService", RobotYardService) -- taller de robots grandes por tallas (XS a XXL)
 
 print("[Drillverse] mundo abierto listo")

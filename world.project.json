@@ -63,6 +63,9 @@
           "WorldService": {
             "$path": "src/world/services/WorldService.lua"
           },
+          "RobotYardService": {
+            "$path": "src/world/services/RobotYardService.lua"
+          },
           "GachaService": {
             "$path": "src/server/Services/GachaService.lua"
           }
