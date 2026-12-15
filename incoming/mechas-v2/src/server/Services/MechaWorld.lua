@@ -331,154 +331,43 @@ end
 -- Devuelve { [id] = { console = Part, sign = TextLabel } } y el ancho ocupado.
 function MechaWorld.shop(folder, onBay)
 	onBay = onBay or function() end -- en la vista previa no hay a quién avisar
+	-- Tienda de mechas como la de taladros: un mostrador que abre el menú de la tienda.
+	-- Sin mechas expuestos.
 	local model = Instance.new("Model")
-	model.Name = "TiendaDeRobots"
+	model.Name = "TiendaDeMechas"
 	model.Parent = folder
-	local bays = {}
-	local back = 146        -- profundidad de la pared del fondo
-	local lx = -30          -- borde derecho de la primera nave (la más pequeña, junto a la pista)
-	local sea = Config.SEA_LEVEL
-	for id, def in Config.Mechas do
-		local s = def.scale
-		if id == 6 then
-			lx = -278 -- hueco para el paso hacia la primera zona
-		end
-		if id == #Config.Mechas then
-			-- El último no cabe en ninguna nave: espera fuera, de pie en el mar, sobre una roca.
-			local rock = at(-590, 96)
-			local cf = C(rock) * A(0, math.rad(200), 0)
-			box(model, 120, FLOOR - sea + 8, 120, C(rock.X, (FLOOR + sea - 8) / 2, rock.Z), RGB(112, 108, 112), SOLID)
-			box(model, 96, 4, 96, cf * C(0, 2, 0), STEEL2, SOLID)
-			local colossus = Models.mecha(def)
-			colossus.Name = "Expuesto"
-			for _, d in colossus:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.Anchored = true
-					d.CanQuery = false
-				elseif d:IsA("ParticleEmitter") then
-					d:Destroy()
-				end
-			end
-			colossus:PivotTo(cf * C(0, 4 + 0.2 * s, 0))
-			colossus.Parent = model
-			local stand = C(at(-446, 60)) * A(0, math.rad(-90), 0)
-			local board = box(model, 4, 10, 44, C(at(-470, 60, 24)), INK, SOLID)
-			box(model, 4, 24, 4, C(at(-470, 44, 12)), STEEL, SOLID)
-			box(model, 4, 24, 4, C(at(-470, 76, 12)), STEEL, SOLID)
-			local sign = Models.billboard(board, def.name, UDim2.fromScale(42, 9), V(0, 0, 0), def.glow)
-			sign.Parent.AlwaysOnTop = false
-			sign.Parent.MaxDistance = 700
-			local desk = Models.console(model, stand, def.glow)
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ObjectText = def.name
-			prompt.ActionText = "Comprar o equipar"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 22
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = desk
-			prompt.Triggered:Connect(function(player)
-				onBay(player, id)
-			end)
-			bays[id] = { console = desk, sign = sign, prompt = prompt }
-			break
-		end
-		local width = math.max(28, math.ceil((22 * s + 12) / 4) * 4)
-		local height = math.ceil((27 * s + 16) / 4) * 4
-		local deep = math.clamp(math.ceil((14 * s + 24) / 4) * 4, 36, 88)
-		local centre = lx - width / 2
-		local cf = C(at(centre, back - deep / 2)) * A(0, math.pi, 0) -- mira hacia la entrada (+Z)
-		local bay = Instance.new("Model")
-		bay.Name = "Nave" .. id
-		bay.Parent = model
-		local tone = id % 2 == 0 and STEEL or light(STEEL, 0.06)
-
-		-- Suelo, pared del fondo, pilares y techo con vigas.
-		box(bay, width - 4, 1, deep, cf * C(0, 0.5, 0), RGB(104, 108, 124), SOLID)
-		hazardRow(bay, cf * C(0, 1, -deep / 2 + 1), width - 4, 2)
-		box(bay, width, height, 4, cf * C(0, height / 2, deep / 2 + 2), tone, SOLID)
-		for _, side in { -1, 1 } do
-			box(bay, 4, height, deep + 4, cf * C(side * (width / 2 - 2), height / 2, 2), STEEL2, SOLID)
-			box(bay, 2, height - 8, 2, cf * C(side * (width / 2 - 5), height / 2, -deep / 2 + 1), def.glow, NEON)
-		end
-		box(bay, width + 4, 4, deep + 10, cf * C(0, height + 2, -1), dark(tone, 0.2), SOLID)
-		for beam = 0, math.floor((deep - 8) / 16) do -- solo bajo el techo, sin salirse por detrás
-			box(bay, width - 8, 2, 2, cf * C(0, height - 1, -deep / 2 + 6 + beam * 16), HAZARD)
-		end
-		-- Lámpara pegada al techo, entre la primera viga y la segunda.
-		local lampStrip = box(bay, width - 16, 1, 4, cf * C(0, height - 0.5, -deep / 2 + 14), RGB(255, 244, 214), NEON)
-		local lamp = Instance.new("SurfaceLight")
-		lamp.Face = Enum.NormalId.Bottom
-		lamp.Range = math.min(height, 60)
-		lamp.Brightness = 2
-		lamp.Parent = lampStrip
-		-- Franjas de color del mecha en la pared y pasarela en las naves altas.
-		box(bay, width - 8, 4, 1, cf * C(0, height * 0.7, deep / 2 - 0.5), def.main)
-		box(bay, width - 8, 2, 1, cf * C(0, height * 0.7 - 5, deep / 2 - 0.5), def.accent)
-		if height >= 56 then
-			local walk = math.floor(height * 0.45 / 4) * 4
-			box(bay, width - 8, 1, 6, cf * C(0, walk, deep / 2 - 3), STEEL2, SOLID)
-			box(bay, width - 8, 1, 1, cf * C(0, walk + 4, deep / 2 - 6), HAZARD)
-			for post = 0, math.floor((width - 8) / 12) do
-				box(bay, 1, 4, 1, cf * C(-(width - 8) / 2 + 0.5 + post * 12, walk + 2, deep / 2 - 6), STEEL)
-			end
-			-- Grúa de techo con gancho.
-			box(bay, 4, 3, deep - 8, cf * C(width / 4, height - 3.5, 0), HAZARD, SOLID) -- cuelga de las vigas
-			box(bay, 1, height * 0.2, 1, cf * C(width / 4, height - 5 - height * 0.1, -deep / 4), INK)
-			box(bay, 4, 3, 4, cf * C(width / 4, height - 6.5 - height * 0.2, -deep / 4), STEEL2)
-		end
-		-- Cajas y bidones a los lados.
-		crate(bay, cf * C(width / 2 - 10, 1, deep / 2 - 6), 6, RGB(176, 130, 76))
-		crate(bay, cf * C(width / 2 - 10, 7, deep / 2 - 6), 4, RGB(196, 150, 90))
-		barrel(bay, cf * C(-width / 2 + 9, 1, deep / 2 - 5), def.main)
-		barrel(bay, cf * C(-width / 2 + 13, 1, deep / 2 - 5), def.accent)
-
-		-- El mecha, a tamaño real, sobre su peana.
-		box(bay, math.min(width - 12, 16 * s + 8), 2, math.min(deep - 8, 12 * s + 8), cf * C(0, 2, 2), STEEL2, SOLID)
-		local statue = Models.mecha(def)
-		statue.Name = "Expuesto"
-		for _, d in statue:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.Anchored = true
-				d.CanQuery = false
-			elseif d:IsA("ParticleEmitter") then
-				d:Destroy()
-			end
-		end
-		statue:PivotTo(cf * C(0, 3 + 0.2 * s, 2))
-		statue.Parent = bay
-
-		-- Cartel sobre la entrada y consola delante.
-		local signBoard = box(bay, width - 6, 8, 2, cf * C(0, height + 8, -deep / 2 - 4), INK, SOLID)
-		box(bay, width - 4, 1, 3, cf * C(0, height + 12.5, -deep / 2 - 4), def.glow, NEON)
-		local sign = Models.billboard(signBoard, def.name, UDim2.fromScale(width - 8, 7), V(0, 0, 0), def.glow)
-		sign.Parent.AlwaysOnTop = false
-		sign.Parent.MaxDistance = 700
-		local desk = Models.console(bay, cf * C(width / 2 - 8, 0, -deep / 2 - 6), def.glow) -- sobre el suelo, delante de la nave
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.ObjectText = def.name
-		prompt.ActionText = "Comprar o equipar"
-		prompt.HoldDuration = 0
-		prompt.MaxActivationDistance = 22
-		prompt.RequiresLineOfSight = false
-		prompt.Parent = desk
-		prompt.Triggered:Connect(function(player)
-			onBay(player, id)
-		end)
-		bays[id] = { console = desk, sign = sign, prompt = prompt }
-		lx -= width
-		if id % 4 == 0 then
-			task.wait()
-		end
+	local cf = C(at(-118, 110)) * A(0, math.pi, 0) -- mira hacia la pista
+	box(model, 36, 1, 22, cf * C(0, 0.5, 0), RGB(104, 108, 124), SOLID)
+	hazardRow(model, cf * C(0, 1, -10), 36, 2)
+	box(model, 40, 20, 2, cf * C(0, 10, 12), STEEL2, SOLID) -- pared del fondo
+	for _, side in { -1, 1 } do
+		box(model, 2, 20, 22, cf * C(side * 19, 10, 0), STEEL, SOLID)
+		box(model, 1, 16, 1, cf * C(side * 17.5, 9, -10.5), HAZARD, NEON)
 	end
-	-- Rótulo general de la tienda.
-	local board = box(model, 120, 16, 4, C(at(-118, 44, 70)), INK, SOLID)
-	box(model, 4, 62, 4, C(at(-172, 44, 31)), STEEL, SOLID)
-	box(model, 4, 62, 4, C(at(-64, 44, 31)), STEEL, SOLID)
-	box(model, 124, 2, 6, C(at(-118, 44, 79)), HAZARD, NEON)
-	local title = Models.billboard(board, "TIENDA DE ROBOTS", UDim2.fromScale(116, 14), V(0, 0, 0), HAZARD)
+	box(model, 44, 2, 28, cf * C(0, 21, -1), STEEL2, SOLID) -- techo
+	-- Mostrador.
+	local counter = box(model, 26, 4, 4, cf * C(0, 3, -4), RGB(70, 75, 90), SOLID)
+	box(model, 26, 1, 5, cf * C(0, 5.5, -4), STEEL, SOLID)
+	box(model, 24, 1, 0.5, cf * C(0, 3, -6.25), HAZARD, NEON)
+	crate(model, cf * C(12, 1, 7), 6, RGB(176, 130, 76))
+	barrel(model, cf * C(-13, 1, 8), RGB(230, 70, 70))
+	-- Rótulo encima del techo.
+	local board = box(model, 36, 7, 2, cf * C(0, 25.5, -10), INK, SOLID)
+	box(model, 38, 1, 3, cf * C(0, 29.5, -10), HAZARD, NEON)
+	local title = Models.billboard(board, "TIENDA DE MECHAS", UDim2.fromScale(34, 6), V(0, 0, 0), HAZARD)
 	title.Parent.AlwaysOnTop = false
-	title.Parent.MaxDistance = 900
-	return bays
+	title.Parent.MaxDistance = 700
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ObjectText = "Tienda de mechas"
+	prompt.ActionText = "Abrir tienda"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 16
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = counter
+	prompt.Triggered:Connect(function(player)
+		onBay(player, nil)
+	end)
+	return { counter = counter, prompt = prompt }
 end
 
 -- Peana donde espera TU mecha equipado, justo delante de la tienda. El mecha lo dibuja
@@ -613,25 +502,6 @@ function MechaWorld.colossi(folder)
 	giantPeak(model, V(ORIGIN.X - HALF - 190, sea, ORIGIN.Z - 420), 340, 420, RGB(120, 116, 124), RGB(240, 244, 250))
 	giantPeak(model, V(ORIGIN.X - HALF - 150, sea, ORIGIN.Z - 700), 260, 300, RGB(110, 106, 116), RGB(240, 244, 250))
 	giantPeak(model, V(ORIGIN.X - 250, sea, ORIGIN.Z - DEPTH - 230), 420, 520, RGB(100, 90, 130), RGB(220, 200, 255))
-	task.wait()
-
-	-- Mecha colosal caído junto al Desguace: medio hundido en el mar, inclinado.
-	local wreck = Models.mecha({
-		name = "Coloso caído", main = RGB(120, 110, 104), accent = RGB(86, 80, 80), glow = RGB(70, 90, 100),
-		design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "wide", back = "tanks", drill = "giga" },
-	}, 9)
-	for _, d in wreck:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanQuery = false
-			d.Material = Enum.Material.SmoothPlastic
-			d.CastShadow = false
-		elseif d:IsA("ParticleEmitter") then
-			d:Destroy()
-		end
-	end
-	wreck:PivotTo(C(ORIGIN.X + HALF + 210, sea - 40, ORIGIN.Z - 420) * A(0, math.rad(-70), 0) * A(math.rad(-14), 0, math.rad(9)))
-	wreck.Parent = model
 	task.wait()
 
 	-- Agujas de cristal colosales detrás de la zona 103.
@@ -916,9 +786,7 @@ function MechaWorld.preview()
 	hub.Name = "BaseDeMechas"
 	hub.Parent = folder
 	MechaWorld.gate(hub, C(at(0, 16)), 76, 132, "BASE DE MECHAS", RGB(255, 170, 40))
-	for id, bay in MechaWorld.shop(folder, nil) do
-		bay.sign.Text = Config.Mechas[id].name
-	end
+	MechaWorld.shop(folder, nil)
 	local dock = MechaWorld.dock(folder)
 	MechaWorld.paintBooth(folder, nil)
 	MechaWorld.launch(folder)

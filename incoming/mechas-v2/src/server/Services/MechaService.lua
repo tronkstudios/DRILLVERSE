@@ -2220,12 +2220,7 @@ local function buildHub()
 	local at = MechaWorld.at
 	MechaWorld.gate(hub, C(at(0, 16)), 76, 132, "BASE DE MECHAS", RGB(255, 170, 40))
 
-	local bays = MechaWorld.shop(folder, onBay)
-	for id, bay in bays do
-		local def = Config.Mechas[id]
-		bay.sign.Text = string.format("%s\nPoder x%s  ·  %s", def.name, NumberFormat(def.multiplier),
-			def.price > 0 and "Precio " .. NumberFormat(def.price) or "GRATIS")
-	end
+	MechaWorld.shop(folder, onBay)
 	local dock = MechaWorld.dock(folder)
 	registerPad(dock, "Hangar", nil, nil, nil, "Guardar mecha", 44)
 	MechaWorld.paintBooth(folder, onPaint)
