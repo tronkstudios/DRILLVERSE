@@ -1,23 +1,16 @@
-# Robots grandes por tallas (mundo abierto)
+# Taller de mechas (mundo abierto)
 
-Taller de robots junto a la zona de llegada del mundo abierto. Archivos:
+Plataforma al este de la zona de llegada del mundo abierto con la tienda de mechas (nave con mostrador) y 60 parcelas, una por jugador, enfrente de la tienda.
 
-- `src/shared/Config/RobotSizes.lua`: tallas XS, S, M, L, XL y XXL (precio, tiempo de obra, monedas por segundo, velocidad) y el catálogo (un robot por talla). Aquí se equilibra todo.
-- `src/shared/BigRobotModels.lua`: modelos hechos con piezas (rover, andador y volador) que se agrandan con `ScaleTo` según la talla.
-- `src/world/services/RobotYardService.lua`: monta el taller al arrancar (plataforma de 180 x 480 al este de la llegada, tienda con mostrador, 60 parcelas de obra en 4 columnas con 2 pasillos y campo de vetas alrededor), las obras y el trabajo de los robots.
-- `src/client/Controllers/RobotYardController.lua`: menú de la tienda (estilo UiKit, como las demás tiendas) con pestañas COMPRAR y MIS ROBOTS.
+- `src/shared/Config/RobotSizes.lua`: sitio y medidas del taller (`YARD`, `PARCEL_ROWS`). `WorldLayout.inYard` lo lee para no poner plantas, rocas ni enemigos ahí.
+- `src/world/services/RobotYardService.lua`: monta el taller al arrancar, enseña la obra en la parcela y hace de peana del mecha equipado.
+- `src/client/Controllers/RobotYardController.lua`: el mostrador y los carteles de las parcelas abren `MechaController.openShop()`.
 
-## Cómo funciona
+Las tallas (XS a XXL), precios, tiempos de obra, equipar y el vuelo (solo XL y XXL) son del sistema de mechas (`Shared.Mecha.MechaConfig`, `MechaService`).
 
-1. En el mostrador del TALLER DE ROBOTS eliges talla y compras. Cada jugador tiene una parcela (60 por servidor, una por jugador) y una obra a la vez; máximo 8 robots grandes. El cartel de cada parcela también abre la tienda.
-2. La obra va con la hora real (sigue aunque salgas): cimientos con varillas, pila de chapas que se gasta, grúa que gira hacia cada pieza, andamio que sube, piezas que caen de abajo arriba en metal pelado, y al final se pintan y se encienden las luces. Encima, una barra con el porcentaje y el tiempo que falta.
-3. Al terminar, el robot sale de la parcela:
-   - XS, S, M y L pican las vetas de robot del campo que rodea el taller (las M y L van a las vetas grandes).
-   - XL y XXL despegan en vertical hasta `World.Space.FLOOR` (1600), vuelan a uno de los planetas de `World.Space.PLANETS` y lo destrozan con el láser: rompen de verdad sus bloques (etiqueta `PlanetBlock`) con `GameService.damageRock`, uno cada 1,6 s el XL y cada 0,7 s el XXL, empezando por los más cercanos. Si llegan al núcleo, el planeta estalla. Los planetas se rehacen solos (SpaceService). Cada 4 tandas, o si el planeta ya no tiene bloques, cambian de planeta.
-4. Cada tanda de trabajo suma monedas (con tus multiplicadores) mientras estés en el mundo abierto.
+## Flujo
 
-Datos guardados: `data.bigRobots = { list = { { uid, id } }, build = { id, start, finish } o nil, nextUid }`.
-Remotos: `ReplicatedStorage.RobotYard` con `State`, `Open` y `Request` ("Buy", "State").
-
-Para probar rápido en Studio (barra de comandos, servidor, con Play):
-`local d = require(game.ServerScriptService.Server.Services.DataService).get(game.Players:GetPlayers()[1]); d.coins += 2e9; if d.bigRobots and d.bigRobots.build then d.bigRobots.build.finish = os.time() + 20 end`
+1. Compras un mecha en la tienda (`MechaService.purchase`): se cobra y se guarda `data.mechaBuild = { id, start, finish }`. Una obra a la vez.
+2. En tu parcela se ve la obra (va con la hora real): cimientos con varillas, pila de chapas que se gasta, grúa que gira hacia cada pieza, andamio que sube y las piezas del mecha cayendo de abajo arriba en metal pelado; al final se pintan. Encima, barra con el porcentaje y el tiempo que falta.
+3. Al acabar, `MechaService.finishBuild` entrega el mecha (también si no estás en el mundo abierto). Lo equipas en el menú de la tienda: solo uno equipado a la vez.
+4. Sin obra, la parcela es tu peana: `MechaService.setDock(player, cframe)` pone ahí el mecha equipado, con su aviso para subirte y la animación. No farmean solos: se farmea conduciéndolos.

@@ -1,19 +1,17 @@
--- TALLER DE ROBOTS del mundo abierto: robots grandes por tallas (Config/RobotSizes).
+-- TALLER DE MECHAS del mundo abierto: obra de los mechas que compras y peana del que llevas.
 --
--- * Se monta al arrancar, sin tocar el mapa guardado: una plataforma de obra al este de la
---   zona de llegada con la tienda (edificio con mostrador, como la de taladros) y 8 parcelas.
--- * Al comprar, en tu parcela empieza la obra: primero los cimientos con las varillas, al lado
---   una pila de chapas, una grúa y un andamio que sube; las piezas van cayendo de abajo arriba
---   en metal pelado, al final se pintan y se encienden las luces. Va con la hora real, así que
---   sigue aunque te vayas.
--- * Listos, trabajan solos: XS, S, M y L pican las vetas de robot del campo de alrededor del
---   taller; XL y XXL despegan y se van al espacio a taladrar planetas con el láser.
+-- * Se monta al arrancar, sin tocar el mapa guardado: una plataforma al este de la zona de
+--   llegada con la tienda (nave con mostrador, como la de taladros) y 60 parcelas, una por
+--   jugador, enfrente de la tienda.
+-- * Al comprar un mecha (MechaService.purchase guarda data.mechaBuild y avisa con
+--   MechaPurchased), en tu parcela empieza la obra: cimientos con varillas, pila de chapas que
+--   se gasta, grúa que gira hacia cada pieza, andamio que sube y las piezas del mecha cayendo de
+--   abajo arriba en metal pelado; al final se pintan y se encienden las luces. Va con la hora
+--   real (MechaService la termina aunque no estés aquí).
+-- * Sin obra, la parcela es tu peana: MechaService pone ahí el mecha que tengas equipado, con
+--   su aviso para subirte y su animación (MechaService.setDock / clearDock).
 --
--- Remotos en ReplicatedStorage.RobotYard: State (servidor -> cliente), Open (abrir la tienda)
--- y Request (RemoteFunction: "Buy", id).
--- Datos: data.bigRobots = { list = { { uid, id } }, build = { id, start, finish } o nil, nextUid }
-local CollectionService = game:GetService("CollectionService")
-local Debris = game:GetService("Debris")
+-- Remoto: ReplicatedStorage.RobotYard.Open (el servidor pide al cliente abrir la tienda de mechas).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,12 +19,13 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RobotSizes = require(Shared.Config.RobotSizes)
-local BigRobotModels = require(Shared.BigRobotModels)
-local NumberFormat = require(Shared.NumberFormat)
+local MechaConfig = require(Shared.Mecha.MechaConfig)
+local MechaModels = require(Shared.Mecha.MechaModels)
 local World = require(Shared.Config.World)
 
 local DataService = require(script.Parent.DataService)
 local GameService = require(script.Parent.GameService)
+local MechaService = require(script.Parent.MechaService)
 
 local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local RGB = Color3.fromRGB
@@ -34,12 +33,8 @@ local rad = math.rad
 
 local RobotYardService = {}
 
-local TICK = 1 / 12          -- pasos de los robots
-local GROUND_EVERY = 0.3     -- cada cuánto mira cada robot la altura del suelo (rayo)
 local BUILD_TICK = 0.5       -- pasos de las obras
 local PARCEL = 26            -- lado de cada parcela
-local SPACE_CYCLES = 4       -- tandas en un planeta antes de cambiar de sitio
-local BREAK_EVERY = { XL = 1.6, XXL = 0.7 } -- segundos entre bloques de planeta rotos por el láser
 
 local CONCRETE = RGB(168, 166, 160)
 local STEEL = RGB(150, 156, 168)
@@ -50,14 +45,10 @@ local DECK = { RGB(112, 116, 126), RGB(102, 106, 116) }
 
 local yard          -- Model del taller
 local deckY = 0     -- altura del suelo de la plataforma
-local center        -- centro de la plataforma (a la altura del suelo)
-local groundParams  -- rayos al relieve y a la plataforma
 local fieldParams   -- rayos solo al relieve
 local remotes
 local parcels = {}  -- [i] = { cf, owner, sign, crane }
-local veins = {}    -- vetas del campo: { model, position, radius, big, taken, readyAt }
-local asteroids = {} -- cinturón propio (si no hay planetas con etiqueta)
-local players = {}  -- [Player] = { parcel, build, workers, dirty, earned }
+local players = {}  -- [Player] = { parcel, build }
 
 ------------------------------------------------------------------ AYUDAS
 local function part(parent, size, cf, color, material, props)
@@ -162,7 +153,7 @@ local function buildShop(parent, cf)
 	part(m, V(w, 4.5, 1), cf * C(0, h + 0.5, d / 2 - 0.5), wallColor, Enum.Material.CorrodedMetal)
 	-- Letrero grande sobre la entrada.
 	local sign = part(m, V(w - 4, 4, 0.8), cf * C(0, h + 2.5, -d / 2 - 0.6), RGB(38, 42, 58), Enum.Material.SmoothPlastic)
-	write(sign, "TALLER DE ROBOTS", Enum.NormalId.Front, HAZARD)
+	write(sign, "TALLER DE MECHAS", Enum.NormalId.Front, HAZARD)
 	for _, s in { -1, 1 } do
 		local lamp = deco(m, V(1, 1, 1), cf * C(s * (w / 2 - 3), h + 0.2, -d / 2 - 1), HAZARD, Enum.Material.Neon)
 		local light = Instance.new("PointLight")
@@ -181,8 +172,8 @@ local function buildShop(parent, cf)
 		deco(m, V(1.4, 0.9, 1.4), at * A(0, rad(i * 25), 0), i % 2 == 0 and STEEL or HAZARD, Enum.Material.Metal)
 	end
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Ver robots"
-	prompt.ObjectText = "Taller de robots"
+	prompt.ActionText = "Ver mechas"
+	prompt.ObjectText = "Taller de mechas"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
@@ -226,34 +217,13 @@ local function buildParcel(parent, index, cf)
 	local label = write(board, "Parcela " .. index .. " · libre", Enum.NormalId.Front)
 	-- Cada parcela tiene su terminal: también abre la tienda (con 60 jugadores, un mostrador no da abasto).
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Encargar robot"
+	prompt.ActionText = "Tienda de mechas"
 	prompt.ObjectText = "Parcela " .. index
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = board
 	return { cf = cf, model = m, label = label, index = index, prompt = prompt }
-end
-
--- Vetas del campo: piedra con cristales; las grandes para los robots M y L.
-local ORE = { RGB(80, 220, 255), RGB(255, 200, 60), RGB(160, 255, 120), RGB(255, 110, 200), RGB(200, 150, 255) }
-local function buildVein(parent, position, big, rng)
-	local m = group(parent, "VetaRobot")
-	local k = big and 2.6 or 1
-	local ore = ORE[rng:NextInteger(1, #ORE)]
-	local stone = RGB(110, 106, 100):Lerp(RGB(140, 130, 116), rng:NextNumber())
-	for i = 1, 4 do
-		local s = (2 + rng:NextNumber() * 1.6) * k
-		local off = V(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)) * k * 1.2
-		deco(m, V(s, s * 0.8, s), C(position + off + V(0, s * 0.3, 0)) * A(0, rng:NextNumber() * 6, rng:NextNumber(-0.3, 0.3)), stone, Enum.Material.Slate)
-	end
-	for i = 1, big and 5 or 3 do
-		local s = (0.8 + rng:NextNumber()) * k
-		local off = V(rng:NextNumber(-1.3, 1.3), 0, rng:NextNumber(-1.3, 1.3)) * k
-		deco(m, V(s * 0.6, s * 1.6, s * 0.6), C(position + off + V(0, s * 1.1, 0)) * A(rng:NextNumber(-0.5, 0.5), 0, rng:NextNumber(-0.5, 0.5)), ore, Enum.Material.Neon)
-	end
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	return { model = m, position = position, radius = 2.4 * k, big = big, taken = nil, readyAt = 0 }
 end
 
 local function buildYard()
@@ -275,11 +245,10 @@ local function buildYard()
 		end
 	end
 	deckY = top + 1.2
-	center = V(spec.x, deckY, spec.z)
 	clearSite(spec.x, spec.z, spec.width, spec.depth, low)
 
 	yard = Instance.new("Model")
-	yard.Name = "TallerDeRobots"
+	yard.Name = "TallerDeMechas"
 	yard.Parent = workspace
 	local floor = group(yard, "Plataforma")
 	-- Suelo de chapa en losas de dos tonos.
@@ -328,10 +297,6 @@ local function buildYard()
 		end
 	end
 
-	groundParams = RaycastParams.new()
-	groundParams.FilterType = Enum.RaycastFilterType.Include
-	groundParams.FilterDescendantsInstances = { relieve, workspace.Terrain, floor }
-
 	-- Tienda en la franja oeste (mirando a la llegada) y las parcelas en 4 columnas con dos
 	-- pasillos a lo largo: cada parcela mira a su pasillo.
 	local west = spec.x - spec.width / 2
@@ -339,7 +304,6 @@ local function buildYard()
 	local _, prompt = buildShop(yard, shopCf)
 	prompt.Triggered:Connect(function(player)
 		remotes.Open:FireClient(player)
-		RobotYardService.push(player)
 	end)
 	for _, dz in { -spec.depth / 4, spec.depth / 4 } do
 		local signPost = C(west + 18, deckY, spec.z + dz)
@@ -358,123 +322,52 @@ local function buildYard()
 			local parcel = buildParcel(yard, index, CFrame.lookAt(at, at + V(column[2], 0, 0)))
 			parcel.prompt.Triggered:Connect(function(player)
 				remotes.Open:FireClient(player)
-				RobotYardService.push(player)
 			end)
 			parcels[index] = parcel
 		end
 	end
 
-	-- Campo de los robots de tierra alrededor del taller.
-	local field = group(yard, "CampoDeRobots")
-	local rng = Random.new(904)
-	local spec2 = RobotSizes.FIELD
-	local tries = 0
-	local halfW, halfD = spec.width / 2, spec.depth / 2
-	while #veins < spec2.veins and tries < spec2.veins * 30 do
-		tries += 1
-		local x = spec.x + rng:NextNumber(-halfW - spec2.outer, halfW + spec2.outer)
-		local z = spec.z + rng:NextNumber(-halfD - spec2.outer, halfD + spec2.outer)
-		local inYard = math.abs(x - spec.x) < halfW + spec2.inner and math.abs(z - spec.z) < halfD + spec2.inner
-		local nearCamp = (V(x, 0, z) - World.CAMP.center * V(1, 0, 1)).Magnitude < World.EXTRACT_RADIUS + 50
-		local inside = x > World.X0 + 20 and x < World.X1 - 20 and z > World.Z0 + 20 and z < World.Z1 - 20
-		local y = inside and not inYard and not nearCamp and rayDown(x, z, 600, fieldParams)
-		if y and y > 1.5 and math.abs(y - deckY) < 50 then
-			table.insert(veins, buildVein(field, V(x, y, z), #veins % 3 == 0, rng))
-		end
-	end
 	yard.ModelStreamingMode = Enum.ModelStreamingMode.Default
 end
 
--- Cinturón de asteroides propio, por si el espacio no trae planetas con etiqueta "Planet".
-local function buildBelt()
-	local space = RobotSizes.SPACE
-	local folder = group(yard, "CinturonDeRobots")
-	local rng = Random.new(77)
-	for i = 1, space.belt do
-		local a = i / space.belt * math.pi * 2
-		local at = center + V(math.cos(a) * space.beltRadius, space.height + rng:NextNumber(-60, 60), math.sin(a) * space.beltRadius)
-		local s = rng:NextNumber(30, 60)
-		local rock = part(folder, V(s, s * 0.8, s * 0.9), C(at) * A(rng:NextNumber() * 6, rng:NextNumber() * 6, 0), RGB(96, 90, 100), Enum.Material.Slate, { CanCollide = true })
-		rock.Name = "Asteroide"
-		for k = 1, 3 do
-			deco(folder, V(s * 0.18, s * 0.5, s * 0.18), rock.CFrame * C(rng:NextNumber(-0.3, 0.3) * s, s * 0.4, rng:NextNumber(-0.3, 0.3) * s), ORE[(i + k) % #ORE + 1], Enum.Material.Neon)
-		end
-		table.insert(asteroids, rock)
-	end
-end
-
------------------------------------------------------------------- ESTADO
-local function bigData(data)
-	data.bigRobots = data.bigRobots or { list = {}, build = nil, nextUid = 1 }
-	return data.bigRobots
-end
-
-function RobotYardService.push(player)
-	local data, info = DataService.get(player), players[player]
-	if not data or not remotes then
-		return
-	end
-	local big = bigData(data)
-	local robots = {}
-	for _, r in big.list do
-		local worker = info and info.workers[r.uid]
-		table.insert(robots, { uid = r.uid, id = r.id, state = worker and worker.state or "idle", earned = worker and worker.earned or 0 })
-	end
-	remotes.State:FireClient(player, {
-		coins = data.coins, now = os.time(), build = big.build, robots = robots,
-		parcel = info and info.parcel and info.parcel.index, max = RobotSizes.MAX_ROBOTS,
-	})
-end
-
-local function popup(model, amount)
-	local root = model.PrimaryPart
-	if not root then
-		return
-	end
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(160, 40)
-	gui.StudsOffsetWorldSpace = V(0, model:GetExtentsSize().Y + 2, 0)
-	gui.AlwaysOnTop = true
-	gui.MaxDistance = 260
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.TextColor3 = RGB(255, 220, 80)
-	label.TextStrokeTransparency = 0.2
-	label.Text = "+" .. NumberFormat(amount)
-	label.Parent = gui
-	gui.Parent = root
-	TweenService:Create(gui, TweenInfo.new(1.4), { StudsOffsetWorldSpace = gui.StudsOffsetWorldSpace + V(0, 6, 0) }):Play()
-	TweenService:Create(label, TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	Debris:AddItem(gui, 1.5)
-end
-
-local function pay(player, worker)
-	local data = DataService.get(player)
-	local info = players[player]
-	if not data or not info then
-		return
-	end
-	local size = worker.def.sizeDef
-	local amount = GameService.addCoins(player, data, size.income * size.cycle)
-	worker.earned += amount
-	info.dirty = true
-	popup(worker.model, amount)
-end
-
 ------------------------------------------------------------------ OBRA
--- Grúa, cimientos, andamio y pila de chapas alrededor del robot en obra.
+-- Mecha de la obra: el modelo de MechaModels, anclado y sin juntas, con los pies en la parcela.
+local function mechaModel(player, def, at)
+	local data = DataService.get(player)
+	local paint = data and data.mecha and data.mecha.paint
+	local model = MechaModels.mecha(MechaConfig.painted(def, paint), def.scale)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+		end
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Motor6D") then
+			d:Destroy()
+		elseif d:IsA("ProximityPrompt") or d:IsA("Script") or d:IsA("LocalScript") then
+			d:Destroy()
+		elseif d:IsA("Light") or d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") then
+			d.Enabled = false -- en obra, sin luces ni efectos (la peana enseña el mecha de verdad)
+		end
+	end
+	model:PivotTo(at)
+	local box, size = model:GetBoundingBox()
+	model:PivotTo(model:GetPivot() + V(0, at.Y - (box.Y - size.Y / 2), 0))
+	return model
+end
+
+-- Grúa, cimientos, andamio y pila de chapas alrededor del mecha en obra.
 local function startConstruction(player, info, build)
-	local def = RobotSizes.byId[build.id]
+	local def = MechaConfig.Mechas[build.id]
+	if not def then
+		return
+	end
 	local parcel = info.parcel
 	local site = group(yard, "Obra" .. parcel.index)
 	site.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	local robot = BigRobotModels.build(def.id)
-	robot:PivotTo(parcel.cf * C(0, 0.3, 0))
+	local robot = mechaModel(player, def, parcel.cf * C(0, 0.6, 0))
 	local _, extents = robot:GetBoundingBox()
-	local height = BigRobotModels.height(def.id)
+	local height = robot:GetAttribute("Height") or extents.Y
 	local foot = math.min(math.max(extents.X, extents.Z) + 2, PARCEL - 3)
 
 	-- Cimientos: losa de hormigón con varillas que asoman.
@@ -543,7 +436,7 @@ local function startConstruction(player, info, build)
 	title.TextScaled = true
 	title.TextColor3 = Color3.new(1, 1, 1)
 	title.TextStrokeTransparency = 0.3
-	title.Text = "EN OBRA: " .. def.name .. " (" .. def.size .. ")"
+	title.Text = "EN OBRA: " .. def.name .. (def.size and " (" .. def.size .. ")" or "")
 	title.Parent = bill
 	local back = Instance.new("Frame")
 	back.Size = UDim2.new(1, 0, 0, 22)
@@ -566,11 +459,13 @@ local function startConstruction(player, info, build)
 	timeLabel.Parent = back
 	bill.Parent = site
 
-	-- Piezas del robot de abajo arriba; al principio, invisibles.
+	-- Piezas del mecha de abajo arriba; al principio, invisibles.
 	local pieces = {}
 	for _, p in robot:GetDescendants() do
 		if p:IsA("BasePart") and p.Name ~= "Root" then
-			table.insert(pieces, { part = p, color = p.Color, material = p.Material, cf = p.CFrame, shown = false, painted = false })
+			if p.Transparency < 0.99 then -- las piezas invisibles del mecha se quedan invisibles
+				table.insert(pieces, { part = p, color = p.Color, material = p.Material, cf = p.CFrame, alpha = p.Transparency, shown = false, painted = false })
+			end
 			p.Transparency = 1
 		end
 	end
@@ -584,7 +479,7 @@ local function startConstruction(player, info, build)
 	robot.Parent = site
 
 	info.build = {
-		def = def, site = site, robot = robot, pieces = pieces, rebar = rebar, pile = pile, poles = poles,
+		id = build.id, def = def, site = site, robot = robot, pieces = pieces, rebar = rebar, pile = pile, poles = poles,
 		half = half, foot = foot, height = height, welder = welder, jib = jib, towerAt = towerAt, towerH = towerH,
 		cable = cable, hook = hook, jibLength = jibLength, fill = fill, timeLabel = timeLabel, floors = 0,
 		start = build.start, finish = build.finish,
@@ -624,7 +519,7 @@ local function stepConstruction(info, now)
 		local part = piece.part
 		if i <= built and not piece.shown then
 			piece.shown = true
-			part.Transparency = 0
+			part.Transparency = piece.alpha
 			part.Color = STEEL
 			part.Material = Enum.Material.Metal
 			-- La pieza baja desde arriba, como si la soltara la grúa.
@@ -677,348 +572,6 @@ local function stepConstruction(info, now)
 	return p >= 1
 end
 
------------------------------------------------------------------- TRABAJO
-local function groundAt(x, z, fromY)
-	return rayDown(x, z, fromY + 60, groundParams)
-end
-
-local function place(worker, dt, speed)
-	local root = worker.model.PrimaryPart
-	local look = worker.look
-	local cf = CFrame.lookAt(worker.position, worker.position + look)
-	local turn = root.CFrame.Rotation:Lerp(cf.Rotation, math.min(dt * 5, 1))
-	root.CFrame = C(worker.position + V(0, worker.bob or 0, 0)) * turn * worker.rootOffset
-end
-
-local function moveFlat(worker, goal, dt)
-	local speed = worker.def.sizeDef.speed
-	local offset = (goal - worker.position) * V(1, 0, 1)
-	local distance = offset.Magnitude
-	if distance > 0.2 then
-		worker.look = offset.Unit
-		worker.position += offset.Unit * math.min(distance, speed * dt)
-	end
-	local now = os.clock()
-	if not worker.groundY or now >= (worker.nextRay or 0) then
-		worker.nextRay = now + GROUND_EVERY
-		worker.groundY = groundAt(worker.position.X, worker.position.Z, worker.position.Y) or worker.groundY
-	end
-	local y = worker.groundY
-	if y then
-		local dy = y - worker.position.Y
-		worker.position += V(0, math.clamp(dy, -speed * dt * 1.5, speed * dt * 1.5), 0)
-	end
-	return distance
-end
-
-local function pickVein(worker)
-	local big = worker.def.sizeDef.order >= 3
-	local best, bestD
-	local now = os.clock()
-	for _, vein in veins do
-		if not vein.taken and vein.readyAt <= now and vein.big == big then
-			local d = (vein.position - worker.position).Magnitude + math.random() * 30
-			if not bestD or d < bestD then
-				best, bestD = vein, d
-			end
-		end
-	end
-	return best
-end
-
-local function stepGround(player, worker, dt, now)
-	if worker.state == "drill" then
-		worker.bob = math.abs(math.sin(now * 14)) * 0.08 * worker.def.sizeDef.scale
-		local vein = worker.vein
-		if now >= worker.timer then
-			pay(player, worker)
-			BigRobotModels.effect(worker.model, "Sparks", false)
-			if vein then
-				vein.taken = nil
-				vein.readyAt = now + RobotSizes.FIELD.respawn
-				for _, p in vein.model:GetChildren() do
-					p.Transparency = 1
-				end
-				task.delay(RobotSizes.FIELD.respawn, function()
-					for _, p in vein.model:GetChildren() do
-						p.Transparency = 0
-					end
-				end)
-			end
-			worker.vein, worker.state = nil, "idle"
-		end
-		place(worker, dt)
-		return
-	end
-	if not worker.vein then
-		worker.vein = pickVein(worker)
-		if worker.vein then
-			worker.vein.taken = worker
-			worker.state = "walk"
-		end
-	end
-	local vein = worker.vein
-	if not vein then
-		-- Sin vetas libres: da vueltas cerca de su parcela.
-		worker.state = "idle"
-		local home = worker.home.Position
-		worker.wander = worker.wander or home
-		if ((worker.wander - worker.position) * V(1, 0, 1)).Magnitude < 2 then
-			worker.wander = home + V(math.random(-30, 30), 0, math.random(-30, 30))
-		end
-		moveFlat(worker, worker.wander, dt)
-		worker.bob = math.abs(math.sin(now * 6)) * 0.12 * worker.def.sizeDef.scale
-		place(worker, dt)
-		return
-	end
-	local reach = vein.radius + 1.6 * worker.def.sizeDef.scale + 1
-	local away = (worker.position - vein.position) * V(1, 0, 1)
-	local goal = vein.position + (away.Magnitude > 0.1 and away.Unit or V(1, 0, 0)) * reach
-	local distance = moveFlat(worker, goal, dt)
-	worker.bob = math.abs(math.sin(now * 7)) * 0.15 * worker.def.sizeDef.scale
-	if distance < 0.6 then
-		worker.state = "drill"
-		worker.look = ((vein.position - worker.position) * V(1, 0, 1)).Unit
-		worker.timer = now + worker.def.sizeDef.cycle
-		BigRobotModels.effect(worker.model, "Sparks", true)
-	end
-	place(worker, dt)
-end
-
--- Sitio del espacio al que ir: uno de los planetas de World.Space (se apunta a un bloque
--- suyo, etiqueta "PlanetBlock") o, si no hay espacio, un asteroide del cinturón propio.
-local function spaceTarget(worker)
-	local options = {}
-	local space = World.Space
-	for index, p in space and space.PLANETS or {} do
-		table.insert(options, { index = index, center = V(p.x, p.y, p.z), radius = p.r * space.BLOCK })
-	end
-	if #options == 0 then
-		for _, rock in asteroids do
-			table.insert(options, { center = rock.Position, radius = math.max(rock.Size.X, rock.Size.Y, rock.Size.Z) / 2 })
-		end
-	end
-	if #options == 0 then
-		return nil
-	end
-	local pick = options[math.random(1, #options)]
-	-- Se queda flotando a un lado del planeta, a su altura, a cierta distancia.
-	local angle = math.random() * math.pi * 2
-	local out = V(math.cos(angle), math.random(-30, 30) / 100, math.sin(angle)).Unit
-	local standoff = pick.radius + 14 + worker.def.sizeDef.scale * 4
-	local stand = pick.center + out * standoff
-	local surface = pick.center + out * pick.radius
-	-- Apunta al bloque de ese planeta más cercano (si el planeta está entero).
-	if pick.index then
-		local best, bestD
-		for _, block in CollectionService:GetTagged("PlanetBlock") do
-			if block:GetAttribute("Planet") == pick.index and block:IsA("BasePart") then
-				local d = (block.Position - stand).Magnitude
-				if not bestD or d < bestD then
-					best, bestD = block, d
-				end
-			end
-		end
-		if best then
-			surface = best.Position
-		end
-	end
-	return { center = pick.center, surface = surface, stand = stand, index = pick.index }
-end
-
--- Bloque del planeta `index` más cercano a `position` (o nil si no le queda ninguno).
-local function nearestBlock(index, position)
-	local best, bestD
-	for _, block in CollectionService:GetTagged("PlanetBlock") do
-		if block:GetAttribute("Planet") == index and block:IsA("BasePart") and block:HasTag("Rock") and block.Parent then
-			local d = (block.Position - position).Magnitude
-			if not bestD or d < bestD then
-				best, bestD = block, d
-			end
-		end
-	end
-	return best
-end
-
-function RobotYardService.spaceHeight()
-	return World.Space and World.Space.FLOOR or center.Y + RobotSizes.SPACE.height
-end
-
-local function setLaser(worker, target)
-	if worker.beam then
-		worker.beam:Destroy()
-		worker.beamEnd:Destroy()
-		worker.beam, worker.beamEnd = nil, nil
-	end
-	if not target then
-		return
-	end
-	local tip = worker.model:FindFirstChild("Drill", true)
-	local at0 = tip and tip:FindFirstChild("Tip")
-	if not at0 then
-		return
-	end
-	local anchor = Instance.new("Part")
-	anchor.Name = "Laser"
-	anchor.Anchored = true
-	anchor.CanCollide, anchor.CanQuery, anchor.CanTouch = false, false, false
-	anchor.Transparency = 1
-	anchor.Size = V(1, 1, 1)
-	anchor.Position = target
-	anchor.Parent = worker.model
-	local at1 = Instance.new("Attachment")
-	at1.Parent = anchor
-	local hit = Instance.new("ParticleEmitter")
-	hit.Rate = 50
-	hit.Lifetime = NumberRange.new(0.3, 0.7)
-	hit.Speed = NumberRange.new(10, 26)
-	hit.SpreadAngle = Vector2.new(90, 90)
-	hit.Size = NumberSequence.new(1.6, 0)
-	hit.Color = ColorSequence.new(worker.def.glow, RGB(255, 200, 120))
-	hit.LightEmission = 1
-	hit.Parent = at1
-	local beam = Instance.new("Beam")
-	beam.Attachment0, beam.Attachment1 = at0, at1
-	beam.Width0, beam.Width1 = worker.def.sizeDef.scale * 0.5, worker.def.sizeDef.scale * 0.9
-	beam.Color = ColorSequence.new(Color3.new(1, 1, 1), worker.def.glow)
-	beam.LightEmission = 1
-	beam.FaceCamera = true
-	beam.Segments = 1
-	beam.Parent = worker.model
-	worker.beam, worker.beamEnd = beam, anchor
-end
-
-local function flyTo(worker, goal, dt, speed)
-	local offset = goal - worker.position
-	local distance = offset.Magnitude
-	if distance > 0.5 then
-		worker.position += offset.Unit * math.min(distance, speed * dt)
-		local flat = offset * V(1, 0, 1)
-		if flat.Magnitude > 1 then
-			worker.look = flat.Unit
-		end
-	end
-	return distance
-end
-
-local function stepSpace(player, worker, dt, now)
-	local size = worker.def.sizeDef
-	local speed = size.speed
-	worker.bob = math.sin(now * 1.5 + worker.uid) * 0.6 * size.scale * 0.3
-	if worker.state == "idle" or worker.state == "launch" then
-		-- Despegue en vertical desde la parcela.
-		worker.state = "launch"
-		BigRobotModels.effect(worker.model, "Flame", true)
-		local goal = V(worker.position.X, RobotYardService.spaceHeight(), worker.position.Z)
-		if flyTo(worker, goal, dt, speed * (worker.position.Y - center.Y < 30 and 0.4 or 1.2)) < 2 then
-			worker.state = "cruise"
-			worker.target = spaceTarget(worker)
-		end
-	elseif worker.state == "cruise" then
-		if not worker.target then
-			worker.target = spaceTarget(worker)
-			if not worker.target then
-				place(worker, dt)
-				return
-			end
-		end
-		if flyTo(worker, worker.target.stand, dt, speed * 2) < 2 then
-			worker.state = "drill"
-			worker.cycles = 0
-			worker.timer = now + size.cycle
-			worker.look = ((worker.target.surface - worker.position) * V(1, 0, 1)).Unit
-			BigRobotModels.effect(worker.model, "Flame", false)
-			BigRobotModels.effect(worker.model, "Sparks", true)
-			setLaser(worker, worker.target.surface)
-		end
-	elseif worker.state == "drill" then
-		-- El láser rompe de verdad los bloques del planeta, uno tras otro (el planeta se rehace
-		-- solo: SpaceService). Si el planeta ya no tiene bloques, se busca otro.
-		if worker.target.index and now >= (worker.nextBreak or 0) then
-			worker.nextBreak = now + BREAK_EVERY[worker.def.size]
-			local block = nearestBlock(worker.target.index, worker.position)
-			if block then
-				setLaser(worker, block.Position)
-				GameService.damageRock(block, block:GetAttribute("HP") or math.huge, player)
-			else
-				worker.cycles = SPACE_CYCLES -- planeta destruido: a otro
-				worker.timer = now
-			end
-		end
-		if now >= worker.timer then
-			pay(player, worker)
-			worker.cycles += 1
-			worker.timer = now + size.cycle
-			if worker.cycles >= SPACE_CYCLES then
-				setLaser(worker, nil)
-				BigRobotModels.effect(worker.model, "Sparks", false)
-				BigRobotModels.effect(worker.model, "Flame", true)
-				worker.state = "cruise"
-				worker.target = spaceTarget(worker)
-			end
-		end
-	end
-	place(worker, dt)
-end
-
-local function spawnWorker(player, info, record, fresh)
-	local def = RobotSizes.byId[record.id]
-	if not def or not info.parcel then
-		return
-	end
-	local model = BigRobotModels.build(def.id)
-	model.Name = def.id .. "_" .. player.UserId
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	-- Salen de su parcela un poco repartidos para no aparecer unos dentro de otros.
-	local count = 0
-	for _ in info.workers do
-		count += 1
-	end
-	local spread = fresh and V(0, 0, 0) or V((count % 3 - 1) * 6, 0, (count // 3 % 3 - 1) * 6)
-	local home = info.parcel.cf * C(0, 0.3, 0)
-	local start = home.Position + spread
-	model:PivotTo(C(start) * home.Rotation)
-	BigRobotModels.rig(model)
-	model.Parent = yard
-	local worker = {
-		uid = record.uid, id = def.id, def = def, model = model, state = "idle", earned = 0,
-		position = start, look = home.LookVector, home = home,
-		rootOffset = model:GetPivot():ToObjectSpace(model.PrimaryPart.CFrame),
-	}
-	info.workers[record.uid] = worker
-	return worker
-end
-
-local function clearWorker(worker)
-	if worker.vein then
-		worker.vein.taken = nil
-	end
-	worker.model:Destroy()
-end
-
-local function finishBuild(player, info, data)
-	local big = bigData(data)
-	local build = big.build
-	if not build then
-		return
-	end
-	local def = RobotSizes.byId[build.id]
-	big.build = nil
-	if def then
-		local record = { uid = big.nextUid, id = def.id }
-		big.nextUid += 1
-		table.insert(big.list, record)
-		if info.build then
-			info.build.site:Destroy()
-			info.build = nil
-		end
-		spawnWorker(player, info, record, true)
-		GameService.notify(player, "¡" .. def.name .. " (" .. def.size .. ") está listo! " .. (def.sizeDef.space and "Despega hacia el espacio." or "Ya pica en el campo del taller."))
-	end
-	info.parcel.label.Text = player.DisplayName .. " · " .. #big.list .. " robots"
-	RobotYardService.push(player)
-end
-
 ------------------------------------------------------------------ JUGADORES
 local function assignParcel(player)
 	for _, parcel in parcels do
@@ -1028,6 +581,41 @@ local function assignParcel(player)
 		end
 	end
 	return nil
+end
+
+local function clearBuild(info)
+	if info.build then
+		info.build.site:Destroy()
+		info.build = nil
+	end
+end
+
+-- La parcela vuelve a ser la peana del mecha equipado.
+local function dock(player, info)
+	clearBuild(info)
+	if info.parcel then
+		info.parcel.label.Text = player.DisplayName .. " · tu mecha"
+		if MechaService.setDock then
+			MechaService.setDock(player, info.parcel.cf * C(0, 0.3, 0))
+		end
+	end
+end
+
+-- Obra nueva o la que ya tenía guardada.
+local function showBuild(player, info)
+	local data = DataService.get(player)
+	local build = data and data.mechaBuild
+	if not info.parcel or not build then
+		return
+	end
+	if info.build and info.build.id == build.id and info.build.finish == build.finish then
+		return
+	end
+	clearBuild(info)
+	if MechaService.clearDock then
+		MechaService.clearDock(player)
+	end
+	startConstruction(player, info, build)
 end
 
 local function onPlayer(player)
@@ -1043,23 +631,19 @@ local function onPlayer(player)
 	if not data or not player.Parent then
 		return
 	end
-	local info = { parcel = assignParcel(player), workers = {}, build = nil, dirty = false }
+	local info = { parcel = assignParcel(player), build = nil }
 	players[player] = info
-	local big = bigData(data)
-	if info.parcel then
-		info.parcel.label.Text = player.DisplayName .. " · " .. #big.list .. " robots"
-		for _, record in big.list do
-			spawnWorker(player, info, record)
-		end
-		if big.build then
-			if os.time() >= big.build.finish then
-				finishBuild(player, info, data)
-			else
-				startConstruction(player, info, big.build)
-			end
-		end
+	if not info.parcel then
+		return
 	end
-	RobotYardService.push(player)
+	if data.mechaBuild and os.time() >= data.mechaBuild.finish then
+		MechaService.finishBuild(player)
+	end
+	if data.mechaBuild then
+		showBuild(player, info)
+	else
+		dock(player, info)
+	end
 end
 
 local function onLeave(player)
@@ -1068,11 +652,9 @@ local function onLeave(player)
 	if not info then
 		return
 	end
-	for _, worker in info.workers do
-		clearWorker(worker)
-	end
-	if info.build then
-		info.build.site:Destroy()
+	clearBuild(info)
+	if MechaService.clearDock then
+		MechaService.clearDock(player)
 	end
 	if info.parcel then
 		info.parcel.owner = nil
@@ -1080,59 +662,23 @@ local function onLeave(player)
 	end
 end
 
-local function buy(player, id)
-	local data, info = DataService.get(player), players[player]
-	local def = type(id) == "string" and RobotSizes.byId[id]
-	if not data or not info or not def then
-		return false, "No se puede comprar ahora"
-	end
-	local big = bigData(data)
-	if not info.parcel then
-		return false, "No queda ninguna parcela libre en este servidor"
-	elseif big.build then
-		return false, "Tu parcela ya tiene un robot en obra"
-	elseif #big.list >= RobotSizes.MAX_ROBOTS then
-		return false, "Ya tienes " .. RobotSizes.MAX_ROBOTS .. " robots grandes"
-	elseif data.coins < def.sizeDef.price then
-		return false, "Te faltan monedas"
-	end
-	data.coins -= def.sizeDef.price
-	local now = os.time()
-	big.build = { id = def.id, start = now, finish = now + def.sizeDef.build }
-	startConstruction(player, info, big.build)
-	GameService.sync(player)
-	RobotYardService.push(player)
-	return true, "¡Empieza la obra de " .. def.name .. "!"
-end
-
 ------------------------------------------------------------------ ARRANQUE
-local elapsed, buildElapsed = 0, 0
+local elapsed = 0
 local function step(dt)
 	elapsed += dt
-	buildElapsed += dt
-	if elapsed >= TICK then
-		local delta = elapsed
-		elapsed = 0
-		local now = os.clock()
-		for player, info in players do
-			for _, worker in info.workers do
-				if worker.def.sizeDef.space then
-					stepSpace(player, worker, delta, now)
-				else
-					stepGround(player, worker, delta, now)
-				end
-			end
-		end
+	if elapsed < BUILD_TICK then
+		return
 	end
-	if buildElapsed >= BUILD_TICK then
-		buildElapsed = 0
-		local now = DateTime.now().UnixTimestampMillis / 1000
-		for player, info in players do
-			if info.build and stepConstruction(info, now) then
-				local data = DataService.get(player)
-				if data then
-					finishBuild(player, info, data)
-				end
+	elapsed = 0
+	local now = DateTime.now().UnixTimestampMillis / 1000
+	for player, info in players do
+		if info.build and stepConstruction(info, now) then
+			-- Hora cumplida: MechaService entrega el mecha (si ya lo hizo, no pasa nada).
+			MechaService.finishBuild(player)
+			local data = DataService.get(player)
+			if data and not data.mechaBuild then
+				GameService.notify(player, "¡Tu " .. info.build.def.name .. " está listo! Equípalo en la tienda de mechas.")
+				dock(player, info)
 			end
 		end
 	end
@@ -1141,32 +687,30 @@ end
 function RobotYardService.start()
 	local folder = Instance.new("Folder")
 	folder.Name = "RobotYard"
-	local state = Instance.new("RemoteEvent")
-	state.Name = "State"
-	state.Parent = folder
 	local open = Instance.new("RemoteEvent")
 	open.Name = "Open"
 	open.Parent = folder
-	local request = Instance.new("RemoteFunction")
-	request.Name = "Request"
-	request.Parent = folder
 	folder.Parent = ReplicatedStorage
-	remotes = { State = state, Open = open, Request = request }
-	request.OnServerInvoke = function(player, action, arg)
-		if action == "Buy" then
-			return buy(player, arg)
-		elseif action == "State" then
-			RobotYardService.push(player)
-			return true
-		end
-		return false
-	end
+	remotes = { Open = open }
 
 	buildYard()
-	if not World.Space then
-		buildBelt() -- sin espacio propio del mundo: cinturón de asteroides del taller
-	end
 
+	if MechaService.MechaPurchased then
+		MechaService.MechaPurchased:Connect(function(player)
+			local info = players[player]
+			if info then
+				showBuild(player, info)
+			end
+		end)
+	end
+	if MechaService.MechaBuilt then
+		MechaService.MechaBuilt:Connect(function(player)
+			local info = players[player]
+			if info and info.build then
+				dock(player, info)
+			end
+		end)
+	end
 	Players.PlayerAdded:Connect(function(player)
 		task.spawn(onPlayer, player)
 	end)
@@ -1175,18 +719,6 @@ function RobotYardService.start()
 	end
 	Players.PlayerRemoving:Connect(onLeave)
 	RunService.Heartbeat:Connect(step)
-	-- Avisos de monedas como mucho una vez por segundo.
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			for player, info in players do
-				if info.dirty then
-					info.dirty = false
-					GameService.sync(player)
-				end
-			end
-		end
-	end)
 end
 
 return RobotYardService
