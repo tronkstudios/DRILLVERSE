@@ -596,8 +596,10 @@ end
 
 -- Zona de espacio en la que está una posición (para gravedad y luces), o nil.
 -- ¿Está en el espacio (a la altura de los sectores, dentro o entre ellos)?
+-- Otro place (el mundo abierto) puede fijar su altura con Config.SPACE_MIN_Y = número.
+Config.SPACE_MIN_Y = nil
 function Config.inSpace(position)
-	return position.Y > Config.MOUNTAIN_ORIGIN.Position.Y + Config.SPACE_HEIGHT - 700
+	return position.Y > (Config.SPACE_MIN_Y or Config.MOUNTAIN_ORIGIN.Position.Y + Config.SPACE_HEIGHT - 700)
 end
 
 function Config.skyZoneAt(position)

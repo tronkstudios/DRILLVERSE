@@ -515,12 +515,20 @@ local function setFlying(player, on)
 	sendState(player)
 end
 
+-- ¿Hay suelo justo debajo del mecha? (en el espacio solo se aterriza sobre algo, p. ej. una estación)
+local function floorBelow(rider)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { rider.model, rider.player.Character }
+	return workspace:Raycast(rider.root.Position, -UP * (rider.rootHeight + 30), params) ~= nil
+end
+
 local function onFly(player)
 	local rider = riders[player]
 	if not rider or rider.busy then
 		return
 	end
-	if rider.flying and Config.inSpace(rider.root.Position) then
+	if rider.flying and Config.inSpace(rider.root.Position) and not floorBelow(rider) then
 		notify(player, "En el espacio no hay suelo: para volver pulsa Volver a tierra")
 		return
 	end
@@ -534,7 +542,10 @@ end
 
 -- En el mundo abierto no hay peanas: llamas al mecha donde estés y lo guardas igual.
 local function onCall(player)
-	if not inOpenWorld(player) or busyPlayers[player] then
+	local here = rootOf(player)
+	-- En el mundo abierto, o en el espacio con suelo debajo (una estación): ahí se puede
+	-- llamar y guardar el mecha aunque sea zona segura.
+	if not (inOpenWorld(player) or (here and Config.inSpace(here.Position))) or busyPlayers[player] then
 		return
 	end
 	local rider = riders[player]
@@ -544,8 +555,12 @@ local function onCall(player)
 			return
 		end
 		if rider.flying then
-			notify(player, "Aterriza antes de guardar el mecha")
-			return
+			if Config.inSpace(rider.root.Position) and floorBelow(rider) then
+				setFlying(player, false) -- sobre una estación: se posa y se guarda
+			else
+				notify(player, "Aterriza antes de guardar el mecha")
+				return
+			end
 		end
 		dismount(player, false)
 		return
@@ -877,12 +892,22 @@ function MechaService.launchToSpace(player)
 end
 
 -- Volver a tierra desde el espacio (botón del cliente: en el espacio no hay plataformas).
+-- Otro place puede registrar MechaService.groundDestination(player) -> CFrame del suelo (pies).
 local function onReturn(player)
 	local rider = riders[player]
-	if not rider or rider.busy or not Config.inSpace(rider.root.Position) or not padByKey.Launch then
+	if not rider or rider.busy or not Config.inSpace(rider.root.Position) then
 		return
 	end
-	task.spawn(travel, rider, padByKey.Launch, false, "De vuelta en tierra")
+	local goal = nil
+	local pick = MechaService.groundDestination
+	if pick then
+		local ok, result = pcall(pick, player)
+		goal = ok and typeof(result) == "CFrame" and result or nil
+	end
+	goal = goal or padByKey.Launch
+	if goal then
+		task.spawn(travel, rider, goal, false, "De vuelta en tierra")
+	end
 end
 
 ------------------------------------------------------------------ OBJETIVOS
