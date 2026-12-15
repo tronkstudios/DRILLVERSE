@@ -1256,7 +1256,7 @@ local function plantAll(map)
 			return
 		end
 		-- Sitio del taller de robots (RobotYardService): sin plantas ni piedras.
-		if p.X > 70 and p.X < 230 and p.Z > 850 and p.Z < 958 then
+		if Layout.inYard(p.X, p.Z, 10) then
 			return
 		end
 		if ROCKY[kind] then

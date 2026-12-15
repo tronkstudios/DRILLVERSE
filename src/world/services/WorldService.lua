@@ -234,7 +234,7 @@ local function stepRoam()
 				if x > World.X0 + 40 and x < World.X1 - 40 and z > World.Z0 + 40 and z < World.Z1 - 40 then
 					local h, kind = g:at(x, z)
 					local position = Vector3.new(x, h, z)
-					if not BAD_GROUND[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(position, 50) then
+					if not BAD_GROUND[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(position, 50) and not Layout.inYard(position.X, position.Z, 40) then
 						local small = math.random() < World.SMALL_SHARE
 						local site = {
 							kind = "Roam", once = true, small = small, region = Layout.regionAt(x, z), position = position,

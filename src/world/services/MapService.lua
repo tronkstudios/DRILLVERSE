@@ -260,7 +260,7 @@ local function wildSpot(around)
 		local z = math.floor((around.Z + math.sin(angle) * reach) / 4) * 4 + 2
 		if x > World.X0 + 30 and x < World.X1 - 30 and z > World.Z0 + 30 and z < World.Z1 - 30 then
 			local h, kind = g:at(x, z)
-			if not NO_ROCKS[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(V(x, h, z), 10)
+			if not NO_ROCKS[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(V(x, h, z), 10) and not Layout.inYard(x, z, 10)
 				and #workspace:GetPartBoundsInBox(CFrame.new(x, h + 3.5, z), V(9, 6, 9)) == 0 then
 				return V(x, h, z)
 			end

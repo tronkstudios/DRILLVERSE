@@ -114,6 +114,14 @@ function Layout.extractAt(position, margin)
 	return nil
 end
 
+-- Taller de robots grandes (RobotYardService): ni plantas, ni rocas, ni enemigos.
+local RobotSizes = require(Shared.Config.RobotSizes)
+function Layout.inYard(x, z, margin)
+	local y = RobotSizes.YARD
+	local m = margin or 10
+	return math.abs(x - y.x) < y.width / 2 + m and math.abs(z - y.z) < y.depth / 2 + m
+end
+
 -- Zona segura = cualquier zona de extracción.
 function Layout.inCamp(position)
 	return Layout.extractAt(position) ~= nil
