@@ -4,12 +4,12 @@ Taller de robots junto a la zona de llegada del mundo abierto. Archivos:
 
 - `src/shared/Config/RobotSizes.lua`: tallas XS, S, M, L, XL y XXL (precio, tiempo de obra, monedas por segundo, velocidad) y el catálogo (un robot por talla). Aquí se equilibra todo.
 - `src/shared/BigRobotModels.lua`: modelos hechos con piezas (rover, andador y volador) que se agrandan con `ScaleTo` según la talla.
-- `src/world/services/RobotYardService.lua`: monta el taller al arrancar (plataforma, tienda con mostrador, 8 parcelas de obra y campo de vetas), las obras y el trabajo de los robots.
+- `src/world/services/RobotYardService.lua`: monta el taller al arrancar (plataforma de 180 x 480 al este de la llegada, tienda con mostrador, 60 parcelas de obra en 4 columnas con 2 pasillos y campo de vetas alrededor), las obras y el trabajo de los robots.
 - `src/client/Controllers/RobotYardController.lua`: menú de la tienda (estilo UiKit, como las demás tiendas) con pestañas COMPRAR y MIS ROBOTS.
 
 ## Cómo funciona
 
-1. En el mostrador del TALLER DE ROBOTS eliges talla y compras. Cada jugador tiene una parcela (8 por servidor) y una obra a la vez; máximo 12 robots grandes.
+1. En el mostrador del TALLER DE ROBOTS eliges talla y compras. Cada jugador tiene una parcela (60 por servidor, una por jugador) y una obra a la vez; máximo 8 robots grandes. El cartel de cada parcela también abre la tienda.
 2. La obra va con la hora real (sigue aunque salgas): cimientos con varillas, pila de chapas que se gasta, grúa que gira hacia cada pieza, andamio que sube, piezas que caen de abajo arriba en metal pelado, y al final se pintan y se encienden las luces. Encima, una barra con el porcentaje y el tiempo que falta.
 3. Al terminar, el robot sale de la parcela:
    - XS, S, M y L pican las vetas de robot del campo que rodea el taller (las M y L van a las vetas grandes).

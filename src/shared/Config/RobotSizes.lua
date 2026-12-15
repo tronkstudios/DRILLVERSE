@@ -16,8 +16,11 @@ local RGB = Color3.fromRGB
 
 local RobotSizes = {}
 
-RobotSizes.MAX_ROBOTS = 12 -- robots grandes por jugador (sin contar el que está en obra)
-RobotSizes.PARCELS = 8     -- parcelas de obra del taller (una por jugador del servidor)
+RobotSizes.MAX_ROBOTS = 8  -- robots grandes por jugador (sin contar el que está en obra)
+-- Parcelas de obra: una por jugador; el mundo abierto admite hasta 60 por servidor.
+-- Van en 4 columnas (dos pasillos) de ROWS filas: 4 x 15 = 60.
+RobotSizes.PARCEL_ROWS = 15
+RobotSizes.PARCELS = 4 * RobotSizes.PARCEL_ROWS
 
 RobotSizes.SIZES = {
 	XS  = { order = 1, name = "XS",  scale = 1,   build = 45,    price = 4000,       income = 6,      cycle = 5,  speed = 9,  space = false, color = RGB(150, 200, 120) },
@@ -55,10 +58,13 @@ end
 
 ------------------------------------------------------------------ SITIOS
 -- Taller: plataforma de obra al este de la zona de llegada (centro x, z; la altura la saca
--- el servidor del suelo). Se monta al arrancar, sin tocar el mapa guardado.
-RobotSizes.YARD = { x = 150, z = 904, width = 150, depth = 96 }
--- Campo de los robots de tierra: anillo alrededor del taller con vetas que solo pican ellos.
-RobotSizes.FIELD = { inner = 70, outer = 190, veins = 26, respawn = 25 }
+-- el servidor del suelo). Se monta al arrancar, sin tocar el mapa guardado. A lo largo
+-- (norte-sur) para que quepan las 60 parcelas: x de 75 a 255 y z de 690 a 1170.
+-- WorldBuilder no pone plantas ni piedras dentro de este rectángulo (más un margen).
+RobotSizes.YARD = { x = 165, z = 930, width = 180, depth = 480 }
+-- Campo de los robots de tierra: franja alrededor del taller (de `inner` a `outer` studs del
+-- borde de la plataforma) con vetas que solo pican ellos.
+RobotSizes.FIELD = { inner = 10, outer = 130, veins = 70, respawn = 25 }
 -- Espacio: suben hasta World.Space.FLOOR y van a los planetas de World.Space.PLANETS,
 -- apuntando el láser a sus bloques (etiqueta "PlanetBlock"). Sin espacio en el mundo, van a
 -- un cinturón de asteroides propio a esta altura sobre el taller.

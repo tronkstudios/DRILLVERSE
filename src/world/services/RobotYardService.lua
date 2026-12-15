@@ -34,7 +34,8 @@ local rad = math.rad
 
 local RobotYardService = {}
 
-local TICK = 1 / 15          -- pasos de los robots
+local TICK = 1 / 12          -- pasos de los robots
+local GROUND_EVERY = 0.3     -- cada cuánto mira cada robot la altura del suelo (rayo)
 local BUILD_TICK = 0.5       -- pasos de las obras
 local PARCEL = 26            -- lado de cada parcela
 local SPACE_CYCLES = 4       -- tandas en un planeta antes de cambiar de sitio
@@ -210,15 +211,12 @@ local function buildParcel(parent, index, cf)
 	local m = group(parent, "Parcela" .. index)
 	local half = PARCEL / 2
 	deco(m, V(PARCEL, 0.3, PARCEL), cf * C(0, 0.15, 0), RGB(150, 140, 120), Enum.Material.Ground)
-	-- Borde a rayas amarillas y negras.
-	for i = 0, 12 do
-		local color = i % 2 == 0 and HAZARD or RGB(30, 30, 34)
-		local t = -half + 1 + i * 2
-		for _, at in { C(t, 0.35, -half + 0.5), C(t, 0.35, half - 0.5) } do
-			deco(m, V(1.9, 0.12, 1), cf * at, color, Enum.Material.SmoothPlastic)
-		end
-		for _, at in { C(-half + 0.5, 0.35, t), C(half - 0.5, 0.35, t) } do
-			deco(m, V(1, 0.12, 1.9), cf * at, color, Enum.Material.SmoothPlastic)
+	-- Borde amarillo con esquinas negras.
+	for _, side in { -1, 1 } do
+		deco(m, V(PARCEL, 0.14, 1), cf * C(0, 0.35, side * (half - 0.5)), HAZARD, Enum.Material.SmoothPlastic)
+		deco(m, V(1, 0.14, PARCEL - 2), cf * C(side * (half - 0.5), 0.35, 0), HAZARD, Enum.Material.SmoothPlastic)
+		for _, other in { -1, 1 } do
+			deco(m, V(1.2, 0.18, 1.2), cf * C(side * (half - 0.5), 0.37, other * (half - 0.5)), RGB(30, 30, 34), Enum.Material.SmoothPlastic)
 		end
 	end
 	-- Cartel con el dueño, mirando al pasillo.
@@ -226,7 +224,15 @@ local function buildParcel(parent, index, cf)
 	deco(m, V(0.5, 6, 0.5), post * C(0, 3, 0), IRON, Enum.Material.Metal)
 	local board = deco(m, V(7, 2.6, 0.4), post * C(3, 5.4, 0), RGB(38, 42, 58), Enum.Material.SmoothPlastic)
 	local label = write(board, "Parcela " .. index .. " · libre", Enum.NormalId.Front)
-	return { cf = cf, model = m, label = label, index = index }
+	-- Cada parcela tiene su terminal: también abre la tienda (con 60 jugadores, un mostrador no da abasto).
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Encargar robot"
+	prompt.ObjectText = "Parcela " .. index
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = board
+	return { cf = cf, model = m, label = label, index = index, prompt = prompt }
 end
 
 -- Vetas del campo: piedra con cristales; las grandes para los robots M y L.
@@ -260,10 +266,10 @@ local function buildYard()
 
 	-- La plataforma va a la altura del punto más alto del suelo que cubre, más un poco.
 	local top, low = -math.huge, math.huge
-	for i = 0, 6 do
-		for j = 0, 4 do
-			local x = spec.x - spec.width / 2 + spec.width * i / 6
-			local z = spec.z - spec.depth / 2 + spec.depth * j / 4
+	for i = 0, 8 do
+		for j = 0, 24 do
+			local x = spec.x - spec.width / 2 + spec.width * i / 8
+			local z = spec.z - spec.depth / 2 + spec.depth * j / 24
 			local y = rayDown(x, z, 600, fieldParams) or World.CAMP.center.Y
 			top, low = math.max(top, y), math.min(low, y)
 		end
@@ -277,7 +283,7 @@ local function buildYard()
 	yard.Parent = workspace
 	local floor = group(yard, "Plataforma")
 	-- Suelo de chapa en losas de dos tonos.
-	local tilesX, tilesZ = 5, 3
+	local tilesX, tilesZ = 6, 16
 	for i = 0, tilesX - 1 do
 		for j = 0, tilesZ - 1 do
 			local w, d = spec.width / tilesX, spec.depth / tilesZ
@@ -286,9 +292,9 @@ local function buildYard()
 	end
 	-- Pilares hasta el suelo y barandilla.
 	for i = 0, 6 do
-		for j = 0, 3 do
+		for j = 0, 16 do
 			local x = spec.x - spec.width / 2 + 2 + (spec.width - 4) * i / 6
-			local z = spec.z - spec.depth / 2 + 2 + (spec.depth - 4) * j / 3
+			local z = spec.z - spec.depth / 2 + 2 + (spec.depth - 4) * j / 16
 			local g = rayDown(x, z, deckY - 1, fieldParams) or (deckY - 6)
 			local h = deckY - 1.2 - g + 2
 			if h > 0.5 then
@@ -303,44 +309,58 @@ local function buildYard()
 		end
 		deco(floor, V(spec.width - 8, 0.4, 0.4), C(spec.x, deckY + 3, spec.z + s * (spec.depth / 2 - 0.4)), HAZARD, Enum.Material.Metal)
 	end
-	-- Rampas: hacia la llegada (oeste) y al campo (este).
+	-- Rampas: tres hacia la llegada (oeste) y tres al campo (este).
 	for _, s in { -1, 1 } do
-		local edge = spec.x + s * spec.width / 2
-		local g = rayDown(edge + s * 10, spec.z, deckY + 5, fieldParams) or (deckY - 4)
-		local drop = math.max(deckY - g, 0.5)
-		local length = math.max(drop * 3.2, 8)
-		-- La cuña es alta por +Z local: ese lado va pegado al borde de la plataforma.
-		local wedge = Instance.new("WedgePart")
-		wedge.Size = V(28, drop, length)
-		wedge.CFrame = C(edge + s * length / 2, g + drop / 2, spec.z) * A(0, rad(s == 1 and -90 or 90), 0)
-		wedge.Color = DECK[2]
-		wedge.Material = Enum.Material.DiamondPlate
-		wedge.Anchored = true
-		wedge.Name = "Rampa"
-		wedge.Parent = floor
+		for _, dz in { -spec.depth / 3, 0, spec.depth / 3 } do
+			local edge = spec.x + s * spec.width / 2
+			local g = rayDown(edge + s * 10, spec.z + dz, deckY + 5, fieldParams) or (deckY - 4)
+			local drop = math.max(deckY - g, 0.5)
+			local length = math.max(drop * 3.2, 8)
+			-- La cuña es alta por +Z local: ese lado va pegado al borde de la plataforma.
+			local wedge = Instance.new("WedgePart")
+			wedge.Size = V(24, drop, length)
+			wedge.CFrame = C(edge + s * length / 2, g + drop / 2, spec.z + dz) * A(0, rad(s == 1 and -90 or 90), 0)
+			wedge.Color = DECK[2]
+			wedge.Material = Enum.Material.DiamondPlate
+			wedge.Anchored = true
+			wedge.Name = "Rampa"
+			wedge.Parent = floor
+		end
 	end
 
 	groundParams = RaycastParams.new()
 	groundParams.FilterType = Enum.RaycastFilterType.Include
 	groundParams.FilterDescendantsInstances = { relieve, workspace.Terrain, floor }
 
-	-- Tienda al oeste (mirando a la llegada) y 8 parcelas en dos filas con pasillo en medio.
-	local shopCf = CFrame.lookAt(V(spec.x - spec.width / 2 + 16, deckY, spec.z), V(spec.x - spec.width, deckY, spec.z))
+	-- Tienda en la franja oeste (mirando a la llegada) y las parcelas en 4 columnas con dos
+	-- pasillos a lo largo: cada parcela mira a su pasillo.
+	local west = spec.x - spec.width / 2
+	local shopCf = CFrame.lookAt(V(west + 18, deckY, spec.z), V(west - 100, deckY, spec.z))
 	local _, prompt = buildShop(yard, shopCf)
 	prompt.Triggered:Connect(function(player)
 		remotes.Open:FireClient(player)
 		RobotYardService.push(player)
 	end)
-	local signPost = C(spec.x - spec.width / 2 + 6, deckY, spec.z - 24)
-	deco(yard, V(0.6, 9, 0.6), signPost * C(0, 4.5, 0), IRON, Enum.Material.Metal)
-	write(deco(yard, V(0.4, 3.2, 10), signPost * C(0, 8, 0), RGB(38, 42, 58)), "PARCELAS DE OBRA", Enum.NormalId.Left, HAZARD)
+	for _, dz in { -spec.depth / 4, spec.depth / 4 } do
+		local signPost = C(west + 18, deckY, spec.z + dz)
+		deco(yard, V(0.6, 9, 0.6), signPost * C(0, 4.5, 0), IRON, Enum.Material.Metal)
+		write(deco(yard, V(0.4, 3.2, 12), signPost * C(0, 8, 0), RGB(38, 42, 58)), "PARCELAS DE OBRA", Enum.NormalId.Left, HAZARD)
+	end
+	-- Columnas (x desde el borde oeste) y hacia dónde miran (+1 = este, -1 = oeste).
+	local columns = { { 36 + 13, 1 }, { 36 + 26 + 18 + 13, -1 }, { 36 + 26 + 18 + 26 + 13, 1 }, { 36 + 26 + 18 + 26 + 26 + 18 + 13, -1 } }
+	local rows = RobotSizes.PARCEL_ROWS
 	local index = 0
-	for _, row in { -1, 1 } do
-		for col = 0, 3 do
+	for row = 1, rows do
+		for _, column in columns do
 			index += 1
-			local at = V(spec.x - 28 + col * 28, deckY, spec.z + row * 24)
-			-- Cada parcela mira al pasillo central.
-			parcels[index] = buildParcel(yard, index, CFrame.lookAt(at, at - V(0, 0, row)))
+			local z = spec.z + (row - (rows + 1) / 2) * (PARCEL + 4)
+			local at = V(west + column[1], deckY, z)
+			local parcel = buildParcel(yard, index, CFrame.lookAt(at, at + V(column[2], 0, 0)))
+			parcel.prompt.Triggered:Connect(function(player)
+				remotes.Open:FireClient(player)
+				RobotYardService.push(player)
+			end)
+			parcels[index] = parcel
 		end
 	end
 
@@ -349,15 +369,16 @@ local function buildYard()
 	local rng = Random.new(904)
 	local spec2 = RobotSizes.FIELD
 	local tries = 0
-	while #veins < spec2.veins and tries < spec2.veins * 20 do
+	local halfW, halfD = spec.width / 2, spec.depth / 2
+	while #veins < spec2.veins and tries < spec2.veins * 30 do
 		tries += 1
-		local angle = rng:NextNumber() * math.pi * 2
-		local r = rng:NextNumber(spec2.inner, spec2.outer)
-		local x, z = spec.x + math.cos(angle) * r, spec.z + math.sin(angle) * r
-		local inYard = math.abs(x - spec.x) < spec.width / 2 + 6 and math.abs(z - spec.z) < spec.depth / 2 + 6
-		local nearCamp = (V(x, 0, z) - World.CAMP.center * V(1, 0, 1)).Magnitude < World.EXTRACT_RADIUS + 14
-		local y = rayDown(x, z, 600, fieldParams)
-		if y and y > 1.5 and not inYard and not nearCamp and math.abs(y - deckY) < 40 then
+		local x = spec.x + rng:NextNumber(-halfW - spec2.outer, halfW + spec2.outer)
+		local z = spec.z + rng:NextNumber(-halfD - spec2.outer, halfD + spec2.outer)
+		local inYard = math.abs(x - spec.x) < halfW + spec2.inner and math.abs(z - spec.z) < halfD + spec2.inner
+		local nearCamp = (V(x, 0, z) - World.CAMP.center * V(1, 0, 1)).Magnitude < World.EXTRACT_RADIUS + 50
+		local inside = x > World.X0 + 20 and x < World.X1 - 20 and z > World.Z0 + 20 and z < World.Z1 - 20
+		local y = inside and not inYard and not nearCamp and rayDown(x, z, 600, fieldParams)
+		if y and y > 1.5 and math.abs(y - deckY) < 50 then
 			table.insert(veins, buildVein(field, V(x, y, z), #veins % 3 == 0, rng))
 		end
 	end
@@ -677,7 +698,12 @@ local function moveFlat(worker, goal, dt)
 		worker.look = offset.Unit
 		worker.position += offset.Unit * math.min(distance, speed * dt)
 	end
-	local y = groundAt(worker.position.X, worker.position.Z, worker.position.Y)
+	local now = os.clock()
+	if not worker.groundY or now >= (worker.nextRay or 0) then
+		worker.nextRay = now + GROUND_EVERY
+		worker.groundY = groundAt(worker.position.X, worker.position.Z, worker.position.Y) or worker.groundY
+	end
+	local y = worker.groundY
 	if y then
 		local dy = y - worker.position.Y
 		worker.position += V(0, math.clamp(dy, -speed * dt * 1.5, speed * dt * 1.5), 0)
