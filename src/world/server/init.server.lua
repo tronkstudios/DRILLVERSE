@@ -51,6 +51,16 @@ MechaService.spaceDestination = function(_player)
 	local at = Vector3.new(station.x + math.cos(a) * (station.r + 40), World.Space.FLOOR + 60, station.z + math.sin(a) * (station.r + 40))
 	return CFrame.lookAt(at, at + Vector3.new(math.cos(a), 0, math.sin(a)))
 end
+-- "Volver a tierra" desde el espacio: baja al suelo justo debajo (dentro del mapa), fuera
+-- del agua y de las zonas de extracción no hace falta: cualquier sitio vale.
+MechaService.groundDestination = function(player)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local p = root and root.Position or World.CAMP.center
+	local x = math.clamp(p.X, World.X0 + 60, World.X1 - 60)
+	local z = math.clamp(p.Z, World.Z0 + 60, World.Z1 - 60)
+	local y = MapService.groundAt(x, z)
+	return CFrame.new(x, y, z) -- los pies
+end
 -- Botón SUBIR AL ESPACIO del cliente (solo sale en mecha XL o XXL).
 do
 	local remote = Instance.new("RemoteEvent")
