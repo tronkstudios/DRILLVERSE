@@ -471,7 +471,9 @@ function MechaModels.mecha(def, scale, withPilot)
 	table.insert(groups, { name = "Jaw", parts = jaw, parent = torso, joint = C(0, floorY, -2.5 * u) })
 	for _, side in { -1, 1 } do
 		hb(0.3, 3, 4.2, side * 2.5, 17.7, 0, main)
-		hb(0.3, 1.4, 4.2, side * 2.5, 19.9, 0, glow, glass)
+		-- Rendija tintada: brilla un poco pero no deja ver el interior (en los mechas grandes la
+		-- cabina, a escala de piloto, parecía un hueco vacío).
+		hb(0.3, 1.4, 4.2, side * 2.5, 19.9, 0, RGB(18, 22, 32), { Material = Enum.Material.Glass, Transparency = 0.12, Reflectance = 0.25 })
 		hb(0.3, 1, 4.2, side * 2.5, 21.1, 0, main)
 	end
 	local roof = 16.2 + wall + 0.3 -- centro del techo
