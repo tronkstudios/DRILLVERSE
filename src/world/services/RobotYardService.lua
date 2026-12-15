@@ -150,7 +150,7 @@ local function buildShop(parent, cf)
 	end
 	-- Tejado a dos aguas de chapa ondulada.
 	for _, s in { -1, 1 } do
-		part(m, V(w / 2 + 2, 0.6, d + 3), cf * C(s * w / 4, h + 2, 0) * A(0, 0, rad(-s * 16)), RGB(130, 136, 146), Enum.Material.CorrugatedSteel)
+		part(m, V(w / 2 + 2, 0.6, d + 3), cf * C(s * w / 4, h + 2, 0) * A(0, 0, rad(-s * 16)), RGB(130, 136, 146), Enum.Material.DiamondPlate)
 	end
 	part(m, V(w, 4.5, 1), cf * C(0, h + 0.5, d / 2 - 0.5), wallColor, Enum.Material.CorrodedMetal)
 	-- Letrero grande sobre la entrada.
