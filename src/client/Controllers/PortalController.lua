@@ -106,7 +106,7 @@ function PortalController.start()
 	local current, currentName = nil, nil
 	remotes.Offer.OnClientEvent:Connect(function(destination, name, description)
 		current, currentName = destination, name
-		title.Text = "🌀 " .. name
+		title.Text = "" .. name
 		text.Text = description
 		panel.Visible = true
 	end)

@@ -196,7 +196,7 @@ local function stepPlayers()
 					humanoid:TakeDamage(LAVA_DAMAGE)
 					if not burnt[player] or os.clock() - burnt[player] > 4 then
 						burnt[player] = os.clock()
-						GameService.notify(player, "🔥 ¡La lava quema! Sal de ahí")
+						GameService.notify(player, "¡La lava quema! Sal de ahí")
 					end
 				end
 			end

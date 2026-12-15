@@ -733,9 +733,9 @@ local function buildCamp(map)
 	local boardAt = c + V(30, 0, 30)
 	Props.board(m, CFrame.lookAt(boardAt, boardAt - V(1, 0, 0)), 18, 12, "MUNDO ABIERTO", {
 		"Aquí en el campamento nadie te ataca",
-		"PvP: botón ⚔ (solo con él activado)",
+		"PvP: botón PvP (solo con él activado)",
 		"Si mueres en PvP pierdes monedas",
-		"🤖 Llama a tu mecha y vuela (G)",
+		"Llama a tu mecha y vuela (G)",
 		"Los minerales valen x1,5",
 	})
 	Props.signpost(m, c + V(14, 0, -40), { { "Base de Mechas", "N" }, { World.Regions[2].name, "E" }, { World.Regions[1].name, "W" }, { "Volver a las minas", "S" } })

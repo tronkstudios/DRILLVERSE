@@ -178,7 +178,7 @@ function WorldController.start()
 		local safe = player:GetAttribute("SafeZone") == true
 		if safe ~= lastSafe then
 			lastSafe = safe
-			chip.Text = safe and "🛡️ Zona segura: nadie puede atacarte" or "⚔️ Fuera del campamento: PvP si lo activas"
+			chip.Text = safe and "Zona segura: nadie puede atacarte" or "Fuera del campamento: PvP si lo activas"
 			chip.BackgroundColor3 = safe and RGB(46, 110, 70) or RGB(120, 50, 60)
 		end
 	end)

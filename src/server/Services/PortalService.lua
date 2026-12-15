@@ -59,12 +59,12 @@ local function go(player, destination)
 	end
 	local placeId = placeIdFor(destination)
 	if RunService:IsStudio() then
-		notify(player, "🚧 En Studio no se puede viajar entre places: prueba en el juego publicado")
+		notify(player, "En Studio no se puede viajar entre places: prueba en el juego publicado")
 		remotes.Result:FireClient(player, false)
 		return
 	end
 	if placeId == 0 or placeId == game.PlaceId then
-		notify(player, "🚧 Falta poner el id del place en Config/World.lua")
+		notify(player, "Falta poner el id del place en Config/World.lua")
 		remotes.Result:FireClient(player, false)
 		return
 	end
@@ -73,7 +73,7 @@ local function go(player, destination)
 	local saveId = DataService.prepareTeleport(player)
 	if not saveId then
 		busy[player] = nil
-		notify(player, "⚠️ No se pudo guardar: inténtalo otra vez")
+		notify(player, "No se pudo guardar: inténtalo otra vez")
 		remotes.Result:FireClient(player, false)
 		return
 	end
@@ -86,7 +86,7 @@ local function go(player, destination)
 		warn("[PortalService] viaje fallido:", err)
 		busy[player] = nil
 		DataService.cancelTeleport(player)
-		notify(player, "⚠️ No se pudo viajar ahora mismo")
+		notify(player, "No se pudo viajar ahora mismo")
 		remotes.Result:FireClient(player, false)
 	end
 end
@@ -144,7 +144,7 @@ function PortalService.start()
 		if busy[player] then
 			busy[player] = nil
 			DataService.cancelTeleport(player)
-			notify(player, "⚠️ El viaje ha fallado. Vuelve a intentarlo")
+			notify(player, "El viaje ha fallado. Vuelve a intentarlo")
 			remotes.Result:FireClient(player, false)
 		end
 	end)
