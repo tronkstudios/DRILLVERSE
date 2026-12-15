@@ -19,6 +19,7 @@ local Clash = require(CombatFolder.Clash)
 local Finisher = require(CombatFolder.Finisher)
 local EnemyView = require(CombatFolder.EnemyView)
 local Telegraphs = require(CombatFolder.Telegraphs)
+local Moves = require(CombatFolder.Moves)
 local Abilities = require(CombatFolder.Abilities)
 local Poses = require(CombatFolder.Poses)
 
@@ -99,21 +100,21 @@ local function swing(who: Player, step: number?)
 	Poses.play(character, step == 3 and "Heavy" or step == 2 and "Slash" or "Thrust")
 end
 
-local function attack()
+local function attack(): boolean
 	local now = os.clock()
 	if now - lastAttack < Combat.ATTACK_COOLDOWN or Clash.isLocalActive() or Clash.cameraBusy then
-		return
+		return false
 	end
 	if blocking or now < stunnedUntil then
-		return
+		return false
 	end
 	if player:GetAttribute("CombatDisabled") then
-		return
+		return false
 	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 or not equippedDrill(character) then
-		return
+		return false
 	end
 	comboStep = (now - lastAttack <= Combat.COMBO_RESET) and comboStep % 3 + 1 or 1
 	lastAttack = now
@@ -124,6 +125,73 @@ local function attack()
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") and humanoid.FloorMaterial ~= Enum.Material.Air then
 		root.AssemblyLinearVelocity += root.CFrame.LookVector * impulse
+	end
+	return true
+end
+
+-- Botón de ataque: según la situación sale un movimiento distinto.
+--   en guardia -> Barrido · en el aire -> Caída en barrena · recién esquivado ->
+--   Contraestocada · si no, golpe del combo. Mantenerlo tras el 1.er golpe carga
+--   la Perforación; tras el 2.º, lanza el Sacacorchos.
+local hold = nil -- { at, step } mientras el botón de ataque sigue pulsado
+local perfectUntil = 0
+
+local function attackDown()
+	local now = os.clock()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 or not equippedDrill(character) or Clash.isLocalActive() or Clash.cameraBusy
+		or now < stunnedUntil or player:GetAttribute("CombatDisabled") or Moves.isBusy() then
+		return
+	end
+	if blocking then
+		if Moves.sweep() then
+			lastAttack, comboStep = now, 0
+		end
+		return
+	end
+	if now - lastAttack < Combat.ATTACK_COOLDOWN * 0.5 then
+		return
+	end
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		if Moves.plunge() then
+			lastAttack, comboStep = now, 0
+		end
+		return
+	end
+	if now - lastDodge <= Combat.Moves.Dash.window then
+		if Moves.dash(now < perfectUntil) then
+			lastAttack, comboStep = now, 0
+			perfectUntil = 0
+		end
+		return
+	end
+	if attack() then
+		hold = { at = now, step = comboStep }
+	end
+end
+
+local function attackUp()
+	hold = nil
+	if Moves.isCharging() and Moves.releaseCharge() then
+		lastAttack, comboStep = os.clock(), 0
+	end
+end
+
+-- Se llama cada fotograma: ¿lleva el botón pulsado lo bastante?
+local function updateHold()
+	local state = hold
+	if not state or os.clock() - state.at < Combat.HOLD_TIME then
+		return
+	end
+	hold = nil
+	if blocking or os.clock() < stunnedUntil or Clash.isLocalActive() then
+		return
+	end
+	if state.step == 1 then
+		Moves.beginCharge()
+	elseif state.step == 2 and Moves.launcher() then
+		lastAttack, comboStep = os.clock(), 0
 	end
 end
 
@@ -351,7 +419,9 @@ local function buildUi()
 	buttonStroke.Color = Color3.fromRGB(60, 40, 30)
 	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	buttonStroke.Parent = button
-	button.MouseButton1Down:Connect(attack)
+	button.MouseButton1Down:Connect(attackDown)
+	button.MouseButton1Up:Connect(attackUp)
+	button.MouseLeave:Connect(attackUp)
 	ui.attack = button
 
 	-- Botón de esquiva para pantallas táctiles.
@@ -443,7 +513,10 @@ local function updateHud()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local near = false
 	if root and root:IsA("BasePart") then
-		local _, distance = EnemyView.nearest(root.Position)
+		local nearest, distance = EnemyView.nearest(root.Position)
+		-- Con pelea cerca, el personaje adopta la postura de combate y mira al rival.
+		local fighting = distance < 45 and equippedDrill(player.Character) ~= nil and not Clash.cameraBusy
+		Poses.setCombat(player.Character, fighting, fighting and nearest and nearest:GetPivot().Position + Vector3.new(0, 3, 0) or nil)
 		near = distance < 60 or (pvpOn and player:GetAttribute("OpenWorld") == true)
 	end
 	ui.attack.Visible = UserInputService.TouchEnabled and near and not Clash.cameraBusy
@@ -454,7 +527,7 @@ end
 function CombatController.start()
 	remotes = ReplicatedStorage:WaitForChild("CombatRemotes")
 	local map = {}
-	for _, name in { "Attack", "Mash", "TogglePvP", "Dodge", "Ability", "Block", "Guard", "Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake", "Telegraph", "Projectile", "Boss" } do
+	for _, name in { "Attack", "Mash", "TogglePvP", "Dodge", "Ability", "Block", "Guard", "Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake", "Telegraph", "Projectile", "Boss", "Move" } do
 		map[name] = remotes:WaitForChild(name)
 	end
 	map.Parent = remotes
@@ -464,6 +537,7 @@ function CombatController.start()
 	buildUi()
 	EnemyView.start(remotes)
 	Telegraphs.start(remotes)
+	Moves.start(remotes)
 	Clash.start(remotes)
 	Finisher.start(remotes)
 	Abilities.start(remotes)
@@ -475,7 +549,7 @@ function CombatController.start()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonX then
-			attack()
+			attackDown()
 		elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonB then
 			dodge()
 		elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonY then
@@ -484,7 +558,7 @@ function CombatController.start()
 			setBlocking(true)
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			if enemyUnderPointer(input.Position) then
-				attack()
+				attackDown()
 			end
 		end
 	end)
@@ -492,10 +566,21 @@ function CombatController.start()
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonL2 then
 			setBlocking(false)
+		elseif input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonX
+			or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			attackUp()
+		end
+	end)
+	RunService.RenderStepped:Connect(updateHold)
+	-- Esquiva perfecta: la Contraestocada siguiente sale reforzada.
+	remotes.Move.OnClientEvent:Connect(function(who, move)
+		if who == player and move == "Perfect" then
+			perfectUntil = os.clock() + Combat.COUNTER_WINDOW
 		end
 	end)
 	player.CharacterAdded:Connect(function()
 		blocking = false
+		hold = nil
 	end)
 
 	-- Estocadas de los demás jugadores.

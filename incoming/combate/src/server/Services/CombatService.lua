@@ -323,7 +323,7 @@ end
 --   fieldId   campo al que pertenece (no sale de él; usa su aspecto y sus minerales)
 --   level     nivel (por defecto, el del campo con su variación)
 --   elite     true para forzar un élite
---   look      { name, body, accent, size } para un aspecto propio
+--   look      { name, body, accent, size, theme } para un aspecto propio (theme = nº de zona para el tocado)
 --   reward    monedas que da (por defecto, según campo y nivel)
 --   target    Player al que persigue siempre (p. ej. el piloto eyectado de un mecha)
 --   leash     distancia máxima de persecución si no tiene campo (por defecto 150)
@@ -372,6 +372,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	look = {
 		name = boss and boss.name or look.name,
 		kind = kind,
+		theme = look.theme or fieldId, -- tocado de la zona
 		size = (look.size or 5) * (arch.size or 1) * (mod and mod.size or 1) * (boss and Combat.BOSS.size or 1),
 		body = look.body or (lookField and (lookField.stone or lookField.ground)) or Color3.fromRGB(120, 120, 140),
 		accent = look.accent or (lookField and lookField.accent) or Color3.fromRGB(255, 220, 90),
@@ -561,6 +562,8 @@ local function onCharacterAdded(player: Player, character: Model)
 		shatterDrill(player)
 		local ps = stateOf(player)
 		ps.streak, ps.combo = 0, 0
+		ps.spin, ps.chargeStart, ps.plungeAt = 0, nil, nil
+		player:SetAttribute("Spin", 0)
 		ps.blocking = false
 		player:SetAttribute("Blocking", false)
 		player:SetAttribute("KillStreak", 0)
@@ -770,8 +773,9 @@ local function startClash(player: Player, enemy)
 	local dir = unitOr(enemy.pos - playerPos, flat(root.CFrame.LookVector))
 	local right = dir:Cross(UP)
 	local reach = drillReach(player)
-	local tipAhead = enemy.size * 1.44
-	enemy.pos = playerPos + dir * (reach + tipAhead + 0.4) + right * (1.5 - enemy.size * 0.71)
+	local tipAhead = enemy.model:GetAttribute("TipAhead") or enemy.size * 1.44
+	local tipSide = enemy.model:GetAttribute("TipSide") or enemy.size * 0.71
+	enemy.pos = playerPos + dir * (reach + tipAhead + 0.4) + right * (1.5 - tipSide)
 	enemy.look = -dir
 	enemy.target = player
 	setState(enemy, "Clash")
@@ -783,9 +787,13 @@ local function startClash(player: Player, enemy)
 
 	local perPress, enemyPerSec = CombatFormulas.clashRates(playerLevel, enemy.level)
 	local now = os.clock()
+	-- Cada choque se gana de una forma: machacando, a ritmo o revolucionando el taladro.
+	local styles = Combat.CLASH_STYLES
+	local style = mode == "qte" and styles[math.random(1, #styles)] or "mash"
 	ps.clash = {
 		enemy = enemy,
 		mode = mode,
+		style = style,
 		progress = 0.5,
 		perPress = perPress,
 		enemyPerSec = enemyPerSec,
@@ -794,7 +802,7 @@ local function startClash(player: Player, enemy)
 		lastSent = 0,
 	}
 	ps.lastActive = now
-	remotes.ClashStart:FireAllClients(player, enemy.model, mode, playerLevel, enemy.level)
+	remotes.ClashStart:FireAllClients(player, enemy.model, mode, playerLevel, enemy.level, nil, style)
 	miners("setSpectating", player, true, root.Position + dir * (reach + 0.2))
 end
 
@@ -877,14 +885,18 @@ local function updateClash(player: Player, ps, dt: number)
 	end
 end
 
-local function onMash(player: Player)
+-- value: en "rhythm", lo que se ha desviado del golpe de ritmo (s, lo mide el
+-- cliente); en "rev", el punto del medidor (0-1) en el que ha soltado.
+local function onMash(player: Player, value)
 	local ps = stateOf(player)
 	local clash = ps.clash
 	local now = os.clock()
 	if not clash or clash.mode ~= "qte" or now < clash.activeAt then
 		return
 	end
-	if now - ps.lastPress < 1 / Combat.MAX_PRESSES_PER_SEC then
+	local style = clash.style or "mash"
+	local gap = style == "rhythm" and Combat.RHYTHM.interval * 0.5 or style == "rev" and Combat.REV.time * 0.35 or 1 / Combat.MAX_PRESSES_PER_SEC
+	if now - ps.lastPress < gap then
 		return
 	end
 	ps.lastPress = now
@@ -892,7 +904,20 @@ local function onMash(player: Player)
 		mashPvp(clash, player)
 		return
 	end
-	clash.progress += clash.perPress
+	local push = clash.perPress
+	if style == "rhythm" then
+		-- Bien si el cliente dice que ha clavado el golpe y el reloj del servidor no lo desmiente.
+		local beat = Combat.RHYTHM.interval
+		local phase = (now - clash.activeAt) % beat
+		local serverOff = math.min(phase, beat - phase)
+		local good = type(value) == "number" and math.abs(value) <= Combat.RHYTHM.window and serverOff <= Combat.RHYTHM.window + 0.3
+		push *= good and Combat.RHYTHM.push or -Combat.RHYTHM.miss
+	elseif style == "rev" then
+		local zone = Combat.REV.zone
+		local good = type(value) == "number" and value >= zone[1] and value <= zone[2]
+		push *= good and Combat.REV.push or -Combat.REV.miss
+	end
+	clash.progress = math.max(clash.progress + push, 0.02)
 	if clash.progress >= 1 then
 		endClash(player, "win")
 	end
@@ -1360,6 +1385,7 @@ local function onDodge(player: Player)
 	ps.lastDodge = now
 	ps.lastActive = now
 	ps.invulnUntil = math.max(ps.invulnUntil, now + Combat.DODGE_INVULN)
+	ps.dodgeUntil = now + Combat.DODGE_INVULN
 	remotes.Dodge:FireAllClients(player)
 end
 
@@ -1385,7 +1411,7 @@ function CombatService.setPvp(player: Player, on: boolean)
 end
 
 ------------------------------------------------------------------ ATAQUE DEL JUGADOR
-local function findTarget(player: Player, root: BasePart)
+local function findTarget(player: Player, root: BasePart, extraRange: number?)
 	local origin = flat(root.Position)
 	local facing = unitOr(flat(root.CFrame.LookVector), Vector3.new(0, 0, -1))
 	local best, bestDistance = nil, math.huge
@@ -1394,7 +1420,7 @@ local function findTarget(player: Player, root: BasePart)
 			local offset = enemy.pos - origin
 			local distance = offset.Magnitude - enemy.size / 2
 			local height = math.abs(root.Position.Y - enemy.groundY)
-			if distance <= Combat.ATTACK_RANGE_PLAYER and height < enemy.size * 2 + 6 then
+			if distance <= Combat.ATTACK_RANGE_PLAYER + (extraRange or 0) and height < enemy.size * 2 + 6 + Combat.Moves.Launcher.launchHeight then
 				-- Muy cerca vale cualquier ángulo; si no, tiene que estar delante.
 				if (distance < 2.5 or unitOr(offset, facing):Dot(facing) > 0.15) and distance < bestDistance then
 					best, bestDistance = enemy, distance
@@ -1405,7 +1431,195 @@ local function findTarget(player: Player, root: BasePart)
 	return best
 end
 
-local function onAttack(player: Player)
+------------------------------------------------------------------ GIRO Y MOVIMIENTOS
+-- Giro: medidor 0-100 de cada jugador. Sube al pegar, parar y esquivar justo a
+-- tiempo; baja al recibir golpes y con el tiempo. Da daño extra y, lleno,
+-- convierte la siguiente Perforación en una Giga Perforación.
+local function addSpin(player: Player, amount: number)
+	local ps = stateOf(player)
+	ps.spin = math.clamp((ps.spin or 0) + amount, 0, 100)
+	if amount > 0 then
+		ps.spinAt = os.clock()
+	end
+	player:SetAttribute("Spin", math.floor(ps.spin))
+end
+
+-- Un golpe de un jugador a un enemigo, con el extra del Giro y del malabar
+-- (enemigo lanzado por los aires). Devuelve lo mismo que hurtEnemy.
+local function strike(player: Player, enemy, damage: number, step: number, options): string?
+	local ps = stateOf(player)
+	damage *= 1 + Combat.SPIN.damageBonus * (ps.spin or 0) / 100
+	if enemy.state == "Launched" then
+		damage *= Combat.JUGGLE_BONUS
+	end
+	local result = hurtEnemy(enemy, damage, player, step, options)
+	if result == "hit" or result == "armored" then
+		addSpin(player, step == 3 and Combat.SPIN.perHeavy or Combat.SPIN.perHit)
+	elseif result == "dead" then
+		addSpin(player, Combat.SPIN.perKill)
+	end
+	if not enemy.target then
+		enemy.target = player
+	end
+	return result
+end
+
+-- Aturde a un enemigo si se le puede aturdir (ni jefes ni pesados, ni en mitad de un choque).
+local function stagger(enemy, seconds: number)
+	if not enemy.poise and not enemy.boss and enemy.state ~= "Dying" and enemy.state ~= "Clash" and enemy.state ~= "Roar" then
+		enemy.yOffset = 0
+		enemy.after = nil
+		setState(enemy, "Stagger", seconds)
+	end
+end
+
+-- Movimientos especiales (Combat.Moves). El cliente pide uno con
+-- Attack:FireServer(nombre) y el servidor decide si toca y a quién alcanza.
+local function special(player: Player, move: string, data, root: BasePart, ps, now: number)
+	local def = Combat.Moves[move == "Land" and "Plunge" or move == "Charge" and "Pierce" or move]
+	if not def then
+		return
+	end
+	if move == "Charge" then
+		-- Empieza a cargar la Perforación (se suelta con "Pierce").
+		ps.chargeStart = now
+		ps.lastActive = now
+		remotes.Move:FireAllClients(player, "Charge")
+		return
+	end
+	ps.moveCd = ps.moveCd or {}
+	local power = Formulas.power(data) * Combat.ATTACK_DAMAGE_MULT
+	local origin = flat(root.Position)
+	local dir = unitOr(flat(root.CFrame.LookVector), Vector3.new(0, 0, -1))
+	local function ready(name: string): boolean
+		if now < (ps.moveCd[name] or 0) then
+			return false
+		end
+		ps.moveCd[name] = now + (def.cooldown or 0) * 0.9
+		ps.lastAttack = now
+		ps.lastActive = now
+		ps.combo = 0
+		return true
+	end
+	-- En PvP los especiales cuentan como golpe fuerte (rompen la guardia) o normal.
+	local function hitPlayers(inShape, step: number)
+		for _, other in Players:GetPlayers() do
+			local otherRoot = rootOf(other)
+			if otherRoot and canPvp(player, other, now) and inShape(flat(otherRoot.Position), 2)
+				and math.abs(otherRoot.Position.Y - root.Position.Y) < 10 then
+				pvpAttack(player, other, now, step)
+			end
+		end
+	end
+
+	if move == "Pierce" then
+		local held = now - (ps.chargeStart or now)
+		ps.chargeStart = nil
+		if held < def.minCharge * 0.7 or not ready("Pierce") then
+			return
+		end
+		local charge = math.clamp(held / def.chargeTime, 0, 1)
+		local overdrive = (ps.spin or 0) >= 100
+		local shape = {
+			shape = "line",
+			length = def.length[1] + (def.length[2] - def.length[1]) * charge,
+			width = def.width * (overdrive and 2 or 1),
+		}
+		local mult = (def.mult[1] + (def.mult[2] - def.mult[1]) * charge) * (overdrive and Combat.SPIN.overdriveMult or 1)
+		remotes.Move:FireAllClients(player, "Pierce", charge, overdrive)
+		if overdrive then
+			addSpin(player, -100)
+		end
+		local targets, inShape = abilityTargets(shape, origin, dir)
+		local finisherUsed = false
+		for _, enemy in targets do
+			-- Al primero que cae lo atraviesa con el remate; al resto los revienta al pasar.
+			local result = strike(player, enemy, power * mult, 3, { pierce = true, noDash = finisherUsed })
+			if result == "dead" then
+				finisherUsed = true
+			elseif result == "hit" then
+				stagger(enemy, def.stagger)
+			end
+		end
+		hitPlayers(inShape, 3)
+	elseif move == "Launcher" then
+		-- Sacacorchos: tras el segundo golpe del combo, lo levanta por los aires.
+		if ps.combo ~= 2 or now - ps.lastAttack > Combat.COMBO_RESET + Combat.HOLD_TIME or not ready("Launcher") then
+			return
+		end
+		remotes.Move:FireAllClients(player, "Launcher")
+		local enemy = findTarget(player, root)
+		local rival = findPvpTarget(player, root, now)
+		if rival and not enemy then
+			pvpAttack(player, rival, now, 3)
+		elseif enemy then
+			local result = strike(player, enemy, power * def.mult, 2)
+			if result == "hit" and not enemy.poise and not enemy.boss and enemy.state ~= "Clash" and enemy.state ~= "Roar" then
+				enemy.after = nil
+				setState(enemy, "Launched", def.launchTime)
+			end
+		end
+	elseif move == "Sweep" then
+		-- Barrido: desde la guardia, un giro que aparta a todo lo que tienes encima.
+		if not ps.blocking or not ready("Sweep") then
+			return
+		end
+		remotes.Move:FireAllClients(player, "Sweep")
+		local targets, inShape = abilityTargets({ shape = "circle", radius = def.radius }, origin, dir)
+		for _, enemy in targets do
+			local result = strike(player, enemy, power * def.mult, 2, { noDash = true })
+			if result == "hit" and not enemy.poise and not enemy.boss
+				and (enemy.state == "Chase" or enemy.state == "Recover" or enemy.state == "Stagger") then
+				enemy.pos = clampToField(enemy.fieldId, enemy.pos + unitOr(enemy.pos - origin, dir) * def.knockback)
+				setState(enemy, "Stagger", def.stagger)
+			end
+		end
+		hitPlayers(inShape, 2)
+	elseif move == "Plunge" then
+		-- Caída en barrena: empieza en el aire; el golpe llega al aterrizar ("Land").
+		if not ready("Plunge") then
+			return
+		end
+		ps.plungeAt = now
+		remotes.Move:FireAllClients(player, "Plunge")
+	elseif move == "Land" then
+		if not ps.plungeAt or now - ps.plungeAt > 3 then
+			return
+		end
+		ps.plungeAt = nil
+		ps.lastAttack = now
+		remotes.Move:FireAllClients(player, "Land")
+		local targets, inShape = abilityTargets({ shape = "circle", radius = def.radius }, origin, dir)
+		for _, enemy in targets do
+			local airborne = enemy.state == "Launched"
+			local result = strike(player, enemy, power * def.mult * (airborne and def.launchedBonus or 1), 3, { pierce = true, noDash = true })
+			if result == "hit" then
+				stagger(enemy, def.stagger) -- al que estaba en el aire lo estampa contra el suelo
+			end
+		end
+		hitPlayers(inShape, 3)
+	elseif move == "Dash" then
+		-- Contraestocada: justo después de esquivar. Si la esquiva fue perfecta, pega como un golpe fuerte.
+		if now - (ps.lastDodge or -math.huge) > def.window + 0.25 or not ready("Dash") then
+			return
+		end
+		local perfect = now < (ps.counterUntil or 0)
+		ps.counterUntil = 0
+		remotes.Move:FireAllClients(player, "Dash", perfect)
+		local enemy = findTarget(player, root, def.range)
+		local rival = findPvpTarget(player, root, now)
+		if rival and not enemy then
+			pvpAttack(player, rival, now, perfect and 3 or 2)
+		elseif enemy then
+			local result = strike(player, enemy, power * def.mult * (perfect and Combat.COMBO_FINISHER_MULT or 1), perfect and 3 or 2)
+			if perfect and result == "hit" then
+				stagger(enemy, Combat.COMBO_STAGGER)
+			end
+		end
+	end
+end
+
+local function onAttack(player: Player, move, arg)
 	local data = DataService.get(player)
 	local root = rootOf(player)
 	local ps = stateOf(player)
@@ -1413,11 +1627,18 @@ local function onAttack(player: Player)
 	if not data or not root or not isAlive(player) or ps.clash or not combatEnabled(player) then
 		return
 	end
-	if now - ps.lastAttack < Combat.ATTACK_COOLDOWN * 0.85 or not equippedDrill(player) then
+	if not equippedDrill(player) or now < (ps.stunnedUntil or 0) then
+		return -- aturdido por una parada no se ataca
+	end
+	if type(move) == "string" then
+		-- Movimiento especial. Cargar o aterrizar no gastan el ritmo de ataque.
+		if move == "Charge" or move == "Pierce" or move == "Land" or now - ps.lastAttack >= Combat.ATTACK_COOLDOWN * 0.5 then
+			special(player, move, data, root, ps, now)
+		end
 		return
 	end
-	if ps.blocking or now < (ps.stunnedUntil or 0) then
-		return -- en guardia o aturdido por una parada no se ataca
+	if now - ps.lastAttack < Combat.ATTACK_COOLDOWN * 0.85 or ps.blocking then
+		return -- en guardia no hay golpes normales
 	end
 	-- Combo: el tercer golpe seguido es un golpe fuerte.
 	local step = 1
@@ -1458,10 +1679,7 @@ local function onAttack(player: Player)
 	if step == 3 then
 		damage *= Combat.COMBO_FINISHER_MULT
 	end
-	local result = hurtEnemy(enemy, damage, player, step)
-	if not enemy.target then
-		enemy.target = player
-	end
+	local result = strike(player, enemy, damage, step)
 	-- El golpe fuerte empuja y aturde, salvo a los enemigos pesados o que ya están atacando.
 	if step == 3 and result == "hit" and not enemy.poise
 		and (enemy.state == "Chase" or enemy.state == "Recover" or enemy.state == "Stagger") then
@@ -1514,11 +1732,19 @@ end
 
 -- ¿Puede este jugador recibir un golpe ahora? (vivo, sin choque ni esquiva; en
 -- las zonas de farmeo, además, dentro de la zona y activo: los AFK están a salvo).
+-- Llamar solo para golpes que de verdad le alcanzarían: si lo evita por estar
+-- esquivando, cuenta como esquiva perfecta (Giro y contraataque fuerte).
 local function canHit(fieldId: number?, player: Player, now: number): boolean
 	if not isAlive(player) or not combatEnabled(player) then
 		return false
 	end
 	local ps = stateOf(player)
+	if not ps.clash and now < (ps.dodgeUntil or 0) and now - (ps.perfectAt or 0) > 0.5 then
+		ps.perfectAt = now
+		ps.counterUntil = now + Combat.COUNTER_WINDOW
+		addSpin(player, Combat.SPIN.perPerfect)
+		remotes.Move:FireAllClients(player, "Perfect")
+	end
 	if ps.clash or now < ps.invulnUntil then
 		return false
 	end
@@ -1544,12 +1770,16 @@ local function hitPlayer(source, from: Vector3, player: Player, mult: number, un
 	end
 	if guard == "parry" then
 		remotes.Guard:FireAllClients(player, "parry", source.model, nil)
+		addSpin(player, Combat.SPIN.perParry)
 		return "parry"
 	elseif guard == "block" then
 		damage *= 1 - Combat.BLOCK_REDUCTION
 		remotes.Guard:FireAllClients(player, "block", source.model, nil)
 	end
 	remotes.PlayerHit:FireAllClients(player, source.model, damage, guard)
+	if not guard then
+		addSpin(player, -Combat.SPIN.lostOnHit)
+	end
 	if damage >= humanoid.Health then
 		killPlayer(player, source)
 	else
@@ -1567,12 +1797,11 @@ end
 local function areaHit(enemy, center: Vector3, radius: number, mult: number, unblockable: boolean?, now: number): boolean
 	local anyParry = false
 	for _, player in Players:GetPlayers() do
-		if canHit(enemy.fieldId, player, now) then
-			local root = rootOf(player) :: BasePart
-			if (flat(root.Position) - center).Magnitude <= radius and math.abs(root.Position.Y - enemy.groundY) < enemy.size * 2 + 8 then
-				if hitPlayer(enemy, enemy.pos, player, mult, unblockable, now) == "parry" then
-					anyParry = true
-				end
+		local root = rootOf(player)
+		if root and (flat(root.Position) - center).Magnitude <= radius and math.abs(root.Position.Y - enemy.groundY) < enemy.size * 2 + 8
+			and canHit(enemy.fieldId, player, now) then
+			if hitPlayer(enemy, enemy.pos, player, mult, unblockable, now) == "parry" then
+				anyParry = true
 			end
 		end
 	end
@@ -1582,12 +1811,15 @@ end
 -- Estocada normal: solo a su objetivo y solo si sigue delante y cerca.
 local function thrustHit(enemy, now: number)
 	local player = enemy.target
-	if not player or not canHit(nil, player, now) then
+	local root = player and rootOf(player)
+	if not player or not root then
 		return
 	end
-	local root = rootOf(player) :: BasePart
 	local offset = flat(root.Position) - enemy.pos
 	if offset.Magnitude > enemy.size / 2 + 5.5 or unitOr(offset, enemy.look):Dot(enemy.look) < 0.25 then
+		return -- se ha apartado
+	end
+	if not canHit(nil, player, now) then
 		return -- esquivado
 	end
 	if hitPlayer(enemy, enemy.pos, player, enemy.attack.damage, false, now) == "parry" then
@@ -1866,10 +2098,11 @@ local function updateEnemy(enemy, dt: number, now: number)
 			local before = enemy.pos
 			local moved = moveEnemy(enemy, enemy.look, step, now)
 			for _, player in Players:GetPlayers() do
-				if not enemy.hitSet[player] and canHit(enemy.fieldId, player, now) then
-					local root = rootOf(player) :: BasePart
-					if (flat(root.Position) - enemy.pos).Magnitude <= def.width / 2 + size / 2 and math.abs(root.Position.Y - enemy.groundY) < size * 2 + 8 then
-						enemy.hitSet[player] = true
+				local root = rootOf(player)
+				if root and not enemy.hitSet[player] and (flat(root.Position) - enemy.pos).Magnitude <= def.width / 2 + size / 2
+					and math.abs(root.Position.Y - enemy.groundY) < size * 2 + 8 then
+					enemy.hitSet[player] = true -- un intento por embestida: si la esquiva, ya ha pasado
+					if canHit(enemy.fieldId, player, now) then
 						if hitPlayer(enemy, before, player, def.damage, false, now) == "parry" then
 							parried(enemy) -- parar una embestida la frena en seco
 							break
@@ -1906,6 +2139,14 @@ local function updateEnemy(enemy, dt: number, now: number)
 		if finished and enemy.state == "Strike" then
 			enemy.yOffset = 0
 			setState(enemy, "Recover", def.recover)
+		end
+	elseif state == "Launched" then
+		-- Por los aires tras un Sacacorchos: indefenso hasta que cae.
+		local alpha = math.clamp((now - enemy.stateStart) / math.max(enemy.stateUntil - enemy.stateStart, 0.01), 0, 1)
+		enemy.yOffset = Combat.Moves.Launcher.launchHeight * 4 * alpha * (1 - alpha)
+		if now >= enemy.stateUntil then
+			enemy.yOffset = 0
+			setState(enemy, "Stagger", 0.4)
 		end
 	elseif state == "Recover" or state == "Stagger" or state == "Roar" then
 		enemy.yOffset = 0
@@ -2124,6 +2365,11 @@ local function slowTick(dt: number)
 	for _, player in Players:GetPlayers() do
 		local ps = stateOf(player)
 		local root = rootOf(player)
+		-- El Giro se enfría si llevas un rato sin pegar.
+		if (ps.spin or 0) > 0 and now - (ps.spinAt or 0) > Combat.SPIN.decayDelay then
+			ps.spin = math.max(ps.spin - Combat.SPIN.decayPerSecond * dt, 0)
+			player:SetAttribute("Spin", math.floor(ps.spin))
+		end
 		local best, bestDistance = nil, Combat.FOLLOWER_RANGE
 		if root and isAlive(player) and combatEnabled(player) then
 			for _, enemy in enemies do
@@ -2200,6 +2446,7 @@ function CombatService.start()
 		"Guard", -- servidor -> cliente: (víctima, "parry" | "block" | "break", modelo atacante, jugador atacante?)
 		"Ability", "Dodge", -- los dos sentidos: el cliente pide esquivar y el servidor lo anuncia
 		"Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake", -- servidor -> cliente
+		"Move",       -- (jugador, "Charge" | "Pierce" | "Launcher" | "Sweep" | "Plunge" | "Land" | "Dash" | "Perfect", ...)
 		"Telegraph",  -- aviso en el suelo: (modelo, "circle" | "line", duración, radio o largo, ancho, posición fija?, imparable)
 		"Projectile", -- ("spawn", id, posición, dirección, velocidad, vida, devuelta) | ("end", id, posición)
 		"Boss",       -- ("start" | "phase" | "end", fieldId, modelo, fase o derrotado)

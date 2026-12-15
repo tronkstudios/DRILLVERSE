@@ -230,3 +230,25 @@ CombatService.BossDefeated:Connect(function(fieldId, participantes, model) end)
 ```
 
 Remotes nuevos (servidor -> cliente): `Telegraph`, `Projectile`, `Boss`. Cliente nuevo: `Combat/Telegraphs.lua` (avisos, brocas y barra de jefe).
+
+## Combate con movimientos, Giro y choques variados
+
+El botón de ataque ya no hace siempre lo mismo. Según la situación sale un movimiento distinto (todo en `Combat.Moves`):
+
+| Cómo | Movimiento | Para qué sirve |
+|---|---|---|
+| Toque, toque, toque | Estocada, revés y golpe fuerte | El combo de siempre; el tercero empuja y aturde |
+| Mantener el 1.er golpe y soltar | **Perforación** | Carga y sal disparado atravesando a todos en línea; rompe escudos y guardias |
+| Mantener el 2.º golpe | **Sacacorchos** | Levanta al enemigo por los aires (indefenso, +30 % de daño) |
+| Atacar en el aire | **Caída en barrena** | Golpe de área al aterrizar; doble daño al enemigo que está en el aire |
+| Atacar justo tras esquivar | **Contraestocada** | Golpe rasante; si la esquiva fue perfecta, pega como un golpe fuerte |
+| Atacar en guardia | **Barrido** | Aparta a todos los que te rodean (ideal contra enjambres) |
+
+- **Esquiva perfecta**: esquivar justo cuando el golpe iba a darte. Llena Giro y refuerza la Contraestocada.
+- **Giro** (`Combat.SPIN`, atributo `Spin` del jugador): medidor 0-100 que sube al pegar, parar y esquivar a tiempo, y baja al recibir golpes o si dejas de pelear. Da hasta +50 % de daño. Lleno, la siguiente Perforación es una **Giga Perforación** (doble daño y doble ancho) y lo gasta.
+- **Choques de taladro** (`Combat.CLASH_STYLES`): cada choque contra un enemigo sale de una de tres formas: machacar, pulsar al ritmo (cuando el anillo se cierra) o revolucionar (mantener y soltar en la zona verde). En PvP siguen siendo de machacar.
+- Remotes: `Attack:FireServer(movimiento?)` con "Charge", "Pierce", "Launcher", "Sweep", "Plunge", "Land" o "Dash"; `Move` (servidor -> cliente) anuncia los movimientos y la esquiva perfecta. Cliente nuevo: `Combat/Moves.lua`.
+
+**Animaciones** (`Combat/Poses.lua`): siguen siendo propias y por código. Ahora interpolan con curvas (sin parones en cada pose), se funden unas con otras al encadenar golpes, pasan por un suavizado final y cada golpe tiene anticipación, golpe e inercia con codos, rodillas, cadera y cabeza. Con pelea cerca el personaje adopta una postura de combate, respira y mira al rival.
+
+**Un diseño por tipo de enemigo** (`EnemyModels.lua`): Peón cabezón con la cara en el pecho; Enjambre, un bicho bajo con un solo ojo, antenas y pinza; Embestidor, un toro con cabeza adelantada, cuernos y joroba; Tirador alto y delgado con visor, monóculo y brazo-cañón; Bruto gorila con horno en el pecho y puño gigante; Excavador topo con hocico, gafas, púas y zarpas; Escudero caballero con yelmo, capa y escudo torre; Jefe rey con fauces en el pecho, corona y torres en los hombros. Todos conservan los mismos grupos y articulaciones (Body, Jaw, LegL, LegR, Arm, Fist, Bit) y cada zona añade su tocado. Atributo nuevo `Height` (altura total), que `EnemyView` usa para colocar el cartel. `tools/verificar_enemigos.py` construye los 780 modelos posibles y comprueba que ninguna pieza se solapa ni flota; `tools/dibujar_enemigos.py` genera la lámina `enemigos.png`.

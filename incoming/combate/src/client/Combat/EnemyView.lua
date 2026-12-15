@@ -62,7 +62,9 @@ local function attach(model: Instance)
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "EnemyInfo"
 	billboard.Size = UDim2.fromOffset(190, 78)
-	billboard.StudsOffset = Vector3.new(0, size * 0.8 + 2.6, 0)
+	-- Height = altura total del modelo; el cartel va justo por encima.
+	local height = model:GetAttribute("Height") or size * 1.6
+	billboard.StudsOffset = Vector3.new(0, math.max(size * 0.8 + 2.6, height - size * 0.8 + 1.8), 0)
 	billboard.LightInfluence = 0
 	billboard.MaxDistance = 140
 	billboard.Parent = root
@@ -99,6 +101,8 @@ local function attach(model: Instance)
 		root = root,
 		motor = arm:FindFirstChild("Spin"),
 		body = joint("BodyJoint"),
+		jaw = joint("JawJoint"),
+		jawOpen = 0,
 		legL = joint("LegLJoint"),
 		legR = joint("LegRJoint"),
 		armJoint = joint("ArmJoint"),
@@ -352,6 +356,9 @@ function EnemyView.start(remotes)
 				end
 			elseif state == "Roar" then
 				leanGoal, pitchGoal, jitter = 0.4, 1.3, 0.07
+			elseif state == "Launched" then
+				-- Por los aires: patalea y da vueltas hacia atrás.
+				leanGoal, walkGoal, pitchGoal, jitter = 1.2 + math.sin(now * 9) * 0.5, 2, 0.8, 0.03
 			elseif state == "Recover" then
 				leanGoal, armGoal = -0.2 + math.sin(now * 5) * 0.05, -size * 0.08
 			elseif state == "Stagger" then
@@ -386,6 +393,13 @@ function EnemyView.start(remotes)
 			if view.body then
 				view.body.Transform = CFrame.Angles(0, yaw, 0) * CFrame.new(shake + Vector3.new(0, breathe - view.squash * size * 0.08, 0))
 					* CFrame.Angles(view.lean + view.squash * 0.3, 0, swing * 0.07)
+			end
+			if view.jaw then
+				-- La mandíbula se abre al cargar, al golpear y al rugir; si no, respira.
+				local open = (state == "Roar" and 0.7 or state == "Windup" and 0.4 or state == "Strike" and 0.55
+					or state == "Launched" and 0.6 or state == "Stagger" and 0.3 or 0.04 + math.sin(now * 2.5) * 0.03)
+				view.jawOpen += (open - view.jawOpen) * math.min(dt * 14, 1)
+				view.jaw.Transform = CFrame.Angles(0, yaw, 0) * CFrame.new(shake) * CFrame.Angles(-view.jawOpen, 0, 0)
 			end
 			if view.legL then
 				view.legL.Transform = around(-size * 0.26, 0) * CFrame.Angles(swing * 0.75, 0, 0)

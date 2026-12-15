@@ -162,8 +162,50 @@ local function buildGui(playerLevel: number, enemyLevel: number)
 	local promptScale = Instance.new("UIScale")
 	promptScale.Parent = prompt
 
+	-- Ritmo: anillo que se cierra sobre el botón; hay que pulsar cuando lo toca.
+	local ring = Instance.new("Frame")
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.Position = UDim2.fromScale(0.5, 0.5)
+	ring.Size = UDim2.fromScale(1, 1)
+	ring.BackgroundTransparency = 1
+	ring.Visible = false
+	ring.Parent = prompt
+	local ringCorner = Instance.new("UICorner")
+	ringCorner.CornerRadius = UDim.new(0.5, 0)
+	ringCorner.Parent = ring
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.Thickness = 7
+	ringStroke.Color = Color3.new(1, 1, 1)
+	ringStroke.Parent = ring
+	local ringScale = Instance.new("UIScale")
+	ringScale.Parent = ring
+
+	-- Revolucionar: medidor que sube mientras mantienes; se suelta en la zona verde.
+	local rev = Instance.new("Frame")
+	rev.AnchorPoint = Vector2.new(0.5, 1)
+	rev.Position = UDim2.new(0.5, 0, 0.86, -250)
+	rev.Size = UDim2.fromOffset(300, 26)
+	rev.BackgroundColor3 = Color3.fromRGB(30, 20, 40)
+	rev.BorderSizePixel = 0
+	rev.Visible = false
+	rev.Parent = gui
+	local zone = Instance.new("Frame")
+	zone.Position = UDim2.fromScale(Combat.REV.zone[1], 0)
+	zone.Size = UDim2.fromScale(Combat.REV.zone[2] - Combat.REV.zone[1], 1)
+	zone.BackgroundColor3 = Color3.fromRGB(90, 230, 110)
+	zone.BorderSizePixel = 0
+	zone.Parent = rev
+	local needle = Instance.new("Frame")
+	needle.AnchorPoint = Vector2.new(0.5, 0.5)
+	needle.Position = UDim2.fromScale(0, 0.5)
+	needle.Size = UDim2.new(0, 8, 1.7, 0)
+	needle.BackgroundColor3 = Color3.new(1, 1, 1)
+	needle.BorderSizePixel = 0
+	needle.ZIndex = 3
+	needle.Parent = rev
+
 	gui.Parent = player:WaitForChild("PlayerGui")
-	return { gui = gui, tap = tap, holder = holder, fill = fill, prompt = prompt, promptScale = promptScale }
+	return { gui = gui, tap = tap, holder = holder, fill = fill, prompt = prompt, promptScale = promptScale, ring = ring, ringScale = ringScale, rev = rev, needle = needle }
 end
 
 -- Líneas de velocidad que cruzan la pantalla hacia fuera desde el centro.
@@ -185,28 +227,92 @@ local function speedLine(parent: Instance)
 end
 
 ------------------------------------------------------------------ QUICK TIME
+-- Efecto de un empujón del jugador (bueno) o de un fallo.
+local function pushFx(clash, good: boolean, strength: number)
+	local world = clash.world
+	local contact = world.contact + world.dir * world.shift
+	if good then
+		VFX.shake(0.3 * strength, 0.12)
+		VFX.ring(CFrame.lookAt(contact, contact + world.dir), PURPLE, 1, 7 * strength, 0.22)
+		VFX.sparks(contact, PURPLE, math.floor(10 * strength), 48)
+		VFX.streak(contact, world.dir, PURPLE, 9 * strength, 0.2)
+		world.kick = strength
+	else
+		VFX.ring(CFrame.lookAt(contact, contact - world.dir), GREEN, 1, 8, 0.22)
+		VFX.sparks(contact, GREEN, 14, 48)
+		VFX.shake(0.5, 0.15)
+	end
+	clash.ui.promptScale.Scale = good and 0.8 or 1.2
+	VFX.tween(clash.ui.promptScale, 0.1, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+-- Tiempo hasta el golpe de ritmo más cercano (negativo = aún no ha llegado) y su número.
+local function nearestBeat(clash, now: number): (number, number)
+	local beat = Combat.RHYTHM.interval
+	local index = math.max(math.round((now - clash.activeAt) / beat), 1)
+	return now - (clash.activeAt + index * beat), index
+end
+
+-- Pulsación durante el choque. Según el estilo: machacar, clavar el ritmo o
+-- empezar a revolucionar (se suelta en release()).
 local function mash()
 	local clash = localClash
 	if not clash or clash.mode ~= "qte" or os.clock() < clash.activeAt then
 		return
 	end
 	local now = os.clock()
+	if clash.style == "rev" then
+		clash.revStart = clash.revStart or now
+		return
+	end
+	if clash.style == "rhythm" then
+		local offset, index = nearestBeat(clash, now)
+		if index == clash.beatDone or now - clash.lastPress < Combat.RHYTHM.interval * 0.5 then
+			return -- un intento por golpe
+		end
+		clash.beatDone = index
+		clash.lastPress = now
+		local good = math.abs(offset) <= Combat.RHYTHM.window
+		clash.progress = math.clamp(clash.progress + clash.perPress * (good and Combat.RHYTHM.push or -Combat.RHYTHM.miss), 0.02, 1)
+		remotes.Mash:FireServer(offset)
+		pushFx(clash, good, 2.2)
+		VFX.slam(good and "¡CLAVADO!" or "¡A DESTIEMPO!", good and PURPLE or Color3.fromRGB(255, 90, 90), 0.4, 0.2)
+		return
+	end
 	if now - clash.lastPress < 1 / Combat.MAX_PRESSES_PER_SEC then
 		return
 	end
 	clash.lastPress = now
 	clash.progress = math.min(clash.progress + clash.perPress, 1)
 	remotes.Mash:FireServer()
-	VFX.shake(0.3, 0.12)
-	local world = clash.world
-	local contact = world.contact + world.dir * world.shift
-	VFX.ring(CFrame.lookAt(contact, contact + world.dir), PURPLE, 1, 7, 0.22)
-	VFX.sparks(contact, PURPLE, 10, 48)
-	VFX.streak(contact, world.dir, PURPLE, 9, 0.2)
-	world.kick = 1
-	clash.ui.promptScale.Scale = 0.8
-	VFX.tween(clash.ui.promptScale, 0.1, { Scale = 1 }, Enum.EasingStyle.Back)
+	pushFx(clash, true, 1)
 	clash.ui.prompt.Text = promptText()
+end
+
+-- Punto del medidor de revoluciones (0-1): sube y baja mientras mantienes.
+local function revValue(clash, now: number): number
+	local t = ((now - (clash.revStart or now)) / Combat.REV.time) % 2
+	return t <= 1 and t or 2 - t
+end
+
+-- Soltar el botón: en el estilo "rev" descarga las revoluciones.
+local function release()
+	local clash = localClash
+	if not clash or clash.style ~= "rev" or not clash.revStart then
+		return
+	end
+	local now = os.clock()
+	local value = revValue(clash, now)
+	clash.revStart = nil
+	if now - clash.lastPress < Combat.REV.time * 0.35 then
+		return
+	end
+	clash.lastPress = now
+	local good = value >= Combat.REV.zone[1] and value <= Combat.REV.zone[2]
+	clash.progress = math.clamp(clash.progress + clash.perPress * (good and Combat.REV.push or -Combat.REV.miss), 0.02, 1)
+	remotes.Mash:FireServer(value)
+	pushFx(clash, good, 3)
+	VFX.slam(good and "¡A TOPE!" or "¡SE HA CALADO!", good and PURPLE or Color3.fromRGB(255, 90, 90), 0.45, 0.2)
 end
 
 local function restoreCamera()
@@ -255,11 +361,14 @@ local function endLocal(result: string)
 	end
 end
 
-local function startLocal(world, mode: string, playerLevel: number, enemyLevel: number, pvp: boolean)
+local function startLocal(world, mode: string, playerLevel: number, enemyLevel: number, pvp: boolean, style: string)
 	local camera = workspace.CurrentCamera
 	local perPress, enemyPerSec = CombatFormulas.clashRates(playerLevel, enemyLevel)
 	local clash = {
 		mode = mode,
+		style = style,
+		beatDone = 0,
+		revStart = nil :: number?,
 		progress = 0.5,
 		shown = 0.5,
 		perPress = perPress,
@@ -300,10 +409,13 @@ local function startLocal(world, mode: string, playerLevel: number, enemyLevel: 
 	VFX.sound("Clash")
 	clash.ui = buildGui(playerLevel, enemyLevel)
 	clash.ui.tap.MouseButton1Down:Connect(mash)
+	clash.ui.tap.MouseButton1Up:Connect(release)
 
 	ContextActionService:BindActionAtPriority(MASH_ACTION, function(_, state)
 		if state == Enum.UserInputState.Begin then
 			mash()
+		elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+			release()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, 3000,
@@ -326,7 +438,7 @@ local function stopWorld(who: Player)
 	end
 end
 
-local function onClashStart(who: Player, enemyModel: Model, mode: string, playerLevel: number, enemyLevel: number, rival: Player?)
+local function onClashStart(who: Player, enemyModel: Model, mode: string, playerLevel: number, enemyLevel: number, rival: Player?, style: string?)
 	if typeof(who) ~= "Instance" or typeof(enemyModel) ~= "Instance" then
 		return
 	end
@@ -415,7 +527,7 @@ local function onClashStart(who: Player, enemyModel: Model, mode: string, player
 	VFX.flash(contact, Color3.new(1, 1, 1), 14, 0.4)
 	VFX.star(contact, Color3.new(1, 1, 1), 26, 0.5)
 	if hero == player then
-		startLocal(world, mode, playerLevel, enemyLevel, pvp)
+		startLocal(world, mode, playerLevel, enemyLevel, pvp, (not pvp and type(style) == "string") and style or "mash")
 	end
 end
 
@@ -566,7 +678,24 @@ local function render(dt: number)
 			clash.announced = true
 			clash.ui.holder.Visible = true
 			clash.ui.prompt.Visible = true
-			VFX.slam("¡MACHACA!", PURPLE, 0.7, 0.2)
+			local style = clash.style
+			clash.ui.ring.Visible = style == "rhythm"
+			clash.ui.rev.Visible = style == "rev"
+			VFX.slam(style == "rhythm" and "¡PULSA AL RITMO!" or style == "rev" and "¡MANTÉN Y SUELTA EN VERDE!" or "¡MACHACA!", PURPLE, 0.9, 0.2)
+		end
+		if clash.style == "rhythm" then
+			-- El anillo se cierra sobre el botón justo en cada golpe.
+			local beat = Combat.RHYTHM.interval
+			local untilBeat = beat - ((now - clash.activeAt) % beat)
+			clash.ui.ringScale.Scale = 1 + untilBeat / beat * 1.6
+			clash.ui.prompt.Text = promptText()
+		elseif clash.style == "rev" then
+			local value = clash.revStart and revValue(clash, now) or 0
+			clash.ui.needle.Position = UDim2.fromScale(value, 0.5)
+			clash.ui.prompt.Text = clash.revStart and "¡SUELTA!" or "MANTÉN"
+			if clash.revStart then
+				world.kick = math.max(world.kick, value * 0.6)
+			end
 		end
 		clash.progress = math.max(clash.progress - clash.enemyPerSec * dt, 0)
 		clash.ui.promptScale.Scale += (1 + math.sin(now * 14) * 0.06 - clash.ui.promptScale.Scale) * math.min(dt * 12, 1)

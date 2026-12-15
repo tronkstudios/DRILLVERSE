@@ -61,6 +61,39 @@ return {
 	STREAK_BONUS = 0.1,
 	STREAK_MAX = 5,
 
+	-------------------------------------------------------------- MOVIMIENTOS
+	-- El combate no es un solo botón: según cómo y cuándo ataques sale un
+	-- movimiento distinto.
+	--   Toque, toque, toque        combo: estocada, barrido y golpe fuerte
+	--   Mantener el 1.er golpe     Perforación: carga y sal disparado atravesando en línea
+	--   Mantener el 2.º golpe      Sacacorchos: levanta al enemigo por los aires
+	--   Atacar en el aire          Caída en barrena: golpe de área al aterrizar
+	--   Atacar tras esquivar       Contraestocada (fuerte si la esquiva fue perfecta)
+	--   Atacar en guardia          Barrido: aparta a todos los que te rodean
+	HOLD_TIME = 0.28,           -- mantener el botón de ataque este tiempo = movimiento especial
+	JUGGLE_BONUS = 1.3,         -- x daño a un enemigo que está por los aires
+	Moves = {
+		Pierce   = { name = "Perforación", chargeTime = 0.9, minCharge = 0.28, length = { 10, 24 }, width = 5, mult = { 1.3, 3 }, dash = { 16, 34 }, stagger = 0.7, cooldown = 0.6 },
+		Launcher = { name = "Sacacorchos", mult = 1.3, launchTime = 1.2, launchHeight = 9, cooldown = 3 },
+		Sweep    = { name = "Barrido", radius = 8, mult = 0.9, knockback = 6, stagger = 0.5, cooldown = 2.5 },
+		Plunge   = { name = "Caída en barrena", radius = 9, mult = 1.6, launchedBonus = 2, stagger = 0.8, cooldown = 1.5 },
+		Dash     = { name = "Contraestocada", window = 0.6, mult = 1.5, range = 4, cooldown = 0.4 },
+	},
+	-- Giro: medidor 0-100. Lleno, la siguiente Perforación es una Giga Perforación.
+	SPIN = {
+		perHit = 6, perHeavy = 12, perParry = 25, perPerfect = 25, perKill = 15,
+		lostOnHit = 25,
+		decayDelay = 4, decayPerSecond = 6,
+		damageBonus = 0.5,       -- +50 % de daño con el Giro lleno (proporcional)
+		overdriveMult = 2,       -- x daño (y doble de ancho) de la Giga Perforación
+	},
+	-- Estilos de choque de taladros (uno al azar en cada choque contra enemigos).
+	--   mash: machacar. rhythm: pulsar justo cuando el anillo se cierra.
+	--   rev: mantener para revolucionar y soltar en la zona verde.
+	CLASH_STYLES = { "mash", "rhythm", "rev" },
+	RHYTHM = { interval = 0.6, window = 0.14, push = 5.5, miss = 2 },   -- push/miss en veces una pulsación
+	REV = { time = 0.9, zone = { 0.68, 0.9 }, push = 9, miss = 3 },
+
 	-------------------------------------------------------------- ROBOTS ACOMPAÑANTES
 	-- Los robots que te siguen pegan al enemigo que te ha fijado (daño por
 	-- segundo = MinerService.followerDps * mult), pero nunca lo rematan: lo
