@@ -171,7 +171,8 @@ local function bigMecha()
 end
 
 local function canLaunch(root)
-	return root and bigMecha() and player:GetAttribute("CombatDisabled") == true
+	-- MechaSize solo está puesto mientras vas montado (a pie es nil)
+	return root and bigMecha()
 		and root.Position.Y < World.Sky.SPACE_START and not riding
 end
 
