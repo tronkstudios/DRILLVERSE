@@ -34,7 +34,7 @@ local rad = math.rad
 local RobotYardService = {}
 
 local BUILD_TICK = 0.5       -- pasos de las obras
-local PARCEL = 26            -- lado de cada parcela
+local PARCEL = RobotSizes.PARCEL -- lado de cada parcela (cabe el mecha XXL, que pisa unos 30 x 30)
 
 local CONCRETE = RGB(168, 166, 160)
 local STEEL = RGB(150, 156, 168)
@@ -311,7 +311,16 @@ local function buildYard()
 		write(deco(yard, V(0.4, 3.2, 12), signPost * C(0, 8, 0), RGB(38, 42, 58)), "PARCELAS DE OBRA", Enum.NormalId.Left, HAZARD)
 	end
 	-- Columnas (x desde el borde oeste) y hacia dónde miran (+1 = este, -1 = oeste).
-	local columns = { { 36 + 13, 1 }, { 36 + 26 + 18 + 13, -1 }, { 36 + 26 + 18 + 26 + 13, 1 }, { 36 + 26 + 18 + 26 + 26 + 18 + 13, -1 } }
+	-- Parejas de columnas a los lados de cada pasillo: la de la izquierda mira al este y la de
+	-- la derecha al oeste, las dos al pasillo.
+	local columns = {}
+	local x = 36
+	for _ = 1, RobotSizes.PARCEL_COLUMNS / 2 do
+		table.insert(columns, { x + PARCEL / 2, 1 })
+		x += PARCEL + RobotSizes.AISLE
+		table.insert(columns, { x + PARCEL / 2, -1 })
+		x += PARCEL
+	end
 	local rows = RobotSizes.PARCEL_ROWS
 	local index = 0
 	for row = 1, rows do

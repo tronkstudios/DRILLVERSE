@@ -1,6 +1,6 @@
 # Taller de mechas (mundo abierto)
 
-Plataforma al este de la zona de llegada del mundo abierto con la tienda de mechas (nave con mostrador) y 60 parcelas, una por jugador, enfrente de la tienda.
+Plataforma de 300 x 400 al este de la zona de llegada del mundo abierto (x 75 a 375, z 730 a 1130) con la tienda de mechas (nave con mostrador) y 60 parcelas de 34 x 34, una por jugador, enfrente de la tienda.
 
 - `src/shared/Config/RobotSizes.lua`: sitio y medidas del taller (`YARD`, `PARCEL_ROWS`). `WorldLayout.inYard` lo lee para no poner plantas, rocas ni enemigos ahí.
 - `src/world/services/RobotYardService.lua`: monta el taller al arrancar, enseña la obra en la parcela y hace de peana del mecha equipado.
