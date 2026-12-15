@@ -57,6 +57,9 @@
           "PlotService": {
             "$path": "src/world/services/PlotService.lua"
           },
+          "SpaceService": {
+            "$path": "src/world/services/SpaceService.lua"
+          },
           "WorldBuilder": {
             "$path": "src/world/services/WorldBuilder.lua"
           },

@@ -91,8 +91,17 @@ function Layout.regionAt(x, z)
 end
 
 -- Zona de extracción en la que está un punto (o nil). margin = studs de más alrededor.
+Layout.STATION_EXTRACT = { x = World.Space.STATION.x, z = World.Space.STATION.z, h = World.Space.FLOOR, name = World.Space.STATION.name, station = true }
+Layout.STATION_EXTRACT.position = Vector3.new(Layout.STATION_EXTRACT.x, World.Space.FLOOR, Layout.STATION_EXTRACT.z)
+
 function Layout.extractAt(position, margin)
 	if position.Y >= World.Sky.CLOUD_BOTTOM then
+		-- en el espacio, la estación entera es zona segura
+		local s = World.Space.STATION
+		local reach = s.r + (margin or 4)
+		if position.Y > World.Space.FLOOR - 20 and (position.X - s.x) ^ 2 + (position.Z - s.z) ^ 2 < reach * reach then
+			return Layout.STATION_EXTRACT
+		end
 		return nil
 	end
 	local reach = World.EXTRACT_RADIUS + (margin or 4)
@@ -123,42 +132,50 @@ function Layout.baseHeight(x, z)
 	return sum / total
 end
 
--- Corrientes de viento: { from = punto de entrada (suelo de la plataforma), target = isla }.
--- La primera sube desde el suelo, junto al lago; cada isla lanza otra a la isla más cercana
--- de las que están más altas, y así se llega hasta la Ciudadela.
+-- Haces de lanzamiento: { x, z, y (si no sale del suelo), target = { x, z, y, r, name } }.
+-- Tres salen del suelo junto a zonas de extracción y suben hasta la estación orbital; en
+-- la estación hay uno hacia cada planeta y, junto a cada planeta, uno de vuelta.
+local Space = World.Space
+local B = Space.BLOCK
+Layout.STATION_TARGET = { x = Space.STATION.x, z = Space.STATION.z, y = Space.FLOOR, r = Space.STATION.r, name = Space.STATION.name }
+Layout.PLANET_TARGETS = {}
+for i, planet in Space.PLANETS do
+	Layout.PLANET_TARGETS[i] = { x = planet.x, z = planet.z, y = planet.y + planet.r * B, r = planet.r * B, name = planet.name, planet = i }
+end
 Layout.UPDRAFTS = {}
 do
-	local islands = World.SkyIslands
-	local first = islands[1]
-	table.insert(Layout.UPDRAFTS, { ground = true, x = first.x + first.r + 16, z = first.z, target = first })
-	for _, island in islands do
-		local best, bestDistance
-		for _, other in islands do
-			if other.y > island.y + 15 then
-				local d = math.sqrt((other.x - island.x) ^ 2 + (other.z - island.z) ^ 2)
-				if not bestDistance or d < bestDistance then
-					best, bestDistance = other, d
-				end
-			end
-		end
-		if best then
-			local dx, dz = best.x - island.x, best.z - island.z
-			local len = math.sqrt(dx * dx + dz * dz)
-			local edge = island.r - 9
-			table.insert(Layout.UPDRAFTS, {
-				x = math.round(island.x + dx / len * edge), z = math.round(island.z + dz / len * edge), y = island.y,
-				target = best, from = island,
-			})
-		end
+	local station = Layout.STATION_TARGET
+	for _, index in { 1, 3, 5 } do -- Prado (la llegada), Playa y Cañón
+		local e = World.EXTRACTS[index]
+		local dx, dz = e.x - 0, e.z - 0
+		local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+		-- al lado de la zona de extracción, hacia el centro del mapa
+		table.insert(Layout.UPDRAFTS, { ground = true, x = math.round(e.x - dx / len * 34), z = math.round(e.z - dz / len * 34), target = station })
+	end
+	for i, planet in Layout.PLANET_TARGETS do
+		local dx, dz = planet.x - station.x, planet.z - station.z
+		local len = math.sqrt(dx * dx + dz * dz)
+		local ux, uz = dx / len, dz / len
+		local edge = station.r - 8
+		table.insert(Layout.UPDRAFTS, { x = math.round(station.x + ux * edge), z = math.round(station.z + uz * edge), y = station.y, target = planet, station = true })
+		-- boya de vuelta: flota junto al planeta, del lado de la estación
+		local back = planet.r + 14
+		table.insert(Layout.UPDRAFTS, { x = math.round(planet.x - ux * back), z = math.round(planet.z - uz * back), y = planet.y - 6, target = station, buoy = i })
 	end
 end
 
--- Isla del cielo bajo un punto (o nil).
-function Layout.skyIslandAt(x, z, y)
-	for _, island in World.SkyIslands do
-		local dx, dz = x - island.x, z - island.z
-		if dx * dx + dz * dz < island.r * island.r and (not y or (y > island.y - 70 and y < island.y + 60)) then
-			return island
+-- Lo que hay bajo un punto del espacio: la estación o un planeta (o nil).
+function Layout.spaceTargetAt(x, z, y)
+	if y and y < World.Sky.SPACE_START then
+		return nil
+	end
+	local s = Layout.STATION_TARGET
+	if (x - s.x) ^ 2 + (z - s.z) ^ 2 < s.r * s.r then
+		return s
+	end
+	for _, p in Layout.PLANET_TARGETS do
+		if (x - p.x) ^ 2 + (z - p.z) ^ 2 < p.r * p.r and (not y or y > p.y - p.r * 2 - 30) then
+			return p
 		end
 	end
 	return nil
@@ -181,12 +198,12 @@ end
 function Layout.placeName(position)
 	local layer = Layout.layerAt(position.Y)
 	if layer == "space" then
-		return "El Espacio", nil
+		local target = Layout.spaceTargetAt(position.X, position.Z, position.Y)
+		return target and target.name or "El Espacio", nil
 	elseif layer == "clouds" then
 		return "Mar de Nubes", nil
 	elseif layer == "sky" then
-		local island = Layout.skyIslandAt(position.X, position.Z, position.Y)
-		return island and island.name or "Cielo Abierto", nil
+		return "Cielo Abierto", nil
 	end
 	local extract = Layout.extractAt(position)
 	if extract then
