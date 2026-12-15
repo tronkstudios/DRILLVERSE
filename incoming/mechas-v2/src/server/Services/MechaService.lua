@@ -57,6 +57,8 @@ local mechaPurchased = Instance.new("BindableEvent")
 local mechaBuilt = Instance.new("BindableEvent")
 MechaService.MechaPurchased = mechaPurchased.Event -- (jugador, idDelMecha, segundosDeObra)
 MechaService.MechaBuilt = mechaBuilt.Event         -- (jugador, idDelMecha)
+local launchedToSpace = Instance.new("BindableEvent")
+MechaService.LaunchedToSpace = launchedToSpace.Event -- (jugador): un XL/XXL ha despegado desde su parcela
 
 local actionRemote, eventRemote
 local folder       -- workspace.Mechas
@@ -563,7 +565,7 @@ end
 
 -- Embarque en la peana de la tienda: subes hasta la cabina por un rayo de luz, el mecha
 -- se enciende y sales andando. El cliente pone la cámara y los efectos.
-local function board(player, ground)
+local function board(player, ground, fromDock)
 	local data = DataService.get(player)
 	local root, humanoid = rootOf(player)
 	local def = data and equippedDef(mechaData(data))
@@ -600,6 +602,11 @@ local function board(player, ground)
 		Models.setEmitters(rider.model, "Thrust", false)
 		root.Anchored = false
 		rider.busy = false
+		-- Desde tu parcela, los XL y XXL no caben en tierra: en la misma animación despegan
+		-- hacia el espacio.
+		if fromDock and Config.FLY_SIZES[def.size] then
+			MechaService.launchToSpace(player)
+		end
 	end
 end
 
@@ -808,6 +815,31 @@ local function travel(rider, destination, up, title)
 	fireAll("Impact", destination.Position, 1)
 	notify(player, title)
 	sendState(player) -- en el espacio cambia si puedes volar
+end
+
+-- Despegue al espacio de un XL / XXL. Quien gestione el mundo abierto puede registrar
+-- MechaService.spaceDestination(player) -> CFrame del suelo donde aterriza; si no hay, va
+-- al primer sector del espacio de este place o, si no existe, se queda volando alto.
+function MechaService.launchToSpace(player)
+	local rider = riders[player]
+	if not rider or rider.busy or not Config.FLY_SIZES[rider.def.size or "M"] then
+		return false
+	end
+	local goal = nil
+	local pick = MechaService.spaceDestination
+	if pick then
+		local ok, result = pcall(pick, player)
+		goal = ok and typeof(result) == "CFrame" and result or nil
+	end
+	goal = goal or padByKey[201]
+	launchedToSpace:Fire(player)
+	if goal then
+		task.spawn(travel, rider, goal, true, "Rumbo al espacio")
+	else
+		setFlying(player, true)
+		fireCrew(player, "Launch", true, 3.2)
+	end
+	return true
 end
 
 ------------------------------------------------------------------ OBJETIVOS
@@ -1983,7 +2015,7 @@ local function onPad(player, slab)
 			dismount(player, false)
 			notify(player, "Mecha guardado")
 		else
-			board(player, info.ground)
+			board(player, info.ground, slab:GetAttribute("Owner") ~= nil)
 		end
 		return
 	end

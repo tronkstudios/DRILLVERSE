@@ -606,6 +606,10 @@ local function statueOn(pad, def)
 	return statue
 end
 
+-- En las parcelas no se dibujan los mechas: los grandes son del tamaño de un planeta y no
+-- caben. Ponlo a true para ver el equipado de cada jugador en su parcela.
+local SHOW_PARCEL_MECHAS = false
+
 -- Los mechas equipados de los demás jugadores, cada uno en su parcela.
 local otherDocks = {} -- [pad] = { key, statue }
 local function refreshOtherDocks()
@@ -617,7 +621,7 @@ local function refreshOtherDocks()
 	end
 	for _, pad in CollectionService:GetTagged("MechaPad") do
 		local owner = pad:GetAttribute("Owner")
-		if owner and owner ~= player.UserId and pad.Parent then
+		if SHOW_PARCEL_MECHAS and owner and owner ~= player.UserId and pad.Parent then
 			local def = Config.Mechas[pad:GetAttribute("Equipped") or 0]
 			local key = (def and not pad:GetAttribute("Hidden")) and (def.id .. ":" .. tostring(pad:GetAttribute("Paint"))) or nil
 			local entry = otherDocks[pad]
@@ -639,6 +643,9 @@ end
 local function refreshDock()
 	local pad = dockPad()
 	local def = state.unlocked and state.equipped and Config.Mechas[state.equipped]
+	if pad and pad:GetAttribute("Owner") and not SHOW_PARCEL_MECHAS then
+		pad = nil -- la peana de tu parcela no enseña el mecha
+	end
 	local key = (pad and def and not state.mounted and not boarding) and (state.equipped .. ":" .. tostring(state.paint)) or nil
 	if key == dockKey then
 		return
