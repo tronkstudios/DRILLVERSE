@@ -108,9 +108,23 @@ local function attach(model: Instance)
 		armJoint = joint("ArmJoint"),
 		fist = joint("FistJoint"),
 		phase = math.random() * 6,
+		kind = model:GetAttribute("Kind") or "Grunt",
+		seed = math.random() * 20,
+		smooth = root.CFrame,
+		speed = 0,
+		forward = 0,
+		sideways = 0,
+		vel = {},
 		lean = 0,
 		armZ = 0,
 		armPitch = 0,
+		twist = 0,
+		roll = 0,
+		crouch = 0,
+		fistPitch = 0,
+		stance = 0,
+		fidgetAt = os.clock() + 1 + math.random() * 4,
+		fidgetLen = 1.4,
 		yaw = 0,
 		attack = "Thrust",
 		walk = 0,
@@ -286,6 +300,264 @@ local function onHit(model: Model, damage: number, who: Player, step: number?, f
 	end
 end
 
+-- Cómo anda y cómo se entretiene cada tipo. stride = lo que avanza en un ciclo
+-- de dos pasos (en veces su tamaño); swing = giro de las patas; bob = bote del
+-- cuerpo; roll = balanceo lateral; arm = braceo; lean = inclinación al andar;
+-- fidget = gesto que hace de vez en cuando si está parado.
+local GAITS = {
+	Grunt    = { stride = 1.5, swing = 0.7,  bob = 0.05, roll = 0.06, arm = 0.25, lean = -0.1,  fidget = "rev",    time = 1.6 },
+	Swarm    = { stride = 0.9, swing = 0.9,  bob = 0.03, roll = 0.12, arm = 0.15, lean = -0.15, fidget = "twitch", time = 0.9 },
+	Charger  = { stride = 2.2, swing = 0.85, bob = 0.09, roll = 0.04, arm = 0.2,  lean = -0.22, fidget = "paw",    time = 1.5 },
+	Shooter  = { stride = 1.6, swing = 0.55, bob = 0.03, roll = 0.03, arm = 0.15, lean = -0.05, fidget = "scan",   time = 2.6 },
+	Brute    = { stride = 2.0, swing = 0.6,  bob = 0.07, roll = 0.1,  arm = 0.35, lean = -0.12, fidget = "pound",  time = 1.5 },
+	Burrower = { stride = 1.3, swing = 0.7,  bob = 0.04, roll = 0.12, arm = 0.2,  lean = -0.18, fidget = "sniff",  time = 1.8 },
+	Shield   = { stride = 1.6, swing = 0.6,  bob = 0.04, roll = 0.04, arm = 0.1,  lean = -0.06, fidget = "salute", time = 1.4 },
+	Boss     = { stride = 2.4, swing = 0.55, bob = 0.06, roll = 0.07, arm = 0.25, lean = -0.08, fidget = "pound",  time = 2.0 },
+}
+
+-- Muelle: lleva view[key] hacia goal con un poco de rebote, para que los
+-- gestos arranquen y frenen como un cuerpo con peso en vez de a tirones.
+local function spring(view, key: string, goal: number, stiffness: number, damping: number, dt: number): number
+	local velocity = view.vel[key] or 0
+	local value = view[key]
+	velocity += ((goal - value) * stiffness - velocity * damping) * dt
+	value += velocity * dt
+	view.vel[key] = velocity
+	view[key] = value
+	return value
+end
+
+-- Mueve todas las articulaciones de un enemigo. Los brazos y la mandíbula van
+-- montados sobre el cuerpo (lo siguen cuando se inclina o gira) y todo el
+-- modelo sigue al Root con un pequeño suavizado, así el movimiento que manda
+-- el servidor no se ve a saltos.
+local function animate(view, frame: number, now: number)
+	local size = view.size
+	local state = view.state
+	local attack = view.attack
+	local gait = GAITS[view.kind] or GAITS.Grunt
+	local dt = math.min(frame, 1 / 30)
+
+	-- Posición suavizada y velocidad real: los pasos siguen a lo que de verdad avanza.
+	local rootCFrame = view.root.CFrame
+	local before = view.smooth.Position
+	if (rootCFrame.Position - before).Magnitude > size * 4 then
+		view.smooth = rootCFrame -- teletransporte
+		before = rootCFrame.Position
+	else
+		local follow = (state == "Clash" or state == "Strike") and 40 or 18
+		view.smooth = view.smooth:Lerp(rootCFrame, 1 - math.exp(-frame * follow))
+	end
+	local delta = view.smooth.Position - before
+	local flat = Vector3.new(delta.X, 0, delta.Z) / math.max(frame, 1 / 240)
+	local blend = math.min(frame * 10, 1)
+	view.forward += (flat:Dot(rootCFrame.LookVector) - view.forward) * blend
+	view.sideways += (flat:Dot(rootCFrame.RightVector) - view.sideways) * blend
+	view.speed += (flat.Magnitude - view.speed) * blend
+	local speed = view.speed
+
+	-- Objetivos de cada gesto según el estado.
+	local lean, armZ, armPitch, twist, crouch, fistPitch, stance, roll = 0, 0, 0, 0, 0, 0, 0, 0
+	local jitter, spinning, jawGoal = 0, false, 0.04 + math.sin(now * 2.5 + view.seed) * 0.03
+	local breathRate, breathSize = 2.5, 0.03
+	local legExtra = 0 -- giro extra de la pata derecha (escarbar)
+	if state == "Windup" then
+		jawGoal = 0.4
+		if attack == "Slam" or attack == "Nova" then
+			-- Levanta los dos brazos por encima de la cabeza.
+			lean, armPitch, fistPitch, crouch, stance = 0.35, 1.5, 1.4, -0.05, 0.2
+		elseif attack == "Charge" then
+			-- Agacha la cabeza y escarba el suelo como un toro.
+			lean, crouch, jitter = -0.3, 0.08, 0.02
+			legExtra = math.sin(now * 11) * 0.7
+		elseif attack == "Spin" then
+			lean, armZ, armPitch, twist, crouch = 0.1, -size * 0.2, 0.2, 0.9, 0.08
+		elseif attack == "Burrow" then
+			lean, armPitch, crouch, jitter = -0.5, -0.9, 0.1, 0.06 -- taladra hacia abajo
+		elseif attack == "Shot" or attack == "Volley" then
+			-- Apunta: adelanta el lado del cañón y se afianza.
+			lean, twist, fistPitch, stance, crouch, jitter = 0.08, 0.35, 0.12, 0.25, 0.04, 0.02
+		else
+			-- Estocada: echa atrás el taladro girando la cintura y se agacha.
+			lean, twist, armZ, crouch, stance, fistPitch, jitter = 0.18, 0.42, size * 0.22, 0.06, 0.25, 0.3, 0.02
+		end
+	elseif state == "Strike" then
+		jawGoal = 0.55
+		if attack == "Slam" or attack == "Nova" then
+			lean, armZ, armPitch, fistPitch, crouch = -0.5, -size * 0.1, -0.7, -0.6, 0.14
+		elseif attack == "Charge" then
+			lean, armZ, crouch = -0.6, -size * 0.3, 0.05
+		elseif attack == "Spin" then
+			armZ, crouch, spinning = -size * 0.3, 0.05, true
+		elseif attack == "Burrow" then
+			lean, armPitch, crouch = 0.3, 1.4, -0.1 -- sale con el taladro hacia arriba
+		elseif attack == "Shot" or attack == "Volley" then
+			lean, twist, fistPitch, stance = 0.22, 0.15, 0.5, 0.25 -- retroceso
+		else
+			lean, twist, armZ, crouch, stance, fistPitch = -0.42, -0.45, -size * 0.4, 0.04, 0.35, -0.2
+		end
+	elseif state == "Roar" then
+		lean, armPitch, fistPitch, stance, jitter, jawGoal = 0.4, 1.3, 1.3, 0.3, 0.07, 0.7
+	elseif state == "Launched" then
+		-- Por los aires: patalea y da vueltas hacia atrás.
+		lean, armPitch, fistPitch, jitter, jawGoal = 1.2 + math.sin(now * 9) * 0.5, 0.8, 0.9, 0.03, 0.6
+	elseif state == "Recover" then
+		-- Recupera el aliento, encorvado.
+		lean, armZ, crouch, fistPitch = -0.2, -size * 0.08, 0.05, -0.15
+		breathRate, breathSize = 7, 0.05
+	elseif state == "Stagger" then
+		lean, fistPitch, jitter, jawGoal = 0.25, -0.3, 0.05, 0.3
+		twist = math.sin(now * 6) * 0.25
+		roll = math.sin(now * 4.5) * 0.12
+	elseif state == "Clash" then
+		lean, armZ, stance, crouch, jitter = -0.25, -size * 0.15, 0.35, 0.06, 0.06
+	elseif state == "Rising" then
+		armPitch, fistPitch, jitter = 1.2, 0.8, 0.08 -- sale de la tierra con el taladro por delante
+	elseif state == "Dying" then
+		jitter = 0.08
+	end
+
+	-- Parado: desplaza el peso, mira alrededor y, de vez en cuando, hace su gesto.
+	local calm = state == "Chase" or state == "" or state == nil
+	local fidget = 0
+	if calm and speed < size * 0.4 then
+		if now > view.fidgetAt + view.fidgetLen then
+			view.fidgetAt = now + 2 + math.random() * 4
+			view.fidgetLen = gait.time * (0.85 + math.random() * 0.3)
+		end
+		if now >= view.fidgetAt then
+			fidget = math.sin(math.pi * (now - view.fidgetAt) / view.fidgetLen)
+		end
+		roll += math.sin(now * 0.8 + view.seed) * 0.03
+		twist += math.sin(now * 0.5 + view.seed * 2) * 0.07
+	elseif view.fidgetAt < now + 1 then
+		view.fidgetAt = now + 1.5 + math.random() * 2
+	end
+	local hop = 0
+	local revving = false
+	if fidget > 0 then
+		local kindOfFidget = gait.fidget
+		if kindOfFidget == "rev" then
+			-- Levanta el taladro y lo acelera, mirándolo.
+			armPitch += 0.55 * fidget
+			twist += 0.18 * fidget
+			revving = true
+		elseif kindOfFidget == "twitch" then
+			-- Saltitos nerviosos mirando a los lados.
+			hop = math.abs(math.sin(now * 14)) * 0.06 * size * fidget
+			twist += math.sin(now * 9) * 0.35 * fidget
+		elseif kindOfFidget == "paw" then
+			-- Resopla y escarba con una pata.
+			lean -= 0.15 * fidget
+			legExtra = math.sin(now * 10) * 0.6 * fidget
+			jawGoal = 0.25 * fidget
+		elseif kindOfFidget == "scan" then
+			-- Barre el horizonte con el visor.
+			twist += math.sin((now - view.fidgetAt) / view.fidgetLen * math.pi * 2) * 0.6
+			fistPitch += 0.2 * fidget
+		elseif kindOfFidget == "pound" then
+			-- Se golpea el pecho.
+			fistPitch += (0.9 + math.sin(now * 16) * 0.35) * fidget
+			armPitch += (0.7 - math.sin(now * 16) * 0.3) * fidget
+			lean += 0.15 * fidget
+			jawGoal = 0.5 * fidget
+		elseif kindOfFidget == "sniff" then
+			-- Olfatea el suelo.
+			lean += (-0.28 + math.sin(now * 12) * 0.05) * fidget
+			jawGoal = (0.15 + math.sin(now * 18) * 0.1) * fidget
+		else
+			-- Golpea el escudo y saluda.
+			fistPitch += (0.5 + math.sin(now * 10) * 0.12) * fidget
+			twist -= 0.12 * fidget
+		end
+	end
+
+	-- Andar: el ciclo avanza con la distancia recorrida.
+	local walk = math.clamp(speed / (size * 1.2), 0, 1.6)
+	if state == "Launched" then
+		walk, speed = 2, size * 4
+		view.forward = speed
+	end
+	local direction = view.forward < -size * 0.2 and -1 or 1
+	view.phase += direction * speed * dt / (size * gait.stride) * math.pi * 2
+	local wave = math.sin(view.phase)
+	local swing = wave * walk
+	lean += gait.lean * math.min(walk, 1)
+	roll += wave * gait.roll * math.min(walk, 1) + math.clamp(view.sideways / (size * 3), -1, 1) * 0.12
+	local bob = (math.abs(math.cos(view.phase)) - 0.5) * gait.bob * size * math.min(walk, 1)
+
+	-- Muelles: el golpe sale seco y rebota; lo demás, con calma.
+	local stiff, damp = 140, 15
+	if state == "Strike" then
+		stiff, damp = 520, 26
+	end
+	lean = spring(view, "lean", lean, stiff, damp, dt)
+	armZ = spring(view, "armZ", armZ, stiff, damp, dt)
+	armPitch = spring(view, "armPitch", armPitch, stiff, damp, dt)
+	twist = spring(view, "twist", twist, stiff, damp, dt)
+	crouch = spring(view, "crouch", crouch, stiff, damp, dt)
+	fistPitch = spring(view, "fistPitch", fistPitch, stiff, damp, dt)
+	stance = spring(view, "stance", stance, stiff, damp, dt)
+	roll = spring(view, "roll", roll, 90, 14, dt)
+	view.squash *= math.max(1 - dt * 9, 0)
+	view.jawOpen += (jawGoal - view.jawOpen) * math.min(dt * 14, 1)
+	if spinning then
+		view.yaw += dt * 22 -- giro de taladro: todo el cuerpo da vueltas
+	else
+		view.yaw = 0
+	end
+	if revving and view.motor then
+		view.angle += dt * 30
+	end
+
+	local shake = jitter > 0 and Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2 * jitter * size or Vector3.zero
+	local breathe = math.sin(now * breathRate + view.seed) * breathSize * size
+	local armBreathe = math.sin(now * breathRate + view.seed - 0.7) * breathSize * size
+
+	-- Todo el modelo: suavizado respecto al Root y giro del ataque en remolino.
+	local whole = rootCFrame:ToObjectSpace(view.smooth) * CFrame.Angles(0, view.yaw, 0)
+	local bodyMove = CFrame.new(shake + Vector3.new(0, breathe + bob + hop - (crouch + view.squash * 0.08) * size, 0))
+		* CFrame.Angles(lean + view.squash * 0.3, twist, roll)
+	local onBody = whole -- lo que va montado en el cuerpo se mueve con él
+	local body = view.body
+	if body then
+		local c0 = body.C0
+		body.Transform = c0:Inverse() * whole * c0 * bodyMove
+		onBody = whole * c0 * bodyMove * c0:Inverse()
+	end
+	local jaw = view.jaw
+	if jaw then
+		local c0 = jaw.C0
+		jaw.Transform = c0:Inverse() * onBody * c0 * CFrame.Angles(-view.jawOpen, 0, 0)
+	end
+	local armJoint = view.armJoint
+	if armJoint then
+		local c0 = armJoint.C0
+		armJoint.Transform = c0:Inverse() * onBody * c0 * CFrame.new(shake * 0.5 + Vector3.new(0, armBreathe - breathe, armZ))
+			* CFrame.Angles(armPitch - swing * gait.arm, 0, 0)
+	end
+	local fist = view.fist
+	if fist then
+		local c0 = fist.C0
+		fist.Transform = c0:Inverse() * onBody * c0 * CFrame.new(0, armBreathe - breathe, 0)
+			* CFrame.Angles(fistPitch + swing * gait.arm, 0, 0)
+	end
+	-- Patas: zancada, pie que se levanta al avanzar y postura abierta al atacar.
+	local lift = gait.bob * size * 1.2 * math.min(walk, 1)
+	local legL = view.legL
+	if legL then
+		local c0 = legL.C0
+		legL.Transform = c0:Inverse() * whole * c0 * CFrame.new(0, math.max(math.cos(view.phase), 0) * lift, 0)
+			* CFrame.Angles(swing * gait.swing + stance, 0, 0)
+	end
+	local legR = view.legR
+	if legR then
+		local c0 = legR.C0
+		legR.Transform = c0:Inverse() * whole * c0 * CFrame.new(0, math.max(-math.cos(view.phase), 0) * lift, 0)
+			* CFrame.Angles(-swing * gait.swing - stance + legExtra, 0, 0)
+	end
+end
+
 function EnemyView.start(remotes)
 	CollectionService:GetInstanceAddedSignal(ENEMY_TAG):Connect(function(model)
 		task.spawn(attach, model)
@@ -320,100 +592,7 @@ function EnemyView.start(remotes)
 				motor.Transform = CFrame.Angles(0, 0, view.angle)
 			end
 
-			-- Animación por articulaciones: objetivos según el estado, suavizados.
-			local size = view.size
-			local leanGoal, armGoal, walkGoal = 0, 0, 0
-			local pitchGoal, spinning = 0, false
-			local jitter = 0
-			local attack = view.attack
-			if state == "Chase" then
-				leanGoal, walkGoal = -0.12, 1
-			elseif state == "Windup" then
-				leanGoal, armGoal, jitter = 0.3, size * 0.22, 0.03
-				if attack == "Slam" or attack == "Nova" then
-					leanGoal, armGoal, pitchGoal = 0.35, 0, 1.5 -- levanta el taladro por encima de la cabeza
-				elseif attack == "Charge" then
-					leanGoal, walkGoal, jitter = -0.3, 1.4, 0.02 -- escarba el suelo como un toro
-				elseif attack == "Spin" then
-					leanGoal, armGoal, pitchGoal = 0.1, -size * 0.2, 0.2
-				elseif attack == "Burrow" then
-					leanGoal, pitchGoal, jitter = -0.5, -0.9, 0.06 -- taladra hacia abajo
-				elseif attack == "Shot" or attack == "Volley" then
-					leanGoal, armGoal, jitter = 0.1, size * 0.3, 0.04
-				end
-			elseif state == "Strike" then
-				leanGoal, armGoal = -0.42, -size * 0.4
-				if attack == "Slam" or attack == "Nova" then
-					leanGoal, armGoal, pitchGoal = -0.5, -size * 0.1, -0.7
-				elseif attack == "Charge" then
-					leanGoal, armGoal, walkGoal = -0.6, -size * 0.3, 2
-				elseif attack == "Spin" then
-					leanGoal, armGoal, spinning = 0, -size * 0.3, true
-				elseif attack == "Burrow" then
-					leanGoal, armGoal, pitchGoal = 0.3, 0, 1.4 -- sale con el taladro hacia arriba
-				elseif attack == "Shot" or attack == "Volley" then
-					leanGoal, armGoal = 0.25, size * 0.15 -- retroceso
-				end
-			elseif state == "Roar" then
-				leanGoal, pitchGoal, jitter = 0.4, 1.3, 0.07
-			elseif state == "Launched" then
-				-- Por los aires: patalea y da vueltas hacia atrás.
-				leanGoal, walkGoal, pitchGoal, jitter = 1.2 + math.sin(now * 9) * 0.5, 2, 0.8, 0.03
-			elseif state == "Recover" then
-				leanGoal, armGoal = -0.2 + math.sin(now * 5) * 0.05, -size * 0.08
-			elseif state == "Stagger" then
-				leanGoal, jitter = 0.25, 0.05
-			elseif state == "Clash" then
-				leanGoal, armGoal, jitter = -0.25, -size * 0.15, 0.06
-			elseif state == "Rising" or state == "Dying" then
-				jitter = 0.08
-			end
-			local quick = math.min(dt * (state == "Strike" and 30 or 12), 1)
-			view.lean += (leanGoal - view.lean) * quick
-			view.armZ += (armGoal - view.armZ) * quick
-			view.armPitch += (pitchGoal - view.armPitch) * quick
-			-- Giro de taladro: todo el cuerpo da vueltas sobre sí mismo.
-			if spinning then
-				view.yaw += dt * 22
-			elseif view.yaw ~= 0 then
-				view.yaw = 0
-			end
-			local yaw = view.yaw
-			local function around(x: number, z: number): CFrame
-				-- Gira una articulación alrededor del eje vertical del cuerpo.
-				return yaw == 0 and CFrame.identity or CFrame.new(-x, 0, -z) * CFrame.Angles(0, yaw, 0) * CFrame.new(x, 0, z)
-			end
-			view.walk += (walkGoal - view.walk) * math.min(dt * 8, 1)
-			view.squash *= math.max(1 - dt * 9, 0)
-			view.phase += dt * 9
-
-			local swing = math.sin(view.phase) * view.walk
-			local shake = jitter > 0 and Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2 * jitter * size or Vector3.zero
-			local breathe = math.sin(now * 2.5 + view.angle * 0.01) * 0.03 * size
-			if view.body then
-				view.body.Transform = CFrame.Angles(0, yaw, 0) * CFrame.new(shake + Vector3.new(0, breathe - view.squash * size * 0.08, 0))
-					* CFrame.Angles(view.lean + view.squash * 0.3, 0, swing * 0.07)
-			end
-			if view.jaw then
-				-- La mandíbula se abre al cargar, al golpear y al rugir; si no, respira.
-				local open = (state == "Roar" and 0.7 or state == "Windup" and 0.4 or state == "Strike" and 0.55
-					or state == "Launched" and 0.6 or state == "Stagger" and 0.3 or 0.04 + math.sin(now * 2.5) * 0.03)
-				view.jawOpen += (open - view.jawOpen) * math.min(dt * 14, 1)
-				view.jaw.Transform = CFrame.Angles(0, yaw, 0) * CFrame.new(shake) * CFrame.Angles(-view.jawOpen, 0, 0)
-			end
-			if view.legL then
-				view.legL.Transform = around(-size * 0.26, 0) * CFrame.Angles(swing * 0.75, 0, 0)
-			end
-			if view.legR then
-				view.legR.Transform = around(size * 0.26, 0) * CFrame.Angles(-swing * 0.75, 0, 0)
-			end
-			if view.armJoint then
-				view.armJoint.Transform = around(-size * 0.65, size * 0.1) * CFrame.new(shake * 1.5 + Vector3.new(0, breathe, view.armZ))
-					* CFrame.Angles(view.lean * 0.5 - swing * 0.2 + view.armPitch, 0, 0)
-			end
-			if view.fist then
-				view.fist.Transform = around(size * 0.61, size * 0.1) * CFrame.new(0, breathe, 0) * CFrame.Angles(swing * 0.5 + view.lean, 0, 0)
-			end
+			animate(view, dt, now)
 		end
 	end)
 end

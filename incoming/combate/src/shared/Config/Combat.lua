@@ -212,25 +212,54 @@ return {
 		Burrower = { title = "Topo", hp = 0.8, reward = 1.3, attacks = { "Burrow", "Thrust" } },
 		Shield   = { title = "Blindado", hp = 1.3, speed = 0.9, reward = 1.6, frontArmor = 0.8, attacks = { "Spin", "Thrust" } },
 	},
-	-- Grupos que salen en cada terremoto. from = primera zona en la que aparecen
-	-- (cada zona estrena un tipo y mezcla los anteriores).
+	-- Tipos de enemigo que viven en cada zona: todas tienen varios desde el
+	-- principio y cada una su mezcla propia. El primero es el más habitual.
+	Rosters = {
+		[1]  = { "Grunt", "Swarm", "Charger" },                       -- Pradera Pedrusca
+		[2]  = { "Swarm", "Grunt", "Shooter", "Burrower" },           -- Bosque de Setas
+		[3]  = { "Charger", "Shield", "Swarm", "Grunt" },             -- Playa de Coral
+		[4]  = { "Brute", "Grunt", "Burrower", "Shooter" },           -- Cantera Vieja
+		[5]  = { "Shooter", "Shield", "Swarm", "Charger" },           -- Cueva de Cristal
+		[6]  = { "Burrower", "Brute", "Grunt", "Swarm" },             -- Mina Abandonada
+		[7]  = { "Shield", "Charger", "Shooter", "Brute" },           -- Gruta Helada
+		[8]  = { "Brute", "Charger", "Burrower", "Shooter", "Swarm" }, -- Volcán Burbujeante
+		[9]  = { "Shield", "Burrower", "Shooter", "Swarm", "Brute" }, -- Desierto de Ruinas
+		[10] = { "Charger", "Shooter", "Swarm", "Shield", "Grunt" },  -- Islas Flotantes
+		[11] = { "Grunt", "Swarm", "Charger", "Shooter", "Brute", "Burrower", "Shield" }, -- Chatarrería de Robots
+		[12] = { "Shield", "Brute", "Charger", "Shooter", "Burrower", "Swarm", "Grunt" }, -- Cumbre de la Tormenta
+	},
+	-- Grupos que salen en cada terremoto. En una zona solo salen los grupos
+	-- cuyos tipos están todos en su Roster; los que llevan su tipo habitual
+	-- salen más a menudo y no se repite el grupo anterior.
 	Squads = {
-		{ from = 1, units = { "Grunt" } },
-		{ from = 1, units = { "Grunt", "Grunt" } },
-		{ from = 2, units = { "Swarm", "Swarm", "Swarm", "Swarm" } },
-		{ from = 2, units = { "Grunt", "Swarm", "Swarm" } },
-		{ from = 3, units = { "Charger" } },
-		{ from = 3, units = { "Charger", "Grunt" } },
-		{ from = 4, units = { "Shooter", "Grunt" } },
-		{ from = 4, units = { "Shooter", "Shooter", "Swarm", "Swarm" } },
-		{ from = 5, units = { "Brute" } },
-		{ from = 5, units = { "Brute", "Shooter" } },
-		{ from = 6, units = { "Burrower", "Burrower" } },
-		{ from = 6, units = { "Burrower", "Charger" } },
-		{ from = 7, units = { "Shield", "Shooter" } },
-		{ from = 7, units = { "Shield", "Shield", "Swarm", "Swarm" } },
-		{ from = 9, units = { "Brute", "Shield", "Shooter" } },
-		{ from = 9, units = { "Charger", "Charger", "Burrower" } },
+		{ units = { "Grunt" } },
+		{ units = { "Grunt", "Grunt" } },
+		{ units = { "Swarm", "Swarm", "Swarm" } },
+		{ units = { "Swarm", "Swarm", "Swarm", "Swarm" } },
+		{ units = { "Grunt", "Swarm", "Swarm" } },
+		{ units = { "Charger" } },
+		{ units = { "Charger", "Grunt" } },
+		{ units = { "Charger", "Swarm", "Swarm" } },
+		{ units = { "Shooter" } },
+		{ units = { "Shooter", "Grunt" } },
+		{ units = { "Shooter", "Swarm", "Swarm" } },
+		{ units = { "Shooter", "Shooter", "Swarm", "Swarm" } },
+		{ units = { "Burrower" } },
+		{ units = { "Burrower", "Burrower" } },
+		{ units = { "Burrower", "Grunt" } },
+		{ units = { "Burrower", "Shooter" } },
+		{ units = { "Burrower", "Charger" } },
+		{ units = { "Brute" } },
+		{ units = { "Brute", "Swarm", "Swarm" } },
+		{ units = { "Brute", "Shooter" } },
+		{ units = { "Brute", "Grunt" } },
+		{ units = { "Shield" } },
+		{ units = { "Shield", "Shooter" } },
+		{ units = { "Shield", "Charger" } },
+		{ units = { "Shield", "Swarm", "Swarm" } },
+		{ units = { "Shield", "Shield", "Swarm", "Swarm" } },
+		{ units = { "Brute", "Shield", "Shooter" } },
+		{ units = { "Charger", "Charger", "Burrower" } },
 	},
 	-- Los élites (★) llevan uno de estos modificadores.
 	EliteMods = {
@@ -279,19 +308,20 @@ return {
 	-------------------------------------------------------------- ASPECTO
 	-- Enemigos "cubo" con cara en el cuerpo y brazo-taladro. Uno por campo.
 	-- Si no se da body/accent, se usan los colores de la zona (stone y accent).
+	-- name = nombre del Peón; los demás tipos se llaman "<tipo> <zone>".
 	Enemies = {
-		[1]  = { name = "Cubito Gruñón",   size = 4.5 }, -- Pradera Pedrusca
-		[2]  = { name = "Cubo Seta",       size = 4.6 }, -- Bosque de Setas
-		[3]  = { name = "Cubo Coral",      size = 4.7 }, -- Playa de Coral
-		[4]  = { name = "Cubo Cantero",    size = 4.9 }, -- Cantera Vieja
-		[5]  = { name = "Cubo Amatista",   size = 5.0 }, -- Cueva de Cristal
-		[6]  = { name = "Cubo Minero",     size = 5.1 }, -- Mina Abandonada
-		[7]  = { name = "Cubo de Hielo",   size = 5.2 }, -- Gruta Helada
-		[8]  = { name = "Magmacubo",       size = 5.4 }, -- Volcán Burbujeante
-		[9]  = { name = "Cubo Momia",      size = 5.5 }, -- Desierto de Ruinas
-		[10] = { name = "Cubo Nube",       size = 5.6 }, -- Islas Flotantes
-		[11] = { name = "Chatarracubo",    size = 5.8 }, -- Chatarrería de Robots
-		[12] = { name = "Cubo Tormenta",   size = 6.0 }, -- Cumbre de la Tormenta
+		[1]  = { name = "Cubito Gruñón", zone = "de la Pradera",   size = 4.5 }, -- Pradera Pedrusca
+		[2]  = { name = "Cubo Seta", zone = "de las Setas",       size = 4.6 }, -- Bosque de Setas
+		[3]  = { name = "Cubo Coral", zone = "del Coral",      size = 4.7 }, -- Playa de Coral
+		[4]  = { name = "Cubo Cantero", zone = "de la Cantera",    size = 4.9 }, -- Cantera Vieja
+		[5]  = { name = "Cubo Amatista", zone = "de Cristal",   size = 5.0 }, -- Cueva de Cristal
+		[6]  = { name = "Cubo Minero", zone = "de la Mina",     size = 5.1 }, -- Mina Abandonada
+		[7]  = { name = "Cubo de Hielo", zone = "de Hielo",   size = 5.2 }, -- Gruta Helada
+		[8]  = { name = "Magmacubo", zone = "de Magma",       size = 5.4 }, -- Volcán Burbujeante
+		[9]  = { name = "Cubo Momia", zone = "de las Ruinas",      size = 5.5 }, -- Desierto de Ruinas
+		[10] = { name = "Cubo Nube", zone = "de las Nubes",       size = 5.6 }, -- Islas Flotantes
+		[11] = { name = "Chatarracubo", zone = "de Chatarra",    size = 5.8 }, -- Chatarrería de Robots
+		[12] = { name = "Cubo Tormenta", zone = "de la Tormenta",   size = 6.0 }, -- Cumbre de la Tormenta
 	},
 	PLAYER_ENERGY = Color3.fromRGB(190, 80, 255), -- energía del jugador por defecto (morada)
 

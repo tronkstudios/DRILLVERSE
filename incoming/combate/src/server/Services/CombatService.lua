@@ -369,8 +369,10 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	level = math.max(1, math.floor(level))
 	local look = options.look or Combat.Enemies[fieldId or 1] or Combat.Enemies[1]
 	local lookField = Fields[fieldId or 1]
+	-- En las zonas, cada tipo lleva su nombre: "Embestidor de la Pradera".
+	local zoned = not boss and look.zone ~= nil and arch.title ~= nil
 	look = {
-		name = boss and boss.name or look.name,
+		name = boss and boss.name or (zoned and (arch.title .. " " .. look.zone)) or look.name,
 		kind = kind,
 		theme = look.theme or fieldId, -- tocado de la zona
 		size = (look.size or 5) * (arch.size or 1) * (mod and mod.size or 1) * (boss and Combat.BOSS.size or 1),
@@ -444,7 +446,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	enemy.hp = enemy.maxHp
 
 	local title = boss and ("👑 " .. look.name)
-		or ((enemy.elite and "★ " or "") .. look.name .. (arch.title and " " .. arch.title or "") .. (mod and " " .. mod.title or ""))
+		or ((enemy.elite and "★ " or "") .. look.name .. ((arch.title and not zoned) and " " .. arch.title or "") .. (mod and " " .. mod.title or ""))
 	model:SetAttribute("EnemyName", title)
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("Boss", boss ~= nil)
@@ -2209,16 +2211,30 @@ function CombatService.triggerQuake(fieldId: number): number
 	fs.tremor = 0
 	local now = os.clock()
 	local players = activePlayersIn(fieldId, now)
-	-- Sale uno o varios grupos (Squads) de los que ya se han estrenado en esta zona;
-	-- los tipos más nuevos salen más a menudo y no se repite el grupo anterior.
+	-- Sale uno o varios grupos (Squads) formados por los tipos de esta zona
+	-- (Rosters); los de su tipo habitual salen más y no se repite el grupo anterior.
 	local cap = math.min(Combat.TREMOR.wave[2] + math.max(#players - 1, 0), Combat.TREMOR.maxEnemiesPerField - fs.alive)
 	local cf = fieldCFrame(fieldId) :: CFrame
 	local count = 0
+	local roster = Combat.Rosters[fieldId] or Combat.Rosters[1]
+	local allowed = {}
+	for _, unit in roster do
+		allowed[unit] = true
+	end
 	for _ = 1, 1 + math.floor(math.max(#players - 1, 0) / 2) do
 		local pool, total = {}, 0
 		for index, squad in Combat.Squads do
-			if squad.from <= fieldId and #squad.units <= cap - count and (index ~= fs.lastSquad or fieldId == 1) then
-				local weight = squad.from >= fieldId - 1 and 3 or 1
+			local fits = #squad.units <= cap - count and index ~= fs.lastSquad
+			local weight = 1
+			for _, unit in squad.units do
+				if not allowed[unit] then
+					fits = false
+					break
+				elseif unit == roster[1] then
+					weight = 3
+				end
+			end
+			if fits then
 				table.insert(pool, { index = index, squad = squad, weight = weight })
 				total += weight
 			end
