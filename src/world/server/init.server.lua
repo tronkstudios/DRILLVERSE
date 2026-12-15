@@ -43,11 +43,13 @@ start("MechaService", { start = function() -- en el mundo abierto, sin construir
 end })   -- vuelo con OpenWorld; solo XL y XXL vuelan
 start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
 start("RobotYardService", RobotYardService) -- taller de robots grandes por tallas (XS a XXL)
--- Los mechas XL y XXL que despegan aterrizan en la estación orbital, en un sitio libre.
+-- Los mechas XL y XXL que despegan llegan al espacio VOLANDO, sin posarse: aparecen sobre
+-- la estación, mirando hacia fuera, y desde ahí van libres a donde quieran.
 MechaService.spaceDestination = function(_player)
 	local station = World.Space.STATION
-	local a, d = math.random() * math.pi * 2, math.random(12, station.r - 22)
-	return CFrame.new(station.x + math.cos(a) * d, World.Space.FLOOR, station.z + math.sin(a) * d) -- los pies
+	local a = math.random() * math.pi * 2
+	local at = Vector3.new(station.x + math.cos(a) * (station.r + 40), World.Space.FLOOR + 60, station.z + math.sin(a) * (station.r + 40))
+	return CFrame.lookAt(at, at + Vector3.new(math.cos(a), 0, math.sin(a)))
 end
 -- Botón SUBIR AL ESPACIO del cliente (solo sale en mecha XL o XXL).
 do

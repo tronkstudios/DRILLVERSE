@@ -995,7 +995,7 @@ local function buildStation(parent)
 	-- Tablón con las reglas del espacio.
 	local boardAt = c + V(14, 0, 14)
 	Props.board(m, CFrame.lookAt(boardAt, c + V(0, 0, 14)), 18, 12, "EL ESPACIO", {
-		"Pisa una plataforma para ir a un planeta",
+		"Vuela con tu mecha a cualquier planeta",
 		"Taladra sus bloques hasta llegar al núcleo",
 		"Rompe el núcleo y el planeta estalla",
 		"Aquí se salta muy alto: poca gravedad",

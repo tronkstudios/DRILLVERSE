@@ -140,8 +140,8 @@ function Layout.baseHeight(x, z)
 	return sum / total
 end
 
--- Plataformas de viaje del espacio: { x, z, y, target = { x, z, y, r, name } }. En la
--- estación hay una hacia cada planeta y, junto a cada planeta, una boya de vuelta.
+-- Destinos del espacio (estación y planetas). Ya no hay plataformas de viaje: UPDRAFTS
+-- queda vacía y se va volando en el mecha.
 local Space = World.Space
 local B = Space.BLOCK
 Layout.STATION_TARGET = { x = Space.STATION.x, z = Space.STATION.z, y = Space.FLOOR, r = Space.STATION.r, name = Space.STATION.name }
@@ -153,30 +153,7 @@ Layout.UPDRAFTS = {}
 do
 	local station = Layout.STATION_TARGET
 	-- Al espacio solo se sube en mecha XL o XXL (botón SUBIR AL ESPACIO): no hay haces en el suelo.
-	-- Una plataforma por planeta en el borde de la estación, en la dirección de su planeta
-	-- repartidas a partes iguales para que no se pisen.
-	local order = {}
-	for i, planet in Layout.PLANET_TARGETS do
-		table.insert(order, { i = i, a = math.atan2(planet.z - station.z, planet.x - station.x) })
-	end
-	table.sort(order, function(a, b)
-		return a.a < b.a
-	end)
-	-- mismo orden que los planetas, pero repartidas a partes iguales alrededor del borde
-	local first = order[1] and order[1].a or 0
-	for k, o in order do
-		o.a = first + (k - 1) * math.pi * 2 / #order
-	end
-	for _, o in order do
-		local i, planet = o.i, Layout.PLANET_TARGETS[o.i]
-		local edge = station.r - 8
-		table.insert(Layout.UPDRAFTS, { x = math.round(station.x + math.cos(o.a) * edge), z = math.round(station.z + math.sin(o.a) * edge), y = station.y, target = planet, station = true })
-		-- boya de vuelta: flota junto al planeta, del lado de la estación
-		local dx, dz = planet.x - station.x, planet.z - station.z
-		local len = math.sqrt(dx * dx + dz * dz)
-		local back = planet.r + 14
-		table.insert(Layout.UPDRAFTS, { x = math.round(planet.x - dx / len * back), z = math.round(planet.z - dz / len * back), y = planet.y - 6, target = station, buoy = i })
-	end
+	-- Sin plataformas: en el espacio se va volando en el mecha, libre en todas direcciones.
 end
 
 -- Lo que hay bajo un punto del espacio: la estación o un planeta (o nil).
