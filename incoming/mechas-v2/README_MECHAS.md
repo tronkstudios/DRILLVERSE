@@ -300,3 +300,8 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
 - En las parcelas no se dibuja el mecha (los grandes no caben): la peana es invisible y desde ahí te subes. `SHOW_PARCEL_MECHAS` en MechaController lo vuelve a activar.
 - XL y XXL: al subirte desde tu parcela, al acabar la animación despegan solos al espacio (`MechaService.launchToSpace`). Destino: `MechaService.spaceDestination(player) -> CFrame` si quien gestiona el mundo abierto lo registra; si no, el primer sector del espacio de este place; si no hay, se queda volando. Señal `MechaService.LaunchedToSpace (player)`.
 - Mercado de mechas (`MechaWorld.market`): alrededor del mostrador hay cuatro talleres abiertos (Taller de taladros, Piezas, Motores y blindaje, Hangar de montaje con andamio vacío), una grúa con contenedor, piezas sueltas (brocas, manos, motores, engranajes, palés de blindaje), carros, cajas, bidones, farolas y seis mecánicos de cubos. Ningún mecha expuesto. Comprobado con un simulador: 0 solapes y 0 piezas flotando.
+
+## Espacio mejorado
+
+- Superficie de cada sector (`sectorSurface` en MechaWorld): cráteres con anillo de rocas y fondo brillante, vetas de luz en escalera, campos de cristales, antenas con baliza que parpadea (tag `SpaceBlink`), restos de una estación espacial y rocas flotando encima (tag `SpaceDrift`). Crece con el sector. Devuelve las huellas y los objetivos y enemigos no aparecen encima (margen 50). Simulado en los 4 sectores: 0 solapes.
+- Ambiente en el cliente al entrar en un sector: bloom y tinte del sector, polvo estelar alrededor de la cámara, estrellas fugaces cada 1,5 a 4,5 s, balizas parpadeando y rocas flotantes meciéndose. Se quita todo al salir.

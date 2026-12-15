@@ -2277,10 +2277,13 @@ local function buildSkyZone(zone, skyZones)
 	local zs = newZone(zone)
 	local cf, half = zs.cf, zs.half
 	local model = zs.model
-	MechaWorld.skySector(model, cf, half, zone)
+	local decor = MechaWorld.skySector(model, cf, half, zone)
 
 	-- Plataformas: llegada / volver a tierra, sector siguiente y sector anterior.
 	local avoid = {}
+	for _, spot in decor or {} do
+		table.insert(avoid, { position = spot.position, radius = spot.radius + 50 }) -- cráteres, cristales, antenas y restos: sin objetivos encima
+	end
 	local function pad(x, title, color, key, destination, text)
 		local at = cf * C(x, 0, half - 60)
 		local slab = Models.pad(model, at, title, color, key ~= nil)

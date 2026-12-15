@@ -535,6 +535,114 @@ local function applyRideCamera(mounted)
 	end
 end
 
+------------------------------------------------------------------ AMBIENTE DEL ESPACIO
+-- Solo en tu pantalla y solo mientras estás en un sector del espacio: brillo (bloom) y tinte
+-- del sector, polvo estelar alrededor de la cámara, estrellas fugaces que cruzan el cielo,
+-- balizas que parpadean y rocas que flotan meciéndose.
+local spaceFx = nil
+
+local function stopSpaceFx()
+	if not spaceFx then
+		return
+	end
+	for _, item in spaceFx.items do
+		item:Destroy()
+	end
+	for model, base in spaceFx.drift do
+		if model.Parent then
+			model:PivotTo(base)
+		end
+	end
+	spaceFx = nil
+end
+
+local function startSpaceFx(zone)
+	stopSpaceFx()
+	local accent = zone.accent or RGB(150, 200, 255)
+	local items = {}
+	local bloom = new("BloomEffect", { Name = "BrilloEspacio", Intensity = 0.9, Size = 28, Threshold = 0.92 }, Lighting)
+	local tint = new("ColorCorrectionEffect", {
+		Name = "TinteEspacio", Contrast = 0.08, Saturation = 0.12,
+		TintColor = Color3.new(1, 1, 1):Lerp(accent, 0.08),
+	}, Lighting)
+	table.insert(items, bloom)
+	table.insert(items, tint)
+	-- Polvo: una pieza invisible que sigue a la cámara con partículas lentas.
+	local dust = new("Part", {
+		Name = "PolvoEspacial", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Transparency = 1, Size = Vector3.new(160, 80, 160), CastShadow = false,
+	}, workspace)
+	new("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/sparkles_main.dds", Rate = 26, Lifetime = NumberRange.new(4, 7),
+		Speed = NumberRange.new(0.5, 2), SpreadAngle = Vector2.new(180, 180), LightEmission = 1,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.35), NumberSequenceKeypoint.new(1, 0) }),
+		Color = ColorSequence.new(Color3.new(1, 1, 1), accent), Transparency = NumberSequence.new(0.3),
+		Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+	}, dust)
+	table.insert(items, dust)
+	-- Rocas flotantes del sector en el que estás.
+	local drift = {}
+	local centre = Config.zoneCFrame(zone).Position
+	local reach = Config.zoneSize(zone) * 0.8
+	for _, model in CollectionService:GetTagged("SpaceDrift") do
+		if model:IsA("Model") and (model:GetPivot().Position - centre).Magnitude < reach * 1.2 then
+			drift[model] = model:GetPivot()
+		end
+	end
+	local blink = {}
+	for _, part in CollectionService:GetTagged("SpaceBlink") do
+		if part:IsA("BasePart") and (part.Position - centre).Magnitude < reach * 1.2 then
+			table.insert(blink, part)
+		end
+	end
+	spaceFx = { zone = zone, items = items, dust = dust, drift = drift, blink = blink, nextStar = os.clock() + 1, accent = accent }
+end
+
+-- Estrella fugaz: una estela de luz que cruza lejos, de un lado a otro, y se apaga.
+local function shootingStar(fx)
+	local camera = workspace.CurrentCamera
+	local look = camera.CFrame.LookVector
+	local side = camera.CFrame.RightVector
+	local start = camera.CFrame.Position + look * 1400 + side * math.random(-900, 900) + UP * math.random(250, 700)
+	local dir = (side * (math.random() < 0.5 and -1 or 1) + UP * -0.35 + look * (math.random() - 0.5) * 0.4).Unit
+	local streak = new("Part", {
+		Name = "EstrellaFugaz", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Material = Enum.Material.Neon, Color = math.random() < 0.6 and Color3.new(1, 1, 1) or fx.accent,
+		Size = Vector3.new(3, 3, 90), CastShadow = false,
+		CFrame = CFrame.lookAt(start, start + dir),
+	}, workspace)
+	local travel = math.random(500, 900)
+	local seconds = math.random(8, 14) / 10
+	TweenService:Create(streak, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {
+		CFrame = CFrame.lookAt(start + dir * travel, start + dir * (travel + 1)), Transparency = 1,
+		Size = Vector3.new(1, 1, 40),
+	}):Play()
+	Debris:AddItem(streak, seconds + 0.1)
+end
+
+local function stepSpaceFx(now)
+	local fx = spaceFx
+	if not fx then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	fx.dust.CFrame = CFrame.new(camera.CFrame.Position)
+	if now >= fx.nextStar then
+		fx.nextStar = now + math.random(15, 45) / 10
+		shootingStar(fx)
+	end
+	for model, base in fx.drift do
+		if model.Parent then
+			local phase = base.Position.X * 0.01
+			model:PivotTo(base * CFrame.new(0, math.sin(now * 0.6 + phase) * 6, 0) * CFrame.Angles(0, (now * 0.08 + phase) % (math.pi * 2), math.sin(now * 0.3 + phase) * 0.08))
+		end
+	end
+	local on = math.floor(now * 1.6) % 2 == 0
+	for _, part in fx.blink do
+		part.Transparency = on and 0 or 0.85
+	end
+end
+
 -- En el espacio: noche, sin niebla y con la gravedad y la luz de cada sector
 -- (solo para este jugador). zone = zona de espacio en la que estás, o nil.
 local function applyEnvironment(zone)
@@ -549,6 +657,11 @@ local function applyEnvironment(zone)
 		}
 	end
 	skyZone = zone
+	if zone then
+		startSpaceFx(zone)
+	else
+		stopSpaceFx()
+	end
 	if zone then
 		Lighting.ClockTime = 0
 		Lighting.OutdoorAmbient = zone.ambient or RGB(150, 140, 190)
@@ -2547,6 +2660,7 @@ function MechaController.start()
 		stepClash(now)
 		stepInput(now)
 		stepRigs(dt, now)
+		stepSpaceFx(now)
 		stepFlight(dt, now)
 		if state.mounted then
 			-- Barra de energía: la recarga de la habilidad.
