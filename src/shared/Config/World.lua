@@ -79,42 +79,39 @@ World.Regions = {
 		accent = RGB(200, 160, 255), clock = 11, fog = RGB(206, 196, 236), tint = RGB(244, 236, 255) },
 }
 
------------------------------------------------------------------- CIELO Y ESPACIO
--- Tres capas bien separadas: el suelo, una capa de nubes que hay que atravesar, las islas
--- del cielo (con vetas que solo se alcanzan volando o por la corriente de viento) y, muy
--- arriba, el espacio de los mechas (MechaConfig.SPACE_HEIGHT sobre la base).
+------------------------------------------------------------------ NUBES Y ESPACIO
+-- Tres capas bien separadas: el suelo, un mar de nubes que hay que atravesar y, encima,
+-- el espacio: negro, con estrellas, una estación orbital y planetas que se taladran
+-- bloque a bloque hasta su núcleo. Si rompes el núcleo, el planeta estalla.
+-- Se sube con los haces de lanzamiento del suelo (WorldLayout.UPDRAFTS).
 World.Sky = {
 	CLOUD_BOTTOM = 620, CLOUD_TOP = 700, -- capa de nubes: dentro, niebla blanca
-	ISLANDS_Y = 900,                     -- altura media de las islas
-	SPACE_START = 1500,                  -- por encima: cielo negro y estrellas
-	REWARD_MULT = 2.5,                   -- las vetas del cielo valen más (x2,5 en vez de x1,5)
-	ISLAND_FIELDS = { 10, 11, 12 },
-	ROCKS_PER_ISLAND = 5, -- rocas sueltas que se mantienen en cada isla con alguien cerca
-	-- Corrientes de viento: te suben y te llevan planeando hasta la isla de destino.
-	CURRENT_RADIUS = 9, CURRENT_UP = 120, CURRENT_GLIDE = 95,
+	SPACE_START = 1100,                  -- por encima: cielo negro, estrellas y poca gravedad
+	-- Haces: te suben y luego te llevan planeando hasta su destino.
+	CURRENT_RADIUS = 9, CURRENT_UP = 170, CURRENT_GLIDE = 110,
 }
--- Archipiélago del cielo: tres alturas de islas y, en lo más alto, la Ciudadela.
--- Corrientes de viento las unen (WorldLayout.UPDRAFTS): desde el lago sube la primera y
--- de cada isla sale una hacia la siguiente, más alta.
---   kind: "meadow" pradera, "garden" jardín con flores, "falls" con cascada, "ruins" con
---   ruinas, "crystal" de cristal, "citadel" la Ciudadela.
-World.SkyIslands = {
-	{ x = -40 * S, z = -40 * S, y = 880, r = 48, name = "Isla del Viento", kind = "meadow" },
-	{ x = 150 * S, z = -150 * S, y = 920, r = 40, name = "Isla de los Ecos", kind = "ruins" },
-	{ x = -250 * S, z = 60 * S, y = 900, r = 44, name = "Isla Colgante", kind = "falls" },
-	{ x = 80 * S, z = 200 * S, y = 940, r = 38, name = "Isla del Arcoíris", kind = "garden" },
-	{ x = 330 * S, z = 160 * S, y = 960, r = 46, name = "Isla del Trueno", kind = "crystal" },
-	{ x = -200 * S, z = -330 * S, y = 950, r = 40, name = "Isla Perdida", kind = "ruins" },
-	{ x = -420 * S, z = -120 * S, y = 1020, r = 42, name = "Jardín Flotante", kind = "garden" },
-	{ x = 420 * S, z = -120 * S, y = 1040, r = 36, name = "Peñón de las Águilas", kind = "falls" },
-	{ x = -120 * S, z = 330 * S, y = 1060, r = 36, name = "Isla de los Faroles", kind = "meadow" },
-	{ x = 260 * S, z = -380 * S, y = 1080, r = 38, name = "Isla Espejo", kind = "crystal" },
-	{ x = -360 * S, z = 280 * S, y = 1100, r = 42, name = "Cascadas Altas", kind = "falls" },
-	{ x = 400 * S, z = 380 * S, y = 1110, r = 36, name = "Isla del Ocaso", kind = "garden" },
-	{ x = -300 * S, z = -470 * S, y = 1180, r = 34, name = "Isla Estrella", kind = "crystal" },
-	{ x = 120 * S, z = 400 * S, y = 1190, r = 34, name = "Isla Lunar", kind = "ruins" },
-	{ x = 0, z = -100 * S, y = 1260, r = 86, name = "Ciudadela del Cielo", kind = "citadel" },
+
+World.Space = {
+	FLOOR = 1600,        -- suelo de la estación
+	GRAVITY = 55,        -- en el espacio se salta mucho (en el suelo, 196,2)
+	BLOCK = 6,           -- tamaño de cada bloque de planeta
+	REWARD_MULT = 3,     -- lo del espacio vale el doble que el suelo
+	CORE_MULT = 40,      -- el núcleo vale como 40 bloques
+	REGEN = 150,         -- segundos hasta que un planeta destruido vuelve a formarse
+	STATION = { x = 0, z = 0, r = 44, name = "Estación Orbital" },
+	-- r: radio en bloques. fields: de qué zonas son sus minerales (el primero, la corteza).
+	PLANETS = {
+		{ name = "Planeta Rubí", x = -300, z = -160, y = 1640, r = 5, fields = { 9, 10 }, color = RGB(214, 84, 72), ring = false },
+		{ name = "Planeta Hielo", x = 280, z = -260, y = 1700, r = 6, fields = { 7, 8 }, color = RGB(150, 210, 240), ring = true },
+		{ name = "Luna Gris", x = 120, z = 300, y = 1660, r = 3, fields = { 5, 6 }, color = RGB(170, 170, 180), ring = false },
+		{ name = "Planeta Jungla", x = -340, z = 260, y = 1720, r = 6, fields = { 3, 4 }, color = RGB(96, 176, 92), ring = false },
+		{ name = "Gigante Dorado", x = 40, z = -520, y = 1780, r = 8, fields = { 11, 12 }, color = RGB(236, 186, 76), ring = true },
+		{ name = "Planeta Violeta", x = 520, z = 120, y = 1740, r = 5, fields = { 11, 12 }, color = RGB(170, 110, 230), ring = false },
+		{ name = "Luna de Lava", x = -560, z = -60, y = 1680, r = 4, fields = { 9, 10 }, color = RGB(255, 120, 50), ring = false },
+		{ name = "Planeta Océano", x = -80, z = 560, y = 1760, r = 7, fields = { 1, 2 }, color = RGB(70, 130, 220), ring = true },
+	},
 }
+-- Al entrar en el espacio, una lanzadera de vuelta: la propia estación es zona de extracción.
 
 ------------------------------------------------------------------ RECOMPENSAS Y ROCAS
 World.REWARD_MULT = 1.5   -- el mundo da más que las zonas: hay riesgo

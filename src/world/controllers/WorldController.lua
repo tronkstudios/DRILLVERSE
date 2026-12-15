@@ -107,10 +107,11 @@ local function showBanner(title, subtitle, color)
 	end)
 end
 
------------------------------------------------------------------- CORRIENTE DE VIENTO
--- Pisas una plataforma de viento: subes hasta la altura de la isla de destino y luego el
--- viento te lleva planeando hasta ella. Saltar o pasar 8 s planeando te suelta.
+------------------------------------------------------------------ HACES DE LANZAMIENTO
+-- Pisas una plataforma de luz: subes hasta la altura del destino (estación o planeta) y el
+-- haz te lleva planeando hasta el destino (como mucho 12 s).
 local riding -- { target, phase, untilT }
+local DEFAULT_GRAVITY = 196.2
 
 local function baseOf(current)
 	return Vector3.new(current.x, current.y or 0, current.z)
@@ -131,7 +132,7 @@ local function stepUpdraft(root)
 			root.AssemblyLinearVelocity = Vector3.new(0, sky.CURRENT_UP, 0)
 			if p.Y >= goal.Y then
 				riding.phase = "glide"
-				riding.untilT = os.clock() + 8
+				riding.untilT = os.clock() + 12
 			end
 		else
 			if flat.Magnitude < t.r * 0.6 or os.clock() > riding.untilT then
@@ -157,6 +158,7 @@ end
 
 ------------------------------------------------------------------ ARRANQUE
 function WorldController.start()
+	DEFAULT_GRAVITY = workspace.Gravity
 	buildGui()
 	local lastPlace, lastSafe
 	local elapsed = 0
@@ -167,6 +169,11 @@ function WorldController.start()
 			return
 		end
 		stepUpdraft(root)
+		-- En el espacio hay poca gravedad: se salta muchísimo y se cae despacio.
+		local gravity = root.Position.Y > World.Sky.SPACE_START and World.Space.GRAVITY or DEFAULT_GRAVITY
+		if workspace.Gravity ~= gravity then
+			workspace.Gravity = gravity
+		end
 		elapsed += dt
 		if elapsed < 0.3 then
 			return

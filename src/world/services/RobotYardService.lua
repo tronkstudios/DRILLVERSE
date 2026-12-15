@@ -758,20 +758,13 @@ local function stepGround(player, worker, dt, now)
 	place(worker, dt)
 end
 
--- Sitio del espacio al que ir: un planeta con etiqueta o un asteroide del cinturón.
+-- Sitio del espacio al que ir: uno de los planetas de World.Space (se apunta a un bloque
+-- suyo, etiqueta "PlanetBlock") o, si no hay espacio, un asteroide del cinturón propio.
 local function spaceTarget(worker)
-	local planets = CollectionService:GetTagged("Planet")
 	local options = {}
-	for _, p in planets do
-		local cf, size
-		if p:IsA("Model") then
-			cf, size = p:GetBoundingBox()
-		elseif p:IsA("BasePart") then
-			cf, size = p.CFrame, p.Size
-		end
-		if cf then
-			table.insert(options, { center = cf.Position, radius = math.max(size.X, size.Y, size.Z) / 2 })
-		end
+	local space = World.Space
+	for index, p in space and space.PLANETS or {} do
+		table.insert(options, { index = index, center = V(p.x, p.y, p.z), radius = p.r * space.BLOCK })
 	end
 	if #options == 0 then
 		for _, rock in asteroids do
@@ -785,8 +778,29 @@ local function spaceTarget(worker)
 	-- Se queda flotando a un lado del planeta, a su altura, a cierta distancia.
 	local angle = math.random() * math.pi * 2
 	local out = V(math.cos(angle), math.random(-30, 30) / 100, math.sin(angle)).Unit
-	local standoff = pick.radius + 10 + worker.def.sizeDef.scale * 4
-	return { center = pick.center, surface = pick.center + out * pick.radius, stand = pick.center + out * standoff }
+	local standoff = pick.radius + 14 + worker.def.sizeDef.scale * 4
+	local stand = pick.center + out * standoff
+	local surface = pick.center + out * pick.radius
+	-- Apunta al bloque de ese planeta más cercano (si el planeta está entero).
+	if pick.index then
+		local best, bestD
+		for _, block in CollectionService:GetTagged("PlanetBlock") do
+			if block:GetAttribute("Planet") == pick.index and block:IsA("BasePart") then
+				local d = (block.Position - stand).Magnitude
+				if not bestD or d < bestD then
+					best, bestD = block, d
+				end
+			end
+		end
+		if best then
+			surface = best.Position
+		end
+	end
+	return { center = pick.center, surface = surface, stand = stand }
+end
+
+function RobotYardService.spaceHeight()
+	return World.Space and World.Space.FLOOR or center.Y + RobotSizes.SPACE.height
 end
 
 local function setLaser(worker, target)
@@ -854,7 +868,7 @@ local function stepSpace(player, worker, dt, now)
 		-- Despegue en vertical desde la parcela.
 		worker.state = "launch"
 		BigRobotModels.effect(worker.model, "Flame", true)
-		local goal = V(worker.position.X, center.Y + RobotSizes.SPACE.height, worker.position.Z)
+		local goal = V(worker.position.X, RobotYardService.spaceHeight(), worker.position.Z)
 		if flyTo(worker, goal, dt, speed * (worker.position.Y - center.Y < 30 and 0.4 or 1.2)) < 2 then
 			worker.state = "cruise"
 			worker.target = spaceTarget(worker)
@@ -1095,7 +1109,9 @@ function RobotYardService.start()
 	end
 
 	buildYard()
-	buildBelt()
+	if not World.Space then
+		buildBelt() -- sin espacio propio del mundo: cinturón de asteroides del taller
+	end
 
 	Players.PlayerAdded:Connect(function(player)
 		task.spawn(onPlayer, player)

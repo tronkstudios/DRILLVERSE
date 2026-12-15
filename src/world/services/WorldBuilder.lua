@@ -227,9 +227,9 @@ end
 -- Altura del suelo. y (opcional): si va por el cielo, la de la isla que tenga debajo.
 function WorldBuilder.heightAt(x, z, y)
 	if y and y > World.Sky.CLOUD_BOTTOM then
-		local island = Layout.skyIslandAt(x, z, y)
-		if island then
-			return island.y
+		local target = Layout.spaceTargetAt(x, z, y)
+		if target then
+			return target.y
 		end
 	end
 	if x < X0 or x >= X1 or z < Z0 or z >= Z1 then
@@ -921,278 +921,192 @@ local function buildClouds(map)
 	end
 end
 
--- Roca que flota sola junto a una isla y sube y baja despacio.
-local function floater(parent, at, size, color, rng)
-	local m = Props.group(parent, "RocaFlotante")
-	box(m, size, size * 0.7, size, C(at), color, SOLID)
-	box(m, size * 0.7, size * 0.5, size * 0.7, C(at - V(0, size * 0.55, 0)), dark(color, 0.1), SOLID)
-	box(m, size * 0.75, size * 0.25, size * 0.75, C(at + V(0, size * 0.45, 0)), RGB(150, 196, 120))
-	m:SetAttribute("Speed", rng:NextNumber(0.5, 0.9))
-	m:SetAttribute("AllowFloating", true)
-	CollectionService:AddTag(m, "Bob")
+------------------------------------------------------------------ ESPACIO
+-- La estación orbital, los haces de lanzamiento, un cinturón de asteroides y planetas
+-- gigantes de fondo. Los planetas que se taladran los pone SpaceService al arrancar.
+local Space = World.Space
+local METAL = { RGB(196, 200, 212), RGB(172, 176, 190), RGB(140, 144, 160), RGB(80, 84, 100) }
+local GLOW = RGB(120, 220, 255)
+
+local function persistent(m)
+	pcall(function() -- con StreamingEnabled se ven siempre, aunque estén lejos
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 end
 
--- Cascada que cae por el borde de la isla hasta perderse en las nubes.
-local function skyFall(parent, island, angle)
-	local m = Props.group(parent, "Cascada")
-	m:SetAttribute("AllowFloating", true)
-	local dir = V(math.cos(angle), 0, math.sin(angle))
-	local lip = V(island.x, island.y, island.z) + dir * (island.r - 2)
-	local face = CFrame.lookAt(lip, lip + dir)
-	local water = { CanCollide = false, CanQuery = false, CastShadow = false, Material = Enum.Material.Glass, Transparency = 0.25 }
-	-- Arroyo sobre la isla que acaba en el borde.
-	box(m, 6, 0.6, 18, face * C(0, 0.1, 9), RGB(96, 176, 214), water)
-	box(m, 7.6, 0.8, 2, face * C(0, 0.5, -0.4), RGB(236, 248, 255), NEON)
-	-- La caída: tramos cada vez más anchos y más claros.
-	local drop = island.y - World.Sky.CLOUD_TOP + 10
-	local done, width = 0, 6
-	while done < drop do
-		local h = math.min(40, drop - done)
-		water.Transparency = 0.25 + done / drop * 0.5
-		box(m, width, h, 1.6, face * C(0, -done - h / 2, -2.2 - done * 0.04), RGB(150, 214, 240), water)
-		box(m, 1, h, 1.8, face * C(-width / 2 + 0.5, -done - h / 2, -2.3 - done * 0.04), RGB(236, 248, 255), { CanCollide = false, CanQuery = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0.4 })
-		done += h
-		width += 1.2
-	end
-	local mist = box(m, 10, 1, 10, face * C(0, -drop, -2.2 - drop * 0.04), RGB(255, 255, 255), { CanCollide = false, CanQuery = false, Transparency = 1 })
-	local spray = Instance.new("ParticleEmitter")
-	spray.Color = ColorSequence.new(RGB(255, 255, 255))
-	spray.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4), NumberSequenceKeypoint.new(1, 14) })
-	spray.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 1) })
-	spray.Lifetime = NumberRange.new(2, 3.5)
-	spray.Rate = 8
-	spray.Speed = NumberRange.new(4, 8)
-	spray.SpreadAngle = Vector2.new(60, 60)
-	spray.Parent = mist
-end
-
--- Ruinas de piedra clara: columnas, un arco y losas rotas.
-local function skyRuins(parent, at, rng)
-	local m = Props.group(parent, "Ruinas")
-	local marble = { RGB(232, 228, 220), RGB(214, 210, 204), RGB(196, 192, 188) }
-	box(m, 22, 1, 22, C(at + V(0, 0.5, 0)), marble[2], SOLID)
-	for i = 0, 5 do
-		local a = i * math.pi / 3
-		local p = at + V(math.cos(a) * 8, 1, math.sin(a) * 8)
-		local h = rng:NextInteger(2, 6) * 2
-		box(m, 2.4, h, 2.4, C(p + V(0, h / 2, 0)), marble[i % 3 + 1], SOLID)
-		box(m, 3, 0.8, 3, C(p + V(0, 0.4, 0)), marble[3], SOLID)
-		if h >= 10 then
-			box(m, 3, 0.8, 3, C(p + V(0, h + 0.4, 0)), marble[1], SOLID)
-		end
-	end
-	box(m, 2.4, 12, 2.4, C(at + V(-5, 7, -12)), marble[1], SOLID)
-	box(m, 2.4, 12, 2.4, C(at + V(5, 7, -12)), marble[1], SOLID)
-	box(m, 12.4, 2, 2.6, C(at + V(0, 14, -12)), marble[2], SOLID)
-	box(m, 1.6, 1.6, 1.6, C(at + V(0, 15.8, -12)), RGB(150, 220, 255), NEON)
-end
-
--- Isla flotante. La cima es llana (ahí salen las rocas) con lomas y adornos según su tipo;
--- debajo, un cono de roca en capas con raíces y cristales colgando.
-local function buildIsland(parent, island, index, rng)
+-- Estación: plataforma octogonal de metal con barandilla, luces, el portal de extracción
+-- en medio y una plataforma de lanzamiento hacia cada planeta en el borde.
+local function buildStation(parent)
+	local st = Space.STATION
 	local m = Instance.new("Model")
-	m.Name = island.name
+	m.Name = "EstacionOrbital"
+	m:SetAttribute("AllowFloating", true)
 	m.Parent = parent
-	local kind = island.kind
-	local grass = ({ garden = RGB(140, 196, 112), crystal = RGB(156, 176, 206), citadel = RGB(150, 196, 122) })[kind] or RGB(150, 190, 120)
-	local soil = RGB(150, 116, 86)
-	local rocks = kind == "crystal" and { RGB(170, 160, 204), RGB(152, 144, 190), RGB(136, 128, 176) } or { RGB(176, 168, 188), RGB(160, 152, 174), RGB(146, 140, 160) }
-	local r, y = island.r, island.y
-	-- Cima por filas, con el borde un poco irregular.
+	local c = V(st.x, Space.FLOOR, st.z)
+	local r = st.r
+	-- Suelo por filas, recortado en octógono.
 	for dz = -r + 2, r - 2, 4 do
-		local w = math.sqrt(math.max(r * r - dz * dz, 0)) + math.noise(island.x / 9, dz / 9, 2.2) * 3
-		if w > 3 then
-			local zc = island.z + dz
-			box(m, w * 2, 2, 4, C(island.x, y - 1, zc), (dz / 4) % 2 == 0 and grass or light(grass, 0.05), { Name = "Ground", CanCollide = true, CastShadow = false })
-			box(m, w * 2 - 1, 3, 4, C(island.x, y - 3.5, zc), soil, { Name = "Ground", CanCollide = true })
+		local w = math.min(r, r * 1.41 - math.abs(dz)) - 1
+		if w > 2 then
+			box(m, w * 2, 2, 4, C(c + V(0, -1, dz)), (dz / 4) % 2 == 0 and METAL[2] or METAL[1], { Name = "Ground", CanCollide = true })
 		end
 	end
-	-- Debajo: capas de roca cada vez más estrechas.
-	local layers = kind == "citadel" and 11 or 8
-	for layer = 1, layers do
-		local lr = r * (1 - layer / (layers + 1)) ^ 0.85
-		for dz = -lr + 4, lr - 4, 8 do
-			local w = math.sqrt(math.max(lr * lr - dz * dz, 0)) + math.noise(island.x / 7, dz / 7, layer) * 4
-			if w > 4 then
-				box(m, w * 2, 7, 8, C(island.x + math.noise(layer, dz / 10, 1) * 3, y - 5 - layer * 7, island.z + dz), rocks[(layer + math.floor(dz / 8)) % 3 + 1], { CanCollide = true })
-			end
+	-- Panza: capas que se estrechan, con luces debajo.
+	for layer = 1, 4 do
+		local lr = r * (1 - layer * 0.2)
+		box(m, lr * 2, 4, lr * 2, C(c + V(0, -2 - layer * 4, 0)) * A(0, math.rad(layer * 22.5), 0), METAL[(layer % 2) + 3], SOLID)
+	end
+	box(m, 6, 30, 6, C(c + V(0, -32, 0)), METAL[4], SOLID)
+	box(m, 3, 3, 3, C(c + V(0, -48, 0)), GLOW, NEON)
+	-- Barandilla en el borde (8 lados) con huecos para las plataformas de lanzamiento.
+	for side = 0, 7 do
+		local a = math.rad(side * 45 + 22.5)
+		local mid = c + V(math.cos(a) * (r - 1.5), 0, math.sin(a) * (r - 1.5))
+		local cf = CFrame.lookAt(mid, mid + V(math.cos(a), 0, math.sin(a))) * A(0, math.rad(90), 0)
+		local len = r * 0.76
+		for _, s in { -1, 1 } do
+			box(m, len * 0.32, 3, 0.8, cf * C(s * len * 0.34, 1.5, 0), METAL[3], SOLID)
+			box(m, len * 0.32, 0.5, 1, cf * C(s * len * 0.34, 3.2, 0), GLOW, NEON)
 		end
+		box(m, 1.4, 8, 1.4, cf * C(-len / 2, 4, 0), METAL[4], SOLID)
+		local lamp = box(m, 1.8, 1.8, 1.8, cf * C(-len / 2, 8.9, 0), GLOW, NEON)
+		local l = Instance.new("PointLight")
+		l.Color = GLOW
+		l.Range = 22
+		l.Brightness = 1.2
+		l.Parent = lamp
 	end
-	-- Raíces y cristales colgando.
-	for i = 1, math.floor(r / 5) do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = rng:NextNumber(0.3, 0.75) * r
-		local top = y - 6 - (d / r) * 10
-		local len = rng:NextNumber(6, 16)
-		local at = V(island.x + math.cos(a) * d, top - len / 2, island.z + math.sin(a) * d)
-		if i % 3 == 0 then
-			box(m, 2.2, len * 0.7, 2.2, C(at), kind == "crystal" and RGB(170, 220, 255) or RGB(190, 170, 255), NEON)
-		else
-			box(m, 0.8, len, 0.8, C(at), RGB(120, 92, 70))
-			box(m, 1.6, 1.6, 1.6, C(at - V(0, len / 2, 0)), RGB(110, 150, 90))
-		end
-	end
-	-- Lomas en la cima: escalones de hierba para darle relieve, lejos del centro.
-	for i = 1, (kind == "citadel" and 0 or 2) do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = rng:NextNumber(0.45, 0.6) * r
-		local at = V(math.round(island.x + math.cos(a) * d), y, math.round(island.z + math.sin(a) * d))
-		local w = rng:NextInteger(3, 5) * 4
-		box(m, w, 4, w, C(at + V(0, 2, 0)), light(grass, 0.04), { Name = "Ground", CanCollide = true })
-		box(m, w - 8, 4, w - 8, C(at + V(2, 6, -2)), grass, { Name = "Ground", CanCollide = true })
-	end
-	-- Rocas flotando alrededor.
-	for i = 1, 3 + math.floor(r / 20) do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = r + rng:NextNumber(12, 34)
-		floater(m, V(island.x + math.cos(a) * d, y - rng:NextNumber(-6, 26), island.z + math.sin(a) * d), rng:NextNumber(4, 9), rocks[i % 3 + 1], rng)
-	end
-	-- Lo propio de cada tipo de isla.
-	local trees = kind == "garden" and 7 or kind == "crystal" and 1 or kind == "citadel" and 8 or 4
-	for _ = 1, trees do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = rng:NextNumber(r * 0.5, r - 8)
-		skyTree(m, V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d), rng, rng:NextNumber(0.9, 1.4))
-	end
-	if kind == "garden" or kind == "meadow" then -- macizos de flores
-		local petals = { RGB(255, 176, 200), RGB(255, 236, 140), RGB(190, 170, 255), RGB(255, 255, 255) }
-		for _ = 1, kind == "garden" and 22 or 10 do
-			local a = rng:NextNumber(0, math.pi * 2)
-			local d = rng:NextNumber(4, r - 4)
-			local at = V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d)
-			box(m, 0.4, 1.2, 0.4, C(at + V(0, 0.6, 0)), RGB(96, 150, 80))
-			box(m, 1.2, 0.8, 1.2, C(at + V(0, 1.5, 0)), petals[rng:NextInteger(1, #petals)])
-		end
-	end
-	if kind == "falls" or kind == "citadel" then
-		skyFall(m, island, rng:NextNumber(0, math.pi * 2))
-		if kind == "citadel" then
-			skyFall(m, island, rng:NextNumber(0, math.pi * 2))
-		end
-	end
-	if kind == "ruins" then
-		local a = rng:NextNumber(0, math.pi * 2)
-		skyRuins(m, V(math.round(island.x + math.cos(a) * r * 0.35), y, math.round(island.z + math.sin(a) * r * 0.35)), rng)
-	end
-	if kind == "crystal" then -- agujas de cristal que brillan
-		for i = 1, 6 do
-			local a = i * math.pi / 3 + rng:NextNumber(-0.3, 0.3)
-			local d = rng:NextNumber(0.45, 0.8) * r
-			local at = V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d)
-			local h = rng:NextInteger(3, 6) * 3
-			local spire = Props.group(m, "Aguja")
-			box(spire, 3.2, h, 3.2, C(at + V(0, h / 2, 0)) * A(0, math.rad(45), math.rad(rng:NextNumber(-8, 8))), RGB(190, 220, 255), { Material = Enum.Material.Glass, Transparency = 0.15, CanCollide = true })
-			box(spire, 1.6, h * 0.6, 1.6, C(at + V(1.8, h * 0.3, 1)), RGB(200, 170, 255), NEON)
-		end
-	end
-	if kind == "citadel" then
-		-- Ciudadela: plaza de mármol en escalones, anillo de columnas y torre con un cristal que gira.
-		local c = V(island.x, y, island.z)
-		local marble = { RGB(236, 232, 224), RGB(218, 214, 208), RGB(198, 194, 190) }
-		box(m, 52, 1, 52, C(c + V(0, 0.5, 0)), marble[2], SOLID)
-		box(m, 40, 1, 40, C(c + V(0, 1.5, 0)), marble[1], SOLID)
-		box(m, 28, 1, 28, C(c + V(0, 2.5, 0)), marble[3], SOLID)
-		for i = 0, 11 do
-			local a = i * math.pi / 6
-			local p = c + V(math.cos(a) * 34, 0, math.sin(a) * 34)
-			box(m, 3, 18, 3, C(p + V(0, 9, 0)), marble[i % 2 + 1], SOLID)
-			box(m, 4, 1, 4, C(p + V(0, 18.5, 0)), marble[3], SOLID)
-			box(m, 1.4, 1.4, 1.4, C(p + V(0, 19.7, 0)), RGB(150, 220, 255), NEON)
-		end
-		box(m, 10, 30, 10, C(c + V(0, 18, 0)), marble[1], SOLID)
-		box(m, 13, 2, 13, C(c + V(0, 34, 0)), marble[3], SOLID)
-		local gem = Props.group(m, "CristalDeLaCiudadela")
-		box(gem, 5, 9, 5, C(c + V(0, 41, 0)) * A(0, math.rad(45), 0), RGB(150, 220, 255), NEON)
-		box(gem, 3, 4, 3, C(c + V(0, 47.5, 0)) * A(0, math.rad(45), 0), RGB(220, 240, 255), NEON)
-		local glow = Instance.new("PointLight")
-		glow.Color = RGB(150, 220, 255)
-		glow.Range = 60
-		glow.Brightness = 2
-		glow.Parent = gem:FindFirstChildWhichIsA("BasePart")
-		gem:SetAttribute("Speed", 0.6)
-		gem:SetAttribute("AllowFloating", true)
-		CollectionService:AddTag(gem, "Spin")
-		for i = 0, 3 do -- escaleras hacia la plaza
-			local a = i * math.pi / 2
-			local dir = V(math.cos(a), 0, math.sin(a))
-			for step = 0, 2 do
-				box(m, 10, 1, 3, CFrame.lookAt(c + dir * (27.5 + step * 3) + V(0, 2.5 - step, 0), c + dir * 40 + V(0, 2.5 - step, 0)), marble[2], SOLID)
-			end
-		end
-	end
-	-- Cartel con el nombre, de pie en el borde que mira al centro del mapa.
-	local toCenter = V(-island.x, 0, -island.z)
-	local dir = toCenter.Magnitude > 1 and toCenter.Unit or V(0, 0, 1)
-	local at = V(island.x, y, island.z) + dir * (r - 10)
-	local signCf = CFrame.lookAt(at, at + dir)
+	-- Portal de extracción en el centro.
+	local portalCf = CFrame.lookAt(c + V(0, 0, -6), c + V(0, 0, -7))
 	for _, s in { -1, 1 } do
-		box(m, 1.6, 7, 1.6, signCf * C(s * 5, 3.5, 0), WOOD[2], SOLID)
+		box(m, 3, 16, 3, portalCf * C(s * 9, 8, 0), METAL[3], SOLID)
+		box(m, 1.2, 14, 1.2, portalCf * C(s * 9, 8, -1.6), GLOW, NEON)
 	end
-	local sign = box(m, 12, 3, 0.8, signCf * C(0, 6.2, -0.4), RGB(58, 64, 82), SOLID)
-	Models.writeOn(sign, island.name)
-	-- Marcadores para el juego.
-	local fieldId = World.Sky.ISLAND_FIELDS[(index - 1) % #World.Sky.ISLAND_FIELDS + 1]
-	spot("Vein", V(island.x - r * 0.3, y, island.z + r * 0.25), { FieldId = fieldId, Region = 0, Sky = true })
-	spot("SkyRoam", V(island.x + r * 0.4, y, island.z - r * 0.3), { Island = index })
+	box(m, 21, 2.4, 3.4, portalCf * C(0, 17.2, 0), METAL[2], SOLID)
+	local sign = box(m, 16, 3, 0.8, portalCf * C(0, 20.2, 0), RGB(40, 44, 62), SOLID)
+	Models.writeOn(sign, "EXTRACCIÓN")
+	local core = box(m, 15, 15, 0.6, portalCf * C(0, 8, 0), GLOW, {
+		Name = "WorldPortal", Material = Enum.Material.Neon, Transparency = 0.3, CastShadow = false,
+	})
+	core:SetAttribute("Destination", "main")
+	CollectionService:AddTag(core, "PortalCore")
+	-- Tablón con las reglas del espacio.
+	local boardAt = c + V(14, 0, 14)
+	Props.board(m, CFrame.lookAt(boardAt, c + V(0, 0, 14)), 18, 12, "EL ESPACIO", {
+		"Pisa una plataforma para ir a un planeta",
+		"Taladra sus bloques hasta llegar al núcleo",
+		"Rompe el núcleo y el planeta estalla",
+		"Aquí se salta muy alto: poca gravedad",
+		"En la estación estás a salvo",
+	})
+	spot("Extract", c, { Index = 0, Station = true })
 	return m
 end
 
--- Corriente de viento: plataforma con anillos de luz que suben y una estela de anillos
--- hasta la isla de destino. El cliente (WorldController) hace el resto.
+-- Haz de lanzamiento: plataforma con anillos de luz que suben y una estela de anillos
+-- hasta su destino. El cliente (WorldController) hace el viaje.
 local function buildCurrent(parent, current, index)
-	local m = Props.group(parent, "CorrienteDeViento")
+	local m = Props.group(parent, current.ground and "HazDeLanzamiento" or "PlataformaDeViaje")
 	m:SetAttribute("AllowFloating", true)
 	local base = current.ground and ground(current.x, current.z) or V(current.x, current.y, current.z)
 	local target = current.target
-	local glow = RGB(170, 230, 255)
 	local ring = { Material = Enum.Material.Neon, Transparency = 0.5, CastShadow = false, CanCollide = false, CanQuery = false, CanTouch = false }
 	if current.ground then
-		box(m, 16, 1, 16, C(base + V(0, 0.5, 0)), STONE[2], SOLID)
+		box(m, 18, 1, 18, C(base + V(0, 0.5, 0)), STONE[2], SOLID)
+		-- columna de luz que se ve desde lejos y atraviesa las nubes
+		box(m, 3, 900, 3, C(base + V(0, 452, 0)), GLOW, { Name = "Haz", Material = Enum.Material.Neon, Transparency = 0.6, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+	elseif current.buoy then
+		box(m, 18, 2, 18, C(base - V(0, 1, 0)), METAL[2], { Name = "Ground", CanCollide = true })
+		box(m, 10, 4, 10, C(base - V(0, 4, 0)), METAL[4], SOLID)
+		box(m, 2, 2, 2, C(base - V(0, 7, 0)), GLOW, NEON)
 	end
-	local pad = box(m, 12, 0.6, 12, C(base + V(0, current.ground and 1.2 or 0.3, 0)), glow, NEON)
-	Models.writeOn(pad, "VIENTO")
-	-- Subida: anillos cada 30 studs hasta la altura de la isla.
+	local pad = box(m, 12, 0.6, 12, C(base + V(0, current.ground and 1.3 or 0.3, 0)), GLOW, NEON)
+	Models.writeOn(pad, current.ground and "AL ESPACIO" or target.name)
+	-- Subida: anillos cada 30 studs hasta la altura del destino (solo los primeros 300).
 	local topY = target.y + 14
-	for yy = 14, topY - base.Y, 30 do
+	for yy = 14, math.min(topY - base.Y, 300), 30 do
 		for _, d in { V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1) } do
-			box(m, 1 + math.abs(d.Z) * 9, 0.8, 1 + math.abs(d.X) * 9, C(base + V(0, yy, 0) + d * 5.5), glow, ring)
+			box(m, 1 + math.abs(d.Z) * 9, 0.8, 1 + math.abs(d.X) * 9, C(base + V(0, yy, 0) + d * 5.5), GLOW, ring)
 		end
 	end
-	-- Estela: anillos verticales hacia la isla.
-	local from = V(base.X, topY, base.Z)
-	local to = V(target.x, topY, target.z)
+	-- Estela: anillos verticales hacia el destino.
+	local from = V(base.X, math.max(topY, base.Y + 14), base.Z)
+	local to = V(target.x, from.Y, target.z)
 	local length = (to - from).Magnitude - target.r
 	if length > 0 then
 		local dir = (to - from).Unit
-		for t = 30, length, 36 do
+		for t = 30, length, 40 do
 			local cf = CFrame.lookAt(from + dir * t, from + dir * t + dir)
 			for _, o in { V(5, 0, 0), V(-5, 0, 0), V(0, 5, 0), V(0, -5, 0) } do
-				box(m, 1 + math.abs(o.Y) * 1.8, 1 + math.abs(o.X) * 1.8, 0.8, cf * C(o), glow, ring)
+				box(m, 1 + math.abs(o.Y) * 1.8, 1 + math.abs(o.X) * 1.8, 0.8, cf * C(o), GLOW, ring)
 			end
 		end
 	end
 	spot("Updraft", base, { Index = index })
 end
 
+-- Cinturón de asteroides alrededor de todo, planetas enormes al fondo y nebulosas.
+local function buildCosmos(parent, rng)
+	local m = Instance.new("Model")
+	m.Name = "Cosmos"
+	m:SetAttribute("AllowFloating", true)
+	m.Parent = parent
+	local far = { CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
+	local rocks = { RGB(120, 116, 128), RGB(98, 94, 108), RGB(140, 132, 128) }
+	for i = 1, 90 do
+		local a = i / 90 * math.pi * 2 + rng:NextNumber(-0.03, 0.03)
+		local d = rng:NextNumber(760, 880)
+		local at = V(math.cos(a) * d, Space.FLOOR + rng:NextNumber(-60, 160), math.sin(a) * d)
+		local size = rng:NextNumber(5, 18)
+		local rock = Props.group(m, "Asteroide")
+		box(rock, size, size * 0.8, size, C(at) * A(rng:NextNumber(0, 1), rng:NextNumber(0, 3), 0), rocks[i % 3 + 1], { CanCollide = true })
+		box(rock, size * 0.6, size * 0.6, size * 0.6, C(at + V(size * 0.3, size * 0.3, 0)) * A(0.4, 0.8, 0), dark(rocks[i % 3 + 1], 0.12), { CanCollide = true })
+		if i % 6 == 0 then
+			rock:SetAttribute("Speed", rng:NextNumber(0.3, 0.6))
+			CollectionService:AddTag(rock, "Bob")
+		end
+	end
+	-- Planetas de fondo: bolas enormes muy lejos, con anillo alguno.
+	for _, p in {
+		{ V(-2600, 2300, -3400), 900, RGB(230, 150, 90), true },
+		{ V(3200, 2900, 1200), 600, RGB(120, 170, 255), false },
+		{ V(-1800, 3600, 3400), 400, RGB(200, 120, 220), false },
+		{ V(900, 4200, -2600), 260, RGB(240, 240, 250), false },
+	} do
+		local ball = box(m, p[2], p[2], p[2], C(p[1]), p[3], far)
+		ball.Shape = Enum.PartType.Ball
+		ball.Material = Enum.Material.SmoothPlastic
+		if p[4] then
+			local ringPart = box(m, p[2] * 2.1, 4, p[2] * 2.1, C(p[1]) * A(0.35, 0, 0.2), light(p[3], 0.3), far)
+			ringPart.Shape = Enum.PartType.Cylinder
+			ringPart.Size = V(4, p[2] * 2.1, p[2] * 2.1)
+			ringPart.CFrame = C(p[1]) * A(0.35, 0, 0.2) * A(0, 0, math.rad(90))
+			ringPart.Transparency = 0.45
+		end
+	end
+	-- Nebulosas: velos de color muy transparentes, enormes y lejanos.
+	local tints = { RGB(170, 90, 255), RGB(80, 160, 255), RGB(255, 90, 170) }
+	for i = 1, 10 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local at = V(math.cos(a) * 3800, Space.FLOOR + rng:NextNumber(600, 2600), math.sin(a) * 3800)
+		local veil = box(m, rng:NextNumber(900, 1600), rng:NextNumber(400, 800), 40, CFrame.lookAt(at, V(0, Space.FLOOR, 0)), tints[i % 3 + 1], far)
+		veil.Material = Enum.Material.Neon
+		veil.Transparency = 0.88
+	end
+end
+
 local function buildSky(map)
 	buildClouds(map)
 	local m = Instance.new("Model")
-	m.Name = "IslasDelCielo"
-	pcall(function()
-		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
-	end)
+	m.Name = "Espacio"
+	persistent(m)
 	m.Parent = map
 	local rng = Random.new(900)
-	for i, island in World.SkyIslands do
-		buildIsland(m, island, i, rng)
-		task.wait()
-	end
+	buildStation(m)
+	buildCosmos(m, rng)
+	task.wait()
 	for i, current in Layout.UPDRAFTS do
-		buildCurrent(m, current, i)
-	end
-	if Layout.UPDRAFTS[1] then -- la de abajo, con su poste
-		local first = Layout.UPDRAFTS[1]
-		Props.signpost(map, ground(first.x - 14, first.z + 8), { { "Islas del cielo", "N" }, { "Lago", "S" } })
+		buildCurrent(current.ground and map or m, current, i)
 	end
 end
 
@@ -1427,6 +1341,11 @@ function WorldBuilder.lighting()
 	effect("Atmosphere", { Density = 0.32, Offset = 0.12, Color = RGB(204, 216, 220), Decay = RGB(168, 184, 190), Glare = 0, Haze = 1.4 })
 	effect("ColorCorrectionEffect", { Saturation = 0.02, Contrast = 0.08, Brightness = 0 })
 	effect("BloomEffect", { Intensity = 0.14, Size = 18, Threshold = 1.8 })
+	-- Cielo con muchas estrellas: se ven en el espacio, donde siempre es de noche.
+	local sky = Lighting:FindFirstChildOfClass("Sky") or Instance.new("Sky")
+	sky.StarCount = 5000
+	sky.CelestialBodiesShown = true
+	sky.Parent = Lighting
 	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds") or Instance.new("Clouds")
 	clouds.Cover = 0.55
 	clouds.Density = 0.6

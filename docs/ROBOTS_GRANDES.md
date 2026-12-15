@@ -12,8 +12,8 @@ Taller de robots junto a la zona de llegada del mundo abierto. Archivos:
 1. En el mostrador del TALLER DE ROBOTS eliges talla y compras. Cada jugador tiene una parcela (8 por servidor) y una obra a la vez; máximo 12 robots grandes.
 2. La obra va con la hora real (sigue aunque salgas): cimientos con varillas, pila de chapas que se gasta, grúa que gira hacia cada pieza, andamio que sube, piezas que caen de abajo arriba en metal pelado, y al final se pintan y se encienden las luces. Encima, una barra con el porcentaje y el tiempo que falta.
 3. Al terminar, el robot sale de la parcela:
-   - XS, S, M y L picán las vetas de robot del campo que rodea el taller (las M y L van a las vetas grandes).
-   - XL y XXL despegan en vertical, se van al espacio y taladran con el láser. Si hay piezas o modelos con la etiqueta `Planet` (CollectionService), van a por ellos; si no, a un cinturón de asteroides propio a `RobotSizes.SPACE.height` sobre el taller.
+   - XS, S, M y L pican las vetas de robot del campo que rodea el taller (las M y L van a las vetas grandes).
+   - XL y XXL despegan en vertical hasta `World.Space.FLOOR` (1600), vuelan a uno de los planetas de `World.Space.PLANETS` y lo taladran con el láser apuntando a un bloque suyo (etiqueta `PlanetBlock`). Cada 4 tandas cambian de planeta. El láser no rompe bloques: los planetas son para los jugadores. Si el mundo no tuviera espacio, van a un cinturón de asteroides propio.
 4. Cada tanda de trabajo suma monedas (con tus multiplicadores) mientras estés en el mundo abierto.
 
 Datos guardados: `data.bigRobots = { list = { { uid, id } }, build = { id, start, finish } o nil, nextUid }`.

@@ -152,6 +152,14 @@ function MapService.defOf(rock)
 end
 
 function MapService.respawnLater(rock)
+	if rock:GetAttribute("Planet") then -- bloque de planeta: no reaparece, lo lleva SpaceService
+		if MapService.onPlanetBlock then
+			MapService.onPlanetBlock(rock)
+		else
+			rock:Destroy()
+		end
+		return
+	end
 	local field = Fields[rock:GetAttribute("FieldId")]
 	local position = rock:GetAttribute("SpawnPos")
 	local folder, temp = rock.Parent, rock:GetAttribute("Temp")
@@ -235,7 +243,7 @@ local function fillVein(vein)
 		local x = math.floor((vein.position.X + math.cos(angle) * r) / 4) * 4 + 2
 		local z = math.floor((vein.position.Z + math.sin(angle) * r) / 4) * 4 + 2
 		local y = vein.inside and vein.position.Y or MapService.groundAt(x, z)
-		local rock, place = MapService.spawnRock(field, V(x, y, z), folder, { mult = vein.sky and World.Sky.REWARD_MULT or nil })
+		local rock, place = MapService.spawnRock(field, V(x, y, z), folder, nil)
 		veinOf[rock] = vein
 		place()
 	end

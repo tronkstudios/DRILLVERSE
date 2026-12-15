@@ -59,8 +59,9 @@ end
 RobotSizes.YARD = { x = 150, z = 904, width = 150, depth = 96 }
 -- Campo de los robots de tierra: anillo alrededor del taller con vetas que solo pican ellos.
 RobotSizes.FIELD = { inner = 70, outer = 190, veins = 26, respawn = 25 }
--- Espacio: si hay planetas con la etiqueta "Planet" (CollectionService) van a por ellos;
--- si no, a un cinturón de asteroides propio a esta altura sobre el taller.
+-- Espacio: suben hasta World.Space.FLOOR y van a los planetas de World.Space.PLANETS,
+-- apuntando el láser a sus bloques (etiqueta "PlanetBlock"). Sin espacio en el mundo, van a
+-- un cinturón de asteroides propio a esta altura sobre el taller.
 RobotSizes.SPACE = { height = 1800, belt = 10, beltRadius = 260 }
 
 return RobotSizes

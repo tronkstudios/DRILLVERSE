@@ -15,6 +15,7 @@ local MechaService = require(Services.MechaService)
 local PortalService = require(Services.PortalService)
 local WorldService = require(Services.WorldService)
 local RobotYardService = require(Services.RobotYardService)
+local SpaceService = require(Services.SpaceService)
 
 -- Cada arranque va protegido: si uno falla, avisa y los demás siguen (antes un fallo dejaba
 -- sin crear PortalRemotes y el cliente se quedaba esperando para siempre).
@@ -35,5 +36,10 @@ start("MonetizationService", MonetizationService)
 start("MechaService", MechaService)   -- base de mechas al norte y espacio encima; vuelo con OpenWorld
 start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
 start("RobotYardService", RobotYardService) -- taller de robots grandes por tallas (XS a XXL)
+-- Planetas del espacio: se taladran como rocas y, si rompes el núcleo, estallan.
+MapService.onPlanetBlock = SpaceService.blockBroken
+start("SpaceService", { start = function()
+	SpaceService.start(GameService, MapService)
+end })
 
 print("[Drillverse] mundo abierto listo")
