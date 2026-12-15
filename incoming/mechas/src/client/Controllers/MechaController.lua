@@ -1212,9 +1212,10 @@ function rigOf(model)
 		end
 	end
 	-- Articulaciones opcionales: rodillas, hombros, codos y alas.
-	for _, name in { "KneeL", "KneeR", "ShoulderL", "ShoulderR", "ElbowL", "ElbowR", "WingL", "WingR", "LeverL", "LeverR" } do
+	for _, name in { "KneeL", "KneeR", "ShoulderL", "ShoulderR", "ElbowL", "ElbowR", "WingL", "WingR", "LeverL", "LeverR", "AnkleL", "AnkleR", "Tail", "TailTip", "Jaw" } do
 		local joint = model:FindFirstChild(name, true)
-		if joint and joint:IsA("Motor6D") then
+		-- JawBusy: la mandíbula la mueve la animación de subir al mecha.
+		if joint and joint:IsA("Motor6D") and not (name == "Jaw" and model:GetAttribute("JawBusy")) then
 			rig[name] = { motor = joint, c0 = joint.C0 }
 		end
 	end
@@ -1330,12 +1331,32 @@ local function stepRigs(dt, now)
 				if rig.KneeR then
 					rig.KneeR.motor.C0 = rig.KneeR.c0 * CFrame.Angles(-(math.max(0, -lift) * 0.9 * walk + rig.fly * 0.4), 0, 0)
 				end
+				-- Tobillos: deshacen el giro de cadera y rodilla para que el pie pise plano; en el
+				-- aire, las puntas van hacia abajo.
+				if rig.AnkleL then
+					rig.AnkleL.motor.C0 = rig.AnkleL.c0 * CFrame.Angles(-(swing - trail) + math.max(0, lift) * 0.9 * walk + rig.fly * 1.1, 0, 0)
+				end
+				if rig.AnkleR then
+					rig.AnkleR.motor.C0 = rig.AnkleR.c0 * CFrame.Angles(-(-swing - trail * 0.7) + math.max(0, -lift) * 0.9 * walk + rig.fly * 0.8, 0, 0)
+				end
+				-- Cola: ondea siempre y se mueve más al andar.
+				if rig.Tail then
+					local wag = math.sin(now * 2.4 + rig.scale * 3) * (0.18 + 0.25 * walk)
+					rig.Tail.motor.C0 = rig.Tail.c0 * CFrame.Angles(-0.15, wag, 0)
+					if rig.TailTip then
+						rig.TailTip.motor.C0 = rig.TailTip.c0 * CFrame.Angles(-0.1, math.sin(now * 2.4 + rig.scale * 3 - 0.9) * (0.25 + 0.3 * walk), 0)
+					end
+				end
 				-- Brazos: el del taladro se recoge al cargar y se estira al golpear; el otro
 				-- bracea al andar. Volando, uno apunta al frente y el otro va hacia atrás.
 				local breathe = math.sin(now * 2 + rig.scale * 7)
 				local charge = now < rig.windupTo and math.clamp((now - rig.windupFrom) / math.max(rig.windupTo - rig.windupFrom, 0.05), 0, 1) or 0
 				local strike = (now - rig.lungeAt) / 0.32
 				strike = strike >= 0 and strike < 1 and math.sin(strike * math.pi) or 0
+				-- Mandíbula: se abre al cargar el golpe y al golpear, como un rugido.
+				if rig.Jaw then
+					rig.Jaw.motor.C0 = rig.Jaw.c0 * CFrame.Angles(-(charge * 0.55 + strike * 0.4), 0, 0)
+				end
 				local kick = (now - rig.recoilAt) / 0.4
 				kick = kick >= 0 and kick < 1 and math.sin(kick * math.pi) or 0
 				local drillShoulder = breathe * 0.03 - charge * 0.45 + strike * 0.5 - kick * 0.3 + rig.fly * 0.3
@@ -1668,6 +1689,7 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 	-- mismo sitio cuando el piloto ya ha girado la llave.
 	local ghost = MechaModels.mecha(Config.painted(def, paint))
 	ghost.Name = "MechaEsperando"
+	ghost:SetAttribute("JawBusy", true)
 	ghost.PrimaryPart.Anchored = true
 	for _, d in ghost:GetDescendants() do
 		if d:IsA("BasePart") then

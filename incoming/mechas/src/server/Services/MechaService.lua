@@ -855,7 +855,11 @@ end
 
 ------------------------------------------------------------------ ENEMIGOS
 local function enemyTitle(e)
-	return string.format("%s%s  ·  Poder %s", e.def.boss and "JEFE  ·  " or "", e.def.name, NumberFormat(e.def.power))
+	local title = string.format("%s%s  ·  Poder %s", e.def.boss and "JEFE  ·  " or "", e.def.name, NumberFormat(e.def.power))
+	if e.def.pilotName then
+		title ..= "\nPiloto: " .. e.def.pilotName
+	end
+	return title
 end
 
 local spawnEnemy
@@ -931,7 +935,7 @@ local function spawnPilot(def, position, owner)
 		reward = math.floor(def.reward * Combat.PILOT_REWARD),
 		nextAttack = os.clock() + 1, expires = os.clock() + Combat.PILOT_LIFETIME,
 	}
-	Models.healthBar(hrp, string.format("Piloto  ·  Poder %s", NumberFormat(power)), Vector3.new(0, 5, 0), 9)
+	Models.healthBar(hrp, string.format("%s  ·  Poder %s", def.pilotName or "Piloto", NumberFormat(power)), Vector3.new(0, 5, 0), 9)
 	model:SetAttribute("Power", power)
 	model:SetAttribute("Reward", p.reward)
 	model:SetAttribute("OwnerUserId", owner and owner.UserId or 0)
@@ -1151,6 +1155,7 @@ local function killEnemy(player, e, through)
 	end
 	mechaDestroyed:Fire(player, e.def.id)
 	local zs, def, home, model = e.zs, e.def, e.home, e.model
+	local parents = e.parents -- mecha combinado: vuelven los dos de antes y saltan dos pilotos
 	task.delay(0.3, function()
 		if not model.Parent then
 			return
@@ -1163,10 +1168,22 @@ local function killEnemy(player, e, through)
 		end
 		fireAll("MechaDestroyed", center, def.main, def.scale)
 		Models.shatter(model, center - UP * 4, 80, 5)
-		ejectPilot(def, cockpit, player, zs.groundY)
+		if parents then
+			for _, parent in parents do
+				ejectPilot(parent.def, cockpit, player, zs.groundY)
+			end
+		else
+			ejectPilot(def, cockpit, player, zs.groundY)
+		end
 	end)
 	task.delay(def.boss and Config.BOSS_RESPAWN or Combat.ENEMY_RESPAWN, function()
-		spawnEnemy(zs, def, home)
+		if parents then
+			for _, parent in parents do
+				spawnEnemy(zs, parent.def, parent.home)
+			end
+		else
+			spawnEnemy(zs, def, home)
+		end
 	end)
 end
 
@@ -1512,6 +1529,97 @@ local function nearestRider(position, range)
 	return best, bestDistance
 end
 
+-- FUSIÓN DE ENEMIGOS (zonas con enemyFusion). Un mecha tocado llama a otro de su zona:
+-- los dos quedan invulnerables (busy), hacen su animación según sus tamaños y en su lugar
+-- aparece un mecha combinado con el poder y la recompensa de los dos.
+local lastEnemyFusion = {} -- [id de zona] = os.clock() de la última
+local function tryEnemyFusion(e, now)
+	local rules = Config.EnemyFusion
+	local zone = e.zs.zone
+	if not zone.enemyFusion or e.def.boss or e.def.fused or e.hp > e.maxHp * rules.HP_TRIGGER
+		or now - (lastEnemyFusion[zone.id] or -1000) < rules.COOLDOWN then
+		return false
+	end
+	local partner, best = nil, rules.RANGE
+	for _, other in enemies do
+		if other ~= e and other.zs == e.zs and not other.dead and not other.busy and not other.strikeAt
+			and not other.def.boss and not other.def.fused and other.model.Parent then
+			local d = (other.hrp.Position - e.hrp.Position).Magnitude
+			if d < best then
+				partner, best = other, d
+			end
+		end
+	end
+	if not partner then
+		return false
+	end
+	lastEnemyFusion[zone.id] = now
+	-- El cuerpo lo pone el más fuerte.
+	local body, mate = e, partner
+	if partner.def.power > e.def.power then
+		body, mate = partner, e
+	end
+	local def = Config.fusedEnemyDef(body.def, mate.def)
+	local style = Config.fusionStyle(body.def, mate.def)
+	local seconds = rules.SECONDS
+	for _, one in { body, mate } do
+		one.busy = true -- invulnerable: ni golpes ni habilidades le hacen nada
+		one.strikeAt = nil
+		one.humanoid:MoveTo(one.hrp.Position)
+		one.hrp.Anchored = true
+		Models.setEmitters(one.model, "Thrust", true)
+		Models.setHealth(one.hrp, one.hp / one.maxHp, "COMBINÁNDOSE")
+	end
+	local spot = body.hrp.Position
+	local ground = Vector3.new(spot.X, spot.Y - 11.2 * body.def.scale, spot.Z)
+	fireAll("Fusion", ground, body.model, mate.model, def.scale, mate.def.glow, seconds, style)
+	for player, rider in riders do
+		if (rider.root.Position - spot).Magnitude < 900 then
+			notify(player, "¡Dos mechas enemigos se están combinando!")
+		end
+	end
+	task.spawn(function()
+		local out = Enum.EasingDirection.Out
+		local rise = seconds * 0.58
+		local close = seconds - rise
+		local bodyCF, mateCF = body.hrp.CFrame, mate.hrp.CFrame
+		if style == "backpack" then
+			tween(mate.hrp, rise, Enum.EasingStyle.Quad, out, { CFrame = bodyCF * C(0, 22 * body.def.scale, 10 * body.def.scale) })
+			task.wait(rise)
+			tween(mate.hrp, close, Enum.EasingStyle.Back, Enum.EasingDirection.In, { CFrame = bodyCF * C(0, 4 * body.def.scale, 5 * body.def.scale) })
+		elseif style == "twins" then
+			local centre = bodyCF + UP * 30 * def.scale
+			local apart = 26 * def.scale
+			tween(body.hrp, rise, Enum.EasingStyle.Quad, out, { CFrame = centre * C(apart, 0, 0) * CFrame.Angles(0, math.rad(-90), 0) })
+			tween(mate.hrp, rise, Enum.EasingStyle.Quad, out, { CFrame = centre * C(-apart, 0, 0) * CFrame.Angles(0, math.rad(90), 0) })
+			task.wait(rise)
+			tween(body.hrp, close, Enum.EasingStyle.Quart, Enum.EasingDirection.In, { CFrame = centre })
+			tween(mate.hrp, close, Enum.EasingStyle.Quart, Enum.EasingDirection.In, { CFrame = centre })
+		else
+			tween(mate.hrp, rise, Enum.EasingStyle.Quad, out, { CFrame = mateCF + UP * 40 * def.scale })
+			task.wait(rise)
+			tween(mate.hrp, close, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { CFrame = bodyCF + UP * 8 * def.scale })
+		end
+		task.wait(close + 0.05)
+		for _, one in { body, mate } do
+			one.dead = true
+			enemies[one.model] = nil
+			CollectionService:RemoveTag(one.model, "MechaEnemy")
+			one.model:Destroy()
+		end
+		local fused = spawnEnemy(e.zs, def, ground)
+		fused.parents = { { def = body.def, home = body.home }, { def = mate.def, home = mate.home } }
+		fused.home = body.home
+		-- Pose de llegada: un segundo más sin poder recibir daño ni atacar.
+		fused.busy = true
+		fireAll("Impact", ground, 1.2 * math.max(def.scale, 0.6))
+		task.wait(1)
+		fused.busy = false
+		fused.nextAttack = os.clock() + 0.6
+	end)
+	return true
+end
+
 local function stepEnemy(e, now)
 	if e.dead or e.busy or not e.model.Parent then
 		return
@@ -1531,6 +1639,9 @@ local function stepEnemy(e, now)
 			e.nextWander = now + math.random(4, 8)
 			e.humanoid:MoveTo(e.home + Vector3.new(math.random(-45, 45), 0, math.random(-45, 45)))
 		end
+		return
+	end
+	if tryEnemyFusion(e, now) then
 		return
 	end
 	local targetPosition = rider.root.Position
@@ -1903,11 +2014,14 @@ local function populate(zs, avoid)
 	for _, def in zone.targets do
 		biggest = math.max(biggest, def.size)
 	end
-	for _, p in scatter(Config.TARGETS_PER_ZONE, center, reach, reach, math.max(80, biggest * 1.3), avoid, taken) do
+	-- Los mapas grandes del espacio llevan más objetivos y más enemigos, en proporción.
+	local density = Config.zoneDensity(zone)
+	for _, p in scatter(math.floor(Config.TARGETS_PER_ZONE * density + 0.5), center, reach, reach, math.max(80, biggest * 1.3), avoid, taken) do
 		spawnTarget(zs, p)
 	end
 	for _, def in zone.enemies do
-		for _, p in scatter(def.count, center, reach, reach, 70, avoid, taken) do
+		local count = def.boss and def.count or math.floor(def.count * math.min(density, 2.5) + 0.5)
+		for _, p in scatter(count, center, reach, reach, 70, avoid, taken) do
 			spawnEnemy(zs, def, p)
 		end
 	end

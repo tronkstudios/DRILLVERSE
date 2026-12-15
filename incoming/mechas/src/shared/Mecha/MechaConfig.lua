@@ -24,6 +24,7 @@ Config.SEA_LEVEL = -8.5        -- altura del mar: de ahí arrancan los colosos d
 Config.SPACE_HEIGHT = 1800   -- altura de los asteroides sobre la parcela
 Config.SPACE_SIZE = 700
 Config.SPACE_SPACING = 1100
+Config.SPACE_GAP = 900      -- vacío entre un sector del espacio y el siguiente
 
 -- Manejo del mecha.
 Config.Ride = {
@@ -260,6 +261,8 @@ Config.PRICE_SECONDS = 1500 -- precio = poder del mecha anterior * este número
 --   shape o shapes (solo style mountain): "hill" loma, "mountain" macizo nevado, "peak" aguja partida,
 --   "ridge" sierra de tres cumbres, "mesa" meseta llana, "arch" arco de roca. Con shapes = { ... } cada
 --   montaña elige una al azar.
+--   size (zonas de espacio): lado del mapa de ese sector; crecen con el mecha que piden
+--   (960, 1280, 1600 y 2000; la parcela normal mide 960 x 1120).
 --   style: forma del objetivo (mountain, scrap, spire, volcano, shard, star, planet, galaxy).
 --   voidFloor / fov: en los últimos sectores el suelo es de cristal oscuro y la cámara se abre:
 --   tu mecha es tan grande que lo que taladras son planetas, galaxias y universos en miniatura.
@@ -267,6 +270,9 @@ Config.PRICE_SECONDS = 1500 -- precio = poder del mecha anterior * este número
 --     meteor = cae algo del cielo (avisa con un marco rojo, daña a quien pille) y deja un objetivo extra.
 --     bonus  = aparece un objetivo especial durante un rato.
 --   boss = true: jefe de zona, tarda más en volver y da mucho más.
+--   enemyFusion = true: en esta zona los mechas enemigos se combinan (Config.EnemyFusion).
+--   Los enemigos usan piezas que no tienen los del jugador: cabezas tusks / ears / beak, hombros
+--   claw / saw, espalda spines, taladros fang / maul / needle y cola (tail = true).
 Config.Zones = {
 	---------------------------------------------------------------- MONTAÑAS
 	{
@@ -279,13 +285,13 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Bandido", name = "Mecha Bandido",   px = 0.7, count = 3, scale = 0.4,
-			  design = { build = "slim", legs = "slim", head = "mono", shoulders = "block", back = "thrusters", drill = "cone" },
+			  design = { build = "slim", legs = "slim", head = "tusks", shoulders = "block", back = "spines", drill = "fang" },
 			  main = RGB(120, 160, 70), accent = RGB(60, 60, 60), glow = RGB(255, 80, 60) },
 			{ id = "Rival",   name = "Excavador Rival", px = 1.6, count = 2, scale = 0.55,
-			  design = { build = "normal", legs = "normal", head = "jaw", shoulders = "spike", back = "tanks", drill = "lance" },
+			  design = { build = "normal", legs = "normal", head = "tusks", shoulders = "claw", back = "tanks", drill = "maul" },
 			  main = RGB(150, 90, 200), accent = RGB(40, 40, 60), glow = RGB(255, 220, 70) },
 			{ id = "Coloso",  name = "Coloso de Cantera", px = 2.7, count = 1, scale = 1.0, boss = true,
-			  design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "wide", back = "tanks", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "tusks", shoulders = "saw", back = "spines", drill = "maul" },
 			  main = RGB(90, 90, 100), accent = RGB(255, 120, 30), glow = RGB(255, 60, 60) },
 		},
 		event = { kind = "bonus", every = 70, lifetime = 45, announce = "¡Ha salido una Montaña de Oro!",
@@ -301,13 +307,13 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Chatarrero", name = "Recolector",       px = 0.7, count = 4, scale = 0.45,
-			  design = { build = "slim", legs = "heavy", head = "fin", shoulders = "block", back = "tanks", drill = "cone" },
+			  design = { build = "slim", legs = "heavy", head = "mono", shoulders = "claw", back = "tanks", drill = "needle" },
 			  main = RGB(200, 140, 60), accent = RGB(80, 60, 50), glow = RGB(120, 255, 120) },
 			{ id = "Triturador", name = "Triturador",       px = 1.7, count = 2, scale = 0.7,
-			  design = { build = "bulky", legs = "normal", head = "jaw", shoulders = "wide", back = "thrusters", drill = "twin" },
+			  design = { build = "bulky", legs = "normal", head = "jaw", shoulders = "saw", back = "thrusters", drill = "maul" },
 			  main = RGB(180, 60, 50), accent = RGB(50, 50, 60), glow = RGB(255, 200, 60) },
 			{ id = "Rey",        name = "Rey del Desguace", px = 2.8, count = 1, scale = 1.3, boss = true,
-			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "cannon", back = "tanks", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "claw", back = "tanks", drill = "giga" },
 			  main = RGB(70, 70, 80), accent = RGB(255, 210, 60), glow = RGB(255, 80, 200) },
 		},
 		-- Aquí llueve chatarra: esquiva el marco rojo y taladra lo que cae.
@@ -324,20 +330,20 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Prisma",   name = "Mecha Prisma",     px = 0.8, count = 3, scale = 0.6,
-			  design = { build = "slim", legs = "slim", head = "horns", shoulders = "spike", back = "wings", drill = "lance" },
+			  design = { build = "slim", legs = "slim", head = "beak", shoulders = "spike", back = "wings", drill = "needle" },
 			  main = RGB(255, 150, 220), accent = RGB(250, 250, 255), glow = RGB(120, 255, 230) },
 			{ id = "Guardian", name = "Guardián Zafiro",  px = 1.8, count = 2, scale = 0.9,
-			  design = { build = "normal", legs = "normal", head = "mono", shoulders = "wide", back = "halo", drill = "cone" },
+			  design = { build = "normal", legs = "normal", head = "ears", shoulders = "wide", back = "halo", drill = "fang" },
 			  main = RGB(60, 110, 240), accent = RGB(230, 240, 255), glow = RGB(255, 230, 90) },
 			{ id = "Reina",    name = "Reina de Cristal", px = 2.8, count = 1, scale = 1.6, boss = true,
-			  design = { build = "slim", legs = "slim", head = "crown", shoulders = "spike", back = "halo", drill = "lance" },
+			  design = { build = "slim", legs = "slim", head = "crown", shoulders = "claw", back = "wings", drill = "needle" },
 			  main = RGB(170, 100, 255), accent = RGB(255, 255, 255), glow = RGB(255, 120, 220) },
 		},
 		event = { kind = "bonus", every = 55, lifetime = 30, announce = "¡Un Cristal Arcoíris! Date prisa",
 			target = { id = "Cristal Arcoíris", hits = 100, valueMult = 9, size = 22, style = "spire", color = RGB(255, 90, 160), top = RGB(120, 255, 200) } },
 	},
 	{
-		id = 104, kind = "Mountains", targetScale = 2.4, name = "Caldera del Fin", requiredMecha = 4, slot = 4,
+		id = 104, enemyFusion = true, kind = "Mountains", targetScale = 2.4, name = "Caldera del Fin", requiredMecha = 4, slot = 4,
 		ground = RGB(95, 65, 60), accent = RGB(255, 110, 30),
 		targets = {
 			{ id = "Cono de ceniza", hits = 55,  weight = 55, size = 28, style = "volcano", color = RGB(90, 70, 70),  top = RGB(255, 150, 40) },
@@ -346,13 +352,13 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Brasa",  name = "Mecha Brasa",       px = 0.8, count = 3, scale = 0.8,
-			  design = { build = "normal", legs = "heavy", head = "jaw", shoulders = "block", back = "tanks", drill = "cone" },
+			  design = { build = "normal", legs = "heavy", head = "horns", shoulders = "saw", back = "spines", drill = "fang" },
 			  main = RGB(230, 90, 40), accent = RGB(50, 40, 40), glow = RGB(255, 230, 80) },
 			{ id = "Forja",  name = "Forjador de Magma", px = 1.9, count = 2, scale = 1.2,
-			  design = { build = "bulky", legs = "heavy", head = "mono", shoulders = "cannon", back = "tanks", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "cannon", back = "tanks", drill = "maul" },
 			  main = RGB(60, 50, 55), accent = RGB(255, 140, 40), glow = RGB(255, 60, 30) },
 			{ id = "Señor",  name = "Señor de la Caldera", px = 2.9, count = 1, scale = 2.0, boss = true,
-			  design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "spike", back = "wings", drill = "twin" },
+			  design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "claw", back = "wings", drill = "twin" },
 			  main = RGB(40, 30, 35), accent = RGB(255, 80, 30), glow = RGB(255, 240, 120) },
 		},
 		event = { kind = "meteor", every = 20, lifetime = 35, radius = 40, damage = 0.35, announce = "¡Bombas de lava!",
@@ -360,7 +366,7 @@ Config.Zones = {
 	},
 	---------------------------------------------------------------- ESPACIO
 	{
-		id = 201, kind = "Sky", name = "Cielo Perforado", requiredMecha = 5, slot = 1, gravity = 90, targetScale = 2.2,
+		id = 201, size = 960, kind = "Sky", name = "Cielo Perforado", requiredMecha = 5, slot = 1, gravity = 90, targetScale = 2.2,
 		ground = RGB(110, 170, 240), accent = RGB(90, 220, 255), ambient = RGB(150, 170, 220),
 		targets = {
 			{ id = "Nube de cristal", hits = 45,  weight = 55, size = 26, style = "shard", color = RGB(190, 235, 255), top = RGB(255, 255, 255) },
@@ -369,20 +375,20 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Pirata",    name = "Pirata Orbital",    px = 0.7, count = 3, scale = 1.0,
-			  design = { build = "slim", legs = "normal", head = "jaw", shoulders = "cannon", back = "thrusters", drill = "lance" },
+			  design = { build = "slim", legs = "normal", head = "ears", shoulders = "claw", back = "wings", drill = "fang" },
 			  main = RGB(40, 200, 180), accent = RGB(30, 30, 50), glow = RGB(255, 90, 220) },
 			{ id = "Corsario",  name = "Corsario del Cielo", px = 1.6, count = 2, scale = 1.5,
-			  design = { build = "normal", legs = "normal", head = "horns", shoulders = "block", back = "wings", drill = "twin" },
+			  design = { build = "normal", legs = "normal", head = "ears", shoulders = "saw", back = "wings", drill = "twin" },
 			  main = RGB(230, 60, 90), accent = RGB(30, 30, 50), glow = RGB(255, 220, 70) },
 			{ id = "Capitana",  name = "Capitana Tormenta", px = 2.7, count = 1, scale = 2.4, boss = true,
-			  design = { build = "normal", legs = "slim", head = "crown", shoulders = "cannon", back = "wings", drill = "lance" },
+			  design = { build = "normal", legs = "slim", head = "ears", shoulders = "cannon", back = "wings", drill = "needle" },
 			  main = RGB(50, 60, 110), accent = RGB(255, 210, 60), glow = RGB(120, 230, 255) },
 		},
 		event = { kind = "bonus", every = 60, lifetime = 40, announce = "¡Una grieta en el cielo! Taládrala",
 			target = { id = "Grieta del cielo", hits = 130, valueMult = 6, size = 30, style = "shard", color = RGB(255, 255, 255), top = RGB(255, 120, 220) } },
 	},
 	{
-		id = 202, kind = "Sky", name = "Cinturón de Asteroides", requiredMecha = 6, slot = 2, gravity = 55, targetScale = 2.6,
+		id = 202, size = 1280, enemyFusion = true, kind = "Sky", name = "Cinturón de Asteroides", requiredMecha = 6, slot = 2, gravity = 55, targetScale = 2.6,
 		ground = RGB(130, 110, 100), accent = RGB(255, 170, 60), ambient = RGB(170, 150, 140),
 		targets = {
 			{ id = "Asteroide",        hits = 50,  weight = 55, size = 24, style = "planet", color = RGB(150, 130, 120), top = RGB(255, 200, 90) },
@@ -391,20 +397,20 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Minero",   name = "Minero Clandestino", px = 0.8, count = 4, scale = 1.2,
-			  design = { build = "bulky", legs = "heavy", head = "mono", shoulders = "block", back = "tanks", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "mono", shoulders = "claw", back = "spines", drill = "maul", tail = true },
 			  main = RGB(230, 190, 60), accent = RGB(60, 60, 70), glow = RGB(120, 255, 120) },
 			{ id = "Blindado", name = "Blindado de Hierro", px = 1.8, count = 2, scale = 1.9,
-			  design = { build = "bulky", legs = "heavy", head = "jaw", shoulders = "wide", back = "tanks", drill = "cone" },
+			  design = { build = "bulky", legs = "heavy", head = "jaw", shoulders = "saw", back = "tanks", drill = "fang", tail = true },
 			  main = RGB(110, 120, 140), accent = RGB(255, 140, 40), glow = RGB(255, 60, 60) },
 			{ id = "Barón",    name = "Barón del Cinturón", px = 2.8, count = 1, scale = 3.0, boss = true,
-			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "wide", back = "halo", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "wide", back = "spines", drill = "giga", tail = true },
 			  main = RGB(80, 60, 50), accent = RGB(255, 215, 60), glow = RGB(90, 220, 255) },
 		},
 		event = { kind = "meteor", every = 22, lifetime = 40, radius = 36, damage = 0.3, announce = "¡Lluvia de meteoritos!",
 			target = { id = "Meteorito de platino", hits = 90, valueMult = 5, size = 22, style = "planet", color = RGB(235, 240, 250), top = RGB(120, 255, 230) } },
 	},
 	{
-		id = 203, kind = "Sky", name = "Nebulosa Arcoíris", requiredMecha = 7, slot = 3, gravity = 40, targetScale = 2.6, voidFloor = true, fov = 80,
+		id = 203, size = 1600, enemyFusion = true, kind = "Sky", name = "Nebulosa Arcoíris", requiredMecha = 7, slot = 3, gravity = 40, targetScale = 2.6, voidFloor = true, fov = 80,
 		ground = RGB(150, 70, 190), accent = RGB(255, 110, 220), ambient = RGB(210, 140, 230),
 		targets = {
 			{ id = "Planeta",         hits = 55,  weight = 55, size = 22, style = "planet", color = RGB(90, 170, 230), top = RGB(255, 230, 150) },
@@ -413,20 +419,20 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Fantasma", name = "Fantasma de Nebulosa", px = 0.8, count = 3, scale = 1.6,
-			  design = { build = "slim", legs = "slim", head = "mono", shoulders = "spike", back = "halo", drill = "lance" },
+			  design = { build = "slim", legs = "slim", head = "ears", shoulders = "spike", back = "thrusters", drill = "needle", tail = true },
 			  main = RGB(230, 150, 255), accent = RGB(255, 255, 255), glow = RGB(120, 255, 230) },
 			{ id = "Cazador",  name = "Cazador de Estrellas", px = 1.9, count = 2, scale = 2.4,
-			  design = { build = "normal", legs = "normal", head = "horns", shoulders = "cannon", back = "wings", drill = "twin" },
+			  design = { build = "normal", legs = "normal", head = "ears", shoulders = "claw", back = "spines", drill = "twin", tail = true },
 			  main = RGB(40, 40, 90), accent = RGB(255, 230, 120), glow = RGB(255, 120, 220) },
 			{ id = "Oráculo",  name = "Oráculo Prismático",   px = 2.9, count = 1, scale = 3.6, boss = true,
-			  design = { build = "slim", legs = "slim", head = "crown", shoulders = "wide", back = "halo", drill = "lance" },
+			  design = { build = "slim", legs = "slim", head = "crown", shoulders = "saw", back = "halo", drill = "needle", tail = true },
 			  main = RGB(250, 250, 255), accent = RGB(255, 110, 220), glow = RGB(110, 190, 255) },
 		},
 		event = { kind = "bonus", every = 45, lifetime = 25, announce = "¡Una Supernova! Dura muy poco",
 			target = { id = "Supernova", hits = 110, valueMult = 12, size = 30, style = "star", color = RGB(255, 255, 255), top = RGB(255, 120, 220) } },
 	},
 	{
-		id = 204, kind = "Sky", name = "Borde del Universo", requiredMecha = 8, slot = 4, gravity = 30, targetScale = 3, voidFloor = true, fov = 86,
+		id = 204, size = 2000, enemyFusion = true, kind = "Sky", name = "Borde del Universo", requiredMecha = 8, slot = 4, gravity = 30, targetScale = 3, voidFloor = true, fov = 86,
 		ground = RGB(35, 30, 60), accent = RGB(255, 215, 60), ambient = RGB(120, 110, 170),
 		targets = {
 			{ id = "Galaxia espiral", hits = 60,  weight = 50, size = 30, style = "galaxy", color = RGB(150, 120, 255), top = RGB(255, 255, 255) },
@@ -435,13 +441,13 @@ Config.Zones = {
 		},
 		enemies = {
 			{ id = "Vacío",   name = "Soldado del Vacío",  px = 0.9, count = 3, scale = 2.2,
-			  design = { build = "normal", legs = "normal", head = "mono", shoulders = "spike", back = "thrusters", drill = "cone" },
+			  design = { build = "normal", legs = "normal", head = "horns", shoulders = "claw", back = "spines", drill = "fang", tail = true },
 			  main = RGB(30, 25, 45), accent = RGB(160, 40, 255), glow = RGB(255, 60, 120) },
 			{ id = "Heraldo", name = "Heraldo del Fin",    px = 2.0, count = 2, scale = 3.2,
-			  design = { build = "slim", legs = "normal", head = "fin", shoulders = "wide", back = "wings", drill = "twin" },
+			  design = { build = "slim", legs = "normal", head = "beak", shoulders = "saw", back = "wings", drill = "twin", tail = true },
 			  main = RGB(245, 245, 255), accent = RGB(255, 215, 60), glow = RGB(255, 80, 80) },
 			{ id = "Eclipse", name = "Devorador Eclipse",  px = 2.95, count = 1, scale = 5.0, boss = true,
-			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "spike", back = "halo", drill = "giga" },
+			  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "claw", back = "halo", drill = "giga", tail = true },
 			  main = RGB(15, 12, 25), accent = RGB(255, 215, 60), glow = RGB(255, 255, 255) },
 		},
 		event = { kind = "meteor", every = 18, lifetime = 35, radius = 42, damage = 0.4, announce = "¡Se rompe la realidad!",
@@ -463,6 +469,51 @@ for i, mecha in Config.Mechas do
 	local previous = Config.Mechas[i - 1]
 	mecha.price = previous and math.floor(Config.ENTRY_DRILL_POWER * previous.multiplier * Config.PRICE_SECONDS) or 0
 end
+-- PILOTOS ENEMIGOS. Los mechas enemigos los conducen bestias (diseños propios de esta fase,
+-- hechos en MechaModels): cada zona tiene su especie y su jefe es el caudillo de esa especie.
+-- species: boar, mole, owl, bull, bat, lizard, wolf, dragon.
+Config.PilotCrews = {
+	[101] = { species = "boar",   name = "Jabalí",     from = "de la Cantera" },
+	[102] = { species = "mole",   name = "Topo",       from = "del Desguace" },
+	[103] = { species = "owl",    name = "Búho",       from = "de Cristal" },
+	[104] = { species = "bull",   name = "Toro",       from = "de la Caldera" },
+	[201] = { species = "bat",    name = "Murciélago", from = "del Cielo" },
+	[202] = { species = "lizard", name = "Lagarto",    from = "del Cinturón" },
+	[203] = { species = "wolf",   name = "Lobo",       from = "de la Nebulosa" },
+	[204] = { species = "dragon", name = "Dragón",     from = "del Vacío" },
+}
+
+-- MECHAS ENEMIGOS COMBINADOS (zonas con enemyFusion = true). Cuando a un mecha enemigo le
+-- queda poca vida, llama a otro de su zona y se combinan: son invulnerables mientras dura
+-- la animación y el resultado suma el poder y la recompensa de los dos.
+Config.EnemyFusion = {
+	HP_TRIGGER = 0.55,   -- se combinan cuando uno baja de esta fracción de vida
+	RANGE = 420,         -- distancia máxima entre los dos
+	COOLDOWN = 30,       -- segundos entre fusiones en una misma zona
+	SECONDS = 2.6,       -- duración de la animación (invulnerables)
+	POWER_BONUS = 1.1,
+	SCALE = 1.25,
+	MAX_SCALE = 5.6,
+}
+function Config.fusedEnemyDef(body, partner)
+	local def = table.clone(body)
+	def.id = body.id .. "+" .. partner.id
+	def.name = body.id == partner.id and "Doble " .. body.name or body.name .. " Combinado"
+	def.scale = math.min(math.max(body.scale, partner.scale) * Config.EnemyFusion.SCALE, Config.EnemyFusion.MAX_SCALE)
+	local design = table.clone(body.design or {})
+	local other = partner.design or {}
+	design.head = other.head or design.head
+	design.tail = design.tail or other.tail
+	def.design = design
+	def.fusion = { main = partner.main, accent = partner.accent, glow = partner.glow, shoulders = other.shoulders or "block", drill = other.drill or "cone" }
+	def.power = math.floor((body.power + partner.power) * Config.EnemyFusion.POWER_BONUS)
+	def.reward = math.floor((body.reward + partner.reward) * Config.EnemyFusion.POWER_BONUS)
+	def.boss = nil
+	def.fused = true
+	def.partner = partner
+	return def
+end
+
 local function resolveTarget(target, entry, sizeScale)
 	target.size = math.floor(target.size * sizeScale / 2 + 0.5) * 2 -- los objetivos crecen con los mechas
 	target.hp = math.floor(entry * target.hits)
@@ -477,7 +528,12 @@ for _, zone in Config.Zones do
 	if zone.event then
 		resolveTarget(zone.event.target, zone.entryPower, zone.targetScale or 1)
 	end
+	local crew = Config.PilotCrews[zone.id]
 	for _, enemy in zone.enemies do
+		if crew and not enemy.pilot then
+			enemy.pilot = { species = crew.species }
+			enemy.pilotName = (enemy.boss and "Caudillo " or "") .. crew.name .. " " .. crew.from
+		end
 		enemy.power = math.floor(zone.entryPower * enemy.px)
 		enemy.reward = math.floor(enemy.power * Config.ENEMY_REWARD_PER_POWER * (enemy.boss and Config.BOSS_REWARD_MULT or 1))
 	end
@@ -493,11 +549,27 @@ function Config.zoneCFrame(zone)
 		local row = math.floor((zone.slot - 1) / 2)   -- 0 = cerca, 1 = lejos
 		return origin * CFrame.new((column - 0.5) * size, Config.GROUND_LIFT, -(Config.HUB_DEPTH + (row + 0.5) * size))
 	end
-	return origin * CFrame.new((zone.slot - 2.5) * Config.SPACE_SPACING, Config.SPACE_HEIGHT, -560)
+	-- Sectores del espacio: en fila, cada uno más grande que el anterior, separados por vacío.
+	local x = 0
+	for _, other in Config.Zones do
+		if other.kind == "Sky" and other.slot < zone.slot then
+			x += Config.zoneSize(other) + Config.SPACE_GAP
+		end
+	end
+	return origin * CFrame.new(x + Config.zoneSize(zone) / 2 - 2400, Config.SPACE_HEIGHT, -560)
 end
 
 function Config.zoneSize(zone)
-	return zone.kind == "Mountains" and Config.ZONE_SIZE or Config.SPACE_SIZE
+	return zone.kind == "Mountains" and Config.ZONE_SIZE or zone.size or Config.SPACE_SIZE
+end
+
+-- Cuántas veces más objetivos y enemigos caben en una zona respecto a una de tamaño normal.
+function Config.zoneDensity(zone)
+	if zone.kind == "Mountains" then
+		return 1
+	end
+	local ratio = Config.zoneSize(zone) / Config.SPACE_SIZE
+	return math.clamp(ratio * ratio, 1, 4)
 end
 
 -- Zona de espacio en la que está una posición (para gravedad y luces), o nil.
@@ -505,7 +577,7 @@ function Config.skyZoneAt(position)
 	for _, zone in Config.Zones do
 		if zone.kind == "Sky" then
 			local offset = Config.zoneCFrame(zone):PointToObjectSpace(position)
-			local half = Config.SPACE_SIZE / 2 + 150
+			local half = Config.zoneSize(zone) / 2 + 150
 			if math.abs(offset.X) < half and math.abs(offset.Z) < half and offset.Y > -300 and offset.Y < 500 then
 				return zone
 			end

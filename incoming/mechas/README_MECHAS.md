@@ -252,3 +252,38 @@ articulada (`Jaw`). A los lados solo hay una rendija de cristal y dentro una luz
 - Habilidad propia `F<cuerpo>_<compañero>`: el golpe del cuerpo y, medio segundo después, el
   del compañero. El poder es la suma de los dos por `Fusion.POWER_BONUS`.
 - El piloto del cuerpo mueve; el compañero lleva taladro, ataque y habilidad.
+
+## Enemigos de la fase de mechas
+
+- Pilotos: bestias propias (`MechaModels.beastHead`, especie por zona en `Config.PilotCrews`):
+  jabalí, topo, búho, toro, murciélago, lagarto, lobo y dragón. Se ven por el visor del mecha
+  enemigo y, al destruirlo, saltan y siguen peleando a pie. No usan los robots de a pie.
+- Piezas solo de enemigos: cabezas tusks / ears / beak, hombros claw / saw, espalda spines,
+  taladros fang / maul / needle y cola articulada (`tail = true`).
+- Fusión enemiga (`enemyFusion = true` en las zonas 104, 202, 203 y 204; reglas en
+  `Config.EnemyFusion`): un mecha con poca vida llama a otro, son invulnerables durante la
+  animación (2,6 s + 1 s de pose) y el combinado suma poder y recompensa. Al morir saltan los
+  dos pilotos y reaparecen los dos mechas originales.
+
+## Articulaciones
+
+Motor6D por mecha: Waist, HipL/R, KneeL/R, AnkleL/R, ShoulderL/R, ElbowL/R, DrillSpin(2),
+WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
+
+## Espacio
+
+- Cada sector tiene `size` propio (960, 1280, 1600, 2000) y van en fila con 900 de vacío.
+- `MechaWorld.skySector`: suelo en mosaico, borde irregular, estrellas en esfera completa,
+  cinturón de rocas y un fondo distinto por sector (planeta azul debajo, gigante con anillos,
+  nebulosa con dos soles, agujero negro). `Config.zoneDensity` sube objetivos y enemigos.
+- Planetas taladrables: esfera por capas con cinco tipos (rocky, banded, ringed, ice, cratered).
+
+## Rótulos y objetivos con detalle
+
+- `MechaModels.billboard` ya no crea BillboardGui: pinta el texto con SurfaceGui sobre el
+  tablero (offset cero) o levanta un cartel con patas apoyado en la pieza. Los BillboardGui
+  quedan solo para barras de vida.
+- `STYLES.scrap` y `STYLES.volcano` se construyen con `tower` + `facePlate` + `ledges`:
+  paneles, rejillas, tuberías, franjas, cajas, bidones y grúa en la chatarra; ríos de lava,
+  grietas, rocas, cráter con borde y humo en los volcanes. Comprobado en simulador: 1280
+  modelos, 0 solapes y 0 piezas flotando (unas 120 piezas de media).

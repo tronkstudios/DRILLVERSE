@@ -61,25 +61,73 @@ local function motor(name, part0, part1, jointCFrame)
 end
 
 -- Cartel flotante (tamaño en studs).
-function MechaModels.billboard(part, text, size, offset, color)
-	local gui = Instance.new("BillboardGui")
+-- RÓTULOS FÍSICOS. Nada de textos flotando: el texto va pintado sobre una pieza (SurfaceGui
+-- en sus dos caras grandes). Si offset es cero se pinta en la propia "part" (que ya es un
+-- tablero); si no, se levanta un cartel con patas apoyado encima de "part".
+-- size = ancho y alto del texto en studs (UDim2.fromScale). Devuelve el TextLabel principal;
+-- al cambiarle el Text cambian todas las caras.
+local function surfaceText(part, face, text, color)
+	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Label"
-	gui.Size = size
-	gui.StudsOffset = offset or Vector3.new(0, 4, 0)
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 12
 	gui.LightInfluence = 0
-	gui.MaxDistance = 400
 	gui.Parent = part
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
-	label.Size = UDim2.fromScale(1, 1)
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromScale(0.92, 0.84)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
 	label.TextColor3 = color or WHITE
-	label.TextStrokeTransparency = 0
 	label.Text = text
 	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 4
+	stroke.Color = BLACK
+	stroke.Parent = label
 	return label
+end
+
+function MechaModels.billboard(part, text, size, offset, color)
+	offset = offset or Vector3.new(0, 4, 0)
+	local board = part
+	if offset.Magnitude > 0.1 then
+		-- Cartel con dos patas sobre la pieza, en su borde trasero si es una plataforma.
+		local width = math.max(size.X.Scale, 8)
+		local height = math.max(size.Y.Scale, 4)
+		local top = part.Size.Y / 2
+		local rise = math.clamp(offset.Y - top - height / 2, 3, 16) -- hueco bajo el tablero
+		local back = part.Size.Z > 12 and part.Size.Z / 2 - 1.5 or 0
+		local parent = part.Parent or part
+		local ink = RGB(30, 32, 42)
+		board = box(parent, width + 2, height + 2, 1, part.CFrame * C(0, top + rise + (height + 2) / 2, back), ink, { Name = "Cartel" })
+		for _, side in { -1, 1 } do
+			box(parent, 1.4, rise, 1, part.CFrame * C(side * math.min(width / 2 - 1, part.Size.X / 2 - 1), top + rise / 2, back), RGB(70, 75, 90), { Name = "PataDeCartel" })
+		end
+		box(parent, width + 2, 0.6, 1.4, part.CFrame * C(0, top + rise + height + 2.3, back), color or WHITE, { Name = "RemateDeCartel", Material = NEON })
+	end
+	-- Caras grandes del tablero: las dos perpendiculares a su lado más fino.
+	local s = board.Size
+	local faces
+	if s.Z <= s.X and s.Z <= s.Y then
+		faces = { Enum.NormalId.Front, Enum.NormalId.Back }
+	elseif s.X <= s.Y then
+		faces = { Enum.NormalId.Left, Enum.NormalId.Right }
+	else
+		faces = { Enum.NormalId.Top }
+	end
+	local main = surfaceText(board, faces[1], text, color)
+	for index = 2, #faces do
+		local copy = surfaceText(board, faces[index], text, color)
+		main:GetPropertyChangedSignal("Text"):Connect(function()
+			copy.Text = main.Text
+		end)
+	end
+	return main
 end
 
 -- Barra de vida con nombre encima de un enemigo u objetivo.
@@ -180,6 +228,66 @@ local function finish(model, root, groups, core, waistJoint)
 	end
 end
 
+-- PILOTOS BESTIA: los que conducen los mechas enemigos. Diseños propios, a cubos.
+-- beastHead pone los rasgos de la especie sobre una cabeza cúbica de lado 1,5 k centrada en
+-- "centre" (mira a -Z). Todas las piezas se apoyan a ras en la cabeza o en otra pieza.
+local BEAST_FUR = {
+	boar = RGB(150, 100, 70), mole = RGB(96, 84, 96), owl = RGB(222, 210, 188), bull = RGB(120, 62, 50),
+	bat = RGB(84, 72, 112), lizard = RGB(92, 172, 92), wolf = RGB(172, 178, 192), dragon = RGB(200, 62, 62),
+}
+local GOLD = RGB(255, 205, 60)
+function MechaModels.beastFur(species)
+	return BEAST_FUR[species] or RGB(150, 100, 70)
+end
+
+function MechaModels.beastHead(parent, centre, k, species, glow)
+	local fur = MechaModels.beastFur(species)
+	local shade = dark(fur, 0.3)
+	local function p(sx, sy, sz, x, y, z, color, extra)
+		return box(parent, sx * k, sy * k, sz * k, centre * C(x * k, y * k, z * k), color, extra)
+	end
+	local neon = { Material = NEON }
+	p(0.8, 0.6, 0.5, 0, -0.3, -1, shade)                 -- hocico
+	p(0.3, 0.2, 0.1, 0, -0.1, -1.3, BLACK)               -- nariz
+	if species == "mole" then
+		p(1.5, 0.35, 0.1, 0, 0.3, -0.8, glow, neon)      -- gafas de soldador
+	else
+		p(0.3, 0.3, 0.1, -0.4, 0.3, -0.8, glow, neon)
+		p(0.3, 0.3, 0.1, 0.4, 0.3, -0.8, glow, neon)
+	end
+	for _, side in { -1, 1 } do
+		if species == "boar" then
+			p(0.2, 0.7, 0.2, side * 0.5, -0.1, -1, WHITE)             -- colmillos
+			p(0.4, 0.4, 0.2, side * 0.55, 0.95, 0.2, shade)
+		elseif species == "bull" then
+			p(0.6, 0.3, 0.3, side * 1.05, 0.45, 0, WHITE)             -- cuernos
+			p(0.3, 0.6, 0.3, side * 1.2, 0.9, 0, WHITE)
+		elseif species == "wolf" then
+			p(0.4, 0.7, 0.3, side * 0.5, 1.1, 0.1, shade)             -- orejas de punta
+		elseif species == "owl" then
+			p(0.3, 0.6, 0.3, side * 0.6, 1.05, -0.3, shade)           -- penachos
+		elseif species == "bat" then
+			p(0.6, 1.1, 0.2, side * 0.55, 1.3, 0.2, shade)            -- orejas enormes
+		elseif species == "dragon" then
+			p(0.3, 0.9, 0.3, side * 0.5, 1.2, 0.4, GOLD)              -- cuernos hacia atrás
+		elseif species == "mole" then
+			p(0.3, 0.3, 0.2, side * 0.55, 0.9, 0.3, shade)
+		end
+	end
+	if species == "wolf" then
+		p(0.6, 0.4, 0.4, 0, -0.3, -1.45, shade)                       -- morro largo
+	elseif species == "owl" then
+		p(0.4, 0.4, 0.3, 0, -0.3, -1.4, GOLD)                         -- pico
+	elseif species == "lizard" then
+		for index, depth in { -0.4, 0, 0.4 } do
+			local tall = index == 2 and 0.7 or 0.5
+			p(0.2, tall, 0.4, 0, 0.75 + tall / 2, depth, glow, neon)  -- cresta
+		end
+	elseif species == "dragon" then
+		p(0.2, 0.6, 0.8, 0, 1.05, -0.1, GOLD)
+	end
+end
+
 ------------------------------------------------------------------ MECHA
 -- def = { name, main, accent, glow, scale, design }. Mira hacia -Z. La Base queda a ras de suelo.
 -- design (todo opcional) combina piezas para que cada mecha tenga su silueta:
@@ -189,7 +297,8 @@ end
 --   shoulders = "block" | "spike" | "wide" | "cannon"
 --   back      = "thrusters" | "wings" | "halo" | "tanks"
 --   drill     = "cone" | "lance" | "giga" | "twin"
--- Articulaciones (Motor6D): Waist, HipL/R, KneeL/R, ShoulderL/R, ElbowL/R, DrillSpin(2), WingL/R, Jaw.
+-- Articulaciones (Motor6D): Waist, HipL/R, KneeL/R, ShoulderL/R, ElbowL/R, DrillSpin(2), WingL/R, Jaw,
+-- AnkleL/R y, si tiene cola, Tail y TailTip. Son 16 o más por mecha.
 -- def.fusion = { main, accent, glow, shoulders, drill }: mitad izquierda del compañero (mecha combinado).
 -- La cabina va siempre cerrada, con asiento y palancas; el piloto conduce sentado.
 -- withPilot: pone un muñeco de piloto dentro de la cabina (para los enemigos).
@@ -198,6 +307,10 @@ local DRILL_SHAPES = {
 	lance = { length = 15,  width = 3.4, rings = 8, forearm = 3 },
 	giga  = { length = 13,  width = 8.4, rings = 7, forearm = 5.6 },
 	twin  = { length = 8.4, width = 4,   rings = 5, forearm = 3.4 },
+	-- Solo de mechas enemigos:
+	fang   = { length = 11, width = 5.6, rings = 5, forearm = 4.2 }, -- colmillo ancho
+	maul   = { length = 7,  width = 7.4, rings = 4, forearm = 5 },   -- maza corta y gorda
+	needle = { length = 18, width = 2.6, rings = 9, forearm = 2.6 }, -- aguja larguísima
 }
 
 function MechaModels.mecha(def, scale, withPilot)
@@ -256,6 +369,9 @@ function MechaModels.mecha(def, scale, withPilot)
 			b(1.4 * legW, 0.8, 0.6, x, 5, -0.2 - 1.8 * legW - 0.3, lg, neon),         -- luz de la rodilla
 			b(3 * legW, 3.4, 3.2 * legW, x, 2.9, 0, lm),
 			b(1, 2.6, 0.6, x, 3, 1.6 * legW + 0.3, steel),                              -- pistón del gemelo
+		}
+		-- Pie: gira en el tobillo (AnkleL / AnkleR) para pisar plano aunque se doble la pierna.
+		local foot = {
 			b(3.6 * legW, 1.4, 5.2 * legW, x, 0.7, -0.8, shade),
 			b(3.6 * legW, 0.5, 1, x, 1.2, -2.7 * legW - 0.4, lg, neon),
 			b(2.4 * legW, 0.8, 1.2, x, 0.4, -0.8 + 2.6 * legW + 0.6, steel),            -- talón
@@ -265,6 +381,7 @@ function MechaModels.mecha(def, scale, withPilot)
 		end
 		table.insert(groups, { name = "Hip" .. tag, parts = thigh, joint = C(x * s, 9 * s, 0) })
 		table.insert(groups, { name = "Knee" .. tag, parts = shin, parent = thigh[1], joint = C(x * s, 5.6 * s, 0) })
+		table.insert(groups, { name = "Ankle" .. tag, parts = foot, parent = shin[3], joint = C(x * s, 1.4 * s, 0) })
 	end
 
 	-- Cintura y torso.
@@ -317,8 +434,15 @@ function MechaModels.mecha(def, scale, withPilot)
 	-- La cabina es la cabeza: frente con ojos, dientes y una mandíbula (motor "Jaw") que se
 	-- abre hacia fuera para que entre el piloto. A los lados, solo una rendija de cristal.
 	local headStyle = design.head or "fin"
-	hb(4.2, 2.6, 0.4, 0, 20.3, -2.5, main)
-	if headStyle == "mono" then
+	if withPilot then
+		-- Mechas enemigos: visor de cristal, para que se vea a la criatura que lo pilota.
+		hb(4.2, 2.6, 0.3, 0, 20.3, -2.5, glow, glass)
+	else
+		hb(4.2, 2.6, 0.4, 0, 20.3, -2.5, main)
+	end
+	if withPilot then
+		hb(4.2, 0.3, 0.2, 0, 21.3, -2.75, accent) -- ceja del visor
+	elseif headStyle == "mono" then
 		hb(3.4, 0.8, 0.2, 0, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" }) -- ojo único
 	else
 		hb(1.3, 0.7, 0.2, -1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
@@ -328,10 +452,15 @@ function MechaModels.mecha(def, scale, withPilot)
 	for _, x in { -1.5, -0.5, 0.5, 1.5 } do
 		hb(0.6, 0.4, 0.4, x, 18.8, -2.5, WHITE) -- dientes de arriba
 	end
+	hb(4.2, 0.4, 0.1, 0, 18.8, -2.25, RGB(20, 20, 26)) -- fondo oscuro: tapa los huecos entre dientes
 	local jaw = {
 		hb(4.2, 2.4, 0.4, 0, 17.4, -2.5, accent, { Name = "JawPlate" }),
 		hb(3.2, 0.3, 0.2, 0, 18.3, -2.8, glow, neon),
 	}
+	if headStyle == "beak" then
+		table.insert(jaw, hb(1.4, 0.8, 1.6, 0, 17.75, -3.5, GOLD))  -- pico
+		table.insert(jaw, hb(0.8, 0.6, 0.8, 0, 17.75, -4.7, GOLD))
+	end
 	if headStyle == "jaw" then
 		table.insert(jaw, hb(6.2, 1.4, 1.2, 0, 16.9, -3.3, accent)) -- mentón grande
 		table.insert(jaw, hb(0.8, 0.8, 0.5, -1.6, 16.9, -4.15, glow, neon))
@@ -390,6 +519,20 @@ function MechaModels.mecha(def, scale, withPilot)
 		end
 		hb(1, 3.6, 1, 0, roof + 2.1, 2.3, accent)
 		hb(0.6, 0.6, 0.6, 0, roof + 4.2, 2.3, glow, neon)
+	elseif head == "ears" then
+		for _, side in { -1, 1 } do
+			hb(1.2, 2.6, 0.8, side * 1.9, roof + 1.6, 1.2, accent)
+			hb(0.6, 1.6, 0.2, side * 1.9, roof + 1.5, 0.7, glow, neon)
+		end
+	elseif head == "tusks" then
+		for _, side in { -1, 1 } do
+			hb(1, 1.4, 1.4, side * 3.15, 18.2, -1.2, accent)
+			hb(0.7, 0.7, 2.2, side * 3.15, 18.2, -3, WHITE)
+			hb(0.7, 1.2, 0.7, side * 3.15, 19.15, -3.75, WHITE)
+		end
+	elseif head == "beak" then
+		hb(0.8, 2.4, 3, 0, roof + 1.5, 0.6, accent) -- cresta de plumas
+		hb(0.4, 0.6, 0.6, 0, roof + 3, 0.6, glow, neon)
 	elseif head == "mono" then
 		hb(1, 2.2, 2.4, -3.2, wallY, 0.6, accent)
 		hb(1, 2.2, 2.4, 3.2, wallY, 0.6, accent)
@@ -419,6 +562,14 @@ function MechaModels.mecha(def, scale, withPilot)
 				sh(1.6, 3.4, 1.6, x, 19, 0, main)
 				sh(0.9, 1.6, 0.9, x, 21.5, 0, glow, neon)
 				sh(2.4, 1.4, 1.4, x + side * 2.9, 14.6, 0, glow, neon)
+			elseif shoulders == "claw" then
+				for _, dz in { -1.6, 0, 1.6 } do
+					sh(0.9, 2.6, 0.9, x + side * 1.2, 18.6, dz, steel)
+					sh(0.5, 0.8, 0.5, x + side * 1.2, 20.3, dz, glow, neon)
+				end
+			elseif shoulders == "saw" then
+				sh(0.6, 6, 6, x + side * 2.4, 14.6, 0, steel) -- disco de sierra
+				sh(0.3, 1.6, 1.6, x + side * 2.85, 14.6, 0, glow, neon)
 			elseif shoulders == "cannon" then
 				sh(2, 2, 7, x, 18.3, -0.6, steel)
 				sh(1.2, 1.2, 0.6, x, 18.3, -4.4, glow, neon)
@@ -506,6 +657,20 @@ function MechaModels.mecha(def, scale, withPilot)
 			b(1.4, 1.4, 1.4, side * 3.4, 19.9, 6.2, glow, neon)
 		end
 	end
+	if back == "spines" then
+		-- Placas dorsales entre las dos toberas.
+		for _, y in { 12, 14.2 } do
+			b(1, 1.6, 1.4, 0, y, 4.1, accent)
+			b(0.6, 0.6, 0.6, 0, y, 5.1, glow, neon)
+		end
+	end
+	if design.tail then
+		-- Cola en dos tramos articulados (Tail y TailTip): el cliente la hace ondear.
+		local tail = { b(1.6, 1.6, 2.4, 0, 9.2, 3.9, accent) }
+		local tailTip = { b(1.2, 1.2, 2.2, 0, 9.2, 6.2, main), b(0.8, 0.8, 1.4, 0, 9.2, 8, glow, neon) }
+		table.insert(groups, { name = "Tail", parts = tail, parent = torso, joint = C(0, 9.2 * s, 2.7 * s) })
+		table.insert(groups, { name = "TailTip", parts = tailTip, parent = tail[1], joint = C(0, 9.2 * s, 5.1 * s) })
+	end
 	if back == "halo" then
 		-- Aro cuadrado de neón detrás de la cabeza.
 		b(14, 1, 1, 0, 26, 5.4, glow, neon)
@@ -519,9 +684,19 @@ function MechaModels.mecha(def, scale, withPilot)
 		local pilot = Instance.new("Model")
 		pilot.Name = "PilotDummy"
 		pilot.Parent = model
-		box(pilot, 2, 2.2, 1.2, C(0, 16.2 * s + 1.3, 0.6), def.accent)
-		box(pilot, 1.5, 1.5, 1.5, C(0, 16.2 * s + 3.1, 0.6), RGB(255, 205, 150))
-		box(pilot, 1.7, 0.8, 1.7, C(0, 16.2 * s + 3.9, 0.6), def.main)
+		-- Bestia piloto, subida a un asiento para asomar por el visor, con las manos al frente.
+		local species = def.pilot and def.pilot.species or "boar"
+		local fur = MechaModels.beastFur(species)
+		local k = 0.8 * u * (def.boss and 1.1 or 1)
+		local seatTop = floorY + 0.1 + 1.3 * u
+		local z = 0.6 * u
+		box(pilot, 2.4 * u, 1.3 * u, 2 * u, C(0, floorY + 0.1 + 0.65 * u, z), RGB(40, 42, 54))
+		box(pilot, 2 * k, 2.2 * k, 1.2 * k, C(0, seatTop + 1.1 * k, z), def.accent)
+		box(pilot, 1.5 * k, 1.5 * k, 1.5 * k, C(0, seatTop + 2.95 * k, z), fur)
+		for _, side in { -1, 1 } do
+			box(pilot, 0.5 * k, 0.5 * k, 1.4 * k, C(side * 1.25 * k, seatTop + 1.5 * k, z - 0.5 * k), fur)
+		end
+		MechaModels.beastHead(pilot, C(0, seatTop + 2.95 * k, z), k, species, def.glow)
 	end
 
 	for _, side in { -1, 1 } do
@@ -615,15 +790,21 @@ end
 function MechaModels.pilot(def)
 	local model = Instance.new("Model")
 	model.Name = "Piloto de " .. (def.name or "mecha")
-	local skin = RGB(255, 205, 150)
+	-- Los pilotos enemigos son bestias (def.pilot.species); sin especie, un piloto humano.
+	local species = def.pilot and def.pilot.species
+	local skin = species and MechaModels.beastFur(species) or RGB(255, 205, 150)
 	-- La raíz queda con su base a 2 studs del suelo (HipHeight = 2).
 	local root = box(model, 2, 2, 1, C(0, 3, 0), def.accent, { Name = "HumanoidRootPart", Transparency = 1, CanCollide = true })
 	model.PrimaryPart = root
 	box(model, 2, 2, 1, C(0, 3, 0), def.accent, { Name = "Torso" })
 	box(model, 2.1, 0.5, 1.1, C(0, 2.3, 0), dark(def.accent, 0.4))
 	box(model, 1.5, 1.5, 1.5, C(0, 4.75, 0), skin, { Name = "Head" })
-	box(model, 1.7, 0.8, 1.7, C(0, 5.4, 0), def.main)
-	box(model, 1.3, 0.4, 0.2, C(0, 4.9, -0.8), def.glow, { Material = NEON })
+	if species then
+		MechaModels.beastHead(model, C(0, 4.75, 0), 1, species, def.glow)
+	else
+		box(model, 1.7, 0.8, 1.7, C(0, 5.4, 0), def.main)
+		box(model, 1.3, 0.4, 0.2, C(0, 4.9, -0.8), def.glow, { Material = NEON })
+	end
 	box(model, 0.9, 2, 0.9, C(-1.45, 3, 0), def.main)
 	local arm = box(model, 0.9, 0.9, 2, C(1.45, 3.4, -0.6), def.main)
 	-- Taladro de mano.
@@ -643,7 +824,6 @@ function MechaModels.pilot(def)
 	end
 	finish(model, root, groups)
 	root.Massless = false
-
 	local humanoid = Instance.new("Humanoid")
 	humanoid.RequiresNeck = false
 	humanoid.BreakJointsOnDeath = false
@@ -981,23 +1161,162 @@ function STYLES.mountain(model, def, position, rng)
 	return summit
 end
 
--- Torre de chatarra: bloques de colores apilados con una antena luminosa.
+-- Torre de capas con detalle. Como stack(), pero devuelve cada capa { x, z, w, d, y, h }
+-- (centro, tamaño, base y alto, relativos a position) para poder vestirla después.
+local function tower(model, position, layers, rng)
+	local y = 0
+	local list = {}
+	local previous = nil
+	for i, layer in layers do
+		local w, d, h = even(layer.w), even(layer.d or layer.w), even(layer.h)
+		local cx, cz = 0, 0
+		if previous then
+			-- Ninguna capa sobresale de la de abajo.
+			w, d = math.min(w, previous.w), math.min(d, previous.d)
+			local slackX = math.max(0, math.floor((previous.w - w) / 2) - 1)
+			local slackZ = math.max(0, math.floor((previous.d - d) / 2) - 1)
+			cx = previous.x + rng:NextInteger(-slackX, slackX)
+			cz = previous.z + rng:NextInteger(-slackZ, slackZ)
+		end
+		local part = box(model, w, h, d, C(position + Vector3.new(cx, y + h / 2, cz)), layer.color, layer.extra or SOLID)
+		if i == 1 then
+			model.PrimaryPart = part
+		end
+		previous = { x = cx, z = cz, w = w, d = d, y = y, h = h, part = part }
+		table.insert(list, previous)
+		y += h
+	end
+	return list, y
+end
+
+-- Placa a ras sobre una cara lateral de una capa. face: 1 = +X, 2 = -X, 3 = +Z, 4 = -Z.
+-- along = desplazamiento a lo largo de la cara; lift = base de la placa sobre la base de la capa.
+local function facePlate(model, position, layer, face, along, width, height, lift, depth, color, extra)
+	local y = layer.y + lift + height / 2
+	local centre, size
+	if face <= 2 then
+		local sign = face == 1 and 1 or -1
+		centre = Vector3.new(layer.x + sign * (layer.w / 2 + depth / 2), y, layer.z + along)
+		size = Vector3.new(depth, height, width)
+	else
+		local sign = face == 3 and 1 or -1
+		centre = Vector3.new(layer.x + along, y, layer.z + sign * (layer.d / 2 + depth / 2))
+		size = Vector3.new(width, height, depth)
+	end
+	return box(model, size.X, size.Y, size.Z, C(position + centre), color, extra)
+end
+
+-- Huecos libres en la repisa que deja "upper" sobre "lower", por cada cara: devuelve una
+-- lista de { face, margin } con el ancho de repisa. Lo que se ponga ahí va separado 0,9 de
+-- la pared (las placas de las caras ocupan 0,6) y dentro del largo de la capa de arriba, así
+-- nunca se cruza con lo de otra cara.
+local function ledges(lower, upper)
+	return {
+		{ face = 1, margin = (lower.x + lower.w / 2) - (upper.x + upper.w / 2) },
+		{ face = 2, margin = (upper.x - upper.w / 2) - (lower.x - lower.w / 2) },
+		{ face = 3, margin = (lower.z + lower.d / 2) - (upper.z + upper.d / 2) },
+		{ face = 4, margin = (upper.z - upper.d / 2) - (lower.z - lower.d / 2) },
+	}
+end
+local function onLedge(position, lower, upper, face, along, s)
+	local y = lower.y + lower.h
+	if face <= 2 then
+		local sign = face == 1 and 1 or -1
+		return position + Vector3.new(upper.x + sign * (upper.w / 2 + 0.9 + s / 2), y, upper.z + along)
+	end
+	local sign = face == 3 and 1 or -1
+	return position + Vector3.new(upper.x + along, y, upper.z + sign * (upper.d / 2 + 0.9 + s / 2))
+end
+
+-- CHATARRA. Montón de planchas, contenedores y piezas de máquina: cada capa con su metal
+-- (liso, oxidado o estriado), paneles, rejillas, tuberías, franjas de aviso y luces en las
+-- paredes; cajas, bidones y engranajes en las repisas; y arriba una grúa con su gancho.
+local SCRAP_METALS = { Enum.Material.Metal, Enum.Material.CorrodedMetal, Enum.Material.DiamondPlate, Enum.Material.Metal }
 function STYLES.scrap(model, def, position, rng)
 	local size = def.size
-	local palette = { def.color, dark(def.color, 0.3), light(def.color, 0.25), RGB(90, 95, 110), RGB(200, 120, 50) }
+	local rust, steel, ink = RGB(176, 92, 48), RGB(98, 104, 120), RGB(36, 38, 48)
+	local hazard = RGB(255, 205, 50)
+	local palette = { def.color, dark(def.color, 0.3), light(def.color, 0.22), steel, rust, dark(steel, 0.25) }
 	local layers = {}
 	local w = size
-	for i = 1, 7 do
+	local count = rng:NextInteger(6, 8)
+	for i = 1, count do
 		table.insert(layers, {
-			w = w, d = w * rng:NextNumber(0.7, 1), h = size * rng:NextNumber(0.12, 0.2),
+			w = w, d = w * rng:NextNumber(0.68, 1), h = size * rng:NextNumber(0.1, 0.2),
 			color = palette[rng:NextInteger(1, #palette)],
+			extra = { CanCollide = true, Material = SCRAP_METALS[rng:NextInteger(1, #SCRAP_METALS)] },
 		})
-		w = math.max(w * rng:NextNumber(0.72, 0.9), 4)
+		w = math.max(w * rng:NextNumber(0.7, 0.9), 6)
 	end
-	local top, tip = stack(model, position, layers, rng)
-	box(model, 2, even(size * 0.4), 2, C(position + tip + Vector3.new(0, even(size * 0.4) / 2, 0)), RGB(70, 75, 90), SOLID)
-	box(model, 4, 2, 4, C(position + tip + Vector3.new(0, even(size * 0.4) + 1, 0)), def.top, { Material = NEON })
-	return top + even(size * 0.4) + 2
+	local list, top = tower(model, position, layers, rng)
+	local neon = { Material = NEON }
+	for index, layer in list do
+		-- Paredes: un detalle por tramo de unos 6 studs.
+		for face = 1, 4 do
+			local length = face <= 2 and layer.d or layer.w
+			local slots = math.max(1, math.floor(length / 10))
+			local slot = length / slots
+			for k = 1, slots do
+				local along = -length / 2 + (k - 0.5) * slot
+				local wide = math.max(slot - 1.5, 1.5)
+				local roll = rng:NextNumber()
+				if roll < 0.22 then
+					facePlate(model, position, layer, face, along, wide, layer.h * 0.7, layer.h * 0.15, 0.6, dark(layer.part.Color, 0.25), { Material = Enum.Material.DiamondPlate }) -- panel
+				elseif roll < 0.36 then
+					facePlate(model, position, layer, face, along, wide, layer.h * 0.5, layer.h * 0.25, 0.4, ink) -- rejilla
+				elseif roll < 0.5 then
+					facePlate(model, position, layer, face, along, 1.2, layer.h, 0, 0.6, steel, { Material = Enum.Material.Metal }) -- tubería
+				elseif roll < 0.6 then
+					facePlate(model, position, layer, face, along, wide, math.min(1.2, layer.h * 0.3), layer.h * 0.6, 0.4, hazard) -- franja de aviso
+				elseif roll < 0.68 then
+					facePlate(model, position, layer, face, along, 1, 1, layer.h * 0.5 - 0.5, 0.4, def.top, neon) -- piloto
+				elseif roll < 0.76 then
+					facePlate(model, position, layer, face, along, wide, layer.h * 0.8, layer.h * 0.1, 0.6, rust, { Material = Enum.Material.CorrodedMetal }) -- parche oxidado
+				end
+			end
+		end
+		-- Repisas: trastos apoyados en lo que sobresale de la capa de abajo.
+		local upper = list[index + 1]
+		if upper then
+			for _, ledge in ledges(layer, upper) do
+				local s = math.min(math.floor(ledge.margin - 1.2), 5)
+				if s >= 2 then
+					local length = ledge.face <= 2 and upper.d or upper.w
+					local slots = math.max(1, math.floor(length / (s + 2)))
+					local slot = length / slots
+					for k = 1, slots do
+						if rng:NextNumber() < 0.4 then
+							local foot = onLedge(position, layer, upper, ledge.face, -length / 2 + (k - 0.5) * slot, s)
+							local kind = rng:NextInteger(1, 3)
+							if kind == 1 then -- caja
+								box(model, s, s, s, C(foot + Vector3.new(0, s / 2, 0)), rng:NextNumber() < 0.5 and RGB(150, 110, 70) or steel, SOLID)
+								box(model, s - 0.6, 0.4, s - 0.6, C(foot + Vector3.new(0, s + 0.2, 0)), ink)
+							elseif kind == 2 then -- bidón
+								local wide = math.max(s - 1, 1.5)
+								box(model, wide, s + 1, wide, C(foot + Vector3.new(0, (s + 1) / 2, 0)), rng:NextNumber() < 0.5 and hazard or rust, SOLID)
+								box(model, wide + 0.4, 0.4, wide + 0.4, C(foot + Vector3.new(0, s + 1.2, 0)), ink)
+							else -- engranaje tumbado
+								box(model, s, 1, s, C(foot + Vector3.new(0, 0.5, 0)), dark(steel, 0.2), { CanCollide = true, Material = Enum.Material.Metal })
+								box(model, s / 2, 1, s / 2, C(foot + Vector3.new(0, 1.5, 0)), def.top, neon)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	-- Grúa en lo alto: mástil, pluma, cable con gancho y baliza.
+	local last = list[#list]
+	local tip = position + Vector3.new(last.x, top, last.z)
+	local mast = even(size * 0.4)
+	local arm = even(size * 0.5)
+	local cable = even(size * 0.2)
+	box(model, 2, mast, 2, C(tip + Vector3.new(0, mast / 2, 0)), steel, { CanCollide = true, Material = Enum.Material.Metal })
+	box(model, arm, 2, 2, C(tip + Vector3.new(arm / 2 - 1, mast + 1, 0)), hazard, { CanCollide = true, Material = Enum.Material.Metal })
+	box(model, 1, cable, 1, C(tip + Vector3.new(arm - 2, mast - cable / 2, 0)), ink)
+	box(model, 3, 2, 3, C(tip + Vector3.new(arm - 2, mast - cable - 1, 0)), def.top, neon)
+	box(model, 2, 2, 2, C(tip + Vector3.new(0, mast + 3, 0)), def.top, neon)
+	return top + mast + 4
 end
 
 -- Agujas de cristal: una aguja central alta y varias más bajas alrededor.
@@ -1030,27 +1349,107 @@ function STYLES.spire(model, def, position, rng)
 	return top
 end
 
--- Volcán: cono escalonado con cráter de lava brillante.
+-- VOLCÁN. Cono de basalto de varias capas con un cráter con borde y lava dentro, ríos de
+-- lava que bajan por tres caras hasta un charco en el suelo, grietas brillantes, rocas en
+-- las repisas y una columna de humo.
 function STYLES.volcano(model, def, position, rng)
 	local size = def.size
 	local layers = {}
-	for i = 1, 5 do
-		local t = (i - 1) / 4
-		table.insert(layers, { w = size * (1 - 0.6 * t), h = size * 0.16, color = dark(def.color, 0.25 * (1 - t)) })
+	local count = 7
+	for i = 1, count do
+		local t = (i - 1) / (count - 1)
+		table.insert(layers, {
+			w = size * (1 - 0.66 * t) * rng:NextNumber(0.94, 1), d = size * (1 - 0.66 * t) * rng:NextNumber(0.88, 1), h = size * rng:NextNumber(0.1, 0.15),
+			color = dark(def.color, 0.3 * (1 - t) + (i % 2) * 0.06),
+			extra = { CanCollide = true, Material = i % 2 == 0 and Enum.Material.Basalt or Enum.Material.Slate },
+		})
 	end
-	local top, tip = stack(model, position, layers, rng)
-	local crater = even(size * 0.28)
-	local lava = box(model, crater, 2, crater, C(position + tip + Vector3.new(0, 1, 0)), def.top, { Material = NEON, CanCollide = true })
+	local list, top = tower(model, position, layers, rng)
+	local neon = { Material = NEON }
+	local hot = light(def.top, 0.35)
+	-- Ríos de lava: una tira por capa, que serpentea un poco al bajar.
+	local streams = { [rng:NextInteger(1, 2)] = true, [rng:NextInteger(3, 4)] = true }
+	for face in streams do
+		local drift = 0
+		for index = #list, 1, -1 do
+			local layer = list[index]
+			local length = face <= 2 and layer.d or layer.w
+			drift = math.clamp(drift + rng:NextInteger(-1, 1), -(length / 2 - 2), length / 2 - 2)
+			facePlate(model, position, layer, face, drift, 2, layer.h, 0, 0.6, index % 2 == 0 and def.top or hot, neon)
+		end
+		-- Charco al pie.
+		local base = list[1]
+		local sign = (face == 1 or face == 3) and 1 or -1
+		local out = face <= 2 and Vector3.new(sign * (base.w / 2 + 3.6), 0.2, drift) or Vector3.new(drift, 0.2, sign * (base.d / 2 + 3.6))
+		box(model, face <= 2 and 6 or 8, 0.4, face <= 2 and 8 or 6, C(position + Vector3.new(base.x, 0, base.z) + out), def.top, neon)
+	end
+	for index, layer in list do
+		-- Grietas y salientes de roca en las caras sin río.
+		for face = 1, 4 do
+			if not streams[face] then
+				local length = face <= 2 and layer.d or layer.w
+				local slots = math.max(1, math.floor(length / 11))
+				local slot = length / slots
+				for k = 1, slots do
+					local along = -length / 2 + (k - 0.5) * slot
+					local roll = rng:NextNumber()
+					if roll < 0.25 then
+						facePlate(model, position, layer, face, along, 0.8, layer.h * 0.7, layer.h * 0.15, 0.4, def.top, neon) -- grieta
+					elseif roll < 0.55 then
+						facePlate(model, position, layer, face, along, math.max(slot - 2, 2), layer.h * 0.6, 0, 0.6, dark(layer.part.Color, 0.2), { Material = Enum.Material.Slate }) -- saliente
+					end
+				end
+			end
+		end
+		-- Rocas y brasas en las repisas.
+		local upper = list[index + 1]
+		if upper then
+			for _, ledge in ledges(layer, upper) do
+				local s = math.min(math.floor(ledge.margin - 1.2), 4)
+				if s >= 2 and not streams[ledge.face] then
+					local length = ledge.face <= 2 and upper.d or upper.w
+					local slots = math.max(1, math.floor(length / (s + 3)))
+					local slot = length / slots
+					for k = 1, slots do
+						if rng:NextNumber() < 0.5 then
+							local foot = onLedge(position, layer, upper, ledge.face, -length / 2 + (k - 0.5) * slot, s)
+							box(model, s, s - 0.5, s, C(foot + Vector3.new(0, (s - 0.5) / 2, 0)), dark(def.color, 0.35), { CanCollide = true, Material = Enum.Material.Basalt })
+							if rng:NextNumber() < 0.4 then
+								box(model, 1, 0.6, 1, C(foot + Vector3.new(0, s - 0.2, 0)), def.top, neon)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	-- Cráter: borde de roca y lava dentro.
+	local last = list[#list]
+	local tip = position + Vector3.new(last.x, top, last.z)
+	local rock = { CanCollide = true, Material = Enum.Material.Basalt }
+	for _, sign in { -1, 1 } do
+		box(model, last.w, 3, 2, C(tip + Vector3.new(0, 1.5, sign * (last.d / 2 - 1))), dark(def.color, 0.4), rock)
+		if last.d > 4 then
+			box(model, 2, 3, last.d - 4, C(tip + Vector3.new(sign * (last.w / 2 - 1), 1.5, 0)), dark(def.color, 0.4), rock)
+		end
+	end
+	local lava = box(model, math.max(last.w - 4, 1), 2, math.max(last.d - 4, 1), C(tip + Vector3.new(0, 1, 0)), def.top, { Material = NEON, CanCollide = true })
 	local glow = Instance.new("PointLight")
 	glow.Color = def.top
 	glow.Range = size
 	glow.Parent = lava
-	for i = 1, 3 do -- ríos de lava bajando por un lado distinto cada uno
-		local a = i * math.pi * 2 / 3 + rng:NextNumber(0, 0.5)
-		local r = size * 0.5 + 1
-		box(model, 2, 2, 2, C(position + Vector3.new(math.floor(math.cos(a) * r), 1, math.floor(math.sin(a) * r))), def.top, { Material = NEON })
+	-- Humo: cubos grises cada vez más grandes y más claros.
+	local y = 2
+	local puff = math.max(even(math.min(last.w, last.d) * 0.4), 2)
+	local drift = 0
+	for i = 1, 4 do
+		box(model, puff, puff, puff, C(tip + Vector3.new(drift, y + puff / 2, 0)), RGB(70 + i * 22, 66 + i * 22, 70 + i * 22),
+			{ CanCollide = false, CanQuery = false, Transparency = 0.25 + i * 0.12, CastShadow = false })
+		y += puff
+		drift += puff * 0.3
+		puff += 2
 	end
-	return top + 2
+	return top + y
 end
 
 -- Trozo de cielo flotante: placas de cristal alrededor de un núcleo brillante.
@@ -1095,21 +1494,77 @@ function STYLES.star(model, def, position, rng)
 end
 
 -- Planetoide: cubo con casquete, cráteres y un anillo.
+-- Planeta a cubos: una esfera hecha de capas apiladas (cada capa, un bloque), apoyada en
+-- el suelo. Cada planeta sale de un tipo al azar (o def.planet): "rocky" con continentes,
+-- "banded" gigante de gas a franjas, "ringed" con anillo, "ice" con casquetes y "cratered".
+local PLANET_KINDS = { "rocky", "banded", "ringed", "ice", "cratered" }
+function MechaModels.sphere(model, base, body, layers, colorOf, extra)
+	local height = body / layers
+	local widest, list = nil, {}
+	for i = 1, layers do
+		local f = (i - 0.5) / layers * 2 - 1
+		local w = even(body * math.sqrt(1 - f * f))
+		local part = box(model, w, height, w, C(base + Vector3.new(0, (i - 0.5) * height, 0)), colorOf(i, f), extra)
+		table.insert(list, part)
+		if not widest or w > widest.Size.X then
+			widest = part
+		end
+	end
+	return widest, list
+end
+
 function STYLES.planet(model, def, position, rng)
 	local size = def.size
-	local body = even(size * 0.75)
-	local centre = position + Vector3.new(0, 3 + body / 2, 0)
-	local core = box(model, body, body, body, C(centre), def.color, SOLID)
+	local body = even(size * 0.8)
+	local kind = def.planet or PLANET_KINDS[rng:NextInteger(1, #PLANET_KINDS)]
+	local layers = 7
+	local land, deep = light(def.color, 0.25), dark(def.color, 0.3)
+	local core, list = MechaModels.sphere(model, position, body, layers, function(i, f)
+		if kind == "banded" then
+			return i % 2 == 0 and land or (i % 3 == 0 and def.top or def.color)
+		elseif kind == "ice" and math.abs(f) > 0.6 then
+			return WHITE
+		end
+		return math.abs(f) > 0.7 and deep or def.color
+	end, SOLID)
 	model.PrimaryPart = core
-	box(model, body - 4, 2, body - 4, C(centre + Vector3.new(0, body / 2 + 1, 0)), light(def.color, 0.35), SOLID)
-	box(model, body + 2, even(body * 0.2), body + 2, C(centre + Vector3.new(0, -even(body * 0.15), 0)), dark(def.color, 0.25), SOLID)
-	box(model, even(size * 1.3), 1, even(size * 1.3), C(centre + Vector3.new(0, 3, 0)), def.top, { Material = NEON, Transparency = 0.25 })
-	for i = 1, 3 do
-		local w = even(body * rng:NextNumber(0.15, 0.25))
-		local face = i == 1 and Vector3.new(1, 0, 0) or i == 2 and Vector3.new(0, 0, 1) or Vector3.new(-1, 0, 0)
-		box(model, w, w, w, C(centre + face * (body / 2) + Vector3.new(0, body * 0.3, 0)), dark(def.color, 0.4), SOLID)
+	local half = core.Size.X / 2
+	local mid = core.Position
+	local thick = core.Size.Y
+	if kind == "ringed" then
+		-- Anillo plano pegado al ecuador: cuatro barras que se tocan entre sí y con el planeta.
+		local wide = even(body * 0.3)
+		local ring = { Material = NEON, Transparency = 0.2, CanCollide = true }
+		for _, side in { -1, 1 } do
+			box(model, core.Size.X + wide * 2, 2, wide, C(mid + Vector3.new(0, 0, side * (half + wide / 2))), def.top, ring)
+			box(model, wide, 2, core.Size.X, C(mid + Vector3.new(side * (half + wide / 2), 0, 0)), light(def.top, 0.3), ring)
+		end
+	else
+		-- Continentes, cráteres o tormentas: placas a ras sobre las caras de las capas anchas.
+		local patch = kind == "cratered" and dark(def.color, 0.45) or kind == "banded" and def.top or kind == "ice" and light(def.color, 0.5) or RGB(90, 190, 100)
+		for index = 3, 5 do
+			local layer = list[index]
+			local reach = layer.Size.X / 2
+			for face = 1, 4 do
+				if rng:NextNumber() < 0.75 then
+					local w = even(layer.Size.X * rng:NextNumber(0.25, 0.5))
+					local slide = rng:NextInteger(-1, 1) * (reach - w / 2) * 0.5
+					local normal = face == 1 and Vector3.xAxis or face == 2 and -Vector3.xAxis or face == 3 and Vector3.zAxis or -Vector3.zAxis
+					local along = math.abs(normal.X) > 0 and Vector3.new(0, 0, slide) or Vector3.new(slide, 0, 0)
+					local sx = math.abs(normal.X) > 0 and 0.6 or w
+					local sz = math.abs(normal.X) > 0 and w or 0.6
+					box(model, sx, thick * 0.7, sz, C(layer.Position + normal * (reach + 0.3) + along), patch, kind == "banded" and { Material = NEON } or nil)
+				end
+			end
+		end
 	end
-	return 3 + body + 2
+	-- Luna pequeña pegada a un lado, arriba.
+	if rng:NextNumber() < 0.5 then
+		local top = list[layers - 1]
+		local moon = even(body * 0.14)
+		box(model, moon, moon, moon, C(top.Position + Vector3.new(top.Size.X / 2 + moon / 2, 0, 0)), RGB(225, 225, 235), SOLID)
+	end
+	return body
 end
 
 -- Galaxia en miniatura: núcleo brillante y brazos en espiral hechos de cubitos de luz.

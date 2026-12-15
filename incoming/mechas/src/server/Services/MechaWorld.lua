@@ -12,6 +12,9 @@ local Relief = require(script.Parent.MapRelief)
 local Settle = require(Shared.Settle)
 
 local box, dark, light = Models.box, Models.dark, Models.light
+local function even(n)
+	return math.max(2, math.floor(n / 2 + 0.5) * 2)
+end
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local NEON = { Material = Enum.Material.Neon }
 local SOLID = { CanCollide = true }
@@ -695,31 +698,162 @@ function MechaWorld.zoneGates(hub)
 	end
 end
 
--- Decorado fijo de un sector del cielo: asteroide escalonado, marco, estrellas y planeta.
--- En los últimos sectores el suelo es cristal oscuro: tu mecha es ya tan grande que pisa
--- el vacío y lo que taladra son planetas y galaxias.
-function MechaWorld.skySector(model, cf, half, zone)
-	local size = Config.SPACE_SIZE
-	local rng = Random.new(zone.id)
-	MechaWorld.skyFrame(model, cf, half, zone)
-	box(model, size, 8, size, cf * C(0, -4, 0), zone.ground,
-		zone.voidFloor and { CanCollide = true, Material = Enum.Material.Glass, Transparency = 0.55, Reflectance = 0.1 } or { CanCollide = true })
-	box(model, size * 0.8, 14, size * 0.8, cf * C(0, -15, 0), dark(zone.ground, 0.15), SOLID)
-	box(model, size * 0.55, 18, size * 0.55, cf * C(0, -31, 0), dark(zone.ground, 0.3), SOLID)
-	box(model, size * 0.28, 20, size * 0.28, cf * C(0, -50, 0), dark(zone.ground, 0.45), SOLID)
-	local starColors = { RGB(255, 255, 255), zone.accent, light(zone.ground, 0.5) }
-	for _ = 1, 70 do
-		local a = rng:NextNumber() * math.pi * 2
-		local r = rng:NextInteger(half + 120, half + 500)
-		local w = rng:NextInteger(2, 5) * 2
-		box(model, w, w, w, cf * C(math.cos(a) * r, rng:NextInteger(-200, 500), math.sin(a) * r),
-			starColors[rng:NextInteger(1, #starColors)], { Material = Enum.Material.Neon, CastShadow = false, CanQuery = false })
+-- SECTOR DEL ESPACIO. Un asteroide enorme (el mapa) en mitad del vacío, con el espacio de
+-- verdad alrededor: estrellas en todas direcciones (también por debajo), un sol, planetas
+-- gigantes con franjas y anillos, lunas, nubes de nebulosa y un cinturón de rocas. Cada
+-- sector es más grande que el anterior y tiene su fondo:
+--   1 sobre un planeta azul, 2 junto a un gigante con anillos, 3 dentro de una nebulosa con
+--   dos soles, 4 al borde de un agujero negro. En los dos últimos el suelo es cristal y debajo
+--   gira una galaxia: tu mecha ya pisa el vacío.
+local FAR = { CastShadow = false, CanQuery = false }
+local function far(extra)
+	local props = table.clone(FAR)
+	for key, value in extra or {} do
+		props[key] = value
 	end
-	local s = 120 + zone.slot * 30
-	local planetAt = cf * C((zone.slot % 2 == 0 and 1 or -1) * 150, 420, -(half + 700))
-	box(model, s, s, s, planetAt, zone.accent, { CastShadow = false, CanQuery = false })
-	box(model, s + 4, s * 0.2, s + 4, planetAt * C(0, s * 0.15, 0), dark(zone.accent, 0.25), { CastShadow = false, CanQuery = false })
-	box(model, s * 1.6, 4, s * 1.6, planetAt * C(0, -s * 0.2, 0), light(zone.accent, 0.5), { CastShadow = false, CanQuery = false, Transparency = 0.4 })
+	return props
+end
+
+local function giantPlanet(model, centre, radius, colors, ring)
+	local base = centre - V(0, radius, 0)
+	Models.sphere(model, base, radius * 2, 11, function(i)
+		return colors[(i - 1) % #colors + 1]
+	end, FAR)
+	if ring then
+		local wide = radius * 0.5
+		local reach = radius * 1.25
+		for _, side in { -1, 1 } do
+			box(model, (reach + wide) * 2, 6, wide, C(centre + V(0, 0, side * (reach + wide / 2))), ring, far({ Transparency = 0.25, Material = Enum.Material.Neon }))
+			box(model, wide, 6, reach * 2, C(centre + V(side * (reach + wide / 2), 0, 0)), light(ring, 0.3), far({ Transparency = 0.35, Material = Enum.Material.Neon }))
+		end
+	end
+end
+
+function MechaWorld.skySector(model, cf, half, zone)
+	local size = half * 2
+	local rng = Random.new(zone.id)
+	local origin = cf.Position
+	local function at(x, y, z)
+		return origin + V(x, y, z)
+	end
+
+	-- Suelo: mosaico de losas de regolito de varios tonos, todas a la misma altura.
+	local cells = 8
+	local tile = size / cells
+	local glassy = { CanCollide = true, Material = Enum.Material.Glass, Transparency = 0.6, Reflectance = 0.1 }
+	for ix = 0, cells - 1 do
+		for iz = 0, cells - 1 do
+			local tone = rng:NextNumber()
+			local color = tone < 0.2 and dark(zone.ground, 0.22) or tone < 0.75 and zone.ground or light(zone.ground, 0.12)
+			box(model, tile, 8, tile, C(at(-half + (ix + 0.5) * tile, -4, -half + (iz + 0.5) * tile)), color,
+				zone.voidFloor and glassy or { CanCollide = true, Material = Enum.Material.Slate })
+		end
+		task.wait()
+	end
+	-- Borde irregular: salientes de roca por fuera, un escalón más abajo.
+	for side = 1, 4 do
+		local along = -half
+		while along < half - 1 do
+			local length = math.min(rng:NextInteger(3, 8) * 20, half - along)
+			local out = rng:NextInteger(2, 6) * 20
+			local mid = along + length / 2
+			local x, z, sx, sz
+			if side <= 2 then
+				local sign = side == 1 and 1 or -1
+				x, z, sx, sz = mid, sign * (half + out / 2), length, out
+			else
+				local sign = side == 3 and 1 or -1
+				x, z, sx, sz = sign * (half + out / 2), mid, out, length
+			end
+			box(model, sx, 10, sz, C(at(x, -9, z)), dark(zone.ground, 0.18), { CanCollide = true, Material = Enum.Material.Slate })
+			along += length
+		end
+	end
+	-- Panza del asteroide: capas cada vez más pequeñas y picos colgando.
+	if not zone.voidFloor then
+		local y = -8
+		for index, scale in { 0.86, 0.66, 0.44, 0.24 } do
+			local h = 30 + index * 14
+			box(model, size * scale, h, size * scale * rng:NextNumber(0.85, 1), C(at(rng:NextInteger(-20, 20), y - h / 2, rng:NextInteger(-20, 20))), dark(zone.ground, 0.12 + index * 0.1), FAR)
+			y -= h
+		end
+	else
+		-- Debajo del cristal, muy lejos, una galaxia en espiral.
+		local below = at(0, -700, 0)
+		box(model, 160, 40, 160, C(below), RGB(255, 245, 210), far({ Material = Enum.Material.Neon }))
+		for arm = 0, 3 do
+			for i = 1, 16 do
+				local t = i / 16
+				local angle = arm * math.pi / 2 + t * 4
+				local r = 160 + t * size * 0.9
+				local w = 90 * (1.15 - t)
+				box(model, w, 14, w, C(below + V(math.cos(angle) * r, rng:NextInteger(-20, 20), math.sin(angle) * r)),
+					i % 3 == 0 and RGB(255, 255, 255) or (i % 2 == 0 and zone.accent or light(zone.ground, 0.5)), far({ Material = Enum.Material.Neon, Transparency = 0.15 }))
+			end
+		end
+	end
+	task.wait()
+
+	-- Estrellas: una esfera entera alrededor, también por debajo.
+	local starColors = { RGB(255, 255, 255), RGB(255, 255, 255), RGB(190, 215, 255), RGB(255, 225, 180), zone.accent }
+	for _ = 1, 220 do
+		local direction = rng:NextUnitVector()
+		local w = rng:NextInteger(3, 9) * 2
+		box(model, w, w, w, C(origin + direction * (half * 1.6 + rng:NextInteger(900, 2200))), starColors[rng:NextInteger(1, #starColors)],
+			far({ Material = Enum.Material.Neon }))
+	end
+	task.wait()
+	-- Cinturón de rocas que rodea el mapa (marca el borde sin paredes).
+	for i = 1, 46 do
+		local angle = i / 46 * math.pi * 2 + rng:NextNumber(-0.05, 0.05)
+		local r = half * 1.45 + rng:NextInteger(120, 420)
+		local w = rng:NextInteger(10, 34) * 2
+		local p = at(math.cos(angle) * r, rng:NextInteger(-160, 220), math.sin(angle) * r)
+		box(model, w, even(w * 0.7), even(w * 0.8), C(p), dark(zone.ground, rng:NextNumber(0, 0.35)), far({ Material = Enum.Material.Slate }))
+		box(model, even(w * 0.6), even(w * 0.4), even(w * 0.6), C(p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.25), far({ Material = Enum.Material.Slate }))
+	end
+	task.wait()
+
+	-- Fondo propio de cada sector.
+	local away = half + 1500
+	local sun = at(-away * 0.9, 700, -away * 1.2)
+	if zone.slot == 1 then
+		-- Órbita baja: un planeta azul inmenso justo debajo, el sol y la luna.
+		giantPlanet(model, at(300, -1750, -400), 1000, { RGB(60, 130, 230), RGB(70, 150, 240), RGB(235, 240, 250), RGB(70, 170, 110), RGB(60, 130, 230) })
+		giantPlanet(model, sun, 240, { RGB(255, 240, 180), RGB(255, 225, 130) })
+		giantPlanet(model, at(away * 0.8, 500, away * 0.9), 150, { RGB(215, 215, 225), RGB(190, 190, 205) })
+	elseif zone.slot == 2 then
+		-- Cinturón de asteroides junto a un gigante de gas con anillos.
+		giantPlanet(model, at(away * 0.7, 300, -away * 1.3), 620, { RGB(230, 180, 120), RGB(205, 150, 100), RGB(245, 215, 170), RGB(190, 130, 90) }, RGB(240, 220, 180))
+		giantPlanet(model, sun, 170, { RGB(255, 245, 200), RGB(255, 230, 150) })
+		giantPlanet(model, at(-away * 0.5, -500, away), 200, { RGB(150, 160, 185), RGB(120, 128, 150) })
+	elseif zone.slot == 3 then
+		-- Nebulosa: nubes de colores translúcidas y dos soles.
+		local clouds = { RGB(255, 120, 200), RGB(120, 160, 255), RGB(120, 255, 220), RGB(190, 120, 255) }
+		for i = 1, 26 do
+			local direction = rng:NextUnitVector()
+			local w = rng:NextInteger(12, 30) * 20
+			box(model, w, even(w * 0.45), even(w * 0.7), C(origin + direction * (half * 1.5 + rng:NextInteger(700, 1500))), clouds[i % #clouds + 1],
+				far({ Material = Enum.Material.Neon, Transparency = 0.82 }))
+		end
+		giantPlanet(model, sun, 260, { RGB(255, 200, 230), RGB(255, 150, 210) })
+		giantPlanet(model, at(away, 500, away * 0.4), 180, { RGB(190, 220, 255), RGB(140, 190, 255) })
+		giantPlanet(model, at(away * 0.3, -600, -away * 1.2), 420, { RGB(120, 90, 200), RGB(160, 120, 235), RGB(100, 70, 170) }, RGB(255, 170, 230))
+	else
+		-- Borde del universo: un agujero negro con su disco de luz y galaxias lejanas.
+		local hole = at(0, 500, -away * 1.3)
+		giantPlanet(model, hole, 520, { RGB(6, 4, 12) }, RGB(255, 190, 90))
+		for i = 1, 7 do
+			local direction = rng:NextUnitVector()
+			local centre = origin + direction * (half * 1.6 + 1700)
+			box(model, 90, 30, 90, C(centre), RGB(255, 245, 220), far({ Material = Enum.Material.Neon }))
+			for k = 1, 10 do
+				local angle = k * 0.8 + i
+				local r = 80 + k * 26
+				box(model, 44, 12, 44, C(centre + V(math.cos(angle) * r, 0, math.sin(angle) * r)), k % 2 == 0 and zone.accent or RGB(200, 210, 255), far({ Material = Enum.Material.Neon, Transparency = 0.2 }))
+			end
+		end
+	end
 end
 
 ------------------------------------------------------------------ VISTA PREVIA (MODO EDICIÓN)
