@@ -743,7 +743,7 @@ local function buildCamp(map)
 	Props.crate(m, C(c + V(44, 0, 22)), 3.4)
 	Props.crate(m, C(c + V(46.6, 0, 25)), 2.6, RGB(150, 146, 140))
 	Props.barrel(m, C(c + V(-46, 0, -12)))
-	Props.barrel(m, C(c + V(-48, 0, -9)), true)
+	Props.barrel(m, C(c + V(-48, 0, -9)), RGB(96, 150, 176)) -- abierto, con agua
 	Props.sack(m, C(c + V(42, 0, -18)))
 	-- Valla alrededor, abierta al norte y al sur por donde pasa el camino.
 	local r = World.CAMP.radius - 2
