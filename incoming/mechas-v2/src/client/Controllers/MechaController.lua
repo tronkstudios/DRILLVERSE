@@ -54,6 +54,8 @@ local boarding = false
 local savedEnvironment = nil
 local savedCamera = nil
 local dashing = false
+local shopFrame, renderShop -- tienda de mechas (más abajo)
+local buildEndsAt = 0
 
 local function flat(v)
 	return Vector3.new(v.X, 0, v.Z)
@@ -494,6 +496,10 @@ local function findPad()
 	local best = nil
 	if root then
 		for _, pad in CollectionService:GetTagged("MechaPad") do
+			local owner = pad:GetAttribute("Owner")
+			if owner and owner ~= player.UserId then
+				continue -- la peana de la parcela de otro
+			end
 			local offset = root.Position - pad.Position
 			if flat(offset).Magnitude < (pad:GetAttribute("Radius") or 30) and math.abs(offset.Y) < 60 then
 				best = pad
@@ -569,13 +575,65 @@ end
 ------------------------------------------------------------------ TU MECHA EN LA PEANA
 -- Delante de la tienda espera el mecha que llevas equipado. Lo dibuja cada cliente,
 -- así cada jugador ve el suyo. Desaparece mientras lo pilotas.
+-- Tu peana: la de tu parcela si la tienes (mundo abierto); si no, la de la base de mechas.
 local function dockPad()
+	local shared = nil
 	for _, pad in CollectionService:GetTagged("MechaPad") do
 		if pad:GetAttribute("Mode") == "Hangar" then
-			return pad
+			local owner = pad:GetAttribute("Owner")
+			if owner == player.UserId then
+				return pad
+			elseif owner == nil then
+				shared = shared or pad
+			end
 		end
 	end
-	return nil
+	return shared
+end
+
+local function statueOn(pad, def)
+	local statue = MechaModels.mecha(def)
+	local base = statue.PrimaryPart
+	base.Anchored = true -- el resto cuelga de la base: así respira y gira el taladro
+	for _, d in statue:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanQuery = false
+		end
+	end
+	statue:PivotTo(pad.CFrame * CFrame.new(0, pad.Size.Y / 2 + 0.2 * def.scale, 0))
+	statue.Parent = workspace
+	CollectionService:AddTag(statue, "Mecha")
+	return statue
+end
+
+-- Los mechas equipados de los demás jugadores, cada uno en su parcela.
+local otherDocks = {} -- [pad] = { key, statue }
+local function refreshOtherDocks()
+	for pad, entry in otherDocks do
+		if not pad.Parent then
+			entry.statue:Destroy()
+			otherDocks[pad] = nil
+		end
+	end
+	for _, pad in CollectionService:GetTagged("MechaPad") do
+		local owner = pad:GetAttribute("Owner")
+		if owner and owner ~= player.UserId and pad.Parent then
+			local def = Config.Mechas[pad:GetAttribute("Equipped") or 0]
+			local key = (def and not pad:GetAttribute("Hidden")) and (def.id .. ":" .. tostring(pad:GetAttribute("Paint"))) or nil
+			local entry = otherDocks[pad]
+			if (entry and entry.key) ~= key then
+				if entry then
+					entry.statue:Destroy()
+					otherDocks[pad] = nil
+				end
+				if key and def then
+					local statue = statueOn(pad, Config.painted(def, pad:GetAttribute("Paint") or 1))
+					statue.Name = "MechaEnSuParcela"
+					otherDocks[pad] = { key = key, statue = statue }
+				end
+			end
+		end
+	end
 end
 
 local function refreshDock()
@@ -593,18 +651,8 @@ local function refreshDock()
 	if not key or not pad or not def then
 		return
 	end
-	local statue = MechaModels.mecha(Config.painted(def, state.paint))
+	local statue = statueOn(pad, Config.painted(def, state.paint))
 	statue.Name = "MiMechaEnLaPeana"
-	local base = statue.PrimaryPart
-	base.Anchored = true -- el resto cuelga de la base: así respira y gira el taladro
-	for _, d in statue:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.CanQuery = false
-		end
-	end
-	statue:PivotTo(pad.CFrame * CFrame.new(0, pad.Size.Y / 2 + 0.2 * def.scale, 0))
-	statue.Parent = workspace
-	CollectionService:AddTag(statue, "Mecha")
 	dockStatue = statue
 end
 
@@ -1505,6 +1553,12 @@ function events.State(newState)
 	refreshHud()
 	refreshPadButton()
 	refreshDock()
+	if state.build then
+		buildEndsAt = os.clock() + state.build.left
+	end
+	if shopFrame and shopFrame.Visible then
+		renderShop()
+	end
 end
 
 function events.Flight(on)
@@ -2176,6 +2230,192 @@ function events.Windup(model, seconds)
 end
 
 ------------------------------------------------------------------ ARRANQUE
+------------------------------------------------------------------ TIENDA DE MECHAS
+-- Como la tienda de taladros: un escaparate con cada mecha en 3D, su talla, su poder y su
+-- precio. Comprar empieza la obra en tu parcela; al acabar, lo equipas desde aquí.
+local SHOP = {
+	back = RGB(54, 48, 72), card = RGB(78, 70, 102), well = RGB(38, 32, 52), stroke = RGB(30, 24, 40),
+	orange = RGB(240, 130, 35), green = RGB(60, 185, 85), blue = RGB(60, 140, 240), grey = RGB(112, 106, 130),
+	gold = RGB(235, 165, 30), dim = RGB(206, 200, 226),
+}
+local shopStatus, shopBar, shopFill, shopCoins
+local shopCards = {}
+
+local function shopText(parent, props)
+	local l = new("TextLabel", {
+		BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextColor3 = RGB(255, 255, 255),
+		TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left,
+	}, nil)
+	new("UITextSizeConstraint", { MaxTextSize = props.Max or 22 }, l)
+	new("UIStroke", { Thickness = 2, Color = SHOP.stroke }, l)
+	for key, value in props do
+		if key ~= "Max" then
+			(l :: any)[key] = value
+		end
+	end
+	l.Parent = parent
+	return l
+end
+
+local function shopClock(seconds)
+	seconds = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function shopViewport(parent, def)
+	local view = new("ViewportFrame", {
+		BackgroundColor3 = SHOP.well, BorderSizePixel = 0, Size = UDim2.fromScale(1, 0.56),
+		Ambient = RGB(170, 170, 190), LightColor = RGB(255, 250, 240), LightDirection = Vector3.new(-1, -1.4, -0.8),
+	}, parent)
+	new("UIStroke", { Thickness = 2, Color = SHOP.stroke }, view)
+	local world = new("WorldModel", {}, view)
+	local model = MechaModels.mecha(def)
+	for _, d in model:GetDescendants() do
+		if d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Sound") then
+			d:Destroy()
+		end
+	end
+	model:PivotTo(CFrame.new())
+	model.Parent = world
+	local height = model:GetAttribute("Height") or 20
+	local camera = new("Camera", { FieldOfView = 40 }, view)
+	camera.CFrame = CFrame.lookAt(Vector3.new(height * 0.9, height * 0.75, -height * 1.45), Vector3.new(0, height * 0.5, 0))
+	view.CurrentCamera = camera
+	return view, model
+end
+
+local function buildShop()
+	shopFrame = new("Frame", {
+		Name = "TiendaDeMechas", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.66, 0.74), BackgroundColor3 = SHOP.back, BorderSizePixel = 0, Visible = false, ZIndex = 20,
+	}, gui)
+	new("UIAspectRatioConstraint", { AspectRatio = 1.6 }, shopFrame)
+	new("UIStroke", { Thickness = 4, Color = SHOP.stroke }, shopFrame)
+	Icons.new(shopFrame, "robot", { Position = UDim2.fromScale(0.02, 0.025), Size = UDim2.fromScale(0.05, 0.08) })
+	shopText(shopFrame, { Text = "TIENDA DE MECHAS", Position = UDim2.fromScale(0.08, 0.025), Size = UDim2.fromScale(0.5, 0.08), Max = 34 })
+	shopCoins = shopText(shopFrame, { Text = "", TextColor3 = SHOP.gold, TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.fromScale(0.55, 0.035), Size = UDim2.fromScale(0.33, 0.06), Max = 24 })
+	local close = new("TextButton", {
+		Text = "X", Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = RGB(255, 255, 255),
+		BackgroundColor3 = RGB(225, 65, 70), BorderSizePixel = 0, AutoButtonColor = true,
+		Position = UDim2.fromScale(0.905, 0.02), Size = UDim2.fromScale(0.075, 0.1),
+	}, shopFrame)
+	new("UIStroke", { Thickness = 3, Color = SHOP.stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, close)
+	close.Activated:Connect(function()
+		shopFrame.Visible = false
+	end)
+	-- Estado de la obra.
+	shopBar = new("Frame", { BackgroundColor3 = SHOP.well, BorderSizePixel = 0, Position = UDim2.fromScale(0.02, 0.13), Size = UDim2.fromScale(0.96, 0.075) }, shopFrame)
+	new("UIStroke", { Thickness = 2, Color = SHOP.stroke }, shopBar)
+	shopFill = new("Frame", { BackgroundColor3 = SHOP.orange, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1) }, shopBar)
+	shopStatus = shopText(shopBar, { Text = "", TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromScale(0.02, 0.1), Size = UDim2.fromScale(0.96, 0.8), Max = 20, ZIndex = 2 })
+	-- Escaparate.
+	local list = new("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromScale(0.02, 0.23), Size = UDim2.fromScale(0.96, 0.75),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 8,
+	}, shopFrame) :: any
+	new("UIGridLayout", { CellSize = UDim2.new(0.24, -4, 0, 0), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	local grid = list:FindFirstChildOfClass("UIGridLayout")
+	local function resize()
+		local w = list.AbsoluteSize.X * 0.24
+		grid.CellSize = UDim2.new(0.24, -4, 0, math.floor(w * 1.45))
+	end
+	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	resize()
+	for id, def in Config.Mechas do
+		local cardFrame = new("Frame", { BackgroundColor3 = SHOP.card, BorderSizePixel = 0, LayoutOrder = id }, list)
+		new("UIStroke", { Thickness = 2, Color = SHOP.stroke }, cardFrame)
+		shopViewport(cardFrame, def)
+		local size = new("TextLabel", {
+			Text = def.size, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = RGB(255, 255, 255),
+			BackgroundColor3 = Config.FLY_SIZES[def.size] and SHOP.blue or SHOP.grey, BorderSizePixel = 0,
+			Position = UDim2.fromScale(0.04, 0.03), Size = UDim2.fromScale(0.28, 0.09), ZIndex = 3,
+		}, cardFrame)
+		new("UIStroke", { Thickness = 2, Color = SHOP.stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, size)
+		shopText(cardFrame, { Text = def.name, Position = UDim2.fromScale(0.05, 0.57), Size = UDim2.fromScale(0.9, 0.09), Max = 20 })
+		shopText(cardFrame, { Text = "Poder x" .. NumberFormat(def.multiplier) .. (Config.FLY_SIZES[def.size] and "  ·  Vuela" or "  ·  Tierra"),
+			TextColor3 = SHOP.dim, Position = UDim2.fromScale(0.05, 0.665), Size = UDim2.fromScale(0.9, 0.07), Max = 15 })
+		local price = shopText(cardFrame, { Text = "", TextColor3 = SHOP.gold, Position = UDim2.fromScale(0.05, 0.74), Size = UDim2.fromScale(0.9, 0.07), Max = 15 })
+		local button = new("TextButton", {
+			Text = "", Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = RGB(255, 255, 255),
+			BackgroundColor3 = SHOP.green, BorderSizePixel = 0, AutoButtonColor = true,
+			Position = UDim2.fromScale(0.05, 0.83), Size = UDim2.fromScale(0.9, 0.13),
+		}, cardFrame)
+		new("UITextSizeConstraint", { MaxTextSize = 20 }, button)
+		new("UIStroke", { Thickness = 2, Color = SHOP.stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
+		local entry = { frame = cardFrame, price = price, button = button, action = nil }
+		button.Activated:Connect(function()
+			if entry.action then
+				actionRemote:FireServer(entry.action, id)
+			end
+		end)
+		shopCards[id] = entry
+	end
+end
+
+function renderShop()
+	if not shopFrame then
+		return
+	end
+	local tier = state.tier or 0
+	local build = state.build
+	shopCoins.Text = "Monedas: " .. NumberFormat(state.coins or 0)
+	for id, entry in shopCards do
+		local def = Config.Mechas[id]
+		local text, color, action = "Comprar", SHOP.green, "Buy"
+		if id <= tier then
+			if state.equipped == id then
+				text, color, action = "Equipado", SHOP.grey, nil
+			else
+				text, color, action = "Equipar", SHOP.blue, "Equip"
+			end
+			entry.price.Text = "Tuyo"
+		else
+			entry.price.Text = def.price > 0 and ("Precio " .. NumberFormat(def.price)) or "Gratis"
+			if build and build.id == id then
+				text, color, action = "En obra " .. shopClock(buildEndsAt - os.clock()), SHOP.orange, nil
+			elseif tier < 1 then
+				text, color, action = "Bloqueado", SHOP.grey, nil
+			elseif id > tier + 1 or build then
+				text, color, action = "Bloqueado", SHOP.grey, nil
+			elseif (state.coins or 0) < def.price then
+				text, color = "Comprar", RGB(150, 80, 80)
+			end
+		end
+		entry.button.Text = text
+		entry.button.BackgroundColor3 = color
+		entry.action = action
+	end
+	if build then
+		local def = Config.Mechas[build.id]
+		local left = buildEndsAt - os.clock()
+		shopStatus.Text = left > 0 and string.format("Construyendo tu %s en tu parcela: faltan %s", def.name, shopClock(left))
+			or string.format("Terminando tu %s...", def.name)
+		shopFill.Size = UDim2.fromScale(math.clamp(1 - left / math.max(build.total, 1), 0, 1), 1)
+	else
+		local equipped = Config.Mechas[state.equipped or 0]
+		shopStatus.Text = equipped and string.format("Equipado: %s (talla %s). Solo los XL y XXL vuelan y van al espacio", equipped.name, equipped.size)
+			or "Compra tu primer mecha. Solo los XL y XXL vuelan y van al espacio"
+		shopFill.Size = UDim2.fromScale(0, 1)
+	end
+end
+
+function MechaController.openShop()
+	if not gui then
+		return
+	end
+	if not shopFrame then
+		buildShop()
+	end
+	shopFrame.Visible = true
+	renderShop()
+	actionRemote:FireServer("Sync")
+end
+
+function events.OpenShop()
+	MechaController.openShop()
+end
+
 function MechaController.start()
 	local remotes = ReplicatedStorage:WaitForChild("MechaRemotes")
 	actionRemote = remotes:WaitForChild("Action")
@@ -2272,6 +2512,10 @@ function MechaController.start()
 			findPad()
 			applyEnvironment(root and Config.skyZoneAt(root.Position) or nil)
 			refreshDock() -- por si la peana llega después del estado
+			refreshOtherDocks()
+			if shopFrame and shopFrame.Visible and state.build then
+				renderShop() -- cuenta atrás de la obra
+			end
 			-- ¿Hay cerca otro mecha de jugador con el que combinar?
 			local near = false
 			if root and state.mounted and not state.fused and not state.gunner then

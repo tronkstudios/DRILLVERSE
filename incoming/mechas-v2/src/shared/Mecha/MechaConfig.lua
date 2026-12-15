@@ -77,31 +77,50 @@ Config.Combat = {
 -- Mechas del jugador (uno por zona). El primero es gratis al tener el taladro de entrada.
 -- El precio se calcula solo: unos 10 minutos de ingresos con el mecha anterior.
 Config.Mechas = {
-	{ id = 1, name = "Chatarrero",      ability = "Embestida", multiplier = 20,     scale = 0.45,
+	{ id = 1, name = "Chatarrero",      size = "XS", ability = "Embestida", multiplier = 20,     scale = 0.45,
 	  design = { build = "slim", legs = "slim", head = "fin", shoulders = "block", back = "thrusters", drill = "cone" },
 	  main = RGB(255, 170, 40), accent = RGB(70, 80, 100), glow = RGB(120, 230, 255) },
-	{ id = 2, name = "Rompepiedras",    ability = "Pisoton", multiplier = 60,     scale = 0.6,
+	{ id = 2, name = "Rompepiedras",    size = "S", ability = "Pisoton", multiplier = 60,     scale = 0.6,
 	  design = { build = "normal", legs = "heavy", head = "jaw", shoulders = "block", back = "tanks", drill = "cone" },
 	  main = RGB(90, 190, 90), accent = RGB(250, 240, 200), glow = RGB(255, 230, 80) },
-	{ id = 3, name = "Titán Carmesí",   ability = "Lanza", multiplier = 200,    scale = 0.8,
+	{ id = 3, name = "Titán Carmesí",   size = "M", ability = "Lanza", multiplier = 200,    scale = 0.8,
 	  design = { build = "normal", legs = "normal", head = "horns", shoulders = "spike", back = "thrusters", drill = "lance" },
 	  main = RGB(225, 45, 60), accent = RGB(250, 250, 255), glow = RGB(255, 220, 70) },
-	{ id = 4, name = "Coloso Volcánico", ability = "Erupcion", multiplier = 700,   scale = 1.1,
+	{ id = 4, name = "Coloso Volcánico", size = "L", ability = "Erupcion", multiplier = 700,   scale = 1.1,
 	  design = { build = "bulky", legs = "heavy", head = "mono", shoulders = "wide", back = "tanks", drill = "giga" },
 	  main = RGB(60, 50, 55), accent = RGB(255, 120, 30), glow = RGB(255, 80, 40) },
-	{ id = 5, name = "Rompecielos",     ability = "Salva", multiplier = 2500,   scale = 1.5,
+	{ id = 5, name = "Rompecielos",     size = "XL", ability = "Salva", multiplier = 2500,   scale = 1.5,
 	  design = { build = "slim", legs = "normal", head = "fin", shoulders = "cannon", back = "wings", drill = "lance" },
 	  main = RGB(60, 120, 255), accent = RGB(255, 255, 255), glow = RGB(0, 255, 200) },
-	{ id = 6, name = "Cometa Blanco",   ability = "Helice", multiplier = 9000,   scale = 2.1,
+	{ id = 6, name = "Cometa Blanco",   size = "XL", ability = "Helice", multiplier = 9000,   scale = 2.1,
 	  design = { build = "normal", legs = "slim", head = "horns", shoulders = "wide", back = "wings", drill = "twin" },
 	  main = RGB(240, 245, 255), accent = RGB(60, 200, 255), glow = RGB(255, 120, 220) },
-	{ id = 7, name = "Devoraestrellas", ability = "AgujeroNegro", multiplier = 35000,  scale = 3.0,
+	{ id = 7, name = "Devoraestrellas", size = "XXL", ability = "AgujeroNegro", multiplier = 35000,  scale = 3.0,
 	  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "spike", back = "halo", drill = "giga" },
 	  main = RGB(40, 30, 70), accent = RGB(255, 80, 200), glow = RGB(255, 240, 140) },
-	{ id = 8, name = "Taladro del Fin", ability = "GigaFin", multiplier = 150000, scale = 4.2, aura = true,
+	{ id = 8, name = "Taladro del Fin", size = "XXL", ability = "GigaFin", multiplier = 150000, scale = 4.2, aura = true,
 	  design = { build = "bulky", legs = "heavy", head = "crown", shoulders = "cannon", back = "halo", drill = "twin" },
 	  main = RGB(255, 215, 60), accent = RGB(30, 30, 40), glow = RGB(255, 255, 255) },
 }
+-- TALLAS. Solo XL y XXL salen al espacio y vuelan; el resto va por el suelo.
+-- Al comprar un mecha se construye en tu parcela durante BUILD_SECONDS[talla] segundos.
+Config.SIZES = { "XS", "S", "M", "L", "XL", "XXL" }
+Config.FLY_SIZES = { XL = true, XXL = true }
+Config.BUILD_SECONDS = { XS = 30, S = 60, M = 120, L = 240, XL = 420, XXL = 600 }
+
+function Config.sizeOf(id)
+	local def = Config.Mechas[id]
+	return def and def.size or "M"
+end
+
+function Config.buildSeconds(id)
+	return Config.BUILD_SECONDS[Config.sizeOf(id)] or 60
+end
+
+function Config.canFlySize(id)
+	return Config.FLY_SIZES[Config.sizeOf(id)] == true
+end
+
 -- HABILIDADES: cada mecha tiene la suya (tecla R, L2 del mando o el botón de la pantalla).
 -- Las medidas van en "alcances del mecha", así crecen solas con su tamaño.
 --   shape: "line" (length, width), "circle" (radius), "chain" (range, count) o "vortex"

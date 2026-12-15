@@ -287,3 +287,12 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
   paneles, rejillas, tuberías, franjas, cajas, bidones y grúa en la chatarra; ríos de lava,
   grietas, rocas, cráter con borde y humo en los volcanes. Comprobado en simulador: 1280
   modelos, 0 solapes y 0 piezas flotando (unas 120 piezas de media).
+
+## Tallas, tienda, obra y peana en tu parcela
+
+- Tallas: Chatarrero XS, Rompepiedras S, Titán Carmesí M, Coloso Volcánico L, Rompecielos y Cometa Blanco XL, Devoraestrellas y Taladro del Fin XXL (`Config.Mechas[i].size`, `Config.SIZES`).
+- Solo XL y XXL vuelan (`Config.FLY_SIZES`), en el mundo abierto y dentro de los sectores del espacio, y solo ellos pueden despegar hacia el espacio. Los pequeños van por el suelo y en el mundo abierto se siguen llamando con "Llamar al mecha".
+- Tienda: `MechaController.openShop()` abre el escaparate (8 mechas en 3D, talla, poder, precio, Comprar / Equipar / En obra). Las naves de la base de mechas también la abren. Remoto: `MechaRemotes.Action:FireServer("Buy", id)` o `("Equip", id)`.
+- Compra con obra: `MechaService.purchase(player, id) -> ok, mensaje` cobra y guarda `data.mechaBuild = { id, start, finish }` (os.time). Una obra a la vez. Duración `Config.BUILD_SECONDS[talla]`: XS 30 s, S 60, M 120, L 240, XL 420, XXL 600. `MechaService.finishBuild(player) -> bool` la termina si ya toca (se llama sola cada 5 s y se puede llamar más veces). Señales: `MechaService.MechaPurchased (player, id, segundos)` y `MechaService.MechaBuilt (player, id)`. Al acabar el mecha es tuyo y se equipa desde la tienda (solo se equipa solo si no tenías ninguno). Solo uno equipado a la vez. `id` es el índice en `Config.Mechas`.
+- Peana en tu parcela: `MechaService.setDock(player, cframe)` (pies en el suelo de la parcela) pone ahí tu mecha equipado, que ven todos los jugadores; desde ahí te subes con la animación de trepar, sentarte y girar la llave. `MechaService.clearDock(player)` la quita (obra o salida). Solo el dueño puede usar su peana. Nada de farmeo AFK: solo farmeas conduciendo.
+- En los sectores del espacio los mechas enemigos van volando (flotan con las toberas encendidas y pose de vuelo).

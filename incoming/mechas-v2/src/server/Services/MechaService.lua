@@ -53,6 +53,10 @@ local pilotSpawned = Instance.new("BindableEvent")
 local mechaDestroyed = Instance.new("BindableEvent")
 MechaService.PilotSpawned = pilotSpawned.Event     -- (modeloDelPiloto, jugadorQueLoDerribó)
 MechaService.MechaDestroyed = mechaDestroyed.Event -- (jugador, idDelEnemigo)
+local mechaPurchased = Instance.new("BindableEvent")
+local mechaBuilt = Instance.new("BindableEvent")
+MechaService.MechaPurchased = mechaPurchased.Event -- (jugador, idDelMecha, segundosDeObra)
+MechaService.MechaBuilt = mechaBuilt.Event         -- (jugador, idDelMecha)
 
 local actionRemote, eventRemote
 local folder       -- workspace.Mechas
@@ -64,6 +68,7 @@ local pads = {}    -- [Part] = { mode, zone, ground, destination }
 local padByKey = {} -- ["Launch"] / [idDeZona] = plataforma de llegada
 local zoneState = {} -- [idDeZona] = { zone, cf, half, groundY, model, eventTarget }
 local pendingBuy = {}
+local docks = {}  -- [Player] = peana de su parcela (MechaService.setDock)
 local gunnerOf = {} -- [Player artillero] = Player que conduce el mecha combinado
 local invites = {}  -- [Player invitado] = { from = Player, at = reloj }
 local busyPlayers = {} -- jugadores en mitad de una animación de llegada
@@ -155,9 +160,9 @@ local function rootOf(player)
 	return nil
 end
 
--- Los mechas solo vuelan en el mundo abierto. Lo marca quien gestiona ese mundo con
+-- ¿Está el jugador en el mundo abierto? Lo marca quien gestiona ese mundo con
 -- player:SetAttribute("OpenWorld", true), o registrando MechaService.flightCheck(player).
-function canFly(player)
+local function inOpenWorld(player)
 	if player:GetAttribute("OpenWorld") == true then
 		return true
 	end
@@ -169,12 +174,62 @@ function canFly(player)
 	return false
 end
 
+-- Talla del mecha que lleva (o tiene equipado) el jugador.
+local function sizeOfPlayer(player)
+	local rider = riders[player]
+	if rider and rider.def and rider.def.size then
+		return rider.def.size
+	end
+	local data = DataService.get(player)
+	return data and Config.sizeOf(mechaData(data).equipped) or "M"
+end
+
+-- Solo los XL y XXL vuelan: en el mundo abierto y en los sectores del espacio.
+local function canFly(player)
+	if not Config.FLY_SIZES[sizeOfPlayer(player)] then
+		return false
+	end
+	if inOpenWorld(player) then
+		return true
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local rider = riders[player]
+	local base = rider and rider.root
+	local position = (base or root) and (base or root).Position
+	return position ~= nil and Config.skyZoneAt(position) ~= nil
+end
+
+-- Obra en curso (data.mechaBuild = { id, start, finish }, con os.time()).
+local function buildOf(data)
+	local b = data.mechaBuild
+	if type(b) == "table" and Config.Mechas[b.id] and type(b.finish) == "number" then
+		return b
+	end
+	data.mechaBuild = nil
+	return nil
+end
+
+-- La peana de la parcela enseña a todos el mecha equipado de su dueño (lo dibuja cada
+-- cliente con estos atributos) y se esconde mientras va montado o hay obra.
+local function updateDock(player, data, m)
+	local slab = docks[player]
+	if not slab then
+		return
+	end
+	slab:SetAttribute("Equipped", m.equipped)
+	slab:SetAttribute("Paint", m.paint)
+	slab:SetAttribute("Hidden", riders[player] ~= nil or buildOf(data) ~= nil)
+end
+
 local function sendState(player)
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
 	local m = mechaData(data)
+	updateDock(player, data, m)
+	local build = buildOf(data)
 	local driver = gunnerOf[player]
 	local rider = riders[driver or player]
 	local nextDef = Config.Mechas[m.tier + 1]
@@ -196,6 +251,10 @@ local function sendState(player)
 		maxHp = rider and rider.maxHp or 0,
 		kills = m.kills,
 		ability = rider and rider.def.ability or m.equipped > 0 and Config.Mechas[m.equipped].ability or false,
+		size = m.equipped > 0 and Config.sizeOf(m.equipped) or false,
+		coins = data.coins,
+		-- Obra en curso: segundos que faltan y total (el cliente sigue la cuenta atrás).
+		build = build and { id = build.id, left = math.max(0, build.finish - os.time()), total = build.finish - build.start } or false,
 	})
 end
 
@@ -456,7 +515,8 @@ local function onFly(player)
 		return
 	end
 	if not rider.flying and not canFly(player) then
-		notify(player, "Los mechas solo pueden volar en el mundo abierto")
+		notify(player, Config.FLY_SIZES[sizeOfPlayer(player)] and "Tu mecha solo puede volar en el mundo abierto y en el espacio"
+			or "Solo los mechas XL y XXL pueden volar")
 		return
 	end
 	setFlying(player, not rider.flying)
@@ -464,7 +524,7 @@ end
 
 -- En el mundo abierto no hay peanas: llamas al mecha donde estés y lo guardas igual.
 local function onCall(player)
-	if not canFly(player) or busyPlayers[player] then
+	if not inOpenWorld(player) or busyPlayers[player] then
 		return
 	end
 	local rider = riders[player]
@@ -747,6 +807,7 @@ local function travel(rider, destination, up, title)
 	rider.busy = false
 	fireAll("Impact", destination.Position, 1)
 	notify(player, title)
+	sendState(player) -- en el espacio cambia si puedes volar
 end
 
 ------------------------------------------------------------------ OBJETIVOS
@@ -893,6 +954,17 @@ function spawnEnemy(zs, def, home)
 	}
 	local bar = Models.healthBar(hrp, enemyTitle(e), Vector3.new(0, 20 * s + 4, 0), math.max(18, 26 * s))
 	bar.MaxDistance = 260 + 200 * s
+	-- En el espacio los mechas enemigos van volando: flotan sobre el suelo con las toberas
+	-- encendidas y la pose de vuelo (atributo "Flying").
+	if zs.zone.kind == "Sky" then
+		e.hover = 6 * s
+		e.bob = math.random() * math.pi * 2
+		humanoid.HipHeight = 9.2 * s + e.hover
+		model:PivotTo(model:GetPivot() + UP * e.hover)
+		model:SetAttribute("Flying", true)
+		model:SetAttribute("AllowFloating", true)
+		Models.setEmitters(model, "Thrust", true)
+	end
 	model:SetAttribute("Power", def.power)
 	model:SetAttribute("ZoneId", zs.zone.id)
 	model.Parent = folder
@@ -1624,6 +1696,9 @@ local function stepEnemy(e, now)
 	if e.dead or e.busy or not e.model.Parent then
 		return
 	end
+	if e.hover then
+		e.humanoid.HipHeight = 9.2 * e.def.scale + e.hover + math.sin(now * 1.3 + e.bob) * 1.2 * e.def.scale
+	end
 	local position = e.hrp.Position
 	if e.strikeAt then
 		if now >= e.strikeAt then
@@ -1846,8 +1921,45 @@ local function registerPad(slab, mode, key, zone, destination, text, radius)
 	end
 end
 
+-- PEANA EN LA PARCELA (mundo abierto). Quien gestiona las parcelas dice dónde está la de
+-- cada jugador: cframe con los pies en el suelo de la parcela. Ahí se ve su mecha equipado y
+-- desde ahí se sube con la animación de siempre.
+function MechaService.clearDock(player)
+	local slab = docks[player]
+	if slab then
+		docks[player] = nil
+		pads[slab] = nil
+		slab:Destroy()
+	end
+end
+
+function MechaService.setDock(player, cframe)
+	MechaService.clearDock(player)
+	if not folder or typeof(cframe) ~= "CFrame" then
+		return
+	end
+	local slab = Instance.new("Part")
+	slab.Name = "PeanaDe" .. player.Name
+	slab.Anchored = true
+	slab.CanCollide = false
+	slab.CanQuery = false
+	slab.CanTouch = false
+	slab.Transparency = 1
+	slab.Size = Vector3.new(40, 1, 40)
+	slab.CFrame = cframe * C(0, -0.5, 0)
+	slab:SetAttribute("AllowFloating", true) -- marcador invisible encima del suelo de la parcela
+	slab:SetAttribute("Owner", player.UserId)
+	slab.Parent = folder
+	registerPad(slab, "Hangar", nil, nil, nil, "Guardar mecha", 30)
+	docks[player] = slab
+	sendState(player)
+end
+
 local function onPad(player, slab)
 	local info = typeof(slab) == "Instance" and pads[slab]
+	if info and slab:GetAttribute("Owner") and slab:GetAttribute("Owner") ~= player.UserId then
+		return -- la peana de otro jugador
+	end
 	local root = rootOf(player)
 	local data = DataService.get(player)
 	if not info or not root or not data or busyPlayers[player] then
@@ -1885,6 +1997,10 @@ local function onPad(player, slab)
 			notify(player, string.format("Para ir a %s necesitas el mecha %s", target.name, Config.Mechas[target.requiredMecha].name))
 			return
 		end
+		if target and target.kind == "Sky" and not Config.FLY_SIZES[r.def.size or "M"] then
+			notify(player, "Al espacio solo pueden ir los mechas XL y XXL")
+			return
+		end
 		travel(r, goal, up, title)
 	end
 	if rider then
@@ -1914,50 +2030,104 @@ local function refreshMecha(player)
 	end
 end
 
--- Tienda de robots: cada nave vende su mecha (la primera pulsación enseña el precio y la
--- segunda compra) o lo equipa si ya es tuyo.
-local function onBay(player, id)
+local function clockText(seconds)
+	seconds = math.max(0, math.floor(seconds))
+	if seconds < 60 then
+		return seconds .. " s"
+	end
+	local minutes = seconds // 60
+	local rest = seconds % 60
+	return rest == 0 and (minutes .. " min") or string.format("%d min %02d s", minutes, rest)
+end
+
+-- COMPRA Y OBRA. Comprar cobra y empieza la obra (una a la vez); al acabar, el mecha es
+-- tuyo y lo equipas desde la tienda. Solo puedes llevar uno equipado.
+function MechaService.purchase(player, id)
 	local data = DataService.get(player)
 	local def = Config.Mechas[id]
 	if not data or not def then
-		return
+		return false, "Ese mecha no existe"
 	end
 	local m = mechaData(data)
 	if m.tier < 1 then
-		notify(player, "Consigue antes el taladro " .. Drills[Config.UNLOCK_DRILL].name)
-		return
+		return false, "Consigue antes el taladro " .. Drills[Config.UNLOCK_DRILL].name
 	end
 	if id <= m.tier then
-		if m.equipped == id then
-			notify(player, "Ya llevas equipado el " .. def.name)
-			return
-		end
-		m.equipped = id
-		notify(player, "" .. def.name .. " equipado. Te espera en la peana")
-		refreshMecha(player)
-		return
+		return false, "Ya tienes el " .. def.name
+	end
+	local current = buildOf(data)
+	if current then
+		return false, string.format("Ya están construyendo tu %s (faltan %s)", Config.Mechas[current.id].name,
+			clockText(current.finish - os.time()))
 	end
 	if id > m.tier + 1 then
-		notify(player, "Primero compra el " .. Config.Mechas[m.tier + 1].name)
-		return
+		return false, "Primero compra el " .. Config.Mechas[m.tier + 1].name
 	end
 	if data.coins < def.price then
-		notify(player, string.format("%s cuesta %s monedas", def.name, NumberFormat(def.price)))
-		return
+		return false, string.format("%s cuesta %s monedas", def.name, NumberFormat(def.price))
 	end
-	local now = os.clock()
-	if pendingBuy[player] ~= nil and pendingBuy[player].id == id and now - pendingBuy[player].at < 6 then
-		pendingBuy[player] = nil
-		data.coins -= def.price
-		m.tier = id
-		m.equipped = id
-		notify(player, "¡Nuevo mecha: " .. def.name .. "! Ya está en tu peana")
-		GameService.sync(player)
-		refreshMecha(player)
-		return
+	data.coins -= def.price
+	local seconds = Config.buildSeconds(id)
+	local now = os.time()
+	data.mechaBuild = { id = id, start = now, finish = now + seconds }
+	GameService.sync(player)
+	mechaPurchased:Fire(player, id, seconds)
+	sendState(player)
+	return true, string.format("¡Comprado! Tu %s estará listo en %s", def.name, clockText(seconds))
+end
+
+-- Termina la obra si ya ha pasado su tiempo. Se puede llamar las veces que haga falta.
+function MechaService.finishBuild(player)
+	local data = DataService.get(player)
+	local b = data and buildOf(data)
+	if not b or os.time() < b.finish then
+		return false
 	end
-	pendingBuy[player] = { id = id, at = now }
-	notify(player, string.format("Pulsa otra vez para comprar %s por %s", def.name, NumberFormat(def.price)))
+	local m = mechaData(data)
+	data.mechaBuild = nil
+	m.tier = math.max(m.tier, b.id)
+	if m.equipped < 1 then
+		m.equipped = b.id
+	end
+	local def = Config.Mechas[b.id]
+	mechaBuilt:Fire(player, b.id)
+	notify(player, string.format("¡Tu %s está terminado! Equípalo en la tienda de mechas", def.name))
+	GameService.sync(player)
+	sendState(player)
+	return true
+end
+
+function MechaService.equip(player, id)
+	local data = DataService.get(player)
+	local def = Config.Mechas[id]
+	if not data or not def then
+		return false, "Ese mecha no existe"
+	end
+	local m = mechaData(data)
+	if id > m.tier then
+		return false, "Aún no tienes el " .. def.name
+	end
+	if m.equipped == id then
+		return true, "Ya llevas equipado el " .. def.name
+	end
+	m.equipped = id
+	refreshMecha(player)
+	return true, def.name .. " equipado. Te espera en tu peana"
+end
+
+local function onBuy(player, id)
+	local _, message = MechaService.purchase(player, tonumber(id) or 0)
+	notify(player, message)
+end
+
+local function onEquip(player, id)
+	local _, message = MechaService.equip(player, tonumber(id) or 0)
+	notify(player, message)
+end
+
+-- Las naves de la base de mechas abren la misma tienda que el mostrador.
+local function onBay(player, id)
+	eventRemote:FireClient(player, "OpenShop", id)
 end
 
 local function onPaint(player)
@@ -2207,6 +2377,8 @@ function MechaService.start(options)
 		Call = onCall,
 		Combine = onCombine,
 		Sync = sendState,
+		Buy = onBuy,
+		Equip = onEquip,
 	}
 	actionRemote.OnServerEvent:Connect(function(player, action, arg)
 		local handler = type(action) == "string" and actions[action]
@@ -2262,6 +2434,17 @@ function MechaService.start(options)
 		dismount(player, false)
 		pendingBuy[player] = nil
 		busyPlayers[player] = nil
+		MechaService.clearDock(player)
+	end)
+
+	-- Obras que terminan (también las que acabaron estando desconectado).
+	task.spawn(function()
+		while true do
+			for _, player in Players:GetPlayers() do
+				pcall(MechaService.finishBuild, player)
+			end
+			task.wait(5)
+		end
 	end)
 
 	local elapsed = 0
