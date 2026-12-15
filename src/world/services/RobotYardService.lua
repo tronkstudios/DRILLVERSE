@@ -636,7 +636,7 @@ local function onPlayer(player)
 	if not info.parcel then
 		return
 	end
-	if data.mechaBuild and os.time() >= data.mechaBuild.finish then
+	if data.mechaBuild and os.time() >= data.mechaBuild.finish and MechaService.finishBuild then
 		MechaService.finishBuild(player)
 	end
 	if data.mechaBuild then
@@ -674,7 +674,9 @@ local function step(dt)
 	for player, info in players do
 		if info.build and stepConstruction(info, now) then
 			-- Hora cumplida: MechaService entrega el mecha (si ya lo hizo, no pasa nada).
-			MechaService.finishBuild(player)
+			if MechaService.finishBuild then
+				MechaService.finishBuild(player)
+			end
 			local data = DataService.get(player)
 			if data and not data.mechaBuild then
 				GameService.notify(player, "¡Tu " .. info.build.def.name .. " está listo! Equípalo en la tienda de mechas.")
