@@ -1,74 +1,18 @@
---- /tmp/MapMines.orig.lua	2026-12-15 01:09:54.657257550 +0000
-+++ MapMines.lua	2026-12-15 01:09:54.688569297 +0000
-@@ -7,6 +7,7 @@
- local Models = require(Shared.Models)
- local Props = require(script.Parent.MapProps)
- local Relief = require(script.Parent.MapRelief)
-+local World = require(Shared.Config.World)
- 
- local box, dark, light = Models.box, Models.dark, Models.light
- local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
-@@ -41,6 +42,9 @@
- 	{ 5, { { -80, 352, 10 }, { -28, 352, 9 } } }, { 5, { { 32, 380, 12 }, { -22, 380, 11 } } },
- 	{ 5, { { -64, 432, 13 }, { 8, 432, 13 } } },
- }
-+for _, path in World.GATE.paths do -- ramal a la puerta del mundo abierto
-+	table.insert(PATHS, path)
-+end
- 
- -- Coordenadas del punto vistas desde la parcela: lado y fondo (+ = hacia la roca).
- local function inPlot(p, x, z)
---- /tmp/MapBuilder.orig.lua	2026-12-15 01:09:54.659494147 +0000
-+++ MapBuilder.lua	2026-12-15 01:09:54.689080230 +0000
-@@ -21,6 +21,7 @@
- local Relief = require(script.Parent.MapRelief)
- local MapGates = require(script.Parent.MapGates)
- local ZoneGates = require(script.Parent.ZoneGates)
-+local WorldGate = require(script.Parent.WorldGate)
- local MapThemes = require(script.Parent.MapThemes)
- local Props = require(script.Parent.MapProps)
- local QuestNpcs = require(script.Parent.QuestNpcs)
-@@ -591,6 +592,7 @@
- 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
- 	task.wait()
- 	MapMines.build(service)
-+	WorldGate.build(map) -- puerta del mundo abierto, antes de plantar
- 	task.wait()
- 	local hub = MapNatural.buildHub(prompt)
- 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
---- /tmp/MapService.orig.lua	2026-12-15 01:09:54.661538869 +0000
-+++ MapService.lua	2026-12-15 01:09:54.689557221 +0000
-@@ -13,7 +13,7 @@
- local V, RGB = Vector3.new, Color3.fromRGB
- 
- local MapService = {}
--MapService.VERSION = 13 -- súbela al cambiar el mapa para que se reconstruya solo
-+MapService.VERSION = 14 -- súbela al cambiar el mapa para que se reconstruya solo
- MapService.PLOT_SIZE = 48
- MapService.PLOT_FLOOR = 0.6
- MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
---- /tmp/MinerService.orig.lua	2026-12-15 01:09:54.663598381 +0000
-+++ MinerService.lua	2026-12-15 01:09:54.690113950 +0000
-@@ -287,8 +287,16 @@
- 				taken[miner.target] = true
- 			end
- 		end
-+		-- En mecha los robots no te siguen: se quedan en la mina hasta que bajes.
-+		local parked = player:GetAttribute("CombatDisabled") == true
- 		for _, miner in squad.list do
--			if not miner.escort then
-+			if miner.escort and parked and not miner.parked then
-+				miner.parked = true
-+				miner.position, miner.target = miner.home.Position, nil
-+			elseif miner.escort and not parked then
-+				miner.parked = nil
-+			end
-+			if not miner.escort or parked then
- 				workAtMine(player, squad, miner, data, mine, taken, now, delta)
- 			elseif root then
- 				escort(player, squad, miner, data, root, rocks, taken, now, delta)
---- /tmp/DataService.orig.lua	2026-12-15 01:09:04.867472910 +0000
-+++ DataService.lua	2026-12-15 01:09:04.883904704 +0000
+diff -ru a/src/client/init.client.lua pc/src/client/init.client.lua
+--- a/src/client/init.client.lua	2026-12-15 12:20:07.491132934 +0000
++++ b/src/client/init.client.lua	2026-12-15 12:20:15.354983915 +0000
+@@ -27,6 +27,8 @@
+ QuestController.start()
+ WaveController.start()
+ MechaController.start()
++local PortalController = require(Controllers:WaitForChild("PortalController"))
++PortalController.start() -- puerta al mundo abierto
+ HudController.start(function(state)
+ 	DrillController.setHitsPerSecond(state.hitsPerSecond)
+ 	BarrierController.setZones(state.zones)
+diff -ru a/src/server/Services/DataService.lua pc/src/server/Services/DataService.lua
+--- a/src/server/Services/DataService.lua	2026-12-15 12:20:07.491813046 +0000
++++ b/src/server/Services/DataService.lua	2026-12-15 12:20:15.331208660 +0000
 @@ -18,6 +18,8 @@
  local DataService = {}
  local cache = {}
@@ -169,3 +113,88 @@
  end
  
  function DataService.start()
+diff -ru a/src/server/Services/MapBuilder.lua pc/src/server/Services/MapBuilder.lua
+--- a/src/server/Services/MapBuilder.lua	2026-12-15 12:20:07.491825554 +0000
++++ b/src/server/Services/MapBuilder.lua	2026-12-15 12:20:15.330565043 +0000
+@@ -22,6 +22,7 @@
+ local Relief = require(script.Parent.MapRelief)
+ local MapGates = require(script.Parent.MapGates)
+ local ZoneGates = require(script.Parent.ZoneGates)
++local WorldGate = require(script.Parent.WorldGate)
+ local MapThemes = require(script.Parent.MapThemes)
+ local Props = require(script.Parent.MapProps)
+ local QuestNpcs = require(script.Parent.QuestNpcs)
+@@ -559,6 +560,7 @@
+ 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
+ 	task.wait()
+ 	MapMines.build(service)
++	WorldGate.build(map) -- puerta del mundo abierto, antes de plantar
+ 	task.wait()
+ 	local hub = MapNatural.buildHub(prompt)
+ 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
+diff -ru a/src/server/Services/MapMines.lua pc/src/server/Services/MapMines.lua
+--- a/src/server/Services/MapMines.lua	2026-12-15 12:20:07.491859141 +0000
++++ b/src/server/Services/MapMines.lua	2026-12-15 12:20:15.329995082 +0000
+@@ -7,6 +7,7 @@
+ local Models = require(Shared.Models)
+ local Props = require(script.Parent.MapProps)
+ local Relief = require(script.Parent.MapRelief)
++local World = require(Shared.Config.World)
+ 
+ local box, dark, light = Models.box, Models.dark, Models.light
+ local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
+@@ -41,6 +42,9 @@
+ 	{ 5, { { -80, 352, 10 }, { -28, 352, 9 } } }, { 5, { { 32, 380, 12 }, { -22, 380, 11 } } },
+ 	{ 5, { { -64, 432, 13 }, { 8, 432, 13 } } },
+ }
++for _, path in World.GATE.paths do -- ramal a la puerta del mundo abierto
++	table.insert(PATHS, path)
++end
+ 
+ -- Coordenadas del punto vistas desde la parcela: lado y fondo (+ = hacia la roca).
+ local function inPlot(p, x, z)
+diff -ru a/src/server/Services/MapService.lua pc/src/server/Services/MapService.lua
+--- a/src/server/Services/MapService.lua	2026-12-15 12:20:07.491915243 +0000
++++ b/src/server/Services/MapService.lua	2026-12-15 12:20:15.338915600 +0000
+@@ -13,7 +13,7 @@
+ local V, RGB = Vector3.new, Color3.fromRGB
+ 
+ local MapService = {}
+-MapService.VERSION = 15 -- súbela al cambiar el mapa para que se reconstruya solo
++MapService.VERSION = 16 -- súbela al cambiar el mapa para que se reconstruya solo
+ MapService.PLOT_SIZE = 48
+ MapService.PLOT_FLOOR = 0.6
+ MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
+diff -ru a/src/server/Services/MinerService.lua pc/src/server/Services/MinerService.lua
+--- a/src/server/Services/MinerService.lua	2026-12-15 12:20:07.491727986 +0000
++++ b/src/server/Services/MinerService.lua	2026-12-15 12:20:15.330894035 +0000
+@@ -287,8 +287,16 @@
+ 				taken[miner.target] = true
+ 			end
+ 		end
++		-- En mecha los robots no te siguen: se quedan en la mina hasta que bajes.
++		local parked = player:GetAttribute("CombatDisabled") == true
+ 		for _, miner in squad.list do
+-			if not miner.escort then
++			if miner.escort and parked and not miner.parked then
++				miner.parked = true
++				miner.position, miner.target = miner.home.Position, nil
++			elseif miner.escort and not parked then
++				miner.parked = nil
++			end
++			if not miner.escort or parked then
+ 				workAtMine(player, squad, miner, data, mine, taken, now, delta)
+ 			elseif root then
+ 				escort(player, squad, miner, data, root, rocks, taken, now, delta)
+diff -ru a/src/server/init.server.lua pc/src/server/init.server.lua
+--- a/src/server/init.server.lua	2026-12-15 12:20:07.492330710 +0000
++++ b/src/server/init.server.lua	2026-12-15 12:20:15.354540553 +0000
+@@ -16,6 +16,8 @@
+ CartService.start()
+ MinerService.start() -- antes que GameService, para oír la carga de cada jugador
+ GameService.start()
++local PortalService = require(Services.PortalService)
++PortalService.start() -- puerta al mundo abierto (necesita DataService y el mapa)
+ CombatService.start() -- necesita el mapa y los remotos de GameService
+ local MechaService = require(Services.MechaService)
+ MechaService.start()

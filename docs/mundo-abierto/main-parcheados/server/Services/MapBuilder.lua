@@ -18,6 +18,7 @@ local Settle = require(Shared.Settle)
 local CartService = require(script.Parent.CartService)
 local MapNatural = require(script.Parent.MapNatural)
 local MapMines = require(script.Parent.MapMines)
+local MapBorder = require(script.Parent.MapBorder)
 local Relief = require(script.Parent.MapRelief)
 local MapGates = require(script.Parent.MapGates)
 local ZoneGates = require(script.Parent.ZoneGates)
@@ -290,16 +291,7 @@ local function buildHeights()
 	road(model, V(0, top, -1600), V(0, top, -2040), ROAD, path)
 	connect(model, 3, path)
 	lampRow(model, top, -1620, -2030, RGB(170, 226, 255))
-	local blue = REGIONS[3].color
-	for _, s in { -1, 1 } do
-		fenceLine(model, V(s * 16, top, -1601), V(s < 0 and -269 or 59, top, -1601), blue, 20)
-		fenceLine(model, V(s * 26, top, -2039), V(s * 269, top, -2039), blue, 20)
-	end
-	fenceLine(model, V(-269, top, -2039), V(-269, top, -1601), blue, 22)
-	fenceLine(model, V(269, top, -2039), V(269, top, -1823), blue, 22)
-	fenceLine(model, V(59, top, -1601), V(59, top, -1679), blue, 20)
-	fenceLine(model, V(59, top, -1701), V(59, top, -1821), blue, 20)
-	fenceLine(model, V(61, top, -1823), V(269, top, -1823), blue, 20)
+	-- El borde lo cierran las montañas y la empalizada de las islas (MapBorder).
 	groves(model, top, {
 		{ -60, -1650 }, { 34, -1630 }, { -56, -1760 }, { 36, -1760 }, { -150, -1800 }, { -230, -1796 }, { -60, -1880 }, { 50, -1960 }, { -56, -2000 }, { 150, -2016 }, { -150, -2016 },
 	}, {
@@ -501,36 +493,12 @@ local function buildScenery()
 	sea(-1000, -722, 1000, 1200) -- el hueco de la mina a cielo abierto queda seco
 	sea(-1000, -1528, -298, -722)
 	sea(298, -1528, 1000, -722)
-	sea(-1000, -3500, 1000, -1528)
+	sea(-1000, -3800, 1000, -1528)
 	for _, s in { -1, 1 } do
 		for i = 0, 2 do
 			local z1 = 1200 - i * 1566
-			sea(math.min(s * 1000, s * 3000), z1 - 1566, math.max(s * 1000, s * 3000), z1)
+			sea(math.min(s * 1000, s * 3000), z1 - 1566 - (i == 2 and 300 or 0), math.max(s * 1000, s * 3000), z1)
 		end
-	end
-	for i = 0, 70 do -- olas en filas ordenadas, a los lados
-		local s = i % 2 == 0 and 1 or -1
-		box(scenery, 12 + i % 3 * 6, 0.4, 2.4, C(s * (330 + i * 37 % 300), SEA + 0.1, 400 - i * 37), RGB(142, 188, 200), { Name = "Wave", CastShadow = false })
-	end
-	for i, r in { { -270, -722, 270, HUB }, MapMines.BOUNDS } do -- playa y espuma
-		local cx, cz, w, d = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2, r[3] - r[1], r[4] - r[2]
-		box(scenery, w + 44, 1, d + 44, C(cx, SEA + 0.1 + i * 0.13, cz), RGB(224, 246, 255), { Name = "Foam", CastShadow = false })
-		box(scenery, w + 30, 2, d + 30, C(cx, SEA + 0.5 + i * 0.13, cz), RGB(222, 204, 160), { Name = "Beach", CanCollide = true, CastShadow = false })
-	end
-	for i, p in { V(-400, SEA, 60), V(420, SEA, -120), V(-430, SEA, -420), V(400, SEA, -560), V(-290, SEA, 350), V(290, SEA, 400) } do -- islotes
-		local w = 28 + i % 3 * 8
-		box(scenery, w + 10, 2, w + 10, C(p + V(0, 0.6, 0)), Relief.GROUND.sand)
-		box(scenery, w * 0.8, 1.2, w + 16, C(p + V(0, 0.4, 0)), Relief.GROUND.sand2)
-		box(scenery, w, 4, w * 0.86, C(p + V(0, 3, 0)), Relief.ROCK)
-		box(scenery, w * 0.84, 4.4, w, C(p + V(0, 3, 0)), dark(Relief.ROCK, 0.06))
-		box(scenery, w + 0.8, 1.4, w * 0.86 + 0.8, C(p + V(0, 5.5, 0)), Relief.GROUND.grass)
-		box(scenery, w * 0.84 + 0.8, 1.6, w + 0.8, C(p + V(0, 5.6, 0)), Relief.GROUND.meadow)
-		box(scenery, w * 0.5, 4, w * 0.44, C(p + V(-w * 0.16, 8, w * 0.16)), Relief.SOIL)
-		box(scenery, w * 0.5 + 0.8, 1.4, w * 0.44 + 0.8, C(p + V(-w * 0.16, 10, w * 0.16)), Relief.GROUND.grass2)
-		Props.oak(scenery, p + V(-w * 0.18, 10.7, w * 0.16), rng, 1.1)
-		Props.pine(scenery, p + V(w * 0.28, 6.4, -w * 0.26), rng, 1.1)
-		Props.bush(scenery, p + V(w * 0.26, 6.4, w * 0.2), rng)
-		Props.boulder(scenery, p + V(-w * 0.28, 6.4, -w * 0.28), rng, 4)
 	end
 	local clouds = Instance.new("Model")
 	clouds.Name = "Nubes"
@@ -607,6 +575,8 @@ function MapBuilder.build(service)
 		build(field, service).Parent = map
 		task.wait()
 	end
+	MapBorder.build()
+	task.wait()
 	MapNatural.plant()
 	MapMines.plant()
 	local left = Settle.fix(map)

@@ -57,10 +57,10 @@ local X0, Z0, X1, Z1 = table.unpack(MapMines.BOUNDS)
 -- Altura y tipo de suelo de un punto del valle.
 local function sample(x, z)
 	local wobble = math.noise(x / 11, z / 11, 31.7)
-	-- Costa irregular: fuera de ella, una playa baja.
+	-- Sin costa: el valle acaba contra las montañas del borde (MapBorder).
 	local edge = math.min(x - X0, X1 - x, Z1 - z)
-	local coast = 9 + math.noise(x / 37, z / 37, 5.5) * 16
-	local beach = edge < coast and z > 152
+	local coast = -100
+	local beach = false
 
 	local total, sum, near = 0, 0, math.huge
 	local function add(d, h)
@@ -382,6 +382,7 @@ end
 
 ------------------------------------------------------------------ VALLE
 function MapMines.heightAt(x, z)
+	grid = grid or Relief.new({ x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = -5, sample = sample })
 	return grid:heightAt(x, z)
 end
 
@@ -464,7 +465,7 @@ function MapMines.plant()
 			for _, s in { -1, 1 } do
 				local at = from:Lerp(to, t / (to - from).Magnitude) + side * s * rng:NextNumber(10, 13)
 				local h, kind = grid:at(at.X, at.Z)
-				if kind ~= "dirt" and kind ~= "dirt2" and rng:NextNumber() < 0.65 then
+				if kind ~= "dirt" and kind ~= "dirt2" and grid:isFlat(at.X, at.Z, 4) and rng:NextNumber() < 0.65 then
 					if rng:NextNumber() < 0.3 then
 						Props.plant("boulder", detail, V(at.X, h, at.Z), rng, rng:NextNumber(1.8, 3.2))
 					else

@@ -17,13 +17,16 @@ Place aparte dentro de la misma experiencia. Se entra por la puerta **MUNDO ABIE
 5. Los teleports no funcionan en Studio. Hay que probarlos en el juego publicado.
 
 ## Cambios en el place principal
-- `parches-main.diff` (copias ya parcheadas en `main-parcheados/`):
-  - DataService: guardado seguro al teletransportarse (`saveId`, `prepareTeleport`, `cancelTeleport`)
-  - MapMines: camino hasta la puerta
-  - MapBuilder: construye la puerta (`WorldGate.build(map)`)
-  - MapService: versión 14
-  - MinerService: los robots se quedan en la mina cuando vas en mecha
-- Inits del place principal:
-  - en el servidor, `PortalService.start()` después de GameService
-  - en el cliente, `PortalController.start()`
-- `mapa-mundo.png` es una vista cenital del terreno.
+`parches-main.diff` está hecho sobre los archivos del PC del 15/12 a las 13:15 (v0.2 en curso). Se aplica desde la carpeta del repo con `git apply docs/mundo-abierto/parches-main.diff` o a mano. Las copias ya parcheadas están en `main-parcheados/` con las mismas rutas que `src/`.
+- DataService: guardado seguro al teletransportarse (`saveId`, `prepareTeleport`, `cancelTeleport`)
+- MapMines: camino hasta la puerta
+- MapBuilder: construye la puerta (`WorldGate.build(map)`)
+- MapService: versión 16
+- MinerService: los robots se quedan en la mina cuando vas en mecha
+- init del servidor: `PortalService.start()` después de GameService
+- init del cliente: `PortalController.start()` después de MechaController
+
+## Dependencias
+El mundo necesita el combate nuevo de `/mnt/project-files/combate-a-pie/` (tipos de enemigo, `groundAt`, zona PvP por atributo `OpenWorld`). Con el combate anterior arranca, pero sin tipos de enemigo ni zona PvP.
+
+`mapa-mundo.png` es una vista cenital del terreno.
