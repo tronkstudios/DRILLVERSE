@@ -15,14 +15,23 @@ local MechaService = require(Services.MechaService)
 local PortalService = require(Services.PortalService)
 local WorldService = require(Services.WorldService)
 
-DataService.start()
-MapService.start()      -- mapa (lo construye si falta), vetas y rocas
-MinerService.start()    -- antes que GameService, para oír la carga de cada jugador
-GameService.start()
-CombatService.start()   -- necesita el mapa y los remotos de GameService
-MonetizationService.start()
-MechaService.start()    -- base de mechas al norte y espacio encima; vuelo con OpenWorld
-PortalService.start()
-WorldService.start()    -- zona segura, enemigos, lava y portal de vuelta
+-- Cada arranque va protegido: si uno falla, avisa y los demás siguen (antes un fallo dejaba
+-- sin crear PortalRemotes y el cliente se quedaba esperando para siempre).
+local function start(name, service)
+	local ok, err = pcall(service.start)
+	if not ok then
+		warn("[Drillverse] fallo al arrancar " .. name .. ": " .. tostring(err))
+	end
+end
+
+start("DataService", DataService)
+start("PortalService", PortalService) -- pronto: el cliente espera sus remotos al entrar
+start("MapService", MapService)       -- mapa (lo construye si falta), vetas y rocas
+start("MinerService", MinerService)   -- antes que GameService, para oír la carga de cada jugador
+start("GameService", GameService)
+start("CombatService", CombatService) -- necesita el mapa y los remotos de GameService
+start("MonetizationService", MonetizationService)
+start("MechaService", MechaService)   -- base de mechas al norte y espacio encima; vuelo con OpenWorld
+start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
 
 print("[Drillverse] mundo abierto listo")

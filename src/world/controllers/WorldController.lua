@@ -21,7 +21,8 @@ local WorldController = {}
 -- Ajustes de luz de cada capa; en el suelo, los del bioma.
 local LAYERS = {
 	clouds = { clock = 13, density = 0.78, haze = 3, color = RGB(244, 246, 250), decay = RGB(226, 232, 240), tint = RGB(255, 255, 255), brightness = 0.06, ambient = RGB(170, 170, 176) },
-	sky = { clock = 12.5, density = 0.12, haze = 0, color = RGB(170, 210, 255), decay = RGB(120, 170, 240), tint = RGB(240, 248, 255), brightness = 0.04, ambient = RGB(150, 156, 170) },
+	-- Por encima de las nubes: tarde dorada, aire limpio y un poco de brillo junto al sol.
+	sky = { clock = 16.6, density = 0.26, haze = 1.6, glare = 0.7, offset = 0.2, color = RGB(255, 228, 200), decay = RGB(130, 166, 232), tint = RGB(255, 246, 234), brightness = 0.03, ambient = RGB(176, 164, 176) },
 	space = { clock = 0, density = 0, haze = 0, color = RGB(20, 20, 40), decay = RGB(10, 10, 30), tint = RGB(226, 230, 255), brightness = 0, ambient = RGB(120, 120, 160) },
 }
 
@@ -43,7 +44,7 @@ local function applyLook(key, look)
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere", Lighting)
 	local grade = Lighting:FindFirstChildOfClass("ColorCorrectionEffect") or Instance.new("ColorCorrectionEffect", Lighting)
 	TweenService:Create(Lighting, info, { ClockTime = look.clock, OutdoorAmbient = look.ambient }):Play()
-	TweenService:Create(atmosphere, info, { Density = look.density, Haze = look.haze, Color = look.color, Decay = look.decay }):Play()
+	TweenService:Create(atmosphere, info, { Density = look.density, Haze = look.haze, Glare = look.glare or 0, Offset = look.offset or 0, Color = look.color, Decay = look.decay }):Play()
 	TweenService:Create(grade, info, { TintColor = look.tint, Brightness = look.brightness }):Play()
 end
 
@@ -107,27 +108,49 @@ local function showBanner(title, subtitle, color)
 end
 
 ------------------------------------------------------------------ CORRIENTE DE VIENTO
-local island = World.SkyIslands[1]
-local updraft = Vector3.new(island.x + island.r + 10, 0, island.z)
-local pushUntil, pushDir = 0, Vector3.zero
+-- Pisas una plataforma de viento: subes hasta la altura de la isla de destino y luego el
+-- viento te lleva planeando hasta ella. Saltar o pasar 8 s planeando te suelta.
+local riding -- { target, phase, untilT }
+
+local function baseOf(current)
+	return Vector3.new(current.x, current.y or 0, current.z)
+end
 
 local function stepUpdraft(root)
 	local p = root.Position
 	if player:GetAttribute("CombatDisabled") == true then
+		riding = nil
 		return -- en mecha se vuela
 	end
-	local now = os.clock()
-	if now < pushUntil then
-		root.AssemblyLinearVelocity = pushDir * 46 + Vector3.new(0, 6, 0)
+	local sky = World.Sky
+	if riding then
+		local t = riding.target
+		local goal = Vector3.new(t.x, t.y + 12, t.z)
+		local flat = Vector3.new(goal.X - p.X, 0, goal.Z - p.Z)
+		if riding.phase == "up" then
+			root.AssemblyLinearVelocity = Vector3.new(0, sky.CURRENT_UP, 0)
+			if p.Y >= goal.Y then
+				riding.phase = "glide"
+				riding.untilT = os.clock() + 8
+			end
+		else
+			if flat.Magnitude < t.r * 0.6 or os.clock() > riding.untilT then
+				riding = nil
+				return
+			end
+			local lift = (goal.Y - p.Y) * 2
+			root.AssemblyLinearVelocity = flat.Unit * sky.CURRENT_GLIDE + Vector3.new(0, math.clamp(lift, -10, 20), 0)
+		end
 		return
 	end
-	local flat = Vector3.new(p.X - updraft.X, 0, p.Z - updraft.Z)
-	if flat.Magnitude < World.Sky.UPDRAFT.radius and p.Y < island.y + 8 then
-		root.AssemblyLinearVelocity = Vector3.new(-flat.X * 2, World.Sky.UPDRAFT.speed, -flat.Z * 2)
-		if p.Y > island.y + 2 then -- arriba: un empujón hacia la isla
-			local toIsland = Vector3.new(island.x - p.X, 0, island.z - p.Z)
-			pushDir = toIsland.Magnitude > 0 and toIsland.Unit or Vector3.xAxis
-			pushUntil = now + 0.7
+	for _, current in Layout.UPDRAFTS do
+		local b = baseOf(current)
+		local dy = current.ground and 0 or (p.Y - b.Y)
+		local flat = Vector3.new(p.X - b.X, 0, p.Z - b.Z)
+		if flat.Magnitude < sky.CURRENT_RADIUS and (current.ground and p.Y < sky.CLOUD_BOTTOM or (dy > -2 and dy < 10)) then
+			riding = { target = current.target, phase = "up" }
+			root.AssemblyLinearVelocity = Vector3.new(0, sky.CURRENT_UP, 0)
+			return
 		end
 	end
 end
@@ -178,7 +201,7 @@ function WorldController.start()
 		local safe = player:GetAttribute("SafeZone") == true
 		if safe ~= lastSafe then
 			lastSafe = safe
-			chip.Text = safe and "Zona segura: nadie puede atacarte" or "Fuera del campamento: PvP si lo activas"
+			chip.Text = safe and "Zona de extracción: aquí estás a salvo" or "Zona abierta: si mueres pierdes la mochila"
 			chip.BackgroundColor3 = safe and RGB(46, 110, 70) or RGB(120, 50, 60)
 		end
 	end)

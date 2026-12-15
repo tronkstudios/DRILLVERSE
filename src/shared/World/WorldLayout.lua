@@ -1,8 +1,6 @@
 -- Trazado del mundo abierto, compartido por servidor y cliente (no crea nada).
--- Mismo método que la Pradera (MapNatural): sitios llanos (FLATS) y caminos (PATHS);
--- cerca de ellos el suelo es llano y al alejarse sube en escalones de 4.
---   FLATS: { x, z, medio ancho, medio fondo, altura, disco? }
---   PATHS: { media anchura, { { x, z, altura }, ... } }
+-- Terreno natural en terrazas de 4, sin caminos: solo son llanos las zonas de extracción,
+-- las orillas y las guaridas (FLATS: { x, z, medio ancho, medio fondo, altura, disco? }).
 -- Los biomas son celdas alrededor de los centros de World.Regions, con bordes irregulares.
 local Shared = script.Parent.Parent
 local World = require(Shared.Config.World)
@@ -10,62 +8,46 @@ local World = require(Shared.Config.World)
 local Layout = {}
 
 ------------------------------------------------------------------ SITIOS
--- Claros de cada bioma: A = vetas y campamento enemigo, B = guarida del jefe con su veta.
-Layout.CLEARINGS = {
-	[1] = { A = { -170, 330, 36, 30, 4 }, B = { -300, 440, 32, 30, 4 } },
-	[2] = { A = { -430, 200, 34, 32, 8 }, B = { -470, 370, 32, 32, 8 } },
-	[3] = { A = { 150, 380, 34, 30, 2 }, B = { 300, 500, 32, 30, 2 } },
-	[4] = { A = { 436, 210, 34, 32, 2 }, B = { 418, 452, 32, 30, 2 } },
-	[5] = { A = { 300, 80, 36, 32, 8 }, B = { 440, 0, 32, 32, 10 } },
-	[6] = { A = { -360, -40, 36, 32, 14 }, B = { -480, -180, 32, 32, 16 } },
-	[7] = { A = { -330, -380, 34, 32, 24 }, B = { -470, -470, 30, 28, 30 } },
-	[8] = { A = { 240, -250, 34, 30, 18 }, B = { 450, -200, 30, 28, 20 } },
-	[9] = { A = { 80, -300, 34, 30, 16 }, B = { -70, -440, 32, 30, 18 } },
+-- Guarida del jefe de cada bioma (una cueva natural): x, z, medio ancho, medio fondo, altura.
+Layout.LAIRS = {
+	[1] = { -300, 440, 32, 30, 4 }, [2] = { -470, 370, 32, 32, 8 }, [3] = { 300, 500, 32, 30, 2 },
+	[4] = { 418, 452, 32, 30, 2 }, [5] = { 440, 0, 32, 32, 10 }, [6] = { -480, -180, 32, 32, 16 },
+	[7] = { -470, -470, 30, 28, 30 }, [8] = { 450, -200, 30, 28, 20 }, [9] = { -70, -480, 32, 30, 18 },
 }
-
-local camp = World.CAMP.center
-Layout.LAKE = { 0, 30, 62 }        -- x, z, radio (agua a 0)
-Layout.ISLAND = { 12, 40, 15 }     -- islote con las ruinas
-Layout.LAGOON = { 380, 320, 50 }   -- laguna turquesa de la playa
-Layout.VOLCANO = { 380, -410, 116, 74, 22 } -- x, z, radio, altura, cráter
-Layout.SEA = 96                    -- la playa da al mar en los últimos studs del este
-
-Layout.FLATS = {
-	{ camp.X, camp.Z, World.CAMP.radius, World.CAMP.radius, 4, true }, -- campamento
-	{ 0, World.Z0 + 22, 46, 26, World.MECHA_FLOOR },                   -- explanada de la base de mechas
-	{ Layout.LAKE[1], Layout.LAKE[2], Layout.LAKE[3] + 20, 0, 2, true }, -- orilla del lago
-	{ Layout.LAGOON[1], Layout.LAGOON[2], Layout.LAGOON[3] + 14, 0, 2, true },
-	{ 0, -150, 24, 0, 12, true },                                        -- cruce del norte
-}
-for _, region in Layout.CLEARINGS do
-	for _, key in { "A", "B" } do
-		local c = region[key]
-		table.insert(Layout.FLATS, { c[1], c[2], c[3], c[4], c[5] })
-	end
+local S = World.SCALE
+for _, c in Layout.LAIRS do
+	c[1] *= S
+	c[2] *= S
 end
 
--- Camino principal (del campamento a la base de mechas, rodeando el lago por el oeste)
--- y ramales a los claros de cada bioma.
-Layout.SPINE = { { 0, 452, 4 }, { -20, 360, 4 }, { -60, 250, 4 }, { -84, 130, 3 }, { -92, 60, 2 },
-	{ -70, -60, 6 }, { 0, -150, 12 }, { 10, -260, 16 }, { -6, -380, 16 }, { 0, -470, 12 }, { 0, World.Z0 - 4, 12 } }
-Layout.PATHS = {
-	{ 7, Layout.SPINE },
-	{ 6, { { -20, 360, 4 }, { -100, 340, 4 }, { -170, 330, 4 }, { -240, 392, 4 }, { -300, 440, 4 } } },  -- prado
-	{ 6, { { -170, 330, 4 }, { -300, 280, 6 }, { -430, 200, 8 }, { -452, 290, 8 }, { -470, 370, 8 } } }, -- bosque
-	{ 6, { { 50, 452, 4 }, { 104, 410, 3 }, { 150, 380, 2 }, { 230, 460, 2 }, { 300, 500, 2 } } },      -- pantano
-	{ 6, { { 150, 380, 2 }, { 258, 290, 4 }, { 360, 248, 2 }, { 436, 210, 2 }, { 452, 320, 2 }, { 418, 452, 2 } } }, -- playa
-	{ 6, { { 258, 290, 4 }, { 290, 170, 6 }, { 300, 80, 8 }, { 380, 40, 9 }, { 440, 0, 10 } } },       -- setas
-	{ 5, { { 70, -14, 2 }, { 180, 40, 6 }, { 300, 80, 8 } } },                                          -- lago -> setas
-	{ 6, { { -70, -60, 6 }, { -200, -50, 10 }, { -360, -40, 14 }, { -430, -110, 15 }, { -480, -180, 16 } } }, -- cañón
-	{ 6, { { -360, -40, 14 }, { -344, -200, 18 }, { -330, -380, 24 }, { -400, -430, 27 }, { -470, -470, 30 } } }, -- picos
-	{ 6, { { 10, -260, 16 }, { 130, -262, 17 }, { 240, -250, 18 }, { 350, -228, 19 }, { 450, -200, 20 } } }, -- volcán
-	{ 5, { { -6, -380, 16 }, { -70, -440, 18 } } },                                                     -- cristal
-}
+Layout.LAKE = { 0, 30 * S, 62 * 1.6 }   -- x, z, radio (agua a 0)
+Layout.ISLAND = { Layout.LAKE[1] - Layout.LAKE[3] + 44, Layout.LAKE[2] + 10, 15 } -- islote con las ruinas, cerca de la orilla oeste
+Layout.LAGOON = { 380 * S, 320 * S, 50 * 1.5 } -- laguna turquesa de la playa
+Layout.VOLCANO = { 380 * S, -410 * S, 116 * 1.6, 92, 34 } -- x, z, radio, altura, cráter
+Layout.SEA = 150                        -- la playa da al mar en los últimos studs del este
+
+-- Sitios llanos: las zonas de extracción (las primeras de la lista, en su orden), la
+-- explanada de la base de mechas, las orillas y las guaridas. Lo demás es terreno natural.
+Layout.FLATS = {}
+for _, e in World.EXTRACTS do
+	table.insert(Layout.FLATS, { e.x, e.z, World.EXTRACT_RADIUS, World.EXTRACT_RADIUS, e.h, true })
+end
+table.insert(Layout.FLATS, { 0, World.Z0 + 22, 46, 26, World.MECHA_FLOOR })
+table.insert(Layout.FLATS, { Layout.LAKE[1], Layout.LAKE[2], Layout.LAKE[3] + 20, 0, 2, true })
+table.insert(Layout.FLATS, { Layout.LAGOON[1], Layout.LAGOON[2], Layout.LAGOON[3] + 14, 0, 2, true })
+for _, c in Layout.LAIRS do
+	table.insert(Layout.FLATS, { c[1], c[2], c[3], c[4], c[5] })
+end
 
 -- Río: nace en una cascada de los Picos, llena el lago y sale al sur por el pantano.
 Layout.RIVER = { { -160, -530, 36 }, { -200, -400, 26 }, { -190, -260, 16 }, { -120, -120, 8 }, { -40, 10, 0 },
-	{ 60, 90, 0 }, { 150, 220, 0 }, { 200, 320, 0 }, { 240, 450, 0 }, { 250, World.Z1 + 20, 0 } }
-Layout.RIVER_HALF = 7
+	{ 60, 90, 0 }, { 150, 220, 0 }, { 200, 320, 0 }, { 240, 450, 0 }, { 250, 0, 0 } }
+for _, p in Layout.RIVER do
+	p[1] *= S
+	p[2] *= S
+end
+Layout.RIVER[#Layout.RIVER][2] = World.Z1 + 20
+Layout.RIVER_HALF = 9
 
 ------------------------------------------------------------------ MEDIDAS
 -- Distancia a una línea quebrada y altura en ese punto (igual que MapRelief.along).
@@ -95,8 +77,8 @@ end
 
 -- Bioma de un punto (id de World.Regions): el centro más cercano, con bordes ondulados.
 function Layout.regionAt(x, z)
-	local wx = x + math.noise(x / 150, z / 150, 3.7) * 60
-	local wz = z + math.noise(x / 150, z / 150, 8.1) * 60
+	local wx = x + math.noise(x / 210, z / 210, 3.7) * 60 * S
+	local wz = z + math.noise(x / 210, z / 210, 8.1) * 60 * S
 	local best, bestDistance = 1, math.huge
 	for _, region in World.Regions do
 		local dx, dz = wx - region.center.X, wz - region.center.Z
@@ -108,16 +90,74 @@ function Layout.regionAt(x, z)
 	return best
 end
 
+-- Zona de extracción en la que está un punto (o nil). margin = studs de más alrededor.
+function Layout.extractAt(position, margin)
+	if position.Y >= World.Sky.CLOUD_BOTTOM then
+		return nil
+	end
+	local reach = World.EXTRACT_RADIUS + (margin or 4)
+	for _, e in World.EXTRACTS do
+		local dx, dz = position.X - e.x, position.Z - e.z
+		if dx * dx + dz * dz < reach * reach then
+			return e
+		end
+	end
+	return nil
+end
+
+-- Zona segura = cualquier zona de extracción.
 function Layout.inCamp(position)
-	local d = position - World.CAMP.center
-	return Vector3.new(d.X, 0, d.Z).Magnitude < World.CAMP.radius + 6 and position.Y < World.Sky.CLOUD_BOTTOM
+	return Layout.extractAt(position) ~= nil
+end
+
+-- Altura base del terreno: mezcla suave de la altura de los biomas de alrededor, para
+-- que de uno a otro se suba poco a poco y no por un muro.
+function Layout.baseHeight(x, z)
+	local total, sum = 0, 0
+	for _, region in World.Regions do
+		local dx, dz = x - region.center.X, z - region.center.Z
+		local w = 1 / (dx * dx + dz * dz + 160 * 160) ^ 2
+		total += w
+		sum += w * region.height
+	end
+	return sum / total
+end
+
+-- Corrientes de viento: { from = punto de entrada (suelo de la plataforma), target = isla }.
+-- La primera sube desde el suelo, junto al lago; cada isla lanza otra a la isla más cercana
+-- de las que están más altas, y así se llega hasta la Ciudadela.
+Layout.UPDRAFTS = {}
+do
+	local islands = World.SkyIslands
+	local first = islands[1]
+	table.insert(Layout.UPDRAFTS, { ground = true, x = first.x + first.r + 16, z = first.z, target = first })
+	for _, island in islands do
+		local best, bestDistance
+		for _, other in islands do
+			if other.y > island.y + 15 then
+				local d = math.sqrt((other.x - island.x) ^ 2 + (other.z - island.z) ^ 2)
+				if not bestDistance or d < bestDistance then
+					best, bestDistance = other, d
+				end
+			end
+		end
+		if best then
+			local dx, dz = best.x - island.x, best.z - island.z
+			local len = math.sqrt(dx * dx + dz * dz)
+			local edge = island.r - 9
+			table.insert(Layout.UPDRAFTS, {
+				x = math.round(island.x + dx / len * edge), z = math.round(island.z + dz / len * edge), y = island.y,
+				target = best, from = island,
+			})
+		end
+	end
 end
 
 -- Isla del cielo bajo un punto (o nil).
 function Layout.skyIslandAt(x, z, y)
 	for _, island in World.SkyIslands do
 		local dx, dz = x - island.x, z - island.z
-		if dx * dx + dz * dz < island.r * island.r and (not y or math.abs(y - island.y) < 60) then
+		if dx * dx + dz * dz < island.r * island.r and (not y or (y > island.y - 70 and y < island.y + 60)) then
 			return island
 		end
 	end
@@ -148,8 +188,9 @@ function Layout.placeName(position)
 		local island = Layout.skyIslandAt(position.X, position.Z, position.Y)
 		return island and island.name or "Cielo Abierto", nil
 	end
-	if Layout.inCamp(position) then
-		return "Campamento", nil
+	local extract = Layout.extractAt(position)
+	if extract then
+		return extract.name, nil
 	end
 	if position.Z < World.Z0 - 20 then
 		return "Base de Mechas", nil

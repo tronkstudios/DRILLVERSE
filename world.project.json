@@ -62,6 +62,9 @@
           },
           "WorldService": {
             "$path": "src/world/services/WorldService.lua"
+          },
+          "GachaService": {
+            "$path": "src/server/Services/GachaService.lua"
           }
         }
       }

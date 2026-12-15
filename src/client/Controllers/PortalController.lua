@@ -102,7 +102,11 @@ function PortalController.start()
 	local go = button("¡Viajar!", RGB(70, 170, 100), -180)
 	local cancel = button("Ahora no", RGB(120, 90, 100), 10)
 
-	local remotes = ReplicatedStorage:WaitForChild("PortalRemotes")
+	local remotes = ReplicatedStorage:WaitForChild("PortalRemotes", 20)
+	if not remotes then
+		warn("[PortalController] no hay PortalRemotes; sigo sin portales")
+		return
+	end
 	local current, currentName = nil, nil
 	remotes.Offer.OnClientEvent:Connect(function(destination, name, description)
 		current, currentName = destination, name

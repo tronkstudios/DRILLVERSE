@@ -6,6 +6,7 @@ local World = require(Shared.Config.World)
 local Fields = require(Shared.Config.Fields)
 local Combat = require(Shared.Config.Combat)
 local MechaConfig = require(Shared.Mecha.MechaConfig)
+local Formulas = require(Shared.Formulas)
 
 local WorldSetup = {}
 local done = false
@@ -29,6 +30,12 @@ function WorldSetup.apply()
 		Combat.TREMOR.disabledFields[field.id] = true
 	end
 	Combat.PVP.enabled = true
+
+	-- En el mundo abierto no hay puertas: todas las zonas cuentan como abiertas y lo que
+	-- frena es la dureza de sus rocas y el nivel de sus enemigos.
+	Formulas.fieldUnlocked = function()
+		return true
+	end
 end
 
 return WorldSetup

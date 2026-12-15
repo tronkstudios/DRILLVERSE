@@ -1,7 +1,7 @@
 -- Construye el mundo abierto con el estilo natural de la Pradera (MapRelief + MapProps):
 -- relieve escalonado en casillas de 4, caminos de tierra, río con puentes, lago con
--- ruinas, cuatro regiones con su vegetación y su paleta, claros con vetas, campamentos
--- enemigos, cuevas con jefe y el campamento seguro con el portal de vuelta.
+-- ruinas, nueve biomas con su vegetación y su paleta, cuevas con jefe y las zonas de
+-- extracción. Sin caminos ni campamentos: las rocas y los enemigos los pone el juego al azar.
 -- El mapa se guarda en Workspace.Map (atributo Version = World.VERSION). Para rehacerlo:
 --   require(game.ServerScriptService.Server.Services.WorldBuilder).build()
 local CollectionService = game:GetService("CollectionService")
@@ -24,6 +24,7 @@ local NEON = { Material = Enum.Material.Neon, CastShadow = false }
 local STONE, BEAM, IRON, WOOD = Props.STONE, Props.BEAM, Props.IRON, Props.WOOD
 
 local X0, X1, Z0, Z1 = World.X0, World.X1, World.Z0, World.Z1
+local S = World.SCALE
 local CELL = Relief.CELL
 local BASE = -8
 
@@ -67,7 +68,6 @@ local WATERS = {
 }
 
 ------------------------------------------------------------------ RELIEVE
-local campCenter = World.CAMP.center
 local LAKE, ISLAND, LAGOON, VOLCANO = Layout.LAKE, Layout.ISLAND, Layout.LAGOON, Layout.VOLCANO
 
 -- Altura, tipo de suelo y distancia a lo llano (0 = no plantar ahí) de un punto.
@@ -86,14 +86,6 @@ local function sample(x, z)
 		add(d, f[5])
 		if d == 0 then
 			inside = { f[5], i }
-		end
-	end
-	local kind, pathHeight
-	for _, path in Layout.PATHS do
-		local d, h = Layout.along(path[2], x, z)
-		add(math.max(0, d - path[1] - 2), h)
-		if d < path[1] + wobble * 2.6 then
-			kind, pathHeight = "dirt", h
 		end
 	end
 
@@ -118,44 +110,50 @@ local function sample(x, z)
 	local region = World.Regions[Layout.regionAt(x, z)]
 	local key = region.key
 	local tones = TONES[key]
-	local patch = math.noise(x / 40, z / 40, 2.1)
+	local patch = math.noise(x / 64, z / 64, 2.1)
 	local tone = patch > 0.16 and tones[1] or patch < -0.2 and tones[3] or tones[2]
 	-- La playa acaba en el mar por el este.
 	if key == "beach" and World.X1 - x < Layout.SEA + wobble * 10 then
 		return World.X1 - x < Layout.SEA - 14 and -2 or 1, World.X1 - x < Layout.SEA - 14 and "lagoonbed" or "beach", 0
 	end
 	if inside then
-		if inside[2] == 1 then -- campamento: losas en el centro
-			local r = math.sqrt((x - campCenter.X) ^ 2 + (z - campCenter.Z) ^ 2)
-			if r < 20 + wobble * 3 then
-				return 4, (math.floor(x / 8) + math.floor(z / 8)) % 2 == 0 and "stone" or "stone2", 0
+		if inside[2] <= #World.EXTRACTS then -- zona de extracción: losas en el centro
+			local f = Layout.FLATS[inside[2]]
+			local r = math.sqrt((x - f[1]) ^ 2 + (z - f[2]) ^ 2)
+			if r < 17 + wobble * 2 then
+				return inside[1], (math.floor(x / 8) + math.floor(z / 8)) % 2 == 0 and "stone" or "stone2", 0
 			end
-			tone = patch > 0.12 and "meadow" or "grass"
 		end
-		return inside[1], kind or tone, 0
-	elseif kind then
-		return math.round(pathHeight), kind, 0
+		return inside[1], tone, 0
 	end
+
+	-- Claros y espesura: hace de "distancia a lo llano" para la vegetación (0 = claro pelado).
+	local glade = math.noise(x / 170, z / 170, 12.4)
+	local wild = glade < -0.2 and 3 or math.clamp(8 + (glade + 0.2) * 90, 8, 60)
 
 	-- Charcas del pantano.
-	if key == "swamp" and near > 5 and math.noise(x / 30, z / 30, 6.6) > 0.02
-		and (x - campCenter.X) ^ 2 + (z - campCenter.Z) ^ 2 > 120 ^ 2 then
-		return math.round(sum / total) - 2, "swampbed", 0
+	if key == "swamp" and near > 30 and math.noise(x / 30, z / 30, 6.6) > 0.02 then
+		return math.max(0, math.round(sum / total / 4) * 4) - 2, "swampbed", 0
 	end
 
-	-- Montes: suben en escalones al alejarse de lo llano; el borde es una sierra.
+	-- Terreno natural: lomas anchas en terrazas de 4 (se suben saltando), macizos donde toca
+	-- y una sierra en el borde. Cerca de un sitio llano se funde con su altura.
 	local northEdge = math.abs(x) < 64 and math.huge or (z - Z0)
 	local eastEdge = key == "beach" and math.huge or (X1 - x)
 	local edge = math.min(x - X0, eastEdge, Z1 - z, northEdge)
-	local lift = math.clamp((near - 10) / 46, 0, 1) * (8 + 18 * (math.noise(x / 88, z / 88, 4.7) + 0.42)) * HILLS[key]
-	local wall = math.clamp((76 - edge) / 60, 0, 1)
-	lift += wall * wall * 58 * math.clamp((near - 6) / 16, 0, 1)
-	lift += math.noise(x / 24, z / 24, 9.1) * 2.4 * math.clamp((near - 12) / 12, 0, 1)
-	if key == "desert" then -- dunas suaves y mesetas de roca
+	local hills = HILLS[key]
+	local lift = math.noise(x / 260, z / 260, 4.7) * 16 * hills + math.noise(x / 95, z / 95, 9.1) * 4
+	lift += math.max(0, math.noise(x / 420, z / 420, 1.3) - 0.24) * 170 * hills -- macizos
+	if key == "desert" then -- dunas suaves
 		lift += math.max(0, math.noise(x / 30, z / 70, 1.9)) * 6
 	end
-	local step = key == "desert" and 8 or 4
-	local height = math.round(sum / total) + math.max(0, math.floor(lift / step)) * step
+	local wall = math.clamp((76 - edge) / 60, 0, 1)
+	lift += wall * wall * 58
+	local flat = sum / total
+	local blend = math.clamp((near - 4) / 44, 0, 1)
+	blend = blend * blend * (3 - 2 * blend)
+	local height = math.max(2, math.round((flat + (Layout.baseHeight(x, z) + lift - flat) * blend) / 4) * 4)
+	near = wild
 
 	-- Volcán: cono en escalones con cráter de lava y coladas.
 	local dv = math.sqrt((x - VOLCANO[1]) ^ 2 + (z - VOLCANO[2]) ^ 2)
@@ -188,7 +186,9 @@ local function sample(x, z)
 	return height, tone, near
 end
 
--- Rejilla del relieve. Se calcula por partes para no pasarse de tiempo.
+-- Rejilla del relieve. Cada casilla se calcula la primera vez que se pide: construir el
+-- mapa las recorre todas, pero un servidor con el mapa ya guardado solo calcula las que
+-- pisan jugadores, rocas y enemigos, y arranca al momento.
 local grid
 function WorldBuilder.grid()
 	if grid then
@@ -196,16 +196,30 @@ function WorldBuilder.grid()
 	end
 	local g = { x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = BASE, water = -1000, sample = sample, colors = COLORS }
 	g.cols, g.rows = (X1 - X0) / CELL, (Z1 - Z0) / CELL
-	g.heights, g.kinds, g.nears = {}, {}, {}
-	for i = 0, g.cols - 1 do
-		g.heights[i], g.kinds[i], g.nears[i] = {}, {}, {}
-		for j = 0, g.rows - 1 do
-			g.heights[i][j], g.kinds[i][j], g.nears[i][j] = sample(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL)
-		end
-		if i % 6 == 0 then
-			task.wait()
-		end
+	local heights, kinds, nears = {}, {}, {}
+	local function fill(i, j)
+		local h, k, n = sample(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL)
+		rawset(heights[i], j, h)
+		rawset(kinds[i], j, k)
+		rawset(nears[i], j, n)
 	end
+	local function lazy(store)
+		return setmetatable(store, { __index = function(rows, i)
+			if type(i) ~= "number" or i < 0 or i >= g.cols then
+				return nil
+			end
+			local row = setmetatable({}, { __index = function(self, j)
+				if type(j) ~= "number" or j < 0 or j >= g.rows then
+					return nil
+				end
+				fill(i, j)
+				return rawget(self, j)
+			end })
+			rawset(rows, i, row)
+			return row
+		end })
+	end
+	g.heights, g.kinds, g.nears = lazy(heights), lazy(kinds), lazy(nears)
 	grid = setmetatable(g, Relief) :: any
 	return grid
 end
@@ -542,65 +556,6 @@ local function skyTree(parent, pos, rng, k)
 	box(m, 4.4 * k, 2 * k, 4.4 * k, C(pos + V(0, h + 5 * k, 0.4)), light(leaf, 0.1))
 end
 
------------------------------------------------------------------- PIEZAS
--- Tienda de campaña: lona en escalones (todo a 90°), con la entrada oscura hacia -Z.
-local function tent(parent, cf, cloth)
-	local m = Props.group(parent, "Tienda")
-	for i = 0, 4 do
-		local w = 9 - i * 1.9
-		box(m, w, 1.3, 8, cf * C(0, 0.65 + i * 1.3, 0), i % 2 == 0 and cloth or dark(cloth, 0.07), SOLID)
-	end
-	box(m, 0.8, 0.8, 9, cf * C(0, 6.9, 0), BEAM)
-	box(m, 3, 3.6, 0.4, cf * C(0, 1.8, -4.05), RGB(54, 46, 40))
-	for _, s in { -1, 1 } do
-		box(m, 0.4, 3.2, 0.4, cf * C(s * 1.7, 1.6, -4.2), BEAM)
-		box(m, 0.5, 0.5, 2.6, cf * C(s * 5.2, 0.25, -3.4), IRON, SOFT) -- vientos
-	end
-end
-
-local function campfire(parent, pos)
-	local m = Props.group(parent, "Hoguera")
-	for i = 0, 7 do
-		local a = i * math.pi / 4
-		box(m, 1.4, 0.9, 1.4, C(pos + V(math.cos(a) * 2.6, 0.45, math.sin(a) * 2.6)), STONE[i % 3 + 1], SOLID)
-	end
-	box(m, 4, 0.8, 0.9, C(pos + V(0, 0.5, 0)), BEAM)
-	box(m, 0.9, 0.8, 4, C(pos + V(0, 0.9, 0)), dark(BEAM, 0.1))
-	local fire = box(m, 1.4, 1.8, 1.4, C(pos + V(0, 1.9, 0)), RGB(255, 150, 60), NEON)
-	box(m, 0.8, 1.2, 0.8, C(pos + V(0.2, 3.1, 0.1)), RGB(255, 220, 120), NEON)
-	local glow = Instance.new("PointLight")
-	glow.Color = RGB(255, 170, 90)
-	glow.Range = 22
-	glow.Brightness = 1.4
-	glow.Parent = fire
-	fire:SetAttribute("Speed", 6)
-	CollectionService:AddTag(fire, "Bob")
-end
-
-local function banner(parent, pos, color)
-	local m = Props.group(parent, "Estandarte")
-	box(m, 0.8, 12, 0.8, C(pos + V(0, 6, 0)), BEAM, SOLID)
-	box(m, 1.4, 0.6, 1.4, C(pos + V(0, 12.2, 0)), IRON)
-	local flag = box(m, 4.6, 3.4, 0.3, C(pos + V(2.6, 10, 0)), color)
-	box(m, 4.6, 0.6, 0.32, C(pos + V(2.6, 8.6, 0)), dark(color, 0.2))
-	flag:SetAttribute("Phase", math.random(0, 3))
-	CollectionService:AddTag(flag, "Flag")
-end
-
--- Empalizada de troncos con punta entre dos puntos.
-local function palisade(parent, from, to)
-	local m = Props.group(parent, "Empalizada")
-	local diff = to - from
-	local n = math.max(1, math.floor(diff.Magnitude / 1.8))
-	for i = 0, n do
-		local p = from:Lerp(to, i / n)
-		local h = 5.4 + (i * 7 % 3) * 0.5
-		box(m, 1.6, h, 1.6, C(p + V(0, h / 2, 0)), WOOD[i % 3 + 1], SOLID)
-		box(m, 0.9, 0.9, 0.9, C(p + V(0, h + 0.4, 0)), light(WOOD[i % 3 + 1], 0.1))
-	end
-	box(m, math.abs(diff.X) + 1.6, 0.6, math.abs(diff.Z) + 1.6, C((from + to) / 2 + V(0, 3.4, 0)), BEAM, SOFT)
-end
-
 -- Montón de mineral (igual que los de las minas) con el color de la veta.
 local function heap(parent, cf, ore)
 	local m = Props.group(parent, "Monton")
@@ -706,88 +661,71 @@ local function waterfall(parent, cf)
 end
 
 ------------------------------------------------------------------ CAMPAMENTO
-local function buildCamp(map)
+-- Zona de extracción: plataforma de losas, arco con el portal de vuelta y un haz de luz
+-- que se ve desde lejos. Nada más: aquí no acampa nadie.
+local function buildExtract(map, extract, index)
 	local m = Instance.new("Model")
-	m.Name = "Campamento"
+	m.Name = "Extraccion" .. index
 	m.Parent = map
-	local c = campCenter
-	campfire(m, c)
-	for i, p in { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } } do -- bancos alrededor del fuego
-		Props.bench(m, C(c + V(p[1] * 7, 0, p[2] * 7)) * A(0, math.rad(p[2] > 0 and 0 or 180), 0))
-		if i <= 2 then
-			Props.lamp(m, C(c + V(p[1] * 22, 0, p[2] * 22)) * A(0, math.rad(p[1] * 90), 0))
-		end
-	end
-	local cloths = { RGB(196, 176, 134), RGB(150, 158, 106), RGB(186, 120, 96), RGB(130, 150, 170) }
-	for i, p in { { -38, -30, -90 }, { -38, 0, -90 }, { 38, -30, 90 }, { 38, 6, 90 } } do
-		tent(m, C(c + V(p[1], 0, p[2])) * A(0, math.rad(p[3]), 0), cloths[i])
-	end
-	-- Puesto de venta mirando al fuego, con su losa de vender.
-	local standCf = CFrame.lookAt(c + V(-30, 0, 30), c + V(0, 0, 30))
-	local _, counter = Props.sellStand(m, standCf)
-	counter:SetAttribute("Shop", "Sell")
-	prompt(counter, "Vender mochila", "Vender", 16)
-	local pad = box(m, 8, 0.4, 8, standCf * C(0, 0.2, -9), RGB(84, 168, 96), { Name = "SellPad", CanCollide = true, CastShadow = false })
-	Models.writeOn(pad, "VENDER")
-	-- Tablón con las reglas del mundo abierto.
-	local boardAt = c + V(30, 0, 30)
-	Props.board(m, CFrame.lookAt(boardAt, boardAt - V(1, 0, 0)), 18, 12, "MUNDO ABIERTO", {
-		"Aquí en el campamento nadie te ataca",
-		"PvP: botón PvP (solo con él activado)",
-		"Si mueres en PvP pierdes monedas",
-		"Llama a tu mecha y vuela (G)",
-		"Los minerales valen x1,5",
-	})
-	Props.signpost(m, c + V(14, 0, -40), { { "Base de Mechas", "N" }, { World.Regions[2].name, "E" }, { World.Regions[1].name, "W" }, { "Volver a las minas", "S" } })
-	-- Crates y barriles de intendencia.
-	Props.crate(m, C(c + V(44, 0, 22)), 3.4)
-	Props.crate(m, C(c + V(46.6, 0, 25)), 2.6, RGB(150, 146, 140))
-	Props.barrel(m, C(c + V(-46, 0, -12)))
-	Props.barrel(m, C(c + V(-48, 0, -9)), RGB(96, 150, 176)) -- abierto, con agua
-	Props.sack(m, C(c + V(42, 0, -18)))
-	-- Valla alrededor, abierta al norte y al sur por donde pasa el camino.
-	local r = World.CAMP.radius - 2
-	local corners = {}
-	for i = 0, 7 do
-		local a = math.rad(22.5 + i * 45)
-		corners[i] = c + V(math.sin(a) * r, 0, -math.cos(a) * r)
-	end
-	for i = 0, 7 do
-		if i ~= 7 and i ~= 3 then -- 7-0: norte, 3-4: sur
-			local a, b = corners[i], corners[(i + 1) % 8]
-			Props.fence(m, V(a.X, WorldBuilder.grid():heightAt(a.X, a.Z), a.Z), V(b.X, WorldBuilder.grid():heightAt(b.X, b.Z), b.Z), i % 2 == 0)
-		end
-	end
-	-- Aparición junto al portal.
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "Llegada"
-	spawn.Anchored = true
-	spawn.Size = V(11, 0.6, 11)
-	spawn.CFrame = CFrame.lookAt(World.CAMP.spawn + V(0, 0.3, 0), c + V(0, 0.3, 0))
-	spawn.Color = RGB(182, 174, 160)
-	spawn.Material = Enum.Material.SmoothPlastic
-	spawn.TopSurface = Enum.SurfaceType.Smooth
-	spawn.Neutral = true
-	spawn.Duration = 0
-	spawn.Parent = m
-	Props.masonry(m, C(World.CAMP.spawn) * C(0, -0.5, 0), 13, 1, 13, 1, 3.2)
-
-	-- Portal de vuelta: arco de piedra con remolino, mirando al campamento.
-	local portalCf = CFrame.lookAt(World.CAMP.portal, World.CAMP.portal - V(0, 0, 1))
-	local frame = Props.group(m, "PortalDeVuelta")
+	local c = extract.position
+	local glow = RGB(110, 220, 255)
+	-- Portal: arco de piedra al norte de la plataforma, mirando al centro.
+	local portalAt = c + V(0, 0, 16)
+	local portalCf = CFrame.lookAt(portalAt, portalAt - V(0, 0, 1))
+	local frame = Props.group(m, "PortalDeExtraccion")
 	for _, s in { -1, 1 } do
 		Props.masonry(frame, portalCf * C(s * 10, 0, 0), 4, 16, 4, 6, 2.4)
 		box(frame, 4.6, 0.6, 4.6, portalCf * C(s * 10, 16.3, 0), light(STONE[3], 0.08))
-		box(frame, 1.2, 1.2, 1.2, portalCf * C(s * 10, 17.2, 0), RGB(120, 210, 255), NEON)
+		box(frame, 1.2, 1.2, 1.2, portalCf * C(s * 10, 17.2, 0), glow, NEON)
 	end
 	box(frame, 25, 2.4, 4.4, portalCf * C(0, 17.6, 0), STONE[2], SOLID)
 	local sign = box(frame, 18, 3, 1, portalCf * C(0, 21, 0), RGB(58, 64, 82), SOLID)
-	Models.writeOn(sign, "VOLVER A LAS MINAS")
-	local core = box(frame, 16, 15.5, 0.6, portalCf * C(0, 8, 0), RGB(110, 200, 255), {
+	Models.writeOn(sign, "EXTRACCIÓN")
+	local core = box(frame, 16, 15.5, 0.6, portalCf * C(0, 8, 0), glow, {
 		Name = "WorldPortal", Material = Enum.Material.Neon, Transparency = 0.3, CastShadow = false,
 	})
 	core:SetAttribute("Destination", "main")
 	CollectionService:AddTag(core, "PortalCore")
+	-- Haz de luz: sale de lo alto del arco y sube hasta las nubes.
+	box(frame, 2.4, 420, 2.4, portalCf * C(0, 21.6 + 1.5 + 210, 0), glow, {
+		Name = "Haz", Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+	})
+	-- Cuatro mojones con luz en el borde de la plataforma.
+	for i = 0, 3 do
+		local a = math.rad(45 + i * 90)
+		local at = c + V(math.round(math.cos(a) * 20), 0, math.round(math.sin(a) * 20))
+		local post = Props.group(m, "Mojon")
+		Props.masonry(post, C(at), 2.4, 3, 2.4, 2, 1.5)
+		local lamp = box(post, 1.4, 1.4, 1.4, C(at + V(0, 3.7, 0)), glow, NEON)
+		local light1 = Instance.new("PointLight")
+		light1.Color = glow
+		light1.Range = 18
+		light1.Brightness = 1.1
+		light1.Parent = lamp
+	end
+	spot("Extract", c, { Index = index })
+	if index == 1 then
+		-- Aparición y tablón con las reglas.
+		local spawn = Instance.new("SpawnLocation")
+		spawn.Name = "Llegada"
+		spawn.Anchored = true
+		spawn.Size = V(11, 0.6, 11)
+		spawn.CFrame = CFrame.lookAt(World.CAMP.spawn + V(0, 0.3, 0), World.CAMP.spawn + V(0, 0.3, -1))
+		spawn.Color = RGB(182, 174, 160)
+		spawn.Material = Enum.Material.SmoothPlastic
+		spawn.TopSurface = Enum.SurfaceType.Smooth
+		spawn.Neutral = true
+		spawn.Duration = 0
+		spawn.Parent = m
+		local boardAt = c + V(-19, 0, 4)
+		Props.board(m, CFrame.lookAt(boardAt, boardAt + V(1, 0, 0)), 18, 12, "MUNDO ABIERTO", {
+			"Rocas y enemigos salen al azar",
+			"Lo que picas va a la mochila",
+			"Si mueres, pierdes la mochila",
+			"Para conservarla: EXTRACCIÓN",
+			"Busca los haces de luz azul",
+		})
+	end
 	return m
 end
 
@@ -814,9 +752,13 @@ end
 
 -- Hitos de cada bioma: algo grande que se ve de lejos y sirve para orientarse.
 local LANDMARKS = {
-	meadow = { -110, 420 }, forest = { -500, 120 }, swamp = { 262, 398 }, beach = { 506, 330 },
+	meadow = { -110, 420 }, forest = { -500, 120 }, swamp = { 262, 398 }, beach = { 490, 330 },
 	mushroom = { 392, 132 }, desert = { -470, 30 }, snow = { -262, -470 }, volcano = nil, crystal = { 112, -420 },
 }
+for _, mark in LANDMARKS do -- en unidades de diseño, como el trazado
+	mark[1] *= S
+	mark[2] *= S
+end
 
 local function landmark(parent, key, at, rng, accent)
 	local m = Props.group(parent, "Hito")
@@ -892,33 +834,15 @@ end
 
 local function buildRegion(map, regionId, rng)
 	local region = World.Regions[regionId]
-	local clearings = Layout.CLEARINGS[regionId]
 	local m = Instance.new("Model")
 	m.Name = region.name
 	m.Parent = map
 	local fields = region.fields
 
-	-- A: dos vetas y el campamento enemigo (empalizada, tiendas, estandartes).
-	local a = clearings.A
-	local ac = V(a[1], a[5], a[2])
-	vein(m, ac + V(-16, 0, 14), fields[1], regionId, rng)
-	vein(m, ac + V(16, 0, 14), fields[2], regionId, rng)
-	spot("Camp", ac + V(0, 0, -10), { Region = regionId })
-	local camp = Props.group(m, "CampamentoEnemigo")
-	palisade(camp, ac + V(-26, 0, -26), ac + V(-8, 0, -26))
-	palisade(camp, ac + V(8, 0, -26), ac + V(26, 0, -26))
-	palisade(camp, ac + V(-26, 0, -26), ac + V(-26, 0, -6))
-	palisade(camp, ac + V(26, 0, -26), ac + V(26, 0, -6))
-	tent(camp, C(ac + V(-16, 0, -17)) * A(0, math.rad(180), 0), dark(region.accent, 0.45))
-	tent(camp, C(ac + V(16, 0, -17)) * A(0, math.rad(180), 0), dark(region.accent, 0.5))
-	campfire(camp, ac + V(0, 0, -10))
-	banner(camp, ac + V(-8, 0, -27), region.accent)
-	banner(camp, ac + V(8, 0, -27), region.accent)
-
-	-- B: guarida del jefe (cueva de bloques con los colores del bioma) y una veta rica dentro.
-	local b = clearings.B
+	-- Guarida del jefe: cueva de bloques con los colores del bioma y una veta rica dentro.
+	local b = Layout.LAIRS[regionId]
 	local bc = V(b[1], b[5], b[2])
-	local toward = axisToward(bc, ac)
+	local toward = axisToward(bc, region.center) -- la boca mira hacia el centro del bioma
 	local caveCf = CFrame.lookAt(bc, bc + toward) -- la boca (-Z local) mira al camino
 	local key = region.key
 	local stone = (key == "desert" and RGB(176, 122, 92)) or (key == "snow" and RGB(160, 176, 190)) or (key == "volcano" and RGB(70, 62, 64))
@@ -928,9 +852,7 @@ local function buildRegion(map, regionId, rng)
 	spot("Lair", bc + V(0, 0.6, 0), { Region = regionId })
 	vein(m, (caveCf * C(0, 0.6, 12)).Position, fields[2], regionId, rng)
 
-	-- Cartel en la entrada del claro y el hito del bioma.
-	local sign = V(a[1] + (a[1] > 0 and -a[3] - 8 or a[3] + 8), a[5], a[2] + a[4] + 6)
-	Props.signpost(m, ground(sign.X, sign.Z), { { region.name, "N" }, { "Nivel " .. region.levels[1] .. "-" .. region.levels[2], "S" } })
+	-- El hito del bioma: algo grande que se ve de lejos.
 	local mark = LANDMARKS[key]
 	if mark then
 		landmark(m, key, ground(mark[1], mark[2]), rng, region.accent)
@@ -949,43 +871,134 @@ local function buildRegion(map, regionId, rng)
 end
 
 ------------------------------------------------------------------ CIELO
--- Capa de nubes de bloques: hay que atravesarla para subir. No se choca con ella.
+-- Mar de nubes: una capa casi continua de losas blancas con bultos encima. Desde abajo es
+-- un techo de niebla que hay que atravesar; desde arriba, un mar de nubes del que salen
+-- las islas. No se choca con ellas. Unos claros dejan ver el suelo.
 local function buildClouds(map)
 	local m = Instance.new("Model")
 	m.Name = "MarDeNubes"
+	pcall(function() -- con StreamingEnabled se ven siempre, aunque estén lejos
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	m.Parent = map
 	local sky = World.Sky
 	local rng = Random.new(77)
+	local soft = { Name = "Nube", CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.SmoothPlastic }
+	local whites = { RGB(250, 251, 255), RGB(240, 243, 250), RGB(232, 236, 246) }
 	local count = 0
-	for x = X0 - 200, X1 + 200, 72 do
-		for z = Z0 - 1320, Z1 + 200, 72 do
-			if math.noise(x / 260, z / 260, 5.1) > -0.25 then
-				local base = V(x + rng:NextNumber(-20, 20), rng:NextNumber(sky.CLOUD_BOTTOM + 14, sky.CLOUD_TOP - 24), z + rng:NextNumber(-20, 20))
-				for i = 1, rng:NextInteger(3, 5) do
-					local w, h = rng:NextNumber(34, 70), rng:NextNumber(12, 26)
-					local offset = V(rng:NextNumber(-26, 26), rng:NextNumber(-6, 10), rng:NextNumber(-26, 26))
-					box(m, w, h, w * rng:NextNumber(0.7, 1.2), C(base + offset), i % 2 == 0 and RGB(246, 248, 252) or RGB(234, 238, 246), {
-						Name = "Nube", CanCollide = false, CanQuery = false, CanTouch = false,
-						Transparency = rng:NextNumber(0.05, 0.22), CastShadow = i == 1, Material = Enum.Material.SmoothPlastic,
-					})
+	local step = 104
+	for x = X0 - 240, X1 + 240, step do
+		for z = Z0 - 1360, Z1 + 240, step do
+			local cover = math.noise(x / 520, z / 520, 5.1)
+			if cover > -0.38 then
+				local cx, cz = x + rng:NextNumber(-18, 18), z + rng:NextNumber(-18, 18)
+				local top = sky.CLOUD_TOP - 14 + math.noise(x / 300, z / 300, 2.2) * 10
+				local w, d = rng:NextNumber(120, 150), rng:NextNumber(120, 150)
+				soft.Transparency = rng:NextNumber(0.04, 0.12)
+				box(m, w, 22, d, C(cx, top - 11, cz), whites[rng:NextInteger(1, 3)], soft)
+				for _ = 1, rng:NextInteger(1, 3) do -- bultos por encima
+					local pw = rng:NextNumber(36, 72)
+					local ph = rng:NextNumber(10, 26)
+					soft.Transparency = rng:NextNumber(0.02, 0.1)
+					box(m, pw, ph, pw * rng:NextNumber(0.7, 1.3), C(cx + rng:NextNumber(-44, 44), top + ph / 2 - 4, cz + rng:NextNumber(-44, 44)), whites[rng:NextInteger(1, 2)], soft)
+				end
+				if cover > 0.1 and rng:NextNumber() < 0.6 then -- la parte de abajo, más gris
+					soft.Transparency = 0.2
+					box(m, w * 0.8, 18, d * 0.8, C(cx, sky.CLOUD_BOTTOM + 14, cz), RGB(214, 220, 232), soft)
 				end
 				count += 1
-				if count % 40 == 0 then
+				if count % 60 == 0 then
 					task.wait()
 				end
 			end
 		end
 	end
+	-- Cirros: hebras largas y finas muy por encima de las islas.
+	for _ = 1, 70 do
+		local at = V(rng:NextNumber(X0, X1), rng:NextNumber(1380, 1470), rng:NextNumber(Z0 - 1200, Z1))
+		soft.Transparency = rng:NextNumber(0.45, 0.65)
+		box(m, rng:NextNumber(140, 280), 3, rng:NextNumber(14, 26), C(at) * A(0, math.rad(rng:NextInteger(-2, 2) * 10 + 30), 0), RGB(255, 255, 255), soft)
+	end
 end
 
--- Isla flotante: cima llana de hierba por filas y debajo un cono de roca en capas.
+-- Roca que flota sola junto a una isla y sube y baja despacio.
+local function floater(parent, at, size, color, rng)
+	local m = Props.group(parent, "RocaFlotante")
+	box(m, size, size * 0.7, size, C(at), color, SOLID)
+	box(m, size * 0.7, size * 0.5, size * 0.7, C(at - V(0, size * 0.55, 0)), dark(color, 0.1), SOLID)
+	box(m, size * 0.75, size * 0.25, size * 0.75, C(at + V(0, size * 0.45, 0)), RGB(150, 196, 120))
+	m:SetAttribute("Speed", rng:NextNumber(0.5, 0.9))
+	m:SetAttribute("AllowFloating", true)
+	CollectionService:AddTag(m, "Bob")
+end
+
+-- Cascada que cae por el borde de la isla hasta perderse en las nubes.
+local function skyFall(parent, island, angle)
+	local m = Props.group(parent, "Cascada")
+	m:SetAttribute("AllowFloating", true)
+	local dir = V(math.cos(angle), 0, math.sin(angle))
+	local lip = V(island.x, island.y, island.z) + dir * (island.r - 2)
+	local face = CFrame.lookAt(lip, lip + dir)
+	local water = { CanCollide = false, CanQuery = false, CastShadow = false, Material = Enum.Material.Glass, Transparency = 0.25 }
+	-- Arroyo sobre la isla que acaba en el borde.
+	box(m, 6, 0.6, 18, face * C(0, 0.1, 9), RGB(96, 176, 214), water)
+	box(m, 7.6, 0.8, 2, face * C(0, 0.5, -0.4), RGB(236, 248, 255), NEON)
+	-- La caída: tramos cada vez más anchos y más claros.
+	local drop = island.y - World.Sky.CLOUD_TOP + 10
+	local done, width = 0, 6
+	while done < drop do
+		local h = math.min(40, drop - done)
+		water.Transparency = 0.25 + done / drop * 0.5
+		box(m, width, h, 1.6, face * C(0, -done - h / 2, -2.2 - done * 0.04), RGB(150, 214, 240), water)
+		box(m, 1, h, 1.8, face * C(-width / 2 + 0.5, -done - h / 2, -2.3 - done * 0.04), RGB(236, 248, 255), { CanCollide = false, CanQuery = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0.4 })
+		done += h
+		width += 1.2
+	end
+	local mist = box(m, 10, 1, 10, face * C(0, -drop, -2.2 - drop * 0.04), RGB(255, 255, 255), { CanCollide = false, CanQuery = false, Transparency = 1 })
+	local spray = Instance.new("ParticleEmitter")
+	spray.Color = ColorSequence.new(RGB(255, 255, 255))
+	spray.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4), NumberSequenceKeypoint.new(1, 14) })
+	spray.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 1) })
+	spray.Lifetime = NumberRange.new(2, 3.5)
+	spray.Rate = 8
+	spray.Speed = NumberRange.new(4, 8)
+	spray.SpreadAngle = Vector2.new(60, 60)
+	spray.Parent = mist
+end
+
+-- Ruinas de piedra clara: columnas, un arco y losas rotas.
+local function skyRuins(parent, at, rng)
+	local m = Props.group(parent, "Ruinas")
+	local marble = { RGB(232, 228, 220), RGB(214, 210, 204), RGB(196, 192, 188) }
+	box(m, 22, 1, 22, C(at + V(0, 0.5, 0)), marble[2], SOLID)
+	for i = 0, 5 do
+		local a = i * math.pi / 3
+		local p = at + V(math.cos(a) * 8, 1, math.sin(a) * 8)
+		local h = rng:NextInteger(2, 6) * 2
+		box(m, 2.4, h, 2.4, C(p + V(0, h / 2, 0)), marble[i % 3 + 1], SOLID)
+		box(m, 3, 0.8, 3, C(p + V(0, 0.4, 0)), marble[3], SOLID)
+		if h >= 10 then
+			box(m, 3, 0.8, 3, C(p + V(0, h + 0.4, 0)), marble[1], SOLID)
+		end
+	end
+	box(m, 2.4, 12, 2.4, C(at + V(-5, 7, -12)), marble[1], SOLID)
+	box(m, 2.4, 12, 2.4, C(at + V(5, 7, -12)), marble[1], SOLID)
+	box(m, 12.4, 2, 2.6, C(at + V(0, 14, -12)), marble[2], SOLID)
+	box(m, 1.6, 1.6, 1.6, C(at + V(0, 15.8, -12)), RGB(150, 220, 255), NEON)
+end
+
+-- Isla flotante. La cima es llana (ahí salen las rocas) con lomas y adornos según su tipo;
+-- debajo, un cono de roca en capas con raíces y cristales colgando.
 local function buildIsland(parent, island, index, rng)
 	local m = Instance.new("Model")
 	m.Name = island.name
 	m.Parent = parent
-	local grass, soil = RGB(150, 190, 120), RGB(150, 116, 86)
-	local rocks = { RGB(176, 168, 188), RGB(160, 152, 174), RGB(146, 140, 160) }
+	local kind = island.kind
+	local grass = ({ garden = RGB(140, 196, 112), crystal = RGB(156, 176, 206), citadel = RGB(150, 196, 122) })[kind] or RGB(150, 190, 120)
+	local soil = RGB(150, 116, 86)
+	local rocks = kind == "crystal" and { RGB(170, 160, 204), RGB(152, 144, 190), RGB(136, 128, 176) } or { RGB(176, 168, 188), RGB(160, 152, 174), RGB(146, 140, 160) }
 	local r, y = island.r, island.y
+	-- Cima por filas, con el borde un poco irregular.
 	for dz = -r + 2, r - 2, 4 do
 		local w = math.sqrt(math.max(r * r - dz * dz, 0)) + math.noise(island.x / 9, dz / 9, 2.2) * 3
 		if w > 3 then
@@ -994,8 +1007,10 @@ local function buildIsland(parent, island, index, rng)
 			box(m, w * 2 - 1, 3, 4, C(island.x, y - 3.5, zc), soil, { Name = "Ground", CanCollide = true })
 		end
 	end
-	for layer = 1, 7 do
-		local lr = r * (1 - layer / 8) ^ 0.85
+	-- Debajo: capas de roca cada vez más estrechas.
+	local layers = kind == "citadel" and 11 or 8
+	for layer = 1, layers do
+		local lr = r * (1 - layer / (layers + 1)) ^ 0.85
 		for dz = -lr + 4, lr - 4, 8 do
 			local w = math.sqrt(math.max(lr * lr - dz * dz, 0)) + math.noise(island.x / 7, dz / 7, layer) * 4
 			if w > 4 then
@@ -1003,60 +1018,182 @@ local function buildIsland(parent, island, index, rng)
 			end
 		end
 	end
-	-- Cristales colgando por debajo.
-	for i = 1, 4 do
-		local a = i * math.pi / 2 + index
-		local p = V(island.x + math.cos(a) * r * 0.35, y - 30 - i * 4, island.z + math.sin(a) * r * 0.35)
-		box(m, 2.4, 10, 2.4, C(p), RGB(190, 170, 255), NEON)
+	-- Raíces y cristales colgando.
+	for i = 1, math.floor(r / 5) do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local d = rng:NextNumber(0.3, 0.75) * r
+		local top = y - 6 - (d / r) * 10
+		local len = rng:NextNumber(6, 16)
+		local at = V(island.x + math.cos(a) * d, top - len / 2, island.z + math.sin(a) * d)
+		if i % 3 == 0 then
+			box(m, 2.2, len * 0.7, 2.2, C(at), kind == "crystal" and RGB(170, 220, 255) or RGB(190, 170, 255), NEON)
+		else
+			box(m, 0.8, len, 0.8, C(at), RGB(120, 92, 70))
+			box(m, 1.6, 1.6, 1.6, C(at - V(0, len / 2, 0)), RGB(110, 150, 90))
+		end
 	end
-	-- Arriba: árboles del cielo, un altar en ruinas y la veta.
-	local fieldId = World.Sky.ISLAND_FIELDS[(index - 1) % #World.Sky.ISLAND_FIELDS + 1]
-	spot("Vein", V(island.x, y, island.z), { FieldId = fieldId, Region = 0, Sky = true })
-	spot("SkyRoam", V(island.x + r * 0.4, y, island.z - r * 0.3), { Island = index })
-	for i = 1, 4 do
+	-- Lomas en la cima: escalones de hierba para darle relieve, lejos del centro.
+	for i = 1, (kind == "citadel" and 0 or 2) do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local d = rng:NextNumber(0.45, 0.6) * r
+		local at = V(math.round(island.x + math.cos(a) * d), y, math.round(island.z + math.sin(a) * d))
+		local w = rng:NextInteger(3, 5) * 4
+		box(m, w, 4, w, C(at + V(0, 2, 0)), light(grass, 0.04), { Name = "Ground", CanCollide = true })
+		box(m, w - 8, 4, w - 8, C(at + V(2, 6, -2)), grass, { Name = "Ground", CanCollide = true })
+	end
+	-- Rocas flotando alrededor.
+	for i = 1, 3 + math.floor(r / 20) do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local d = r + rng:NextNumber(12, 34)
+		floater(m, V(island.x + math.cos(a) * d, y - rng:NextNumber(-6, 26), island.z + math.sin(a) * d), rng:NextNumber(4, 9), rocks[i % 3 + 1], rng)
+	end
+	-- Lo propio de cada tipo de isla.
+	local trees = kind == "garden" and 7 or kind == "crystal" and 1 or kind == "citadel" and 8 or 4
+	for _ = 1, trees do
 		local a = rng:NextNumber(0, math.pi * 2)
 		local d = rng:NextNumber(r * 0.5, r - 8)
-		skyTree(m, V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d), rng, rng:NextNumber(0.9, 1.3))
+		skyTree(m, V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d), rng, rng:NextNumber(0.9, 1.4))
 	end
+	if kind == "garden" or kind == "meadow" then -- macizos de flores
+		local petals = { RGB(255, 176, 200), RGB(255, 236, 140), RGB(190, 170, 255), RGB(255, 255, 255) }
+		for _ = 1, kind == "garden" and 22 or 10 do
+			local a = rng:NextNumber(0, math.pi * 2)
+			local d = rng:NextNumber(4, r - 4)
+			local at = V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d)
+			box(m, 0.4, 1.2, 0.4, C(at + V(0, 0.6, 0)), RGB(96, 150, 80))
+			box(m, 1.2, 0.8, 1.2, C(at + V(0, 1.5, 0)), petals[rng:NextInteger(1, #petals)])
+		end
+	end
+	if kind == "falls" or kind == "citadel" then
+		skyFall(m, island, rng:NextNumber(0, math.pi * 2))
+		if kind == "citadel" then
+			skyFall(m, island, rng:NextNumber(0, math.pi * 2))
+		end
+	end
+	if kind == "ruins" then
+		local a = rng:NextNumber(0, math.pi * 2)
+		skyRuins(m, V(math.round(island.x + math.cos(a) * r * 0.35), y, math.round(island.z + math.sin(a) * r * 0.35)), rng)
+	end
+	if kind == "crystal" then -- agujas de cristal que brillan
+		for i = 1, 6 do
+			local a = i * math.pi / 3 + rng:NextNumber(-0.3, 0.3)
+			local d = rng:NextNumber(0.45, 0.8) * r
+			local at = V(island.x + math.cos(a) * d, y, island.z + math.sin(a) * d)
+			local h = rng:NextInteger(3, 6) * 3
+			local spire = Props.group(m, "Aguja")
+			box(spire, 3.2, h, 3.2, C(at + V(0, h / 2, 0)) * A(0, math.rad(45), math.rad(rng:NextNumber(-8, 8))), RGB(190, 220, 255), { Material = Enum.Material.Glass, Transparency = 0.15, CanCollide = true })
+			box(spire, 1.6, h * 0.6, 1.6, C(at + V(1.8, h * 0.3, 1)), RGB(200, 170, 255), NEON)
+		end
+	end
+	if kind == "citadel" then
+		-- Ciudadela: plaza de mármol en escalones, anillo de columnas y torre con un cristal que gira.
+		local c = V(island.x, y, island.z)
+		local marble = { RGB(236, 232, 224), RGB(218, 214, 208), RGB(198, 194, 190) }
+		box(m, 52, 1, 52, C(c + V(0, 0.5, 0)), marble[2], SOLID)
+		box(m, 40, 1, 40, C(c + V(0, 1.5, 0)), marble[1], SOLID)
+		box(m, 28, 1, 28, C(c + V(0, 2.5, 0)), marble[3], SOLID)
+		for i = 0, 11 do
+			local a = i * math.pi / 6
+			local p = c + V(math.cos(a) * 34, 0, math.sin(a) * 34)
+			box(m, 3, 18, 3, C(p + V(0, 9, 0)), marble[i % 2 + 1], SOLID)
+			box(m, 4, 1, 4, C(p + V(0, 18.5, 0)), marble[3], SOLID)
+			box(m, 1.4, 1.4, 1.4, C(p + V(0, 19.7, 0)), RGB(150, 220, 255), NEON)
+		end
+		box(m, 10, 30, 10, C(c + V(0, 18, 0)), marble[1], SOLID)
+		box(m, 13, 2, 13, C(c + V(0, 34, 0)), marble[3], SOLID)
+		local gem = Props.group(m, "CristalDeLaCiudadela")
+		box(gem, 5, 9, 5, C(c + V(0, 41, 0)) * A(0, math.rad(45), 0), RGB(150, 220, 255), NEON)
+		box(gem, 3, 4, 3, C(c + V(0, 47.5, 0)) * A(0, math.rad(45), 0), RGB(220, 240, 255), NEON)
+		local glow = Instance.new("PointLight")
+		glow.Color = RGB(150, 220, 255)
+		glow.Range = 60
+		glow.Brightness = 2
+		glow.Parent = gem:FindFirstChildWhichIsA("BasePart")
+		gem:SetAttribute("Speed", 0.6)
+		gem:SetAttribute("AllowFloating", true)
+		CollectionService:AddTag(gem, "Spin")
+		for i = 0, 3 do -- escaleras hacia la plaza
+			local a = i * math.pi / 2
+			local dir = V(math.cos(a), 0, math.sin(a))
+			for step = 0, 2 do
+				box(m, 10, 1, 3, CFrame.lookAt(c + dir * (27.5 + step * 3) + V(0, 2.5 - step, 0), c + dir * 40 + V(0, 2.5 - step, 0)), marble[2], SOLID)
+			end
+		end
+	end
+	-- Cartel con el nombre, de pie en el borde que mira al centro del mapa.
+	local toCenter = V(-island.x, 0, -island.z)
+	local dir = toCenter.Magnitude > 1 and toCenter.Unit or V(0, 0, 1)
+	local at = V(island.x, y, island.z) + dir * (r - 10)
+	local signCf = CFrame.lookAt(at, at + dir)
 	for _, s in { -1, 1 } do
-		box(m, 2, 9, 2, C(island.x + s * 6, y + 4.5, island.z + r * 0.6), STONE[2], SOLID)
+		box(m, 1.6, 7, 1.6, signCf * C(s * 5, 3.5, 0), WOOD[2], SOLID)
 	end
-	box(m, 15, 1.6, 2.4, C(island.x, y + 9.8, island.z + r * 0.6), STONE[3], SOLID)
-	local sign = box(m, 11, 2.6, 0.6, C(island.x, y + 7.4, island.z + r * 0.6 + 1.2), RGB(58, 64, 82))
+	local sign = box(m, 12, 3, 0.8, signCf * C(0, 6.2, -0.4), RGB(58, 64, 82), SOLID)
 	Models.writeOn(sign, island.name)
+	-- Marcadores para el juego.
+	local fieldId = World.Sky.ISLAND_FIELDS[(index - 1) % #World.Sky.ISLAND_FIELDS + 1]
+	spot("Vein", V(island.x - r * 0.3, y, island.z + r * 0.25), { FieldId = fieldId, Region = 0, Sky = true })
+	spot("SkyRoam", V(island.x + r * 0.4, y, island.z - r * 0.3), { Island = index })
 	return m
 end
 
--- Corriente de viento: columna de anillos que sube a quien va a pie hasta la primera isla.
-local function buildUpdraft(parent, island)
+-- Corriente de viento: plataforma con anillos de luz que suben y una estela de anillos
+-- hasta la isla de destino. El cliente (WorldController) hace el resto.
+local function buildCurrent(parent, current, index)
 	local m = Props.group(parent, "CorrienteDeViento")
-	local x, z = island.x + island.r + 10, island.z
-	local base = ground(x, z)
-	box(m, 14, 1, 14, C(base + V(0, 0.5, 0)), STONE[2], SOLID)
-	local pad = box(m, 10, 0.6, 10, C(base + V(0, 1.2, 0)), RGB(150, 220, 255), NEON)
-	Models.writeOn(pad, "↑ CIELO")
-	for y = 12, island.y - base.Y + 6, 36 do
+	m:SetAttribute("AllowFloating", true)
+	local base = current.ground and ground(current.x, current.z) or V(current.x, current.y, current.z)
+	local target = current.target
+	local glow = RGB(170, 230, 255)
+	local ring = { Material = Enum.Material.Neon, Transparency = 0.5, CastShadow = false, CanCollide = false, CanQuery = false, CanTouch = false }
+	if current.ground then
+		box(m, 16, 1, 16, C(base + V(0, 0.5, 0)), STONE[2], SOLID)
+	end
+	local pad = box(m, 12, 0.6, 12, C(base + V(0, current.ground and 1.2 or 0.3, 0)), glow, NEON)
+	Models.writeOn(pad, "VIENTO")
+	-- Subida: anillos cada 30 studs hasta la altura de la isla.
+	local topY = target.y + 14
+	for yy = 14, topY - base.Y, 30 do
 		for _, d in { V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1) } do
-			box(m, 1 + math.abs(d.Z) * 9, 0.8, 1 + math.abs(d.X) * 9, C(base + V(0, y, 0) + d * 5), RGB(200, 240, 255), {
-				Material = Enum.Material.Neon, Transparency = 0.45, CastShadow = false, CanQuery = false,
-			})
+			box(m, 1 + math.abs(d.Z) * 9, 0.8, 1 + math.abs(d.X) * 9, C(base + V(0, yy, 0) + d * 5.5), glow, ring)
 		end
 	end
-	spot("Updraft", base, { Top = island.y + 8, TargetX = island.x, TargetZ = island.z, Radius = World.Sky.UPDRAFT.radius })
-	Props.signpost(m, base + V(-12, 0, 6), { { "Islas del cielo", "N" }, { "Lago", "S" } })
+	-- Estela: anillos verticales hacia la isla.
+	local from = V(base.X, topY, base.Z)
+	local to = V(target.x, topY, target.z)
+	local length = (to - from).Magnitude - target.r
+	if length > 0 then
+		local dir = (to - from).Unit
+		for t = 30, length, 36 do
+			local cf = CFrame.lookAt(from + dir * t, from + dir * t + dir)
+			for _, o in { V(5, 0, 0), V(-5, 0, 0), V(0, 5, 0), V(0, -5, 0) } do
+				box(m, 1 + math.abs(o.Y) * 1.8, 1 + math.abs(o.X) * 1.8, 0.8, cf * C(o), glow, ring)
+			end
+		end
+	end
+	spot("Updraft", base, { Index = index })
 end
 
 local function buildSky(map)
 	buildClouds(map)
 	local m = Instance.new("Model")
 	m.Name = "IslasDelCielo"
+	pcall(function()
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	m.Parent = map
 	local rng = Random.new(900)
 	for i, island in World.SkyIslands do
 		buildIsland(m, island, i, rng)
 		task.wait()
 	end
-	buildUpdraft(map, World.SkyIslands[1])
+	for i, current in Layout.UPDRAFTS do
+		buildCurrent(m, current, i)
+	end
+	if Layout.UPDRAFTS[1] then -- la de abajo, con su poste
+		local first = Layout.UPDRAFTS[1]
+		Props.signpost(map, ground(first.x - 14, first.z + 8), { { "Islas del cielo", "N" }, { "Lago", "S" } })
+	end
 end
 
 ------------------------------------------------------------------ VEGETACIÓN
@@ -1200,7 +1337,7 @@ local function plantAll(map)
 	local nature = Instance.new("Model")
 	nature.Name = "Vegetacion"
 	nature.Parent = map
-	grid:scatter(rng, 15, function(p, kind, near, roll)
+	grid:scatter(rng, 25, function(p, kind, near, roll)
 		if near <= 5 or BARE[kind] then
 			return
 		end
@@ -1212,68 +1349,14 @@ local function plantAll(map)
 		end
 		PLANTERS[World.Regions[Layout.regionAt(p.X, p.Z)].key](nature, p, near, roll, rng)
 	end)
-	-- Orillas de los caminos: matas y piedrecitas.
-	for _, path in Layout.PATHS do
-		for i = 1, #path[2] - 1 do
-			local a, b = path[2][i], path[2][i + 1]
-			local from, to = V(a[1], 0, a[2]), V(b[1], 0, b[2])
-			local length = (to - from).Magnitude
-			local side = (to - from).Unit:Cross(Vector3.yAxis)
-			for t = 8, length - 6, 13 do
-				for _, s in { -1, 1 } do
-					local q = from:Lerp(to, t / length) + side * s * (path[1] + rng:NextNumber(3, 6))
-					local h, kind = grid:at(q.X, q.Z)
-					if not BARE[kind] and not ROCKY[kind] and rng:NextNumber() < 0.55 then
-						if rng:NextNumber() < 0.25 then
-							Props.plant("boulder", nature, V(q.X, h, q.Z), rng, rng:NextNumber(1.8, 3))
-						else
-							Props.plant("tuft", nature, V(q.X, h, q.Z), rng, rng:NextNumber() < 0.4 and RGB(228, 214, 190) or nil)
-						end
-					end
-				end
-			end
-		end
-		task.wait()
-	end
 end
 
 ------------------------------------------------------------------ RÍO, LAGO Y CAMINOS
--- Cruces de los caminos con el río: un puente en cada uno.
-local function crossings()
-	local list = {}
-	local river = Layout.RIVER
-	for _, path in Layout.PATHS do
-		local pts = path[2]
-		for i = 1, #pts - 1 do
-			local p1, p2 = V(pts[i][1], 0, pts[i][2]), V(pts[i + 1][1], 0, pts[i + 1][2])
-			for j = 1, #river - 1 do
-				local q1, q2 = V(river[j][1], 0, river[j][2]), V(river[j + 1][1], 0, river[j + 1][2])
-				local r, s = p2 - p1, q2 - q1
-				local den = r.X * s.Z - r.Z * s.X
-				if math.abs(den) > 1e-6 then
-					local t = ((q1.X - p1.X) * s.Z - (q1.Z - p1.Z) * s.X) / den
-					local u = ((q1.X - p1.X) * r.Z - (q1.Z - p1.Z) * r.X) / den
-					if t >= 0 and t <= 1 and u >= 0 and u <= 1 then
-						local h = pts[i][3] + (pts[i + 1][3] - pts[i][3]) * t
-						table.insert(list, { at = p1 + r * t, dir = r.Unit, height = h, half = path[1] })
-					end
-				end
-			end
-		end
-	end
-	return list
-end
-
 local function buildWater(map, rng)
 	local m = Instance.new("Model")
 	m.Name = "RioYLago"
 	m.Parent = map
 	water(m)
-	for _, x in crossings() do
-		local reach = Layout.RIVER_HALF + 9
-		local h = math.round(x.height) + 0.2
-		Props.bridge(m, V(x.at.X, h, x.at.Z) - x.dir * reach, V(x.at.X, h, x.at.Z) + x.dir * reach, x.half * 2 + 2)
-	end
 	-- Cascada donde nace el río, al pie de la sierra.
 	local source = Layout.RIVER[1]
 	local nextPoint = Layout.RIVER[2]
@@ -1308,29 +1391,17 @@ local function buildWater(map, rng)
 end
 
 -- Faroles a lo largo del camino principal y entrada de la base de mechas.
-local function buildRoads(map)
+local function buildMechaGate(map)
 	local m = Instance.new("Model")
-	m.Name = "Caminos"
+	m.Name = "PuertaMechas"
 	m.Parent = map
-	local spine = Layout.SPINE
-	for i = 2, #spine - 2 do
-		local a, b = spine[i], spine[i + 1]
-		local from, to = V(a[1], 0, a[2]), V(b[1], 0, b[2])
-		local side = (to - from).Unit:Cross(Vector3.yAxis)
-		local at = from:Lerp(to, 0.5) + side * (i % 2 == 0 and 11 or -11)
-		local face = i % 2 == 0 and -1 or 1
-		local yaw = math.round(math.deg(math.atan2(-side.X * face, -side.Z * face)) / 90) * 90
-		Props.lamp(m, C(ground(at.X, at.Z)) * A(0, math.rad(yaw), 0))
-	end
 	-- Puerta de madera de la base de mechas, en la explanada del norte.
 	local gateAt = V(0, World.MECHA_FLOOR, Z0 + 6)
 	local face = Props.gate(m, CFrame.lookAt(gateAt, gateAt + V(0, 0, 1)), 30, "BASE DE MECHAS")
 	face.Name = "MechaGateSign"
-	Props.signpost(m, V(26, World.MECHA_FLOOR, Z0 + 34), { { "Base de Mechas", "N" }, { "Campamento", "S" } })
 	for _, s in { -1, 1 } do
 		Props.fence(m, V(s * 20, World.MECHA_FLOOR, Z0 + 8), V(s * 44, World.MECHA_FLOOR, Z0 + 8), s > 0)
 	end
-	Props.signpost(m, ground(18, -124), { { "Base de Mechas", "N" }, { World.Regions[4].name, "E" }, { World.Regions[3].name, "W" }, { "Campamento", "S" } })
 	-- Losa de la parcela de mechas (MechaWorld pone su relieve 1 stud por encima).
 	box(map, 960, 4, 1120, C(0, World.MECHA_FLOOR - 2, Z0 - 560), Relief.ROCK, { Name = "Ground", CanCollide = true, CastShadow = false })
 end
@@ -1403,30 +1474,13 @@ function WorldBuilder.build()
 	task.wait()
 	local rng = Random.new(1214)
 	buildWater(map, rng)
-	buildRoads(map)
-	buildCamp(map)
+	buildMechaGate(map)
+	for index, extract in World.EXTRACTS do
+		buildExtract(map, extract, index)
+	end
 	for id in World.Regions do
 		buildRegion(map, id, rng)
 		task.wait()
-	end
-	-- Rondas sueltas: puntos repartidos por cada bioma para los enemigos que pasean.
-	for id, region in World.Regions do
-		local placed = 0
-		for _ = 1, 240 do
-			if placed >= World.ROAMERS_PER_REGION then
-				break
-			end
-			local x = region.center.X + rng:NextNumber(-150, 150)
-			local z = region.center.Z + rng:NextNumber(-150, 150)
-			if x > X0 + 40 and x < X1 - 40 and z > Z0 + 40 and z < Z1 - 40 then
-				local h, kind, near = g:at(x, z)
-				if Layout.regionAt(x, z) == id and not BARE[kind] and near < 30 and g:isFlat(x, z, 8)
-					and not Layout.inCamp(V(x, h, z)) then
-					spot("Roam", V(x, h, z), { Region = id })
-					placed += 1
-				end
-			end
-		end
 	end
 	buildSky(map)
 	limits(map)

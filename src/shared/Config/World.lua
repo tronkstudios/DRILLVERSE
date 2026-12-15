@@ -23,35 +23,59 @@ World.GATE = {
 ------------------------------------------------------------------ MAPA
 -- Mundo a pie (estilo Pradera): de X0 a X1 y de Z0 a Z1. Al norte (Z0) se abre el paso a la
 -- base de mechas, que ocupa 960 x 1120 hacia -Z, y el espacio va 1800 por encima.
-World.VERSION = 1 -- súbela al cambiar el mapa para que se reconstruya
-World.X0, World.X1, World.Z0, World.Z1 = -576, 576, -560, 592
+World.VERSION = 3 -- súbela al cambiar el mapa para que se reconstruya
+-- SCALE: el trazado está dibujado en unidades de diseño y se multiplica por esto. Con 2 el
+-- mundo a pie mide 2304 x 2304 (cuatro veces la superficie de la primera versión).
+World.SCALE = 2
+local S = World.SCALE
+World.X0, World.X1, World.Z0, World.Z1 = -576 * S, 576 * S, -560 * S, 592 * S
 World.MECHA_FLOOR = 12 -- altura del suelo en la entrada de la base de mechas
 
--- Campamento: zona segura (sin PvP), llegada, vender y portal de vuelta.
-World.CAMP = { center = V(0, 4, 452), radius = 64, spawn = V(0, 4, 476), portal = V(0, 4, 506) }
+-- Zonas de extracción: los únicos sitios hechos por alguien en todo el mapa. Son seguras
+-- (sin PvP ni enemigos) y su portal te devuelve al lobby con lo que lleves en la mochila.
+-- Si mueres fuera, la mochila se queda en el mundo. La primera es donde apareces.
+--   x, z en unidades de diseño (se multiplican por SCALE), h = altura del suelo.
+World.EXTRACT_RADIUS = 26
+World.EXTRACTS = {
+	{ x = 0, z = 452, h = 4, name = "Extracción del Prado" },
+	{ x = -440, z = 300, h = 8, name = "Extracción del Bosque" },
+	{ x = 452, z = 236, h = 2, name = "Extracción de la Playa" },
+	{ x = 150, z = 60, h = 6, name = "Extracción del Lago" },
+	{ x = -410, z = -240, h = 20, name = "Extracción del Cañón" },
+	{ x = 240, z = -170, h = 18, name = "Extracción de la Ceniza" },
+	{ x = 0, z = -420, h = 16, name = "Extracción del Cristal" },
+}
+for _, e in World.EXTRACTS do
+	e.x *= S
+	e.z *= S
+	e.position = V(e.x, e.h, e.z)
+end
+-- La de llegada (se sigue llamando CAMP por los módulos que ya la usaban).
+local first = World.EXTRACTS[1]
+World.CAMP = { center = first.position, radius = World.EXTRACT_RADIUS, spawn = first.position + V(0, 0, -8), portal = first.position + V(0, 0, 16) }
 
 -- Biomas. Cada uno con su suelo, su vegetación, sus enemigos y su ambiente.
 --   fields = zonas del juego principal cuyos minerales salen aquí (hay que tenerlas abiertas
 --   para picarlos). levels = nivel de combate de sus enemigos. height = altura base.
 --   clock/fog/tint = ambiente que se pone al entrar (WorldController).
 World.Regions = {
-	{ id = 1, key = "meadow", name = "Prado Salvaje", center = V(-190, 0, 330), height = 4, fields = { 1, 2 }, levels = { 1, 10 },
+	{ id = 1, key = "meadow", name = "Prado Salvaje", center = V(-190 * S, 0, 330 * S), height = 4, fields = { 1, 2 }, levels = { 1, 10 },
 		accent = RGB(255, 206, 90), clock = 14, fog = RGB(206, 222, 236), tint = RGB(255, 246, 228) },
-	{ id = 2, key = "forest", name = "Bosque Profundo", center = V(-440, 0, 250), height = 8, fields = { 2, 3 }, levels = { 6, 16 },
+	{ id = 2, key = "forest", name = "Bosque Profundo", center = V(-440 * S, 0, 250 * S), height = 8, fields = { 2, 3 }, levels = { 6, 16 },
 		accent = RGB(140, 230, 160), clock = 15.2, fog = RGB(170, 196, 182), tint = RGB(232, 246, 236) },
-	{ id = 3, key = "swamp", name = "Pantano Brumoso", center = V(200, 0, 400), height = 2, fields = { 3, 4 }, levels = { 10, 20 },
+	{ id = 3, key = "swamp", name = "Pantano Brumoso", center = V(200 * S, 0, 400 * S), height = 2, fields = { 3, 4 }, levels = { 10, 20 },
 		accent = RGB(170, 220, 110), clock = 16.5, fog = RGB(150, 168, 140), tint = RGB(228, 240, 214) },
-	{ id = 4, key = "beach", name = "Playa Turquesa", center = V(450, 0, 300), height = 2, fields = { 4, 5 }, levels = { 14, 24 },
+	{ id = 4, key = "beach", name = "Playa Turquesa", center = V(450 * S, 0, 300 * S), height = 2, fields = { 4, 5 }, levels = { 14, 24 },
 		accent = RGB(90, 220, 230), clock = 13.5, fog = RGB(200, 230, 240), tint = RGB(255, 250, 236) },
-	{ id = 5, key = "mushroom", name = "Bosque de Setas Gigantes", center = V(330, 0, 70), height = 8, fields = { 5, 6 }, levels = { 18, 28 },
+	{ id = 5, key = "mushroom", name = "Bosque de Setas Gigantes", center = V(330 * S, 0, 70 * S), height = 8, fields = { 5, 6 }, levels = { 18, 28 },
 		accent = RGB(220, 140, 255), clock = 17.4, fog = RGB(196, 170, 210), tint = RGB(246, 230, 255) },
-	{ id = 6, key = "desert", name = "Cañón Ocre", center = V(-390, 0, -50), height = 14, fields = { 6, 7 }, levels = { 22, 32 },
+	{ id = 6, key = "desert", name = "Cañón Ocre", center = V(-390 * S, 0, -50 * S), height = 14, fields = { 6, 7 }, levels = { 22, 32 },
 		accent = RGB(255, 150, 80), clock = 16.6, fog = RGB(236, 206, 170), tint = RGB(255, 236, 214) },
-	{ id = 7, key = "snow", name = "Picos Helados", center = V(-350, 0, -390), height = 24, fields = { 8, 9 }, levels = { 28, 40 },
+	{ id = 7, key = "snow", name = "Picos Helados", center = V(-350 * S, 0, -390 * S), height = 24, fields = { 8, 9 }, levels = { 28, 40 },
 		accent = RGB(150, 210, 255), clock = 12.5, fog = RGB(214, 228, 242), tint = RGB(236, 244, 255) },
-	{ id = 8, key = "volcano", name = "Tierras de Lava", center = V(340, 0, -330), height = 18, fields = { 9, 10 }, levels = { 36, 48 },
+	{ id = 8, key = "volcano", name = "Tierras de Lava", center = V(340 * S, 0, -330 * S), height = 18, fields = { 9, 10 }, levels = { 36, 48 },
 		accent = RGB(255, 110, 50), clock = 18.2, fog = RGB(120, 84, 76), tint = RGB(255, 220, 200) },
-	{ id = 9, key = "crystal", name = "Valle de Cristal", center = V(0, 0, -330), height = 16, fields = { 11, 12 }, levels = { 44, 58 },
+	{ id = 9, key = "crystal", name = "Valle de Cristal", center = V(0 * S, 0, -330 * S), height = 16, fields = { 11, 12 }, levels = { 44, 58 },
 		accent = RGB(200, 160, 255), clock = 11, fog = RGB(206, 196, 236), tint = RGB(244, 236, 255) },
 }
 
@@ -65,22 +89,41 @@ World.Sky = {
 	SPACE_START = 1500,                  -- por encima: cielo negro y estrellas
 	REWARD_MULT = 2.5,                   -- las vetas del cielo valen más (x2,5 en vez de x1,5)
 	ISLAND_FIELDS = { 10, 11, 12 },
-	-- Corriente de viento: columna que sube a quien va a pie desde el lago hasta la primera isla.
-	UPDRAFT = { x = -40, z = -40, radius = 9, speed = 120 },
+	ROCKS_PER_ISLAND = 5, -- rocas sueltas que se mantienen en cada isla con alguien cerca
+	-- Corrientes de viento: te suben y te llevan planeando hasta la isla de destino.
+	CURRENT_RADIUS = 9, CURRENT_UP = 120, CURRENT_GLIDE = 95,
 }
+-- Archipiélago del cielo: tres alturas de islas y, en lo más alto, la Ciudadela.
+-- Corrientes de viento las unen (WorldLayout.UPDRAFTS): desde el lago sube la primera y
+-- de cada isla sale una hacia la siguiente, más alta.
+--   kind: "meadow" pradera, "garden" jardín con flores, "falls" con cascada, "ruins" con
+--   ruinas, "crystal" de cristal, "citadel" la Ciudadela.
 World.SkyIslands = {
-	{ x = -40, z = -40, y = 900, r = 44, name = "Isla del Viento" },
-	{ x = 180, z = -120, y = 960, r = 38, name = "Isla de los Ecos" },
-	{ x = -260, z = 80, y = 1010, r = 40, name = "Isla Colgante" },
-	{ x = 60, z = 220, y = 1060, r = 34, name = "Isla del Arcoíris" },
-	{ x = 300, z = 200, y = 1120, r = 42, name = "Isla del Trueno" },
-	{ x = -180, z = -300, y = 1180, r = 36, name = "Isla Perdida" },
+	{ x = -40 * S, z = -40 * S, y = 880, r = 48, name = "Isla del Viento", kind = "meadow" },
+	{ x = 150 * S, z = -150 * S, y = 920, r = 40, name = "Isla de los Ecos", kind = "ruins" },
+	{ x = -250 * S, z = 60 * S, y = 900, r = 44, name = "Isla Colgante", kind = "falls" },
+	{ x = 80 * S, z = 200 * S, y = 940, r = 38, name = "Isla del Arcoíris", kind = "garden" },
+	{ x = 330 * S, z = 160 * S, y = 960, r = 46, name = "Isla del Trueno", kind = "crystal" },
+	{ x = -200 * S, z = -330 * S, y = 950, r = 40, name = "Isla Perdida", kind = "ruins" },
+	{ x = -420 * S, z = -120 * S, y = 1020, r = 42, name = "Jardín Flotante", kind = "garden" },
+	{ x = 420 * S, z = -120 * S, y = 1040, r = 36, name = "Peñón de las Águilas", kind = "falls" },
+	{ x = -120 * S, z = 330 * S, y = 1060, r = 36, name = "Isla de los Faroles", kind = "meadow" },
+	{ x = 260 * S, z = -380 * S, y = 1080, r = 38, name = "Isla Espejo", kind = "crystal" },
+	{ x = -360 * S, z = 280 * S, y = 1100, r = 42, name = "Cascadas Altas", kind = "falls" },
+	{ x = 400 * S, z = 380 * S, y = 1110, r = 36, name = "Isla del Ocaso", kind = "garden" },
+	{ x = -300 * S, z = -470 * S, y = 1180, r = 34, name = "Isla Estrella", kind = "crystal" },
+	{ x = 120 * S, z = 400 * S, y = 1190, r = 34, name = "Isla Lunar", kind = "ruins" },
+	{ x = 0, z = -100 * S, y = 1260, r = 86, name = "Ciudadela del Cielo", kind = "citadel" },
 }
 
 ------------------------------------------------------------------ RECOMPENSAS Y ROCAS
 World.REWARD_MULT = 1.5   -- el mundo da más que las zonas: hay riesgo
 World.ROCK_RESPAWN = 20
 World.VEIN_ROCKS = 6      -- rocas por veta
+-- Rocas: no hay sitios fijos. Salen al azar alrededor de cada jugador y se quitan al alejarse.
+World.ROCKS_AROUND = 18   -- rocas que se mantienen cerca de cada jugador
+World.ROCKS_RANGE = 180   -- hasta esta distancia
+World.ROCKS_FORGET = 420  -- más lejos de todos los jugadores, se quitan
 
 ------------------------------------------------------------------ ENEMIGOS (estilo Cube World)
 -- Rondan por su región; los campamentos y los jefes vuelven a salir al rato.
@@ -136,7 +179,11 @@ World.Enemies = {
 	},
 }
 World.SKY_LEVELS = { 46, 60 }
-World.ROAMERS_PER_REGION = 7 -- sueltos, paseando
+-- Enemigos: tampoco tienen sitio fijo. Salen en grupos al azar alrededor de cada jugador.
+World.ENEMIES_AROUND = 9        -- enemigos vivos que se mantienen cerca de cada jugador
+World.ENEMY_RANGE = { 90, 190 } -- salen entre estas dos distancias del jugador
+World.SMALL_SHARE = 0.45        -- parte de los grupos que son manadas de enemigos pequeños
+World.SMALL_PACK = 4            -- crías por manada
 World.CAMP_ENEMIES = 4       -- por campamento enemigo
 World.ENEMY_RESPAWN = 35
 World.BOSS_RESPAWN = 180

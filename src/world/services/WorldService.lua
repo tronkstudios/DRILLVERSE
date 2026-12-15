@@ -1,5 +1,5 @@
 -- Vida del mundo abierto: zona segura (marca OpenWorld para el PvP y el vuelo), enemigos
--- que rondan cada bioma al estilo Cube World, campamentos, jefes en sus guaridas, bichos
+-- que salen al azar alrededor de cada jugador, jefes en sus guaridas, bichos
 -- del cielo, lava que quema y el portal de vuelta.
 -- Los enemigos solo existen cerca de algún jugador: se crean al acercarse y se quitan
 -- cuando no queda nadie cerca un rato.
@@ -10,6 +10,7 @@ local World = require(Shared.Config.World)
 local CombatFormulas = require(Shared.CombatFormulas)
 local Layout = require(Shared.World.WorldLayout)
 
+local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
 local GameService = require(script.Parent.GameService)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -93,6 +94,16 @@ local function makeOptions(site, slot)
 			reward = rewardFor(fieldId, level, World.REWARD_MULT * 6),
 		}
 	end
+	if site.small then -- manada de crías: pequeñas, flojas y rápidas de matar, pero van juntas
+		local level = math.max(1, lo - 1 + math.random(0, 2))
+		local look = table.clone(looks[(slot % 2) + 1])
+		look.name = "Cría de " .. look.name
+		look.size = (look.size or 4.5) * 0.75 -- y el tipo Swarm ya los encoge a poco más de la mitad
+		return {
+			level = level, look = look, kind = "Swarm", roam = 60, aggro = 26, leash = 120, rise = true,
+			reward = rewardFor(fieldId, level, World.REWARD_MULT * 0.5),
+		}
+	end
 	local level = math.random(lo, hi)
 	local kinds = KINDS[region.key]
 	local kind = site.kind == "Camp" and kinds[(slot - 1) % #kinds + 1] or pick(kinds)
@@ -105,15 +116,17 @@ local function makeOptions(site, slot)
 	}
 end
 
-local function slotsOf(kind)
-	if kind == "Camp" then
+local function slotsOf(kind, small)
+	if small then
+		return World.SMALL_PACK
+	elseif kind == "Camp" then
 		return World.CAMP_ENEMIES
 	elseif kind == "Lair" then
 		return 1
 	elseif kind == "SkyRoam" then
 		return 3
 	end
-	return math.random() < 0.35 and 3 or 2 -- manadas sueltas
+	return math.random() < 0.35 and 3 or 2 -- grupos sueltos
 end
 
 local function spawnSlot(site, slot)
@@ -135,6 +148,10 @@ local function spawnSlot(site, slot)
 end
 
 local function wake(site)
+	if site.once and site.spawned then
+		return -- los grupos al azar salen una vez: muertos no vuelven
+	end
+	site.spawned = true
 	site.awake = true
 	for slot = 1, site.slots do
 		if not site.models[slot] and os.clock() >= (site.nextSpawn[slot] or 0) then
@@ -172,6 +189,90 @@ local function stepSites()
 		elseif site.awake and now - site.lastSeen > SLEEP_AFTER then
 			sleep(site)
 		end
+	end
+	for i = #sites, 1, -1 do -- grupos al azar ya muertos o dormidos: fuera
+		local site = sites[i]
+		if site.once and site.spawned and (next(site.models) == nil or not site.awake) then
+			table.remove(sites, i)
+		end
+	end
+end
+
+-- Grupos al azar: mientras un jugador a pie tenga pocos enemigos cerca, sale otro grupo
+-- en algún punto de alrededor (nunca en el agua, la lava ni junto a una zona de extracción).
+local BAD_GROUND = { riverbed = true, swampbed = true, lagoonbed = true, lavabed = true }
+local nextGroup = {}
+
+local function enemiesNear(position, range)
+	local n = 0
+	for _, site in sites do
+		if site.once then
+			for _, model in site.models do
+				if model.Parent and (model:GetPivot().Position - position).Magnitude < range then
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+local function stepRoam()
+	local now = os.clock()
+	local g = WorldBuilder.grid()
+	for _, player in Players:GetPlayers() do
+		local root = rootOf(player)
+		if root and now >= (nextGroup[player] or 0) and player:GetAttribute("CombatDisabled") ~= true
+			and root.Position.Y < World.Sky.CLOUD_BOTTOM and root.Position.Z > World.Z0
+			and not Layout.extractAt(root.Position, 30)
+			and enemiesNear(root.Position, World.ENEMY_RANGE[2] + 70) < World.ENEMIES_AROUND then
+			nextGroup[player] = now + 3
+			for _ = 1, 8 do
+				local angle = math.random() * math.pi * 2
+				local reach = World.ENEMY_RANGE[1] + math.random() * (World.ENEMY_RANGE[2] - World.ENEMY_RANGE[1])
+				local x, z = root.Position.X + math.cos(angle) * reach, root.Position.Z + math.sin(angle) * reach
+				if x > World.X0 + 40 and x < World.X1 - 40 and z > World.Z0 + 40 and z < World.Z1 - 40 then
+					local h, kind = g:at(x, z)
+					local position = Vector3.new(x, h, z)
+					if not BAD_GROUND[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(position, 50) then
+						local small = math.random() < World.SMALL_SHARE
+						local site = {
+							kind = "Roam", once = true, small = small, region = Layout.regionAt(x, z), position = position,
+							slots = small and World.SMALL_PACK or (math.random() < 0.35 and 3 or 2),
+							models = {}, nextSpawn = {}, lastSeen = now, awake = false,
+						}
+						table.insert(sites, site)
+						wake(site)
+						break
+					end
+				end
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------ MOCHILA
+-- Morir en el mundo abierto cuesta lo que llevas encima: solo se salva lo que sacas por
+-- una zona de extracción.
+local function watchDeaths(player)
+	local function onCharacter(character)
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if not humanoid then
+			return
+		end
+		humanoid.Died:Connect(function()
+			local data = DataService.get(player)
+			if data and (data.backpackCount or 0) > 0 then
+				data.backpack = {}
+				data.backpackCount = 0
+				GameService.sync(player)
+				GameService.notify(player, "Has caído: pierdes lo que llevabas en la mochila")
+			end
+		end)
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
 	end
 end
 
@@ -232,13 +333,14 @@ function WorldService.start()
 
 	if CombatService then
 		for _, s in workspace.Map.Spots:GetChildren() do
-			if s.Name == "Camp" or s.Name == "Roam" or s.Name == "Lair" or s.Name == "SkyRoam" then
+			if s.Name == "Lair" or s.Name == "SkyRoam" then
 				local region = s:GetAttribute("Region")
 				table.insert(sites, {
 					kind = s.Name,
 					region = region,
 					position = s.Position,
-					slots = slotsOf(s.Name),
+					small = s:GetAttribute("Small") == true,
+					slots = slotsOf(s.Name, s:GetAttribute("Small") == true),
 					models = {},
 					nextSpawn = {},
 					lastSeen = 0,
@@ -250,12 +352,15 @@ function WorldService.start()
 
 	Players.PlayerAdded:Connect(function(player)
 		player:SetAttribute("OpenWorld", true)
+		watchDeaths(player)
 	end)
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("OpenWorld", true)
+		watchDeaths(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		burnt[player] = nil
+		nextGroup[player] = nil
 	end)
 
 	task.spawn(function()
@@ -275,10 +380,14 @@ function WorldService.start()
 				if not ok then
 					warn("[WorldService] enemigos:", err)
 				end
+				ok, err = pcall(stepRoam)
+				if not ok then
+					warn("[WorldService] grupos al azar:", err)
+				end
 			end
 		end)
 	end
-	print(string.format("[Drillverse] mundo abierto listo: %d sitios con enemigos, %d vetas", #sites, #MapService.veins))
+	print(string.format("[Drillverse] mundo abierto listo: %d zonas de extracción, %d guaridas e islas con enemigos fijos", #World.EXTRACTS, #sites))
 end
 
 -- Para probar en Studio: cuántos enemigos hay despiertos.

@@ -1,9 +1,11 @@
 -- MapService del mundo abierto. Mismo interfaz que el del juego principal (lo usan
 -- GameService, MinerService, CombatService, MechanicsService...), pero el mapa es el de
--- WorldBuilder y las rocas salen en vetas repartidas por las regiones.
+-- WorldBuilder y las rocas salen al azar alrededor de los jugadores (más las vetas de
+-- las cuevas de jefe y de las islas del cielo).
 --   Cada veta es de una zona del juego principal (FieldId): hay que tenerla abierta para
 --   picarla, y vale World.REWARD_MULT veces más.
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local World = require(Shared.Config.World)
@@ -33,6 +35,9 @@ MapService.veins = {}      -- { position, fieldId, region }
 local defs = setmetatable({}, { __mode = "k" })
 local veinOf = setmetatable({}, { __mode = "k" }) -- [roca] = veta
 local VEIN_REACH = 55 -- a esta distancia de una veta cuentas como "en su zona" (robots)
+local wild = {}       -- [roca suelta] = id de su bioma
+local WILD_REACH = 44 -- lo mismo para una roca suelta
+local NO_ROCKS = { riverbed = true, swampbed = true, lagoonbed = true, lavabed = true, dirt = true, dirt2 = true, stone = true, stone2 = true }
 
 ------------------------------------------------------------------ SUELO
 -- y (opcional): altura actual; por el cielo devuelve el suelo de la isla de debajo.
@@ -152,8 +157,13 @@ function MapService.respawnLater(rock)
 	local folder, temp = rock.Parent, rock:GetAttribute("Temp")
 	local vein = veinOf[rock]
 	local mult = rock:GetAttribute("Mult")
+	local regionId = wild[rock]
+	wild[rock] = nil
 	rock:Destroy()
 	if temp then
+		return
+	end
+	if regionId then -- las sueltas no vuelven: el mundo pone otras al azar cerca de quien pasa
 		return
 	end
 	task.delay(World.ROCK_RESPAWN, function()
@@ -179,6 +189,17 @@ function MapService.fieldAt(position)
 		local d = (Vector3.new(position.X, vein.position.Y, position.Z) - vein.position).Magnitude
 		if d < bestDistance and math.abs(position.Y - vein.position.Y) < 40 then
 			best, bestDistance = vein.fieldId, d
+		end
+	end
+	if not best then
+		bestDistance = WILD_REACH
+		for rock in wild do
+			if rock.Parent then
+				local d = (rock.Position - position).Magnitude
+				if d < bestDistance then
+					best, bestDistance = rock:GetAttribute("FieldId"), d
+				end
+			end
 		end
 	end
 	return best
@@ -220,6 +241,76 @@ local function fillVein(vein)
 	end
 end
 
+-- Sitio libre al azar cerca de un punto: llano, sin agua ni lava, fuera de las zonas de
+-- extracción y sin nada encima (árboles, cuevas, otras rocas).
+local function wildSpot(around)
+	local g = WorldBuilder.grid()
+	for _ = 1, 14 do
+		local angle = math.random() * math.pi * 2
+		local reach = 26 + math.random() * (World.ROCKS_RANGE - 26)
+		local x = math.floor((around.X + math.cos(angle) * reach) / 4) * 4 + 2
+		local z = math.floor((around.Z + math.sin(angle) * reach) / 4) * 4 + 2
+		if x > World.X0 + 30 and x < World.X1 - 30 and z > World.Z0 + 30 and z < World.Z1 - 30 then
+			local h, kind = g:at(x, z)
+			if not NO_ROCKS[kind] and g:isFlat(x, z, 4) and not Layout.extractAt(V(x, h, z), 10)
+				and #workspace:GetPartBoundsInBox(CFrame.new(x, h + 3.5, z), V(9, 6, 9)) == 0 then
+				return V(x, h, z)
+			end
+		end
+	end
+	return nil
+end
+
+-- Roca suelta de una de las zonas del bioma en el que cae, cerca de un punto.
+function MapService.spawnWild(around)
+	local position = wildSpot(around)
+	if not position then
+		return nil
+	end
+	local regionId = Layout.regionAt(position.X, position.Z)
+	local fields = World.Regions[regionId].fields
+	local field = Fields[fields[math.random(1, #fields)]]
+	local rock, place = MapService.spawnRock(field, position, fieldFolder(field.id).Rocks)
+	wild[rock] = regionId
+	place()
+	return rock
+end
+
+-- Mantiene rocas alrededor de cada jugador que va por el suelo y quita las que ya no
+-- tienen a nadie cerca. Se llama cada poco.
+local function stepWild()
+	local spots = {}
+	for _, player in Players:GetPlayers() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and root.Position.Y < World.Sky.CLOUD_BOTTOM and root.Position.Z > World.Z0 then
+			table.insert(spots, { position = root.Position, count = 0 })
+		end
+	end
+	for rock in wild do
+		if not rock.Parent then
+			wild[rock] = nil
+			continue
+		end
+		local nearest = math.huge
+		for _, s in spots do
+			local d = (rock.Position - s.position).Magnitude
+			nearest = math.min(nearest, d)
+			if d < World.ROCKS_RANGE then
+				s.count += 1
+			end
+		end
+		if nearest > World.ROCKS_FORGET and rock:GetAttribute("HP") == rock:GetAttribute("MaxHP") then
+			wild[rock] = nil
+			rock:Destroy()
+		end
+	end
+	for _, s in spots do
+		for _ = 1, math.min(3, World.ROCKS_AROUND - s.count) do -- de pocas en pocas: van apareciendo
+			MapService.spawnWild(s.position)
+		end
+	end
+end
+
 function MapService.start()
 	local map = workspace:FindFirstChild("Map")
 	if not map or map:GetAttribute("Version") ~= MapService.VERSION then
@@ -254,6 +345,31 @@ function MapService.start()
 			fillVein(vein)
 		end
 	end
+	-- No hay puesto de venta: se vende en el lobby. GameService espera una losa, así que
+	-- lleva una escondida bajo el mapa que nadie puede pisar.
+	if not MapService.sellPad then
+		local pad = Instance.new("Part")
+		pad.Name = "SellPad"
+		pad.Anchored = true
+		pad.CanCollide = false
+		pad.CanQuery = false
+		pad.Transparency = 1
+		pad.Size = V(1, 1, 1)
+		pad.Position = V(0, -600, 0)
+		pad.Parent = map
+		MapService.sellPad = pad
+	end
+	-- Rocas sueltas: aparecen al azar alrededor de los jugadores.
+	table.clear(wild)
+	task.spawn(function()
+		while true do
+			task.wait(1.5)
+			local ok, problem = pcall(stepWild)
+			if not ok then
+				warn("[MapService] rocas sueltas:", problem)
+			end
+		end
+	end)
 end
 
 return MapService
