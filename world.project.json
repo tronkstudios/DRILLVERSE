@@ -83,6 +83,9 @@
             "$path": "src/client/Controllers",
             "WorldController": {
               "$path": "src/world/controllers/WorldController.lua"
+            },
+            "CloudController": {
+              "$path": "src/world/controllers/CloudController.lua"
             }
           },
           "Combat": {

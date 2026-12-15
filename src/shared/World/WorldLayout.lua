@@ -140,9 +140,8 @@ function Layout.baseHeight(x, z)
 	return sum / total
 end
 
--- Haces de lanzamiento: { x, z, y (si no sale del suelo), target = { x, z, y, r, name } }.
--- Tres salen del suelo junto a zonas de extracción y suben hasta la estación orbital; en
--- la estación hay uno hacia cada planeta y, junto a cada planeta, uno de vuelta.
+-- Plataformas de viaje del espacio: { x, z, y, target = { x, z, y, r, name } }. En la
+-- estación hay una hacia cada planeta y, junto a cada planeta, una boya de vuelta.
 local Space = World.Space
 local B = Space.BLOCK
 Layout.STATION_TARGET = { x = Space.STATION.x, z = Space.STATION.z, y = Space.FLOOR, r = Space.STATION.r, name = Space.STATION.name }
@@ -153,13 +152,7 @@ end
 Layout.UPDRAFTS = {}
 do
 	local station = Layout.STATION_TARGET
-	for _, index in { 1, 3, 5 } do -- Prado (la llegada), Playa y Cañón
-		local e = World.EXTRACTS[index]
-		local dx, dz = e.x - 0, e.z - 0
-		local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
-		-- al lado de la zona de extracción, hacia el centro del mapa
-		table.insert(Layout.UPDRAFTS, { ground = true, x = math.round(e.x - dx / len * 34), z = math.round(e.z - dz / len * 34), target = station })
-	end
+	-- Al espacio solo se sube en mecha XL o XXL (botón SUBIR AL ESPACIO): no hay haces en el suelo.
 	-- Una plataforma por planeta en el borde de la estación, en la dirección de su planeta
 	-- repartidas a partes iguales para que no se pisen.
 	local order = {}

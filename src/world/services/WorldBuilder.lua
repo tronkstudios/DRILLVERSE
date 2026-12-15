@@ -1096,7 +1096,7 @@ local function buildCosmos(parent, rng)
 end
 
 local function buildSky(map)
-	buildClouds(map)
+	-- Las nubes las pone cada cliente (CloudController): se mueven como en los juegos de bloques.
 	local m = Instance.new("Model")
 	m.Name = "Espacio"
 	persistent(m)
@@ -1350,11 +1350,10 @@ function WorldBuilder.lighting()
 	sky.StarCount = 5000
 	sky.CelestialBodiesShown = true
 	sky.Parent = Lighting
-	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds") or Instance.new("Clouds")
-	clouds.Cover = 0.55
-	clouds.Density = 0.6
-	clouds.Color = RGB(250, 248, 244)
-	clouds.Parent = workspace.Terrain
+	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
+	if clouds then -- las nubes son las de bloques del cliente
+		clouds:Destroy()
+	end
 end
 
 ------------------------------------------------------------------ MONTAJE

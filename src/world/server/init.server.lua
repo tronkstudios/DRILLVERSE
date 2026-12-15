@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 require(Shared.World.WorldSetup).apply()
+local World = require(Shared.Config.World)
 
 local Services = script:WaitForChild("Services")
 local DataService = require(Services.DataService)
@@ -42,6 +43,25 @@ start("MechaService", { start = function() -- en el mundo abierto, sin construir
 end })   -- vuelo con OpenWorld; solo XL y XXL vuelan
 start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
 start("RobotYardService", RobotYardService) -- taller de robots grandes por tallas (XS a XXL)
+-- Los mechas XL y XXL que despegan aterrizan en la estación orbital, en un sitio libre.
+MechaService.spaceDestination = function(_player)
+	local station = World.Space.STATION
+	local a, d = math.random() * math.pi * 2, math.random(12, station.r - 22)
+	return CFrame.new(station.x + math.cos(a) * d, World.Space.FLOOR + 6, station.z + math.sin(a) * d)
+end
+-- Botón SUBIR AL ESPACIO del cliente (solo sale en mecha XL o XXL).
+do
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "SpaceLaunch"
+	remote.Parent = ReplicatedStorage
+	remote.OnServerEvent:Connect(function(player)
+		if MechaService.launchToSpace then
+			MechaService.launchToSpace(player)
+		else
+			remote:FireClient(player, "fallback") -- el cliente sube el mecha él mismo
+		end
+	end)
+end
 -- Planetas del espacio: se taladran como rocas y, si rompes el núcleo, estallan.
 MapService.onPlanetBlock = SpaceService.blockBroken
 start("SpaceService", { start = function()

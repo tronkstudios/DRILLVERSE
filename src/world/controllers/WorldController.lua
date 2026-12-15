@@ -119,9 +119,9 @@ end
 
 local function stepUpdraft(root)
 	local p = root.Position
-	if player:GetAttribute("CombatDisabled") == true then
+	if player:GetAttribute("CombatDisabled") == true and not (riding and riding.mecha) then
 		riding = nil
-		return -- en mecha se vuela
+		return -- en mecha se vuela (salvo el despegue al espacio)
 	end
 	local sky = World.Sky
 	if riding then
@@ -156,10 +156,76 @@ local function stepUpdraft(root)
 	end
 end
 
+------------------------------------------------------------------ SUBIR AL ESPACIO
+-- Al espacio solo se sube en un mecha XL o XXL: entonces sale el botón. Lo pide al
+-- servidor (MechaService.launchToSpace, con su animación); si el servidor no sabe, aquí se
+-- sube el mecha entero hasta la estación con el mismo viaje que las plataformas.
+local BIG = { XL = true, XXL = true }
+local launchButton
+local function bigMecha()
+	local size = player:GetAttribute("MechaSize")
+	if MechaConfig.canFlySize and size then
+		return MechaConfig.canFlySize(size) == true
+	end
+	return BIG[size or ""] == true
+end
+
+local function canLaunch(root)
+	return root and bigMecha() and player:GetAttribute("CombatDisabled") == true
+		and root.Position.Y < World.Sky.SPACE_START and not riding
+end
+
+local function launch()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not canLaunch(root) then
+		return
+	end
+	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("SpaceLaunch")
+	if remote then
+		remote:FireServer() -- MechaService hace el despegue con su animación
+	else
+		riding = { target = Layout.STATION_TARGET, phase = "up", mecha = true }
+	end
+end
+
+local function buildLaunchButton()
+	launchButton = Instance.new("TextButton")
+	launchButton.Name = "SubirAlEspacio"
+	launchButton.AnchorPoint = Vector2.new(1, 1)
+	launchButton.Position = UDim2.new(1, -24, 1, -170)
+	launchButton.Size = UDim2.fromOffset(230, 56)
+	launchButton.BackgroundColor3 = RGB(40, 120, 200)
+	launchButton.Font = Enum.Font.FredokaOne
+	launchButton.TextSize = 24
+	launchButton.TextColor3 = Color3.new(1, 1, 1)
+	launchButton.Text = "SUBIR AL ESPACIO"
+	launchButton.Visible = false
+	launchButton.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = launchButton
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3
+	stroke.Color = RGB(20, 40, 80)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = launchButton
+	launchButton.Activated:Connect(launch)
+	task.spawn(function()
+		local remote = game:GetService("ReplicatedStorage"):WaitForChild("SpaceLaunch", 30)
+		if remote then
+			remote.OnClientEvent:Connect(function() -- el servidor no sabe despegar: sube aquí
+				riding = { target = Layout.STATION_TARGET, phase = "up", mecha = true }
+			end)
+		end
+	end)
+end
+
 ------------------------------------------------------------------ ARRANQUE
 function WorldController.start()
 	DEFAULT_GRAVITY = workspace.Gravity
 	buildGui()
+	buildLaunchButton()
 	local lastPlace, lastSafe
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt)
@@ -205,6 +271,7 @@ function WorldController.start()
 				showBanner(name, nil, nil)
 			end
 		end
+		launchButton.Visible = canLaunch(root)
 		local safe = player:GetAttribute("SafeZone") == true
 		if safe ~= lastSafe then
 			lastSafe = safe
