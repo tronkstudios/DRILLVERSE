@@ -370,6 +370,249 @@ function MechaWorld.shop(folder, onBay)
 	return { counter = counter, prompt = prompt }
 end
 
+-- MERCADO DE MECHAS: alrededor del mostrador de la tienda. Talleres abiertos, piezas sueltas,
+-- grúa, cajas y mecánicos trabajando. Ningún mecha expuesto. Todo apoyado, sin solapes.
+-- blk(sx, sy, sz, lx, depth, y): y es la base sobre el suelo llano.
+local function marketDecor(model, blk, sign, npc, lamp)
+	local WALL, WALL2, ROOF = RGB(92, 98, 118), RGB(72, 78, 96), RGB(58, 62, 78)
+	local ORANGE, TEAL, RED = RGB(240, 130, 35), RGB(60, 200, 210), RGB(220, 70, 70)
+	local WOOD, WOOD2 = RGB(176, 130, 76), RGB(150, 108, 62)
+	local METAL, METAL2 = RGB(150, 156, 170), RGB(110, 116, 130)
+
+	-- Taller abierto por delante (hacia la entrada): suelo, fondo, laterales, techo y rótulo.
+	local function garage(lx, d, w, deep, h, accent, title)
+		blk(w, 1, deep, lx, d, 0, RGB(104, 108, 124), SOLID)
+		blk(w, h, 2, lx, d + deep / 2 - 1, 1, WALL, SOLID)
+		for _, side in { -1, 1 } do
+			blk(2, h, deep - 2, lx + side * (w / 2 - 1), d - 1, 1, WALL2, SOLID)
+		end
+		blk(w + 2, 2, deep + 2, lx, d, 1 + h, ROOF, SOLID)
+		blk(w + 2, 1, 2, lx, d - deep / 2 - 1, 3 + h, accent, NEON) -- borde de luz del tejado
+		local board = blk(w - 8, 7, 2, lx, d - deep / 2 + 4, 3 + h, INK, SOLID)
+		blk(w - 6, 1, 2, lx, d - deep / 2 + 4, 10 + h, accent, NEON)
+		sign(board, title, w - 10, 6, accent)
+		-- Franja de aviso en el borde del suelo.
+		for i = 0, math.floor((w - 4) / 4) - 1 do
+			blk(4, 0.4, 2, lx - w / 2 + 4 + i * 4, d - deep / 2 + 1, 1, i % 2 == 0 and HAZARD or INK)
+		end
+	end
+
+	local function crates(lx, d, color, tall, y)
+		y = y or 0
+		blk(6, 6, 6, lx, d, y, color, SOLID)
+		blk(6.4, 0.6, 6.4, lx, d, y + 6, dark(color, 0.3))
+		if tall then
+			blk(5, 5, 5, lx, d, y + 6.6, light(color, 0.08), SOLID)
+		end
+	end
+
+	local function drum(lx, d, color)
+		blk(3, 5, 3, lx, d, 0, color, SOLID)
+		blk(2.2, 0.4, 2.2, lx, d, 5, dark(color, 0.35))
+	end
+
+	-- Broca de taladro gigante tumbada (pieza de recambio), de lx hacia +lx.
+	local function drillBit(lx, d, y, color)
+		blk(10, 10, 10, lx, d, y, METAL2, SOLID)
+		blk(6, 8, 8, lx + 8, d, y, color, SOLID)
+		blk(6, 6, 6, lx + 14, d, y, light(color, 0.1), SOLID)
+		blk(5, 4, 4, lx + 19.5, d, y, color, SOLID)
+		blk(3, 2, 2, lx + 23.5, d, y, light(color, 0.2), SOLID)
+	end
+
+	-- Mano de mecha suelta: palma y dedos, en el suelo.
+	local function hand(lx, d, y, color)
+		blk(12, 5, 10, lx, d, y, color, SOLID)
+		for i = -1, 1 do
+			blk(3, 3, 6, lx + i * 4, d - 8, y, dark(color, 0.15), SOLID)
+		end
+		blk(4, 3, 4, lx + 8, d, y, dark(color, 0.15), SOLID) -- pulgar
+		blk(6, 2, 6, lx, d, y + 5, METAL2) -- muñeca
+	end
+
+	-- Motor: bloque con cilindros encima.
+	local function engine(lx, d, y)
+		blk(12, 6, 8, lx, d, y, RGB(70, 74, 88), SOLID)
+		for i = -1, 1 do
+			blk(3, 4, 3, lx + i * 4, d, y + 6, METAL)
+		end
+		blk(12, 1, 2, lx, d - 3, y + 6, ORANGE) -- tubo de escape
+	end
+
+	-- Rueda dentada tumbada.
+	local function gear(lx, d, color, y)
+		y = y or 0
+		blk(12, 2, 12, lx, d, y, color, SOLID)
+		for _, o in { { 7, 0 }, { -7, 0 }, { 0, 7 }, { 0, -7 } } do
+			blk(o[1] ~= 0 and 2 or 4, 2, o[1] ~= 0 and 4 or 2, lx + o[1], d + o[2], y, color, SOLID)
+		end
+		blk(4, 2, 4, lx, d, y + 2, dark(color, 0.3))
+	end
+
+	-- Palé con placas de blindaje apiladas (a la venta).
+	local function platePallet(lx, d, color, y)
+		y = y or 0
+		blk(10, 1, 10, lx, d, y, WOOD2, SOLID)
+		blk(9, 1, 9, lx, d, y + 1, color, SOLID)
+		blk(8, 1, 8, lx, d, y + 2, light(color, 0.08), SOLID)
+		blk(7, 1, 7, lx, d, y + 3, color, SOLID)
+	end
+
+	-- Banco de trabajo con herramientas.
+	local function bench(lx, d)
+		blk(10, 3, 4, lx, d, 1, WOOD2, SOLID)
+		blk(10.4, 0.6, 4.4, lx, d, 4, WOOD)
+		blk(3, 1, 2, lx - 3, d, 4.6, RED) -- caja de herramientas
+		blk(1, 0.5, 3, lx + 2, d, 4.6, METAL) -- llave
+	end
+
+	-- Estantería maciza con piezas encima.
+	local function shelf(lx, d)
+		blk(10, 8, 3, lx, d, 1, METAL2, SOLID)
+		blk(2, 2, 2, lx - 3, d, 9, ORANGE)
+		blk(2, 1, 2, lx, d, 9, TEAL)
+		blk(2, 3, 2, lx + 3, d, 9, METAL)
+	end
+
+	-- Carro de piezas con ruedas.
+	local function cart(lx, d, color)
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				blk(1.5, 1.5, 1.5, lx + sx * 3, d + sz * 2, 0, INK)
+			end
+		end
+		blk(8, 1, 6, lx, d, 1.5, color, SOLID)
+		blk(3, 2, 3, lx - 1.5, d, 2.5, METAL)
+		blk(2, 3, 2, lx + 2, d, 2.5, ORANGE)
+	end
+
+	------------------------------------------------ talleres a los lados del mostrador
+	garage(-188, 112, 56, 34, 22, ORANGE, "TALLER DE TALADROS")
+	drillBit(-206, 116, 1, ORANGE)
+	bench(-176, 124)
+	shelf(-196, 125.5)
+	crates(-168, 108, WOOD, true, 1)
+
+	garage(-62, 140, 40, 24, 18, TEAL, "PIEZAS")
+	hand(-66, 144, 1, RGB(90, 160, 255))
+	shelf(-50, 146.5)
+
+	garage(-262, 112, 52, 34, 22, RED, "MOTORES Y BLINDAJE")
+	engine(-274, 114, 1)
+	engine(-250, 118, 1)
+	bench(-262, 124)
+	platePallet(-276, 102, RGB(120, 126, 150), 1)
+
+	garage(-410, 100, 80, 50, 30, HAZARD, "HANGAR DE MONTAJE")
+	-- Andamio de montaje vacío y grúa dentro del hangar.
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			blk(2, 24, 2, -400 + sx * 12, 104 + sz * 12, 1, HAZARD, SOLID)
+		end
+	end
+	blk(26, 2, 26, -400, 104, 25, METAL2, SOLID) -- plataforma del andamio, sobre los cuatro pies
+	blk(20, 1, 20, -400, 104, 1, RGB(80, 84, 100)) -- marca en el suelo
+	gear(-430, 90, METAL2, 1)
+	hand(-428, 112, 1, RGB(225, 45, 60))
+	crates(-380, 82, WOOD, true, 1)
+	crates(-388, 82, WOOD2, false, 1)
+
+	------------------------------------------------ patio: grúa con contenedor
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			blk(3, 40, 3, -330 + sx * 18, 70 + sz * 22, 0, HAZARD, SOLID)
+		end
+		blk(3, 3, 47, -330 + sx * 18, 70, 40, HAZARD, SOLID)
+	end
+	blk(39, 3, 3, -330, 70, 43, ORANGE, SOLID)
+	blk(6, 3, 6, -330, 70, 46, INK, SOLID) -- carro de la grúa
+	blk(16, 8, 6, -330, 70, 0, RGB(60, 120, 200), SOLID) -- contenedor
+	blk(16, 1, 6, -330, 70, 8, RGB(40, 90, 160))
+	blk(0.6, 34, 0.6, -330, 70, 9, INK) -- cable hasta la viga
+
+	------------------------------------------------ calle del mercado
+	platePallet(-150, 78, RGB(225, 45, 60))
+	platePallet(-136, 78, RGB(240, 245, 255))
+	gear(-90, 80, RGB(255, 170, 40))
+	cart(-160, 60, ORANGE)
+	cart(-230, 70, TEAL)
+	drillBit(-120, 52, 0, TEAL)
+	crates(-60, 100, WOOD, true)
+	crates(-52, 104, WOOD2, false)
+	drum(-48, 112, RED)
+	drum(-44, 112, TEAL)
+	drum(-226, 90, ORANGE)
+	drum(-222, 90, RED)
+	crates(-296, 92, WOOD, false)
+	crates(-304, 92, WOOD2, true)
+	engine(-370, 50, 0)
+	drum(-150, 100, ORANGE)
+	drum(-90, 100, TEAL)
+
+	for _, lx in { -40, -140, -240, -340, -460 } do
+		lamp(lx, 40)
+	end
+
+	------------------------------------------------ mecánicos
+	npc(-176, 120, ORANGE, 0, 1)        -- en el banco del taller de taladros
+	npc(-262, 120, RED, 0, 1)           -- en el de motores
+	npc(-398, 84, HAZARD, math.pi, 1)   -- en el hangar
+	npc(-318, 64, TEAL, math.pi / 2) -- junto a la grúa
+	npc(-110, 92, ORANGE, math.pi)   -- delante del mostrador
+	npc(-142, 72, TEAL, 0)           -- vendiendo blindaje
+end
+
+-- Mecánico (PNJ de decorado): de cubos, con casco y llave inglesa.
+local function mechanic(parent, lx, d, color, rot, y)
+	local model = Instance.new("Model")
+	model.Name = "Mecánico"
+	model:SetAttribute("AllowFloating", true) -- brazos y casco van pegados al cuerpo, no apoyados
+	model.Parent = parent
+	local u = 1.3
+	local cf = C(at(lx, d, y or 0)) * A(0, rot or 0, 0)
+	local skin, pants, hat = RGB(232, 186, 140), RGB(50, 70, 120), RGB(255, 205, 50)
+	for _, side in { -1, 1 } do
+		box(model, u, 2 * u, u, cf * C(side * 0.5 * u, u, 0), pants)
+		box(model, u, 2 * u, u, cf * C(side * 1.5 * u, 3 * u, 0), color)
+	end
+	box(model, 2 * u, 2 * u, u, cf * C(0, 3 * u, 0), color)
+	box(model, 1.2 * u, 1.2 * u, 1.2 * u, cf * C(0, 4.6 * u, 0), skin)
+	box(model, 1.4 * u, 0.5 * u, 1.4 * u, cf * C(0, 5.45 * u, 0), hat)
+	box(model, 1.4 * u, 0.2 * u, 0.4 * u, cf * C(0, 5.3 * u, -0.9 * u), hat) -- visera
+	box(model, 0.4 * u, 1.6 * u, 0.4 * u, cf * C(1.5 * u, 1.2 * u, -0.3 * u), RGB(170, 176, 190)) -- llave
+	box(model, 0.3 * u, 0.3 * u, 0.3 * u, cf * C(-0.25 * u, 4.6 * u, -0.75 * u), INK) -- ojos
+	box(model, 0.3 * u, 0.3 * u, 0.3 * u, cf * C(0.25 * u, 4.6 * u, -0.75 * u), INK)
+	return model
+end
+
+function MechaWorld.market(folder)
+	local model = Instance.new("Model")
+	model.Name = "MercadoDeMechas"
+	model.Parent = folder
+	local function blk(sx, sy, sz, lx, d, y, color, props)
+		return box(model, sx, sy, sz, C(at(lx, d, y + sy / 2)), color, props)
+	end
+	local function sign(board, text, w, h, color)
+		local label = Models.billboard(board, text, UDim2.fromScale(w, h), V(0, 0, 0), color)
+		label.Parent.AlwaysOnTop = false
+		label.Parent.MaxDistance = 500
+	end
+	local function npc(lx, d, color, rot, y)
+		mechanic(model, lx, d, color, rot, y)
+	end
+	local function lamp(lx, d)
+		blk(1.5, 18, 1.5, lx, d, 0, STEEL, SOLID)
+		local head = blk(5, 1.5, 3, lx, d, 18, RGB(255, 244, 214), NEON)
+		local bulb = Instance.new("PointLight")
+		bulb.Range = 40
+		bulb.Brightness = 1.5
+		bulb.Color = RGB(255, 236, 200)
+		bulb.Parent = head
+	end
+	marketDecor(model, blk, sign, npc, lamp)
+	return model
+end
+
 -- Peana donde espera TU mecha equipado, justo delante de la tienda. El mecha lo dibuja
 -- cada cliente (cada jugador ve el suyo). Devuelve la losa central.
 function MechaWorld.dock(folder)
@@ -787,6 +1030,7 @@ function MechaWorld.preview()
 	hub.Parent = folder
 	MechaWorld.gate(hub, C(at(0, 16)), 76, 132, "BASE DE MECHAS", RGB(255, 170, 40))
 	MechaWorld.shop(folder, nil)
+	MechaWorld.market(folder)
 	local dock = MechaWorld.dock(folder)
 	MechaWorld.paintBooth(folder, nil)
 	MechaWorld.launch(folder)
