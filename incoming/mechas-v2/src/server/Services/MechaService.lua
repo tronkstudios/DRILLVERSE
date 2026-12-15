@@ -232,6 +232,10 @@ local function sendState(player)
 	local m = mechaData(data)
 	updateDock(player, data, m)
 	local build = buildOf(data)
+	-- Para otros sistemas: talla del mecha montado (nil a pie) y del equipado.
+	local mounted = riders[gunnerOf[player] or player]
+	player:SetAttribute("MechaSize", mounted and (mounted.def.size or Config.sizeOf(m.equipped)) or nil)
+	player:SetAttribute("MechaEquippedSize", m.equipped > 0 and Config.sizeOf(m.equipped) or nil)
 	local driver = gunnerOf[player]
 	local rider = riders[driver or player]
 	local nextDef = Config.Mechas[m.tier + 1]
