@@ -1143,7 +1143,14 @@ function STYLES.mountain(model, def, position, rng)
 	end
 
 	-- Pedregal: peñascos grandes y cascotes alrededor, fuera del macizo (no estorban el paso).
+	-- Van fuera del macizo, sobre el terreno de la zona: si justo ahí el terreno tiene un hueco
+	-- quedan a 1 stud de la losa del mapa, así que se marcan como decorado que puede flotar.
 	local loose = { CanCollide = false }
+	local function pebble(...)
+		local part = box(...)
+		part:SetAttribute("AllowFloating", true)
+		return part
+	end
 	for i = 1, 8 do
 		local a = (i + rng:NextNumber() * 0.8) * math.pi / 4
 		local rock = math.max(even(size * rng:NextNumber(0.06, 0.16)), 2)
@@ -1152,12 +1159,12 @@ function STYLES.mountain(model, def, position, rng)
 		local color = dark(low, 0.1 + (i % 3) * 0.06)
 		local fits = clear(rock + 4, rock + 2, rock + 4, x, 0, z)
 		if fits then
-			box(model, rock, rock, rock, C(position + Vector3.new(x, rock / 2, z)), color, loose)
+			pebble(model, rock, rock, rock, C(position + Vector3.new(x, rock / 2, z)), color, loose)
 			table.insert(placed, { x = x, y = 0, z = z, w = rock + 4, h = rock + 2, d = rock + 4 })
 		end
 		if fits and rock >= 6 then
-			box(model, rock - 4, 2, rock - 4, C(position + Vector3.new(x, rock + 1, z)), i % 2 == 0 and GRASS or light(color, 0.08), loose)
-			box(model, 2, 2, 2, C(position + Vector3.new(x + rock / 2 + 1, 1, z)), dark(color, 0.1), loose)
+			pebble(model, rock - 4, 2, rock - 4, C(position + Vector3.new(x, rock + 1, z)), i % 2 == 0 and GRASS or light(color, 0.08), loose)
+			pebble(model, 2, 2, 2, C(position + Vector3.new(x + rock / 2 + 1, 1, z)), dark(color, 0.1), loose)
 		end
 	end
 	return summit
