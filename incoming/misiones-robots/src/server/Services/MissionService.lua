@@ -185,7 +185,8 @@ local function giveReward(player, data, reward, power, xp)
 		table.insert(parts, NumberFormat(coins) .. " monedas")
 	end
 	if reward.tuercas then
-		local tuercas = math.floor(reward.tuercas * Legacy.effects(data).tuercas)
+		local era = data.legacy and data.legacy.era or 0 -- los descendientes pagan más
+		local tuercas = math.floor(reward.tuercas * Legacy.effects(data).tuercas * (1 + Legacy.QUEST_TUERCAS * era))
 		data.tuercas += tuercas
 		table.insert(parts, tuercas .. " tuercas")
 	end
@@ -261,8 +262,19 @@ local function stateValue(data, kind)
 	return nil
 end
 
+-- Objetivo de una misión de personaje en la Era del jugador: lo que se cuenta sube con la
+-- Era; lo que se mira en los datos (llegar a una zona, tener un taladro) no.
+local function goalOf(data, quest)
+	local era = data.legacy and data.legacy.era or 0
+	if era <= 0 or stateValue(data, quest.kind) then
+		return quest.goal
+	end
+	return Legacy.questGoal(quest.goal, era)
+end
+MissionService.goalOf = goalOf
+
 local function questProgress(data, quest, counter)
-	return math.min(stateValue(data, quest.kind) or counter or 0, quest.goal)
+	return math.min(stateValue(data, quest.kind) or counter or 0, goalOf(data, quest))
 end
 
 -- ¿Cuenta este aviso para esta misión?
@@ -309,7 +321,7 @@ function MissionService.npcStatus(data, npc)
 	if quest.mastery and data.zones < npc.place + Quests.MASTERY_GAP then
 		return "locked"
 	end
-	return questProgress(data, quest, entry.progress) >= quest.goal and "ready" or "active"
+	return questProgress(data, quest, entry.progress) >= goalOf(data, quest) and "ready" or "active"
 end
 
 -- Nueva misión de Chispa al azar, con tu zona más alta.
@@ -380,7 +392,14 @@ function MissionService.talk(player, npcId)
 		if status == "new" then
 			data.quests[npc.id] = { step = 1, progress = 0 }
 			entry = data.quests[npc.id]
-			table.insert(lines, npc.hello)
+			local era = data.legacy and data.legacy.era or 0
+			local mentor = data.legacy and data.legacy.lineage[#data.legacy.lineage]
+			if era > 0 and mentor then -- en otra Era te recibe un descendiente
+				local hello = Legacy.DESCENDANT_HELLO[(#npc.id + era) % #Legacy.DESCENDANT_HELLO + 1]
+				table.insert(lines, "Soy " .. Legacy.descendant(npc.name, era) .. ". " .. string.format(hello, mentor.name))
+			else
+				table.insert(lines, npc.hello)
+			end
 		elseif status == "ready" then
 			local quest = npc.chain[entry.step]
 			local zone = type(npc.place) == "number" and npc.place or data.zones
@@ -397,7 +416,7 @@ function MissionService.talk(player, npcId)
 		elseif status == "locked" then
 			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[npc.place + Quests.MASTERY_GAP].name .. ".")
 		else
-			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest)))
+			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest, goalOf(data, quest))))
 		end
 	end
 	MissionService.tryUnlock(player, data)
@@ -447,16 +466,20 @@ end
 ------------------------------------------------------------------ AVISOS
 local function feed(player, data, kind, info)
 	local amount = info.amount or 1
+	if MissionService.onFeed then -- lo usa LegacyService (lecciones del mentor)
+		MissionService.onFeed(player, data, kind, amount)
+	end
 	local changed = false
 	-- Personajes
 	for _, npc in Quests.NPCS do
 		local entry = data.quests[npc.id]
 		local quest = entry and npc.chain and npc.chain[entry.step]
 		if quest and not stateValue(data, quest.kind) and MissionService.npcStatus(data, npc) == "active" and matches(quest, kind, info) then
-			entry.progress = math.min((entry.progress or 0) + amount, quest.goal)
+			local goal = goalOf(data, quest)
+			entry.progress = math.min((entry.progress or 0) + amount, goal)
 			changed = true
-			if entry.progress >= quest.goal then
-				notify(player, npc.name .. ": ¡misión cumplida! Ven a por tu premio")
+			if entry.progress >= goal then
+				notify(player, Legacy.descendant(npc.name, data.legacy and data.legacy.era or 0) .. ": ¡misión cumplida! Ven a por tu premio")
 			end
 		end
 	end
@@ -614,8 +637,8 @@ function MissionService.snapshot(data)
 			local quest = entry and npc.chain[entry.step]
 			info.step, info.total = entry and entry.step or 0, #npc.chain
 			if quest then
-				info.text = MissionService.questText(quest)
-				info.progress, info.goal = questProgress(data, quest, entry.progress), quest.goal
+				info.text = MissionService.questText(quest, goalOf(data, quest))
+				info.progress, info.goal = questProgress(data, quest, entry.progress), goalOf(data, quest)
 				info.reward = quest.reward
 			end
 		end
@@ -655,6 +678,7 @@ function MissionService.sync(player)
 	local data = DataService.get(player)
 	if data and remotes.QuestState then
 		local snap = MissionService.snapshot(data)
+		snap.era = data.legacy and data.legacy.era or 0
 		snap.friendBonus = withFriend[player] == true
 		remotes.QuestState:FireClient(player, snap)
 	end

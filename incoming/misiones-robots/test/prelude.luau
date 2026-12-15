@@ -58,6 +58,7 @@ Random = { new = function(seed)
 	function r:NextInteger(a, b) if seed then return a + math.floor(step() * (b - a + 1)) end return math.random(a, b) end
 	return r
 end }
+MODULES["Shared/Figures"] = function() return {} end -- solo modelos: no se prueban aquí
 math.randomseed(42)
 -- DataService falso
 local DATA = {}

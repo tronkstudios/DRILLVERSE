@@ -346,4 +346,42 @@ do -- La sombra del mentor y los ecos de la Era
 	check(LegacyService.zoneOpened({}, first, 2) == nil and first.legacy.marks["2"] == 0, "el primer héroe no corre contra nadie, pero deja sus marcas")
 end
 
+do -- Lecciones del mentor
+	local first = newData()
+	check(LegacyService.lessonInfo(first) == nil and LegacyService.lessonFeed({}, first, "break", 500) == false, "el primer héroe no tiene mentor ni lecciones")
+	local d = newData()
+	d.legacy.gen, d.legacy.era, d.legacy.name = 2, 1, "Cuarzo"
+	d.legacy.lineage = { { name = "Brasa", trait = "", piece = "Onda", gen = 1, rocks = 10, minutes = 300, marks = {} } }
+	local i = LegacyService.lessonInfo(d)
+	check(i.step == 1 and i.goal == 200 and i.mentor == "Brasa", "lección 1 en la Era 1: romper 200 rocas")
+	LegacyService.lessonFeed({}, d, "enemies", 50)
+	check(d.legacy.lesson.step == 1 and d.legacy.lesson.progress == 0, "lo que no toca no cuenta")
+	LegacyService.lessonFeed({}, d, "break", 199)
+	check(d.legacy.lesson.step == 1, "199 de 200: aún no")
+	d.zones = 3
+	LegacyService.lessonFeed({}, d, "break", 1)
+	check(d.legacy.lesson.step == 3 and d.legacy.echoes == 3 and d.tuercas == 80 + 160, "al cumplir la 1 con la zona 3 ya abierta, pasa también la 2")
+	LegacyService.lessonFeed({}, d, "roll", 12)
+	LegacyService.lessonFeed({}, d, "enemies", 20)
+	d.zones = 12
+	LegacyService.lessonFeed({}, d, "zone")
+	check(d.legacy.lesson.step == 6, "llegar a la zona 8 pasa la lección 5 y espera al jefe")
+	local tickets = d.tickets
+	LegacyService.lessonFeed({}, d, "boss", 1)
+	check(d.legacy.lesson.step == 8 and d.tickets == tickets + 3 and LegacyService.lessonInfo(d).done, "con el jefe y la cumbre acaban las 7 lecciones y dan 3 vales")
+	check(d.legacy.echoes == 1 + 2 + 3 + 4 + 5 + 6 + 7, "las 7 lecciones dan 28 ecos")
+end
+
+do -- Descendientes y gravedad baja
+	check(Legacy.descendant("Bujía", 0) == "Bujía" and Legacy.descendant("Bujía", 2) == "Bujía III", "en la Era 2 te atiende Bujía III")
+	local d = newData()
+	d.legacy.era = 2
+	check(MissionService.goalOf(d, { kind = "break", goal = 100 }) == 150, "en la Era 2 las misiones que se cuentan piden un 50 % más")
+	check(MissionService.goalOf(d, { kind = "zone", goal = 5 }) == 5, "llegar a una zona no cambia con la Era")
+	check(MissionService.goalOf(newData(), { kind = "break", goal = 100 }) == 100, "en la primera partida no cambia nada")
+	d.legacy.mutators = { "Ingravidez" }
+	check(Legacy.effects(d).lowGravity == true and not Legacy.effects(newData()).lowGravity, "mutador de gravedad baja")
+	check(#Legacy.MUTATORS == 8, "8 mutadores de Era")
+end
+
 print(fails == 0 and "\nTODO BIEN" or ("\nFALLOS: " .. fails))

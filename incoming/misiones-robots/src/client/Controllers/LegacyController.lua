@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Models = require(Shared.Models)
+local Figures = require(Shared.Figures)
 local Ui = require(script.Parent.Ui)
 local LegacyScene = require(script.Parent.LegacyScene)
 
@@ -30,7 +31,7 @@ local STONE = RGB(150, 148, 160)
 local LegacyController = {}
 local legacyRemote
 local gui, panel, title, passPage, treePage, lockLabel, eraLabel, passButton, passLabel, messageLabel, relicList, treeList
-local raceLabel, forgeList
+local raceLabel, lessonLabel, forgeList
 local heirCards, pieceCards = {}, {}
 local banner, bannerText
 local info = nil
@@ -69,25 +70,14 @@ local function buildStatue(altar, ancestor)
 	if not ancestor or typeof(cf) ~= "CFrame" then
 		return
 	end
-	local m = Instance.new("Model")
+	-- Solo el muñeco: la peana ya es del altar.
+	local stone = Figures.STONE
+	local m = Figures.build(nil, cf, { stone, Models.dark(stone, 0.25), stone }, Enum.Material.Slate)
 	m.Name = "Mentor"
-	local slate = { Material = Enum.Material.Slate }
-	local C, box = CFrame.new, Models.box
-	local dark = Models.dark(STONE, 0.25)
-	for _, x in { -0.45, 0.45 } do
-		box(m, 0.7, 0.4, 0.9, cf * C(x, 0.2, -0.05), dark, slate)
-		box(m, 0.6, 1.2, 0.6, cf * C(x, 1.0, 0), STONE, slate)
-	end
-	box(m, 1.5, 0.4, 0.8, cf * C(0, 1.8, 0), dark, slate)
-	box(m, 1.6, 1.5, 0.9, cf * C(0, 2.75, 0), STONE, slate)
-	box(m, 0.5, 1.5, 0.5, cf * C(-1.05, 2.75, 0), STONE, slate) -- brazo caído
-	box(m, 0.5, 1.5, 0.5, cf * C(1.05, 3.75, 0), STONE, slate) -- brazo en alto con el taladro
-	box(m, 0.7, 0.7, 0.7, cf * C(1.05, 4.85, 0), dark, slate)
-	box(m, 0.4, 0.5, 0.4, cf * C(1.05, 5.45, 0), GOLD, { Material = Enum.Material.Metal })
-	local head = box(m, 1.1, 1.0, 1.0, cf * C(0, 4.0, 0), STONE, slate)
-	box(m, 1.3, 0.4, 1.2, cf * C(0, 4.7, 0), dark, slate)
-	box(m, 0.3, 0.25, 0.2, cf * C(0, 4.7, -0.7), GOLD, { Material = Enum.Material.Neon })
-	local tag = Ui.make("BillboardGui", head, { Size = UDim2.fromOffset(260, 44), StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0), AlwaysOnTop = false, MaxDistance = 70 })
+	Models.box(m, 0.7, 0.7, 0.7, cf * Figures.HAND * CFrame.new(0, 0.15, 0), Models.dark(stone, 0.25), { Material = Enum.Material.Slate })
+	Models.box(m, 0.4, 0.5, 0.4, cf * Figures.HAND * CFrame.new(0, 0.75, 0), GOLD, { Material = Enum.Material.Metal })
+	local head = m.PrimaryPart
+	local tag = Ui.make("BillboardGui", head, { Size = UDim2.fromOffset(260, 44), StudsOffsetWorldSpace = Vector3.new(0, 4.0, 0), AlwaysOnTop = false, MaxDistance = 70 })
 	Ui.text(tag, { Size = UDim2.fromScale(1, 0.55), Text = ancestor.name, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Center })
 	Ui.text(tag, { Size = UDim2.fromScale(1, 0.45), Position = UDim2.fromScale(0, 0.55), Text = "Tu mentor · Generación " .. ancestor.gen, TextColor3 = SOFT, TextXAlignment = Enum.TextXAlignment.Center })
 	m.Parent = altar
@@ -99,6 +89,12 @@ local function refreshStatues()
 	local last = lineage[#lineage]
 	for _, altar in CollectionService:GetTagged("LegacyAltar") do
 		buildStatue(altar, last)
+	end
+	-- En el paseo de los mentores (lo pone el servidor para todos) el tuyo sobra: ya está en la peana.
+	local walk = workspace:FindFirstChild("Mentores")
+	local mine = walk and walk:FindFirstChild(tostring(player.UserId))
+	if mine then
+		mine:Destroy()
 	end
 end
 
@@ -212,6 +208,15 @@ local function refresh()
 			mentor.name, info.wins, math.min(opened, total), info.echoes)
 	else
 		raceLabel.Text = "Cuando des el relevo, correrás contra los tiempos de tu antepasado y saldrán ecos de la Era para mejorar tus piezas."
+	end
+	local lesson = info.lesson
+	if lesson and lesson.done then
+		lessonLabel.Text = string.format("Lecciones de %s: las %d superadas. «Ahora te toca a ti dejar marca.»", lesson.mentor, lesson.total)
+	elseif lesson then
+		lessonLabel.Text = string.format("Lección %d de %d de %s: %s (%d / %d) · premio: %d ecos y %d tuercas\n«%s»",
+			lesson.step, lesson.total, lesson.mentor, lesson.text, lesson.progress, lesson.goal, lesson.reward.echoes, lesson.reward.tuercas, lesson.say)
+	else
+		lessonLabel.Text = ""
 	end
 	for _, child in forgeList:GetChildren() do
 		if child:IsA("GuiButton") then
@@ -410,13 +415,14 @@ function LegacyController.start()
 	-- Página del linaje
 	treePage = Ui.make("Frame", panel, { Size = UDim2.new(1, -24, 1, -60), Position = UDim2.fromOffset(12, 54), BackgroundTransparency = 1, Visible = false })
 	raceLabel = Ui.text(treePage, { Size = UDim2.new(1, 0, 0, 36), TextScaled = false, TextSize = 14, TextWrapped = true, TextColor3 = RGB(160, 230, 255), TextStrokeTransparency = 1, TextYAlignment = Enum.TextYAlignment.Top })
+	lessonLabel = Ui.text(treePage, { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, 38), TextScaled = false, TextSize = 14, TextWrapped = true, TextColor3 = GOLD, TextStrokeTransparency = 1, TextYAlignment = Enum.TextYAlignment.Top })
 	forgeList = Ui.make("ScrollingFrame", treePage, {
-		Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, 38), BackgroundTransparency = 1, BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, 78), BackgroundTransparency = 1, BorderSizePixel = 0,
 		ScrollBarThickness = 6, ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(),
 	})
 	Ui.make("UIListLayout", forgeList, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) })
 	treeList = Ui.make("ScrollingFrame", treePage, {
-		Size = UDim2.new(1, 0, 1, -90), Position = UDim2.fromOffset(0, 90), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
+		Size = UDim2.new(1, 0, 1, -130), Position = UDim2.fromOffset(0, 130), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
 	})
 	Ui.make("UIListLayout", treeList, { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })

@@ -9,6 +9,7 @@
 --     MUTADORES que cambian las reglas de esa Era.
 --   * La SOMBRA DEL MENTOR: el juego recuerda en qué minuto abrió cada zona tu antepasado.
 --     Cada zona que abres antes que él da premio. Corres contra tu propia partida anterior.
+--   * LECCIONES DEL MENTOR: tu antepasado te da 7 encargos por generación, con sus frases.
 --   * ECOS DE LA ERA: menas que solo salen desde la Era 1; suben de nivel tus piezas.
 --   * Los demás jugadores ven tu linaje en un rótulo sobre tu cabeza.
 --   * No se pierden: nivel de jugador, Robodéx, vales, tuercas, pases y huecos comprados.
@@ -73,11 +74,57 @@ Legacy.MUTATORS = {
 	{ id = "Eco", name = "Eco de los antepasados", text = "+50 % de experiencia" },
 	{ id = "Lluvia", name = "Lluvia de meteoritos", text = "Cada 4 minutos, 30 segundos de monedas x2" },
 	{ id = "Cosecha", name = "Buena cosecha", text = "+1 mena por roca" },
+	{ id = "Ingravidez", name = "Gravedad baja", text = "Saltas el triple de alto y caes despacio" },
 }
 
 Legacy.HEIR_NAMES = {
 	"Brasa", "Pizarra", "Cuarzo", "Tizón", "Ámbar", "Granito", "Chispa", "Veta", "Cobalto", "Ónice",
 	"Jade", "Basalto", "Topacio", "Sílex", "Coral", "Níquel", "Ópalo", "Berilo", "Estaño", "Mica",
+}
+
+-- Lecciones del mentor: una cadena por generación (desde la 2), en orden. Las da tu antepasado.
+-- kind = aviso que cuenta ("break", "enemies", "boss", "roll", "sell") o "zone" (llegar a esa zona).
+-- goal(era) = cuánto hay que hacer. say = lo que dice el mentor al darla (%s = su nombre no hace falta).
+Legacy.LESSONS = {
+	{ kind = "break", goal = function(era) return 150 + 50 * era end, text = "Rompe %d rocas con el taladro reliquia",
+		say = "Ese taladro pesa más de lo que parece. Caliéntalo antes de pedirle nada." },
+	{ kind = "zone", goal = function() return 3 end, text = "Llega a la zona %d",
+		say = "Yo tardé lo mío en salir de la pradera. Tú no tienes excusa." },
+	{ kind = "roll", goal = function(era) return 10 + 2 * era end, text = "Abre %d cápsulas",
+		say = "Nadie llega hondo solo. Búscate una buena cuadrilla." },
+	{ kind = "enemies", goal = function(era) return 15 + 5 * era end, text = "Derrota %d enemigos",
+		say = "Lo de ahí abajo muerde. Que no te pille mirando las menas." },
+	{ kind = "zone", goal = function() return 8 end, text = "Llega a la zona %d",
+		say = "A partir de aquí el mapa lo dibujé yo. Fíjate en mis marcas." },
+	{ kind = "boss", goal = function() return 1 end, text = "Derrota a %d jefe de región",
+		say = "A mí ese grandullón me rompió dos brocas. Devuélveselas." },
+	{ kind = "zone", goal = function() return 12 end, text = "Llega a la zona %d, la cumbre",
+		say = "Arriba dejé de taladrar yo. Tú empieza donde yo paré." },
+}
+-- Premio de la lección n (1..7). La última da además vales.
+function Legacy.lessonReward(n, era)
+	return { echoes = n, tuercas = 40 * n * (1 + era), tickets = n == #Legacy.LESSONS and 3 or 0 }
+end
+
+-- Descendientes: en cada Era, los personajes de misión son los nietos de los anteriores.
+-- Llevan el mismo nombre con número ("Bujía III"), saludan distinto y sus cadenas piden más
+-- (los objetivos que se cuentan suben un 25 % por Era) y pagan más tuercas (+50 % por Era).
+Legacy.QUEST_GOAL = 0.25
+Legacy.QUEST_TUERCAS = 0.5
+local ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
+function Legacy.descendant(name, era)
+	if era <= 0 then
+		return name
+	end
+	return name .. " " .. (ROMAN[era + 1] or tostring(era + 1))
+end
+function Legacy.questGoal(goal, era)
+	return math.floor(goal * (1 + Legacy.QUEST_GOAL * era))
+end
+Legacy.DESCENDANT_HELLO = {
+	"Tú eres de la estirpe de %s, ¿no? Mi familia lleva una Era entera contando sus historias.",
+	"¡Ese taladro lo conozco! Lo llevaba %s cuando ayudó a los míos. A ver si estás a la altura.",
+	"Los míos trabajaron con %s. Ahora me toca a mí pedirte favores.",
 }
 
 Legacy.pieceById, Legacy.traitById, Legacy.mutatorById = {}, {}, {}
@@ -194,6 +241,8 @@ function Legacy.effects(data)
 			e.rain = true
 		elseif id == "Cosecha" then
 			e.extraOres += 1
+		elseif id == "Ingravidez" then
+			e.lowGravity = true
 		end
 	end
 	return e

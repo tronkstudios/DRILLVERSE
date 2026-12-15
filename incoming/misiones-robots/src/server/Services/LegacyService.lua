@@ -14,6 +14,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Products = require(Shared.Config.Products)
+local Figures = require(Shared.Figures)
+local CollectionService = game:GetService("CollectionService")
 local Formulas = require(Shared.Formulas)
 
 local DataService = require(script.Parent.DataService)
@@ -62,6 +64,7 @@ local function info(player, data)
 		marks = legacy.marks or {},
 		seconds = legacy.seconds or 0,
 		wins = legacy.wins or 0,
+		lesson = LegacyService.lessonInfo(data),
 		offer = offer,
 		relics = relics,
 	}
@@ -193,6 +196,7 @@ function actions.Pass(player, data, arg)
 	legacy.seconds = 0
 	legacy.marks = {}
 	legacy.wins = 0
+	legacy.lesson = { step = 1, progress = 0 }
 	data.tickets += 3 -- regalo de despedida del mentor
 	MissionService.addXp(player, data, 500 * legacy.era)
 	remotes.LegacyPassed:FireClient(player, {
@@ -213,6 +217,77 @@ function actions.Pass(player, data, arg)
 	end
 	DataService.save(player)
 	return true, info(player, data)
+end
+
+-- Lecciones del mentor. Devuelve la lección en curso para la pantalla, o nil si no hay.
+function LegacyService.lessonInfo(data)
+	local legacy = data.legacy
+	local mentor = legacy.lineage[#legacy.lineage]
+	local state = legacy.lesson or { step = 1, progress = 0 }
+	local lesson = Legacy.LESSONS[state.step]
+	if not mentor then
+		return nil
+	end
+	if not lesson then
+		return { done = true, mentor = mentor.name, total = #Legacy.LESSONS }
+	end
+	local goal = lesson.goal(legacy.era)
+	return {
+		step = state.step, total = #Legacy.LESSONS, mentor = mentor.name, say = lesson.say,
+		text = string.format(lesson.text, goal), goal = lesson.kind == "zone" and 1 or goal,
+		progress = lesson.kind == "zone" and (data.zones >= goal and 1 or 0) or math.min(state.progress, goal),
+		reward = Legacy.lessonReward(state.step, legacy.era),
+	}
+end
+
+-- Avanza la lección en curso. kind = aviso de MissionService o "zone" (se mira data.zones).
+function LegacyService.lessonFeed(player, data, kind, amount)
+	local legacy = data.legacy
+	local mentor = legacy.lineage[#legacy.lineage]
+	if not mentor then
+		return false
+	end
+	legacy.lesson = legacy.lesson or { step = 1, progress = 0 }
+	local changed = false
+	while true do -- puede cumplir varias seguidas (p. ej. dos de "llegar a zona")
+		local state = legacy.lesson
+		local lesson = Legacy.LESSONS[state.step]
+		if not lesson then
+			break
+		end
+		local goal = lesson.goal(legacy.era)
+		local done
+		if lesson.kind == "zone" then
+			done = data.zones >= goal
+		else
+			if lesson.kind == kind then
+				state.progress += amount or 1
+				kind = nil -- lo que sobra no pasa a la lección siguiente
+				changed = true
+			end
+			done = state.progress >= goal
+		end
+		if not done then
+			break
+		end
+		local reward = Legacy.lessonReward(state.step, legacy.era)
+		legacy.echoes = (legacy.echoes or 0) + reward.echoes
+		data.tuercas += reward.tuercas
+		data.tickets += reward.tickets
+		legacy.lesson = { step = state.step + 1, progress = 0 }
+		changed = true
+		local nextLesson = Legacy.LESSONS[state.step + 1]
+		if GameService then
+			GameService.notify(player, string.format("%s: «Bien hecho.» Lección %d de %d superada: +%d ecos y +%d tuercas%s",
+				mentor.name, state.step, #Legacy.LESSONS, reward.echoes, reward.tuercas, reward.tickets > 0 and (" y +" .. reward.tickets .. " vales") or ""))
+			if nextLesson then
+				GameService.notify(player, string.format("%s: «%s»", mentor.name, nextLesson.say))
+			else
+				GameService.notify(player, string.format("%s: «Ya no tengo nada que enseñarte. Ahora te toca a ti dejar marca.»", mentor.name))
+			end
+		end
+	end
+	return changed
 end
 
 -- Gasta ecos de la Era en subir de nivel una pieza que ya tienes. arg = id de la pieza.
@@ -241,6 +316,7 @@ function LegacyService.zoneOpened(player, data, zone)
 	end
 	local mine = legacy.seconds or 0
 	legacy.marks[key] = mine
+	LegacyService.lessonFeed(player, data, "zone")
 	local mentor = legacy.lineage[#legacy.lineage]
 	local theirs = mentor and mentor.marks and mentor.marks[key]
 	if not theirs then
@@ -299,6 +375,62 @@ local function nameplate(player, character)
 	gui.Parent = head
 end
 
+-- Paseo de los mentores: junto al altar, una estatua por cada jugador conectado que ya ha
+-- dado algún relevo, con el nombre de su último antepasado. La ven todos.
+function LegacyService.refreshMentors()
+	local folder = workspace:FindFirstChild("Mentores")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Mentores"
+		folder.Parent = workspace
+	end
+	folder:ClearAllChildren()
+	local altar = CollectionService:GetTagged("LegacyAltar")[1]
+	local top = altar and altar.PrimaryPart
+	if not top then
+		return
+	end
+	local ground = top.CFrame * CFrame.new(0, -1.5, 0)
+	local list = Players:GetPlayers()
+	table.sort(list, function(a, b)
+		return a.UserId < b.UserId
+	end)
+	local slot = 0
+	for _, player in list do
+		local data = DataService.get(player)
+		local mentor = data and data.legacy.lineage[#data.legacy.lineage]
+		if mentor and slot < 16 then
+			slot += 1
+			local side = slot % 2 == 1 and -1 or 1
+			local x = side * (9.5 + 3.4 * ((slot - 1) // 2)) -- alternan a izquierda y derecha del altar
+			local statue = Figures.statue(folder, ground * CFrame.new(x, 0, -1), mentor.name,
+				string.format("Mentor de %s · Gen. %d", player.DisplayName, mentor.gen))
+			statue.Name = tostring(player.UserId)
+		end
+	end
+end
+
+-- Mutador "Gravedad baja": el personaje salta más y cae despacio.
+local function applyGravity(player, character)
+	local data = DataService.get(player)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not data or not root or not humanoid or not Legacy.effects(data).lowGravity then
+		return
+	end
+	humanoid.UseJumpPower = false
+	humanoid.JumpHeight = 7.2 * 1.5
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "Ingravidez"
+	attachment.Parent = root
+	local force = Instance.new("VectorForce")
+	force.Attachment0 = attachment
+	force.RelativeTo = Enum.ActuatorRelativeTo.World
+	force.ApplyAtCenterOfMass = true
+	force.Force = Vector3.new(0, root.AssemblyMass * workspace.Gravity * 0.5, 0)
+	force.Parent = attachment
+end
+
 local function onRequest(player, action, arg)
 	local data = DataService.get(player)
 	local handler = actions[action]
@@ -333,8 +465,13 @@ function LegacyService.start(game_)
 	ready.Parent = folder
 	Players.PlayerRemoving:Connect(function(player)
 		pending[player] = nil
+		task.defer(LegacyService.refreshMentors)
+	end)
+	CollectionService:GetInstanceAddedSignal("LegacyAltar"):Connect(function()
+		task.defer(LegacyService.refreshMentors)
 	end)
 	MissionService.onZoneOpened = LegacyService.zoneOpened
+	MissionService.onFeed = LegacyService.lessonFeed
 	local function watch(player)
 		player.CharacterAdded:Connect(function(character)
 			character:WaitForChild("Head", 10)
@@ -346,6 +483,10 @@ function LegacyService.start(game_)
 			end
 			if character.Parent then
 				nameplate(player, character)
+				character:WaitForChild("HumanoidRootPart", 5)
+				task.wait(0.5) -- que el personaje esté montado para medir su masa
+				applyGravity(player, character)
+				LegacyService.refreshMentors()
 			end
 		end)
 	end

@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Quests = require(Shared.Config.Quests)
+local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -23,6 +24,14 @@ local GOLD, GREEN = RGB(255, 214, 90), RGB(120, 255, 140)
 
 local QuestController = {}
 local state = nil
+
+-- En otra Era, quien te atiende es el descendiente: mismo nombre con número.
+local function npcName(npc)
+	if npc.repeatable then
+		return npc.name -- Chispa es un robot: sigue siendo él
+	end
+	return Legacy.descendant(npc.name, state and state.era or 0)
+end
 local panel, list, tuercasLabel, dialog, dialogText, crateGui
 local levelLabel, levelBar, levelNote
 local rows = {}
@@ -120,14 +129,14 @@ local function refreshList()
 		row.frame.LayoutOrder = i
 		row.frame.Visible = true
 		if info.status == "new" then
-			row.name.Text = npc.name .. "  ·  ¡tiene algo para ti!"
-			row.text.Text = "Ve a hablar con " .. npc.name
+			row.name.Text = npcName(npc) .. "  ·  ¡tiene algo para ti!"
+			row.text.Text = "Ve a hablar con " .. npcName(npc)
 			row.bar.Size = UDim2.fromScale(0, 1)
 			row.count.Text = ""
 			row.reward.Text = ""
 		else
 			local step = info.total and string.format("  ·  %d de %d", info.step, info.total) or ""
-			row.name.Text = npc.name .. step .. (info.status == "ready" and "  ·  ¡ve a cobrar!" or "")
+			row.name.Text = npcName(npc) .. step .. (info.status == "ready" and "  ·  ¡ve a cobrar!" or "")
 			row.text.Text = info.text or ""
 			local goal = info.goal or 1
 			row.bar.Size = UDim2.fromScale(math.clamp((info.progress or 0) / goal, 0, 1), 1)
@@ -288,7 +297,7 @@ local function showDialog(npcId, lines)
 	if #talk.pages == 0 then
 		return
 	end
-	nameLabel.Text = npc and npc.name or ""
+	nameLabel.Text = npc and npcName(npc) or ""
 	nameTab.BackgroundColor3 = color
 	accent.BackgroundColor3 = color
 	portraitView.BackgroundColor3 = color:Lerp(COLORS.ink, 0.55)

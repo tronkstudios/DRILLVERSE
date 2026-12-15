@@ -138,3 +138,21 @@ Nada de esto se ha probado dentro de Studio.
 - Sin hacer todavía del diseño: misiones propias del mentor, personajes descendientes con cadenas nuevas por Era y comprobar
   con simulación que cada generación dura menos que la anterior.
 - 86 pruebas de lógica pasan. La escena no se ha visto en Studio.
+
+## La Estirpe completa según el documento (15 de diciembre, tarde)
+
+- `src/shared/Figures.lua` (nuevo): muñecos de bloques del héroe, el heredero y las estatuas. Lo usan `LegacyScene`,
+  `LegacyController` y `LegacyService`.
+- **Escena:** el paso 1 ahora es clavar el taladro en la roca, subirse las gafas y lanzárselo al heredero (unos 21 s en total).
+- **Paseo de los mentores:** `LegacyService.refreshMentors()` pone en `workspace.Mentores`, a los lados del altar, una estatua
+  por cada jugador conectado que ya ha dado un relevo (hasta 16). La ven todos. Necesita unos 35 studs de suelo llano a cada
+  lado del altar. El propio jugador ve la suya en la peana del altar.
+- **Lecciones del mentor:** `Legacy.LESSONS` (7 por generación) y `Legacy.lessonReward`. Avanzan con `MissionService.onFeed`
+  y se ven en la pestaña Linaje.
+- **Descendientes:** desde la Era 1 los personajes se llaman "Bujía II", saludan nombrando a tu antepasado, piden un 25 % más
+  por Era en lo que se cuenta (`MissionService.goalOf`) y pagan un 50 % más de tuercas por Era.
+- **Gravedad baja:** mutador nuevo (`Ingravidez`), lo aplica `LegacyService` al aparecer el personaje.
+- **Duración de cada generación** (`sim/sim4.py`, minutos simulados hasta el último taladro, mediana): 229, 184, 158, 143, 130,
+  122, 116, 110 en las 8 primeras, y se estabiliza en torno a 80 hacia la generación 30. Los números de Era no han hecho
+  falta cambiarlos (`ERA_HARDNESS` 0,2 y `ERA_VALUE` 0,15).
+- 100 pruebas de lógica pasan. Nada de La Estirpe se ha visto en Studio.

@@ -69,6 +69,7 @@ local function defaultData()
 			marks = {},       -- ["zona"] = segundo jugado en que se abrió (para la sombra del mentor)
 			echoes = 0,       -- ecos de la Era sin gastar
 			wins = 0,         -- zonas ganadas al mentor en esta generación
+			lesson = { step = 1, progress = 0 }, -- lección del mentor en curso (desde la generación 2)
 		},
 		album = {},          -- [mineral raro] = true
 		chests = {},         -- ["zona"] = true

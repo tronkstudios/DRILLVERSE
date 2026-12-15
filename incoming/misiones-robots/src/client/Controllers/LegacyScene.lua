@@ -1,6 +1,7 @@
--- Escena del relevo de La Estirpe. Dura unos 17 s, se puede saltar y se entiende sin leer el menú.
+-- Escena del relevo de La Estirpe. Dura unos 21 s, se puede saltar y se entiende sin leer el menú.
 -- Pasa junto al altar (etiqueta "LegacyAltar"), con la cámara fija y dos muñecos de bloques:
---   1. EL RELEVO      el héroe levanta el taladro y se lo lanza al heredero.
+--   1. EL RELEVO      el héroe clava el taladro en la roca, se sube las gafas y se lo lanza
+--                     al heredero.
 --   2. EL MENTOR      el héroe se vuelve de piedra y sube a la peana del altar.
 --   3. EL EQUIPAJE    dos columnas: a la izquierda lo que se queda con el mentor (se tacha),
 --                     a la derecha lo que se lleva el heredero (se marca), con el robot reliquia.
@@ -21,6 +22,7 @@ local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Drills = require(Shared.Config.Drills)
 local Models = require(Shared.Models)
+local Figures = require(Shared.Figures)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
 
@@ -48,33 +50,8 @@ local function pieceText(id, level)
 end
 
 ------------------------------------------------------------------ MUÑECOS
--- Muñeco de bloques con los pies en cf, mirando a -Z. palette = { traje, casco, piel }.
--- Devuelve el modelo y el punto de la mano en alto (CFrame relativo a cf).
-local HAND = C(1.05, 4.7, 0)
-function LegacyScene.figure(parent, cf, palette, material)
-	local m = Instance.new("Model")
-	m.Name = "Figura"
-	local extra = { Material = material or Enum.Material.SmoothPlastic }
-	local box = Models.box
-	local suit, helmet, skin = palette[1], palette[2], palette[3]
-	local dark = Models.dark(suit, 0.3)
-	for _, x in { -0.45, 0.45 } do
-		box(m, 0.7, 0.4, 0.9, cf * C(x, 0.2, -0.05), dark, extra)
-		box(m, 0.6, 1.2, 0.6, cf * C(x, 1.0, 0), suit, extra)
-	end
-	box(m, 1.5, 0.4, 0.8, cf * C(0, 1.8, 0), dark, extra)
-	local torso = box(m, 1.6, 1.5, 0.9, cf * C(0, 2.75, 0), suit, extra)
-	box(m, 0.5, 1.5, 0.5, cf * C(-1.05, 2.75, 0), suit, extra)
-	box(m, 0.5, 1.5, 0.5, cf * C(1.05, 3.75, 0), suit, extra) -- brazo en alto
-	box(m, 1.1, 1.0, 1.0, cf * C(0, 4.0, 0), skin, extra)
-	box(m, 0.2, 0.25, 0.1, cf * C(-0.25, 4.1, -0.55), RGB(40, 36, 50), extra)
-	box(m, 0.2, 0.25, 0.1, cf * C(0.25, 4.1, -0.55), RGB(40, 36, 50), extra)
-	box(m, 1.3, 0.4, 1.2, cf * C(0, 4.7, 0), helmet, extra)
-	box(m, 0.3, 0.25, 0.2, cf * C(0, 4.7, -0.7), GOLD, { Material = Enum.Material.Neon })
-	m.PrimaryPart = torso
-	m.Parent = parent
-	return m
-end
+local HAND = Figures.HAND
+LegacyScene.figure = Figures.build
 
 local function drillModel(parent, cf)
 	local m = Instance.new("Model")
@@ -241,7 +218,7 @@ function LegacyScene.play(gui, data)
 			local base = top.CFrame * C(0, -1.5, 0) -- suelo, en el centro del altar
 			local heroPos, heirPos = (base * C(-3, 0, -8.5)).Position, (base * C(3, 0, -8.5)).Position
 			heroCF, heirCF = CFrame.lookAt(heroPos, heirPos), CFrame.lookAt(heirPos, heroPos)
-			hero = LegacyScene.figure(stage, heroCF, { RGB(240, 130, 50), RGB(255, 200, 50), RGB(255, 205, 160) })
+			hero = LegacyScene.figure(stage, heroCF, { RGB(240, 130, 50), RGB(255, 200, 50), RGB(255, 205, 160) }, nil, true)
 			heir = LegacyScene.figure(stage, heirCF, { RGB(70, 150, 240), RGB(240, 240, 250), RGB(255, 215, 175) })
 			heir:ScaleTo(0.85)
 			heir:PivotTo(heir:GetPivot() + Vector3.new(0, -0.4, 0)) -- al encoger, vuelve a pisar el suelo
@@ -254,31 +231,60 @@ function LegacyScene.play(gui, data)
 			tween(ui.root, SMOOTH, { BackgroundTransparency = 0.15 })
 		end
 
-		-- 1. El relevo
-		step(1, "EL RELEVO", string.format("%s levanta su taladro por última vez…", data.from))
-		if not pause(2.2) then
-			return
-		end
-		ui.caption.Text = string.format("…y se lo pasa a %s: «Llega más hondo que yo».", data.to)
-		if drill then
-			local from, to = heroCF * HAND * C(0, 0.6, 0), heirCF * C(0.9, 4.2, 0)
-			local elapsed, duration = 0, 1.3
+		-- 1. El relevo: clava el taladro, se sube las gafas y lo lanza al heredero
+		step(1, "EL RELEVO", string.format("%s clava su taladro en la roca: hasta aquí ha llegado.", data.from))
+		local function glide(model, from, to, duration, arc, spins)
+			local elapsed = 0
 			connection = RunService.RenderStepped:Connect(function(dt)
 				elapsed = math.min(elapsed + dt, duration)
 				local a = elapsed / duration
 				local eased = a * a * (3 - 2 * a)
-				local position = from.Position:Lerp(to.Position, eased) + Vector3.new(0, math.sin(a * math.pi) * 4, 0)
-				drill:PivotTo(CFrame.new(position) * CFrame.Angles(0, a * math.pi * 4, 0))
+				local position = from.Position:Lerp(to.Position, eased) + Vector3.new(0, math.sin(a * math.pi) * arc, 0)
+				model:PivotTo(CFrame.new(position) * to.Rotation * CFrame.Angles(0, a * math.pi * 2 * spins, 0))
 			end)
-			if not pause(duration) then
-				return
-			end
+			local finished = pause(duration)
 			connection:Disconnect()
 			connection = nil
-			drill:PivotTo(to)
-			flash(stage, to.Position, GOLD)
+			if finished then
+				model:PivotTo(to)
+			end
+			return finished
 		end
-		if not pause(1.3) then
+		local raised, planted, caught
+		if drill then
+			raised = heroCF * HAND * C(0, 0.6, 0)
+			planted = heroCF * C(0, 1.9, -1.9) * CFrame.Angles(math.pi, 0, 0) -- punta abajo, delante de los pies
+			caught = heirCF * C(0.9, 4.2, 0)
+			if not pause(0.9) then
+				return
+			end
+			if not glide(drill, raised, planted, 0.45, 0, 0) then
+				return
+			end
+			flash(stage, (heroCF * C(0, 0.3, -1.9)).Position, RGB(255, 190, 120))
+		end
+		if not pause(1.1) then
+			return
+		end
+		ui.caption.Text = string.format("%s se sube las gafas y mira a %s.", data.from, data.to)
+		if hero then
+			for _, part in hero:GetDescendants() do
+				if part:IsA("BasePart") and part:GetAttribute("Gafas") then
+					tween(part, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = part.CFrame + Vector3.new(0, 0.62, 0) })
+				end
+			end
+		end
+		if not pause(1.5) then
+			return
+		end
+		ui.caption.Text = string.format("«Ahora es tuyo, %s. Llega más hondo que yo.»", data.to)
+		if drill then
+			if not glide(drill, planted, caught, 1.3, 4, 2) then
+				return
+			end
+			flash(stage, caught.Position, GOLD)
+		end
+		if not pause(1.4) then
 			return
 		end
 
