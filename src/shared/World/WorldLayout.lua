@@ -152,15 +152,29 @@ do
 		-- al lado de la zona de extracción, hacia el centro del mapa
 		table.insert(Layout.UPDRAFTS, { ground = true, x = math.round(e.x - dx / len * 34), z = math.round(e.z - dz / len * 34), target = station })
 	end
+	-- Una plataforma por planeta en el borde de la estación, en la dirección de su planeta
+	-- repartidas a partes iguales para que no se pisen.
+	local order = {}
 	for i, planet in Layout.PLANET_TARGETS do
+		table.insert(order, { i = i, a = math.atan2(planet.z - station.z, planet.x - station.x) })
+	end
+	table.sort(order, function(a, b)
+		return a.a < b.a
+	end)
+	-- mismo orden que los planetas, pero repartidas a partes iguales alrededor del borde
+	local first = order[1] and order[1].a or 0
+	for k, o in order do
+		o.a = first + (k - 1) * math.pi * 2 / #order
+	end
+	for _, o in order do
+		local i, planet = o.i, Layout.PLANET_TARGETS[o.i]
+		local edge = station.r - 8
+		table.insert(Layout.UPDRAFTS, { x = math.round(station.x + math.cos(o.a) * edge), z = math.round(station.z + math.sin(o.a) * edge), y = station.y, target = planet, station = true })
+		-- boya de vuelta: flota junto al planeta, del lado de la estación
 		local dx, dz = planet.x - station.x, planet.z - station.z
 		local len = math.sqrt(dx * dx + dz * dz)
-		local ux, uz = dx / len, dz / len
-		local edge = station.r - 8
-		table.insert(Layout.UPDRAFTS, { x = math.round(station.x + ux * edge), z = math.round(station.z + uz * edge), y = station.y, target = planet, station = true })
-		-- boya de vuelta: flota junto al planeta, del lado de la estación
 		local back = planet.r + 14
-		table.insert(Layout.UPDRAFTS, { x = math.round(planet.x - ux * back), z = math.round(planet.z - uz * back), y = planet.y - 6, target = station, buoy = i })
+		table.insert(Layout.UPDRAFTS, { x = math.round(planet.x - dx / len * back), z = math.round(planet.z - dz / len * back), y = planet.y - 6, target = station, buoy = i })
 	end
 end
 

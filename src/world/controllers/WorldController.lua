@@ -109,7 +109,7 @@ end
 
 ------------------------------------------------------------------ HACES DE LANZAMIENTO
 -- Pisas una plataforma de luz: subes hasta la altura del destino (estación o planeta) y el
--- haz te lleva planeando hasta el destino (como mucho 12 s).
+-- haz te lleva planeando hasta el destino (con un margen de tiempo según la distancia).
 local riding -- { target, phase, untilT }
 local DEFAULT_GRAVITY = 196.2
 
@@ -132,7 +132,7 @@ local function stepUpdraft(root)
 			root.AssemblyLinearVelocity = Vector3.new(0, sky.CURRENT_UP, 0)
 			if p.Y >= goal.Y then
 				riding.phase = "glide"
-				riding.untilT = os.clock() + 12
+				riding.untilT = os.clock() + Vector3.new(goal.X - p.X, 0, goal.Z - p.Z).Magnitude / sky.CURRENT_GLIDE + 4
 			end
 		else
 			if flat.Magnitude < t.r * 0.6 or os.clock() > riding.untilT then

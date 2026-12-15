@@ -98,7 +98,7 @@ World.Space = {
 	REWARD_MULT = 3,     -- lo del espacio vale el doble que el suelo
 	CORE_MULT = 40,      -- el núcleo vale como 40 bloques
 	REGEN = 150,         -- segundos hasta que un planeta destruido vuelve a formarse
-	STATION = { x = 0, z = 0, r = 44, name = "Estación Orbital" },
+	STATION = { x = 0, z = 0, r = 72, name = "Estación Orbital" }, -- cabe un servidor lleno (60)
 	-- r: radio en bloques. fields: de qué zonas son sus minerales (el primero, la corteza).
 	PLANETS = {
 		{ name = "Planeta Rubí", x = -300, z = -160, y = 1640, r = 5, fields = { 9, 10 }, color = RGB(214, 84, 72), ring = false },
@@ -111,6 +111,42 @@ World.Space = {
 		{ name = "Planeta Océano", x = -80, z = 560, y = 1760, r = 7, fields = { 1, 2 }, color = RGB(70, 130, 220), ring = true },
 	},
 }
+-- Para servidores de hasta 60 jugadores: además de los 8 de arriba, otros 16 planetas
+-- repartidos alrededor, hasta unos 1500 studs de la estación, sin pisarse.
+do
+	local names = { "Planeta Esmeralda", "Luna Blanca", "Planeta Ámbar", "Planeta Coral", "Luna Turquesa", "Planeta Ceniza",
+		"Planeta Cobalto", "Luna Rosada", "Planeta Musgo", "Planeta Granate", "Luna de Cristal", "Planeta Bronce",
+		"Planeta Niebla", "Luna Dorada", "Planeta Tormenta", "Planeta Aurora" }
+	local colors = { RGB(60, 200, 130), RGB(236, 236, 244), RGB(250, 170, 40), RGB(255, 130, 150), RGB(70, 220, 210), RGB(120, 116, 124),
+		RGB(50, 90, 220), RGB(255, 180, 220), RGB(110, 150, 70), RGB(170, 40, 70), RGB(190, 230, 255), RGB(196, 130, 70),
+		RGB(200, 210, 220), RGB(255, 220, 90), RGB(90, 100, 160), RGB(140, 255, 200) }
+	local fieldPairs = { { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 }, { 9, 10 }, { 11, 12 } }
+	local rng = Random.new(2026)
+	local list = World.Space.PLANETS
+	local tries = 0
+	while #list < 24 and tries < 4000 do
+		tries += 1
+		local n = #list - 7
+		local r = rng:NextInteger(3, 7)
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local d = rng:NextNumber(520, 1450)
+		local x, z = math.round(math.cos(angle) * d), math.round(math.sin(angle) * d)
+		local y = rng:NextInteger(1600, 1960)
+		local ok = true
+		for _, other in list do
+			local gap = (r + other.r) * 6 + 90
+			if (x - other.x) ^ 2 + (z - other.z) ^ 2 + (y - other.y) ^ 2 < gap * gap then
+				ok = false
+				break
+			end
+		end
+		if ok then
+			table.insert(list, { name = names[n], x = x, z = z, y = y, r = r, fields = fieldPairs[(n - 1) % #fieldPairs + 1],
+				color = colors[n], ring = r >= 6 and n % 2 == 0 })
+		end
+	end
+end
+
 -- Al entrar en el espacio, una lanzadera de vuelta: la propia estación es zona de extracción.
 
 ------------------------------------------------------------------ RECOMPENSAS Y ROCAS

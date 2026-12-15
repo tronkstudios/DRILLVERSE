@@ -1053,9 +1053,9 @@ local function buildCosmos(parent, rng)
 	m.Parent = parent
 	local far = { CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
 	local rocks = { RGB(120, 116, 128), RGB(98, 94, 108), RGB(140, 132, 128) }
-	for i = 1, 90 do
-		local a = i / 90 * math.pi * 2 + rng:NextNumber(-0.03, 0.03)
-		local d = rng:NextNumber(760, 880)
+	for i = 1, 140 do
+		local a = i / 140 * math.pi * 2 + rng:NextNumber(-0.03, 0.03)
+		local d = rng:NextNumber(1650, 1800)
 		local at = V(math.cos(a) * d, Space.FLOOR + rng:NextNumber(-60, 160), math.sin(a) * d)
 		local size = rng:NextNumber(5, 18)
 		local rock = Props.group(m, "Asteroide")
@@ -1088,7 +1088,7 @@ local function buildCosmos(parent, rng)
 	local tints = { RGB(170, 90, 255), RGB(80, 160, 255), RGB(255, 90, 170) }
 	for i = 1, 10 do
 		local a = rng:NextNumber(0, math.pi * 2)
-		local at = V(math.cos(a) * 3800, Space.FLOOR + rng:NextNumber(600, 2600), math.sin(a) * 3800)
+		local at = V(math.cos(a) * 4200, Space.FLOOR + rng:NextNumber(600, 2600), math.sin(a) * 3800)
 		local veil = box(m, rng:NextNumber(900, 1600), rng:NextNumber(400, 800), 40, CFrame.lookAt(at, V(0, Space.FLOOR, 0)), tints[i % 3 + 1], far)
 		veil.Material = Enum.Material.Neon
 		veil.Transparency = 0.88
