@@ -24,6 +24,11 @@ SquadController.start()
 MechaController.start()
 WorldController.start()
 CloudController.start()
+-- Brisa en las plantas: el mismo PlantSway que Drillverse, si está en Controllers.
+local PlantSway = Controllers:FindFirstChild("PlantSway")
+if PlantSway then
+	require(PlantSway).start()
+end
 task.spawn(RobotYardController.start) -- taller de robots grandes (espera a sus remotos)
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)

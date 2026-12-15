@@ -216,7 +216,7 @@ function Layout.placeName(position)
 		local target = Layout.spaceTargetAt(position.X, position.Z, position.Y)
 		return target and target.name or "El Espacio", nil
 	elseif layer == "clouds" then
-		return "Mar de Nubes", nil
+		return "Cielo Abierto", nil
 	elseif layer == "sky" then
 		return "Cielo Abierto", nil
 	end

@@ -1248,6 +1248,47 @@ end
 local ROCKY = { snow = true, snow2 = true, crag = true, crag2 = true, redrock = true, redrock2 = true, basalt = true, basalt2 = true, quartz = true, quartz2 = true }
 local BARE = { riverbed = true, swampbed = true, lagoonbed = true, lavabed = true, dirt = true, stone = true, stone2 = true }
 
+-- Brisa: cada planta lleva la etiqueta "Sway" en sus piezas, con su pie como pivote y
+-- más vaivén cuanto más pequeña (lo mueve PlantSway en el cliente, como en Drillverse).
+-- Las piedras no se mueven.
+local STILL = { boulder = true, roca = true, piedra = true, rock = true, stone = true, ruina = true, log = true, tronco = true, stump = true, tocon = true }
+local function swayAll(nature)
+	local count = 0
+	for _, plant in nature:GetChildren() do
+		local name = string.lower(plant.Name)
+		local still = false
+		for word in STILL do
+			if string.find(name, word, 1, true) then
+				still = true
+			end
+		end
+		if not still then
+			local ok, cf, size = pcall(function()
+				if plant:IsA("Model") then
+					return plant:GetBoundingBox()
+				end
+				return plant.CFrame, plant.Size
+			end)
+			if ok and cf then
+				local foot = V(cf.X, cf.Y - size.Y / 2, cf.Z)
+				local degrees = size.Y > 14 and 1 or size.Y > 7 and 1.8 or size.Y > 3 and 3 or 6
+				local parts = plant:IsA("BasePart") and { plant } or plant:GetDescendants()
+				for _, part in parts do
+					if part:IsA("BasePart") and not part:HasTag("Sway") then
+						part:SetAttribute("Pivot", foot)
+						part:SetAttribute("Sway", degrees)
+						part:AddTag("Sway")
+					end
+				end
+			end
+		end
+		count += 1
+		if count % 400 == 0 then
+			task.wait()
+		end
+	end
+end
+
 local function plantAll(map)
 	local rng = Random.new(2026)
 	local nature = Instance.new("Model")
@@ -1269,6 +1310,7 @@ local function plantAll(map)
 		end
 		PLANTERS[World.Regions[Layout.regionAt(p.X, p.Z)].key](nature, p, near, roll, rng)
 	end)
+	swayAll(nature)
 end
 
 ------------------------------------------------------------------ RÍO, LAGO Y CAMINOS

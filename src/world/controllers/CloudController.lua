@@ -1,5 +1,5 @@
--- Nubes al estilo de los juegos de bloques: una capa plana de losas blancas a la altura del
--- mar de nubes que se desplaza despacio hacia el oeste y da la vuelta sin fin. Solo existe
+-- Nubes al estilo de los juegos de bloques: nubes sueltas, planas y hechas de casillas,
+-- con cielo entre ellas, que se desplazan despacio hacia el oeste y dan la vuelta sin fin. Solo existe
 -- en el cliente (no cuesta nada al servidor) y se mueve todo de golpe con BulkMoveTo.
 local RunService = game:GetService("RunService")
 
@@ -8,23 +8,24 @@ local World = require(Shared.Config.World)
 
 local CloudController = {}
 
-local CELL = 48          -- tamaño de cada casilla de nube
+local CELL = 32          -- tamaño de cada casilla de nube
+local HEIGHT = 340       -- por encima de los montes; se ven desde el suelo
 local SPAN = 3000        -- lo que mide el dibujo, que se repite en X
 local HALF_Z = 1500
 local SPEED = 4          -- studs por segundo
-local THICK = 10
+local THICK = 12
 
 local parts, bases, cframes = {}, {}, {}
 
 local function build()
 	local folder = Instance.new("Folder")
 	folder.Name = "NubesCliente"
-	local y = (World.Sky.CLOUD_BOTTOM + World.Sky.CLOUD_TOP) / 2
+	local y = HEIGHT
 	local cols, rows = SPAN // CELL, (HALF_Z * 2) // CELL
 	local function cloudy(i, j)
-		-- forma de bloques: ruido grueso y alguna casilla suelta
-		local n = math.noise((i % cols) / 7.3, j / 7.3, 4.2) + math.noise((i % cols) / 2.1, j / 2.1, 9.7) * 0.25
-		return n > 0.12
+		-- nubes sueltas de unas 4 a 14 casillas, con mucho cielo entre ellas
+		local n = math.noise((i % cols) / 5.3, j / 5.3, 4.2) + math.noise((i % cols) / 1.7, j / 1.7, 9.7) * 0.18
+		return n > 0.3
 	end
 	for j = 0, rows - 1 do
 		local i = 0
@@ -43,7 +44,7 @@ local function build()
 				part.CastShadow = false
 				part.Material = Enum.Material.SmoothPlastic
 				part.Color = Color3.fromRGB(255, 255, 255)
-				part.Transparency = 0.15
+				part.Transparency = 0.1
 				part.Size = Vector3.new(w * CELL, THICK, CELL)
 				local x = -SPAN / 2 + (i + w / 2) * CELL
 				local z = -HALF_Z + (j + 0.5) * CELL

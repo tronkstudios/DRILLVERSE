@@ -20,7 +20,7 @@ local WorldController = {}
 ------------------------------------------------------------------ AMBIENTE
 -- Ajustes de luz de cada capa; en el suelo, los del bioma.
 local LAYERS = {
-	clouds = { clock = 13, density = 0.78, haze = 3, color = RGB(244, 246, 250), decay = RGB(226, 232, 240), tint = RGB(255, 255, 255), brightness = 0.06, ambient = RGB(170, 170, 176) },
+	clouds = { clock = 12.5, density = 0.2, haze = 1, color = RGB(200, 220, 255), decay = RGB(150, 180, 230), tint = RGB(250, 252, 255), brightness = 0.02, ambient = RGB(150, 156, 170) }, -- ya no hay capa de niebla
 	-- Por encima de las nubes: tarde dorada, aire limpio y un poco de brillo junto al sol.
 	sky = { clock = 16.6, density = 0.26, haze = 1.6, glare = 0.7, offset = 0.2, color = RGB(255, 228, 200), decay = RGB(130, 166, 232), tint = RGB(255, 246, 234), brightness = 0.03, ambient = RGB(176, 164, 176) },
 	space = { clock = 0, density = 0, haze = 0, color = RGB(20, 20, 40), decay = RGB(10, 10, 30), tint = RGB(226, 230, 255), brightness = 0, ambient = RGB(120, 120, 160) },
