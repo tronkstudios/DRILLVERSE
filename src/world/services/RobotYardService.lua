@@ -35,8 +35,10 @@ local rad = math.rad
 local RobotYardService = {}
 
 local BUILD_TICK = 0.5       -- pasos de las obras
-local MAQUETTE_HEIGHT = 22   -- alto máximo de la maqueta del mecha en obra
-local PARCEL = RobotSizes.PARCEL -- lado de cada parcela
+local MAQUETTE_HEIGHT = 15   -- alto máximo de la maqueta del mecha en obra
+local BAY = RobotSizes.BAY    -- lado de cada nave del astillero
+local PARCEL = BAY
+local HALL_H = 18            -- alto de las naves
 
 local CONCRETE = RGB(168, 166, 160)
 local STEEL = RGB(150, 156, 168)
@@ -49,7 +51,8 @@ local yard          -- Model del taller
 local deckY = 0     -- altura del suelo de la plataforma
 local fieldParams   -- rayos solo al relieve
 local remotes
-local parcels = {}  -- [i] = { cf, owner, sign, crane }
+local bays = {}      -- naves del astillero: { cf, model, label, shutter, index, owner }
+local dockCf        -- plataforma para subirse al mecha  -- [i] = { cf, owner, sign, crane }
 local players = {}  -- [Player] = { parcel, build }
 
 ------------------------------------------------------------------ AYUDAS
@@ -150,7 +153,7 @@ local function buildShop(parent, cf)
 	end
 	-- Tejado a dos aguas de chapa ondulada.
 	for _, s in { -1, 1 } do
-		part(m, V(w / 2 + 2, 0.6, d + 3), cf * C(s * w / 4, h + 2, 0) * A(0, 0, rad(-s * 16)), RGB(130, 136, 146), Enum.Material.CorrugatedSteel)
+		part(m, V(w / 2 + 2, 0.6, d + 3), cf * C(s * w / 4, h + 2, 0) * A(0, 0, rad(-s * 16)), RGB(130, 136, 146), Enum.Material.DiamondPlate)
 	end
 	part(m, V(w, 4.5, 1), cf * C(0, h + 0.5, d / 2 - 0.5), wallColor, Enum.Material.CorrodedMetal)
 	-- Letrero grande sobre la entrada.
@@ -200,32 +203,35 @@ local function buildShop(parent, cf)
 	return m, prompt
 end
 
-local function buildParcel(parent, index, cf)
-	local m = group(parent, "Parcela" .. index)
-	local half = PARCEL / 2
-	deco(m, V(PARCEL, 0.3, PARCEL), cf * C(0, 0.15, 0), RGB(150, 140, 120), Enum.Material.Ground)
-	-- Borde amarillo con esquinas negras.
-	for _, side in { -1, 1 } do
-		deco(m, V(PARCEL, 0.14, 1), cf * C(0, 0.35, side * (half - 0.5)), HAZARD, Enum.Material.SmoothPlastic)
-		deco(m, V(1, 0.14, PARCEL - 2), cf * C(side * (half - 0.5), 0.35, 0), HAZARD, Enum.Material.SmoothPlastic)
-		for _, other in { -1, 1 } do
-			deco(m, V(1.2, 0.18, 1.2), cf * C(side * (half - 0.5), 0.37, other * (half - 0.5)), RGB(30, 30, 34), Enum.Material.SmoothPlastic)
-		end
+-- Nave del astillero: suelo de hormigón, línea amarilla delante, persiana (bajada si está
+-- libre), letrero con el número y lámpara colgada. Mira a su pasillo (-Z local).
+local function buildBay(parent, index, cf)
+	local m = group(parent, "Nave" .. index)
+	local half = BAY / 2
+	deco(m, V(BAY - 0.8, 0.25, BAY), cf * C(0, 0.12, 0), RGB(128, 128, 124), Enum.Material.Concrete)
+	deco(m, V(BAY - 0.8, 0.28, 0.9), cf * C(0, 0.14, -half + 0.6), HAZARD, Enum.Material.SmoothPlastic)
+	for i = 0, 4 do -- rayas de peligro en la entrada
+		deco(m, V(1.2, 0.3, 0.92), cf * C(-half + 2.5 + i * 4.6, 0.15, -half + 0.6) * A(0, rad(35), 0), RGB(30, 30, 34), Enum.Material.SmoothPlastic)
 	end
-	-- Cartel con el dueño, mirando al pasillo.
-	local post = cf * C(-half + 2, 0, -half - 0.2)
-	deco(m, V(0.5, 6, 0.5), post * C(0, 3, 0), IRON, Enum.Material.Metal)
-	local board = deco(m, V(7, 2.6, 0.4), post * C(3, 5.4, 0), RGB(38, 42, 58), Enum.Material.SmoothPlastic)
-	local label = write(board, "Parcela " .. index .. " · libre", Enum.NormalId.Front)
-	-- Cada parcela tiene su terminal: también abre la tienda (con 60 jugadores, un mostrador no da abasto).
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Tienda de mechas"
-	prompt.ObjectText = "Parcela " .. index
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = board
-	return { cf = cf, model = m, label = label, index = index, prompt = prompt }
+	-- Persiana de chapa ondulada: se ve con la nave libre y se sube al empezar una obra.
+	local shutter = part(m, V(BAY - 1, HALL_H - 3, 0.4), cf * C(0, (HALL_H - 3) / 2, -half + 0.2), RGB(120, 132, 146), Enum.Material.DiamondPlate)
+	shutter.Name = "Persiana"
+	deco(m, V(BAY - 1, 1.2, 0.8), cf * C(0, HALL_H - 2.4, -half + 0.2), IRON, Enum.Material.Metal) -- cajón de la persiana
+	-- Letrero con el número de nave (y el dueño mientras hay obra).
+	local board = deco(m, V(10, 2.4, 0.4), cf * C(0, HALL_H - 0.4, -half - 0.1), RGB(34, 38, 52), Enum.Material.SmoothPlastic)
+	local label = write(board, "NAVE " .. index, Enum.NormalId.Front, HAZARD)
+	-- Lámpara de nave industrial.
+	deco(m, V(0.2, 3, 0.2), cf * C(0, HALL_H - 1.5, 0), IRON, Enum.Material.Metal)
+	deco(m, V(3, 0.8, 3), cf * C(0, HALL_H - 3.2, 0), IRON, Enum.Material.Metal)
+	local bulb = deco(m, V(2, 0.3, 2), cf * C(0, HALL_H - 3.7, 0), RGB(255, 236, 190), Enum.Material.Neon)
+	local light = Instance.new("SpotLight")
+	light.Face = Enum.NormalId.Bottom
+	light.Range = 26
+	light.Angle = 100
+	light.Brightness = 2
+	light.Color = RGB(255, 236, 200)
+	light.Parent = bulb
+	return { cf = cf, model = m, label = label, shutter = shutter, index = index }
 end
 
 local function buildYard()
@@ -239,9 +245,9 @@ local function buildYard()
 	-- La plataforma va a la altura del punto más alto del suelo que cubre, más un poco.
 	local top, low = -math.huge, math.huge
 	for i = 0, 8 do
-		for j = 0, 24 do
+		for j = 0, 6 do
 			local x = spec.x - spec.width / 2 + spec.width * i / 8
-			local z = spec.z - spec.depth / 2 + spec.depth * j / 24
+			local z = spec.z - spec.depth / 2 + spec.depth * j / 6
 			local y = rayDown(x, z, 600, fieldParams) or World.CAMP.center.Y
 			top, low = math.max(top, y), math.min(low, y)
 		end
@@ -254,7 +260,7 @@ local function buildYard()
 	yard.Parent = workspace
 	local floor = group(yard, "Plataforma")
 	-- Suelo de chapa en losas de dos tonos.
-	local tilesX, tilesZ = 6, 16
+	local tilesX, tilesZ = 8, 3
 	for i = 0, tilesX - 1 do
 		for j = 0, tilesZ - 1 do
 			local w, d = spec.width / tilesX, spec.depth / tilesZ
@@ -262,10 +268,10 @@ local function buildYard()
 		end
 	end
 	-- Pilares hasta el suelo y barandilla.
-	for i = 0, 6 do
-		for j = 0, 16 do
-			local x = spec.x - spec.width / 2 + 2 + (spec.width - 4) * i / 6
-			local z = spec.z - spec.depth / 2 + 2 + (spec.depth - 4) * j / 16
+	for i = 0, 8 do
+		for j = 0, 3 do
+			local x = spec.x - spec.width / 2 + 2 + (spec.width - 4) * i / 8
+			local z = spec.z - spec.depth / 2 + 2 + (spec.depth - 4) * j / 3
 			local g = rayDown(x, z, deckY - 1, fieldParams) or (deckY - 6)
 			local h = deckY - 1.2 - g + 2
 			if h > 0.5 then
@@ -299,44 +305,93 @@ local function buildYard()
 		end
 	end
 
-	-- Tienda en la franja oeste (mirando a la llegada) y las parcelas en 4 columnas con dos
-	-- pasillos a lo largo: cada parcela mira a su pasillo.
+	-- Tienda en la franja oeste (mirando a la llegada). En medio, el astillero: dos filas de
+	-- naves a los lados de un pasillo, con pórtico, tabiques, vigas de grúa puente y luces.
+	-- Al fondo del pasillo, la plataforma para subirte a tu mecha.
 	local west = spec.x - spec.width / 2
 	local shopCf = CFrame.lookAt(V(west + 18, deckY, spec.z), V(west - 100, deckY, spec.z))
 	local _, prompt = buildShop(yard, shopCf)
 	prompt.Triggered:Connect(function(player)
 		remotes.Open:FireClient(player)
 	end)
-	for _, dz in { -spec.depth / 4, spec.depth / 4 } do
-		local signPost = C(west + 18, deckY, spec.z + dz)
-		deco(yard, V(0.6, 9, 0.6), signPost * C(0, 4.5, 0), IRON, Enum.Material.Metal)
-		write(deco(yard, V(0.4, 3.2, 12), signPost * C(0, 8, 0), RGB(38, 42, 58)), "PARCELAS DE OBRA", Enum.NormalId.Left, HAZARD)
-	end
-	-- Columnas (x desde el borde oeste) y hacia dónde miran (+1 = este, -1 = oeste).
-	-- Parejas de columnas a los lados de cada pasillo: la de la izquierda mira al este y la de
-	-- la derecha al oeste, las dos al pasillo.
-	local columns = {}
-	local x = 36
-	for _ = 1, RobotSizes.PARCEL_COLUMNS / 2 do
-		table.insert(columns, { x + PARCEL / 2, 1 })
-		x += PARCEL + RobotSizes.AISLE
-		table.insert(columns, { x + PARCEL / 2, -1 })
-		x += PARCEL
-	end
-	local rows = RobotSizes.PARCEL_ROWS
+
+	local hall = group(yard, "Astillero")
+	local count = RobotSizes.BAYS_PER_ROW
+	local x0 = west + 36
+	local x1 = x0 + count * BAY
+	local aisle = RobotSizes.AISLE / 2
+	local wallColor = RGB(96, 110, 128)
 	local index = 0
-	for row = 1, rows do
-		for _, column in columns do
+	for _, side in { -1, 1 } do
+		local zc = spec.z + side * (aisle + BAY / 2)
+		local zBack = spec.z + side * (aisle + BAY)
+		local front = spec.z + side * aisle
+		-- Pared del fondo y tabiques entre naves.
+		part(hall, V(x1 - x0 + 0.8, HALL_H, 0.8), C((x0 + x1) / 2, deckY + HALL_H / 2, zBack + side * 0.4), wallColor, Enum.Material.DiamondPlate)
+		for i = 0, count do
+			local x = x0 + i * BAY
+			part(hall, V(0.8, HALL_H, BAY), C(x, deckY + HALL_H / 2, zc), wallColor, Enum.Material.DiamondPlate)
+			-- Pilar delantero con franjas de peligro abajo.
+			part(hall, V(1.6, HALL_H + 2, 1.6), C(x, deckY + (HALL_H + 2) / 2, front), IRON, Enum.Material.Metal)
+			for k = 0, 2 do
+				deco(hall, V(1.7, 0.8, 1.7), C(x, deckY + 0.8 + k * 1.6, front), k % 2 == 0 and HAZARD or RGB(30, 30, 34), Enum.Material.SmoothPlastic)
+			end
+			-- Viga sobre el tabique.
+			deco(hall, V(1, 1.2, BAY + 1), C(x, deckY + HALL_H + 1.4, zc), IRON, Enum.Material.Metal)
+		end
+		-- Vigas de la grúa puente a lo largo, delante y detrás.
+		for _, z in { front, zBack } do
+			deco(hall, V(x1 - x0 + 2, 1.4, 1.4), C((x0 + x1) / 2, deckY + HALL_H + 2.6, z), HAZARD, Enum.Material.Metal)
+		end
+		-- Las naves, mirando al pasillo.
+		for i = 1, count do
 			index += 1
-			local z = spec.z + (row - (rows + 1) / 2) * (PARCEL + 4)
-			local at = V(west + column[1], deckY, z)
-			local parcel = buildParcel(yard, index, CFrame.lookAt(at, at + V(column[2], 0, 0)))
-			parcel.prompt.Triggered:Connect(function(player)
-				remotes.Open:FireClient(player)
-			end)
-			parcels[index] = parcel
+			local at = V(x0 + (i - 0.5) * BAY, deckY, zc)
+			bays[index] = buildBay(hall, index, CFrame.lookAt(at, at - V(0, 0, side)))
 		end
 	end
+	-- Luces de suelo a los lados del pasillo.
+	for _, side in { -1, 1 } do
+		deco(hall, V(x1 - x0, 0.2, 0.5), C((x0 + x1) / 2, deckY + 0.1, spec.z + side * (aisle - 1.2)), RGB(120, 220, 255), Enum.Material.Neon)
+	end
+	-- Pórtico de entrada con el nombre, mirando a la tienda.
+	for _, side in { -1, 1 } do
+		part(hall, V(2, HALL_H + 6, 2), C(x0 - 3, deckY + (HALL_H + 6) / 2, spec.z + side * (aisle - 0.5)), HAZARD, Enum.Material.Metal)
+	end
+	local arch = part(hall, V(2, 4, RobotSizes.AISLE + 2), C(x0 - 3, deckY + HALL_H + 4.5, spec.z), RGB(34, 38, 52), Enum.Material.SmoothPlastic)
+	write(arch, "ASTILLERO DE MECHAS", Enum.NormalId.Left, HAZARD)
+
+	-- Plataforma redonda para subirse al mecha, al fondo del pasillo.
+	local padAt = V((x1 + spec.x + spec.width / 2) / 2, deckY, spec.z)
+	local pad = group(yard, "PlataformaDeSubida")
+	part(pad, V(0.5, 32, 32), C(padAt + V(0, 0.2, 0)) * A(0, 0, rad(90)), HAZARD, Enum.Material.Neon, { Shape = Enum.PartType.Cylinder, CanCollide = false })
+	part(pad, V(0.7, 29, 29), C(padAt + V(0, 0.35, 0)) * A(0, 0, rad(90)), RGB(52, 56, 70), Enum.Material.DiamondPlate, { Shape = Enum.PartType.Cylinder })
+	part(pad, V(0.75, 10, 10), C(padAt + V(0, 0.38, 0)) * A(0, 0, rad(90)), RGB(34, 38, 52), Enum.Material.Metal, { Shape = Enum.PartType.Cylinder })
+	for i = 0, 3 do
+		local a = rad(45 + i * 90)
+		local at = padAt + V(math.cos(a) * 15.5, 0, math.sin(a) * 15.5)
+		deco(pad, V(0.8, 8, 0.8), C(at + V(0, 4, 0)), IRON, Enum.Material.Metal)
+		local lamp = deco(pad, V(1.4, 1.4, 1.4), C(at + V(0, 8.6, 0)), HAZARD, Enum.Material.Neon)
+		local glow = Instance.new("PointLight")
+		glow.Range = 18
+		glow.Color = HAZARD
+		glow.Parent = lamp
+	end
+	local post = CFrame.lookAt(padAt + V(-17, 0, 12), padAt + V(-40, 0, 12))
+	deco(pad, V(0.5, 7, 0.5), post * C(0, 3.5, 0), IRON, Enum.Material.Metal)
+	local board = deco(pad, V(9, 3, 0.4), post * C(0, 7, 0), RGB(34, 38, 52), Enum.Material.SmoothPlastic)
+	write(board, "SUBE A TU MECHA", Enum.NormalId.Front, HAZARD)
+	local shopPrompt = Instance.new("ProximityPrompt")
+	shopPrompt.ActionText = "Tienda de mechas"
+	shopPrompt.ObjectText = "Astillero"
+	shopPrompt.HoldDuration = 0
+	shopPrompt.MaxActivationDistance = 12
+	shopPrompt.RequiresLineOfSight = false
+	shopPrompt.Parent = board
+	shopPrompt.Triggered:Connect(function(player)
+		remotes.Open:FireClient(player)
+	end)
+	dockCf = CFrame.lookAt(padAt + V(0, 0.8, 0), padAt + V(-1, 0.8, 0))
 
 	yard.ModelStreamingMode = Enum.ModelStreamingMode.Default
 end
@@ -416,7 +471,7 @@ local function startConstruction(player, info, build)
 		end
 	end
 	-- Grúa: torre en una esquina y pluma que gira hacia la pieza que se coloca.
-	local towerAt = parcel.cf * C(-PARCEL / 2 + 1.5, 0, PARCEL / 2 - 1.5)
+	local towerAt = parcel.cf * C(-PARCEL / 2 + 2.2, 0, PARCEL / 2 - 2.2)
 	local towerH = height + 10
 	deco(site, V(2, towerH, 2), towerAt * C(0, towerH / 2, 0), HAZARD, Enum.Material.Metal)
 	local jibLength = PARCEL * 0.9
@@ -502,7 +557,6 @@ local function startConstruction(player, info, build)
 		cable = cable, hook = hook, jibLength = jibLength, fill = fill, timeLabel = timeLabel, floors = 0,
 		start = build.start, finish = build.finish,
 	}
-	parcel.label.Text = player.DisplayName .. " · en obra"
 end
 
 local function clock(seconds)
@@ -591,14 +645,30 @@ local function stepConstruction(info, now)
 end
 
 ------------------------------------------------------------------ JUGADORES
-local function assignParcel(player)
-	for _, parcel in parcels do
-		if not parcel.owner then
-			parcel.owner = player
-			return parcel
+-- Las naves se reparten al empezar cada obra y se liberan al acabar: con 60 jugadores no
+-- hace falta una por cabeza (las obras van con la hora real y se ven en cuanto hay nave).
+local function takeBay(player)
+	for _, bay in bays do
+		if not bay.owner then
+			bay.owner = player
+			bay.shutter.Transparency = 1
+			bay.shutter.CanCollide = false
+			bay.label.Text = player.DisplayName
+			return bay
 		end
 	end
 	return nil
+end
+
+local function releaseBay(info)
+	local bay = info.parcel
+	info.parcel = nil
+	if bay then
+		bay.owner = nil
+		bay.shutter.Transparency = 0
+		bay.shutter.CanCollide = true
+		bay.label.Text = "NAVE " .. bay.index
+	end
 end
 
 local function clearBuild(info)
@@ -606,32 +676,38 @@ local function clearBuild(info)
 		info.build.site:Destroy()
 		info.build = nil
 	end
+	releaseBay(info)
 end
 
--- La parcela vuelve a ser la peana del mecha equipado.
+-- Sin obra: te subes a tu mecha equipado desde la plataforma del astillero.
 local function dock(player, info)
 	clearBuild(info)
-	if info.parcel then
-		info.parcel.label.Text = player.DisplayName .. " · tu mecha"
-		if MechaService.setDock then
-			MechaService.setDock(player, info.parcel.cf * C(0, 0.3, 0))
-		end
+	if MechaService.setDock and dockCf then
+		MechaService.setDock(player, dockCf)
 	end
 end
 
--- Obra nueva o la que ya tenía guardada.
+-- Obra nueva o la que ya tenía guardada (si hay nave libre; si no, se reintenta).
 local function showBuild(player, info)
 	local data = DataService.get(player)
 	local build = data and data.mechaBuild
-	if not info.parcel or not build then
+	if not build then
 		return
 	end
 	if info.build and info.build.id == build.id and info.build.finish == build.finish then
 		return
 	end
-	clearBuild(info)
-	if MechaService.clearDock then
-		MechaService.clearDock(player)
+	if info.build then
+		info.build.site:Destroy()
+		info.build = nil
+	end
+	info.parcel = info.parcel or takeBay(player)
+	if not info.parcel then
+		if not info.warned then
+			info.warned = true
+			GameService.notify(player, "Todas las naves del astillero están ocupadas: tu mecha se construye igual y lo verás en cuanto quede una libre")
+		end
+		return
 	end
 	startConstruction(player, info, build)
 end
@@ -649,11 +725,8 @@ local function onPlayer(player)
 	if not data or not player.Parent then
 		return
 	end
-	local info = { parcel = assignParcel(player), build = nil }
+	local info = { parcel = nil, build = nil }
 	players[player] = info
-	if not info.parcel then
-		return
-	end
 	if data.mechaBuild and os.time() >= data.mechaBuild.finish and MechaService.finishBuild then
 		MechaService.finishBuild(player)
 	end
@@ -674,10 +747,6 @@ local function onLeave(player)
 	if MechaService.clearDock then
 		MechaService.clearDock(player)
 	end
-	if info.parcel then
-		info.parcel.owner = nil
-		info.parcel.label.Text = "Parcela " .. info.parcel.index .. " · libre"
-	end
 end
 
 ------------------------------------------------------------------ ARRANQUE
@@ -690,15 +759,22 @@ local function step(dt)
 	elapsed = 0
 	local now = DateTime.now().UnixTimestampMillis / 1000
 	for player, info in players do
-		if info.build and stepConstruction(info, now) then
-			-- Hora cumplida: MechaService entrega el mecha (si ya lo hizo, no pasa nada).
-			if MechaService.finishBuild then
-				MechaService.finishBuild(player)
+		if info.build then
+			if stepConstruction(info, now) then
+				-- Hora cumplida: MechaService entrega el mecha (si ya lo hizo, no pasa nada).
+				if MechaService.finishBuild then
+					MechaService.finishBuild(player)
+				end
+				local data = DataService.get(player)
+				if data and not data.mechaBuild then
+					GameService.notify(player, "¡Tu " .. info.build.def.name .. " está listo! Equípalo en la tienda de mechas.")
+					dock(player, info)
+				end
 			end
+		else
 			local data = DataService.get(player)
-			if data and not data.mechaBuild then
-				GameService.notify(player, "¡Tu " .. info.build.def.name .. " está listo! Equípalo en la tienda de mechas.")
-				dock(player, info)
+			if data and data.mechaBuild then
+				showBuild(player, info) -- esperaba nave libre
 			end
 		end
 	end
