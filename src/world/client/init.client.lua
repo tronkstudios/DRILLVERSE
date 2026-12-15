@@ -1,0 +1,27 @@
+-- Arranque del cliente del MUNDO ABIERTO.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+require(Shared.World.WorldSetup).apply()
+
+local Controllers = script:WaitForChild("Controllers")
+local PortalController = require(Controllers:WaitForChild("PortalController"))
+PortalController.start() -- lo primero: quita la pantalla de carga del viaje
+
+local DrillController = require(Controllers:WaitForChild("DrillController"))
+local AmbienceController = require(Controllers:WaitForChild("AmbienceController"))
+local CombatController = require(Controllers:WaitForChild("CombatController"))
+local HudController = require(Controllers:WaitForChild("HudController"))
+local SquadController = require(Controllers:WaitForChild("SquadController"))
+local MechaController = require(Controllers:WaitForChild("MechaController"))
+local WorldController = require(Controllers:WaitForChild("WorldController"))
+
+DrillController.start()
+AmbienceController.start()
+CombatController.start()
+SquadController.start()
+MechaController.start()
+WorldController.start()
+HudController.start(function(state)
+	DrillController.setHitsPerSecond(state.hitsPerSecond)
+	SquadController.render(state)
+end)
