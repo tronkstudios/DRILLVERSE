@@ -163,11 +163,14 @@ end
 local BIG = { XL = true, XXL = true }
 local launchButton
 local function bigMecha()
-	local size = player:GetAttribute("MechaSize")
-	if MechaConfig.canFlySize and size then
-		return MechaConfig.canFlySize(size) == true
+	local size = player:GetAttribute("MechaSize") -- "XS".."XXL" mientras vas montado
+	if not size then
+		return false
 	end
-	return BIG[size or ""] == true
+	if MechaConfig.FLY_SIZES then -- canFlySize espera el número del mecha, no la talla
+		return MechaConfig.FLY_SIZES[size] == true
+	end
+	return BIG[size] == true
 end
 
 local function canLaunch(root)
