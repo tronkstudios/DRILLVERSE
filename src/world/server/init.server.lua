@@ -33,7 +33,13 @@ start("MinerService", MinerService)   -- antes que GameService, para oír la car
 start("GameService", GameService)
 start("CombatService", CombatService) -- necesita el mapa y los remotos de GameService
 start("MonetizationService", MonetizationService)
-start("MechaService", MechaService)   -- base de mechas al norte y espacio encima; vuelo con OpenWorld
+start("MechaService", { start = function() -- en el mundo abierto, sin construir zonas
+	if MechaService.startOpenWorld then
+		MechaService.startOpenWorld()
+	else
+		MechaService.start()
+	end
+end })   -- vuelo con OpenWorld; solo XL y XXL vuelan
 start("WorldService", WorldService)   -- extracciones, enemigos al azar, mochila y lava
 start("RobotYardService", RobotYardService) -- taller de robots grandes por tallas (XS a XXL)
 -- Planetas del espacio: se taladran como rocas y, si rompes el núcleo, estallan.
