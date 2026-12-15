@@ -1255,6 +1255,10 @@ local function plantAll(map)
 		if near <= 5 or BARE[kind] then
 			return
 		end
+		-- Sitio del taller de robots (RobotYardService): sin plantas ni piedras.
+		if p.X > 70 and p.X < 230 and p.Z > 850 and p.Z < 958 then
+			return
+		end
 		if ROCKY[kind] then
 			if roll < 0.12 and grid:isFlat(p.X, p.Z, 4) then
 				Props.plant("boulder", nature, p, rng, rng:NextInteger(4, 9))
