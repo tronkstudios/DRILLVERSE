@@ -3,7 +3,7 @@
 --   * Pestaña "Relevo": eliges heredero (3), pieza nueva del taladro (3) y el robot reliquia
 --     que te llevas. Enseña los mutadores de la Era que viene. Hay que confirmar dos veces.
 --   * Pestaña "Linaje": tu héroe de ahora, sus piezas, y todos tus antepasados.
---   * Al dar el relevo sale la escena (pantalla negra con el traspaso) y cambia la estatua.
+--   * Al dar el relevo sale la escena (LegacyScene: cinco pasos junto al altar) y cambia la estatua.
 --   * Estatua del mentor: tu último antepasado, en la peana del altar. Solo la ves tú.
 --   * Efectos de las piezas: onda sísmica (anillo) y eslabón saltarín (rayo), por "LegacyFx".
 local CollectionService = game:GetService("CollectionService")
@@ -18,6 +18,7 @@ local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Models = require(Shared.Models)
 local Ui = require(script.Parent.Ui)
+local LegacyScene = require(script.Parent.LegacyScene)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -29,8 +30,9 @@ local STONE = RGB(150, 148, 160)
 local LegacyController = {}
 local legacyRemote
 local gui, panel, title, passPage, treePage, lockLabel, eraLabel, passButton, passLabel, messageLabel, relicList, treeList
+local raceLabel, forgeList
 local heirCards, pieceCards = {}, {}
-local scene, sceneLines, banner, bannerText
+local banner, bannerText
 local info = nil
 local choice = { heir = nil, piece = nil, relic = nil }
 local armed = false -- primera pulsación de "Dar el relevo" hecha
@@ -196,6 +198,37 @@ local function refresh()
 	end
 	table.sort(pieces)
 	row(0, info.name .. " (tú)", traitText(info.trait), "Taladro reliquia: " .. (#pieces > 0 and table.concat(pieces, " · ") or "aún sin piezas"), GOLD)
+	-- La sombra del mentor y los ecos de la Era
+	local mentor = info.lineage[#info.lineage]
+	if mentor then
+		local opened, total = 0, 0
+		for _ in info.marks do
+			opened += 1
+		end
+		for _ in mentor.marks or {} do
+			total += 1
+		end
+		raceLabel.Text = string.format("Carrera contra %s: le has ganado %d de %d zonas abiertas (cada victoria da tuercas y 1 eco) · Ecos de la Era: %d",
+			mentor.name, info.wins, math.min(opened, total), info.echoes)
+	else
+		raceLabel.Text = "Cuando des el relevo, correrás contra los tiempos de tu antepasado y saldrán ecos de la Era para mejorar tus piezas."
+	end
+	for _, child in forgeList:GetChildren() do
+		if child:IsA("GuiButton") then
+			child:Destroy()
+		end
+	end
+	for id, level in info.pieces do
+		local cost = Legacy.echoCost(level)
+		local _, label = Ui.button(forgeList, { Size = UDim2.fromOffset(250, 34), BackgroundColor3 = info.echoes >= cost and COLORS.green or COLORS.grey }, nil, function()
+			local ok, result = legacyRemote:InvokeServer("Forge", id)
+			if ok then
+				info = result
+				refresh()
+			end
+		end)
+		label.Text = string.format("%s nv. %d ▶ %d · %d ecos", Legacy.pieceById[id].name, level, level + 1, cost)
+	end
 	if #info.mutators > 0 then
 		row(1, "Era " .. info.era, "Mutadores de esta Era", mutatorText(info.mutators), RGB(160, 230, 255))
 	end
@@ -264,34 +297,11 @@ end
 
 ------------------------------------------------------------------ ESCENA DEL RELEVO
 local function playScene(data)
-	local trait = Legacy.traitById[data.trait]
-	local texts = {
-		{ data.from .. " deja el taladro sobre el yunque.", GOLD },
-		{ "«Ahora es tuyo, " .. data.to .. ". Llega más hondo que yo.»", Color3.new(1, 1, 1) },
-		{ string.format("%s forjada: %s", Legacy.pieceById[data.piece].name, pieceText(data.piece, data.pieceLevel)), RGB(160, 230, 255) },
-		{ string.format("%s · %s", data.to, trait and (trait.name .. ": " .. trait.text) or ""), GOLD },
-		{ string.format("Empieza la Era %d · %s", data.era, mutatorText(data.mutators)), RGB(255, 170, 120) },
-	}
-	scene.Visible = true
-	scene.BackgroundTransparency = 1
-	TweenService:Create(scene, TweenInfo.new(0.6), { BackgroundTransparency = 0 }):Play()
-	for i, label in sceneLines do
-		label.TextTransparency = 1
-		label.Text = texts[i] and texts[i][1] or ""
-		label.TextColor3 = texts[i] and texts[i][2] or GOLD
+	for altar, statue in statues do -- la estatua nueva sale cuando acaba la escena
+		statue:Destroy()
+		statues[altar] = nil
 	end
-	task.wait(0.6)
-	for _, label in sceneLines do
-		TweenService:Create(label, TweenInfo.new(0.5), { TextTransparency = 0 }):Play()
-		task.wait(1.0)
-	end
-	task.wait(1.6)
-	for _, label in sceneLines do
-		TweenService:Create(label, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
-	end
-	TweenService:Create(scene, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
-	task.wait(0.8)
-	scene.Visible = false
+	LegacyScene.play(gui, data)
 	task.spawn(fetch)
 end
 
@@ -399,21 +409,17 @@ function LegacyController.start()
 
 	-- Página del linaje
 	treePage = Ui.make("Frame", panel, { Size = UDim2.new(1, -24, 1, -60), Position = UDim2.fromOffset(12, 54), BackgroundTransparency = 1, Visible = false })
+	raceLabel = Ui.text(treePage, { Size = UDim2.new(1, 0, 0, 36), TextScaled = false, TextSize = 14, TextWrapped = true, TextColor3 = RGB(160, 230, 255), TextStrokeTransparency = 1, TextYAlignment = Enum.TextYAlignment.Top })
+	forgeList = Ui.make("ScrollingFrame", treePage, {
+		Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, 38), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 6, ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(),
+	})
+	Ui.make("UIListLayout", forgeList, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) })
 	treeList = Ui.make("ScrollingFrame", treePage, {
-		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
+		Size = UDim2.new(1, 0, 1, -90), Position = UDim2.fromOffset(0, 90), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
 	})
 	Ui.make("UIListLayout", treeList, { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
-
-	-- Escena del relevo
-	scene = Ui.make("Frame", gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, Visible = false, ZIndex = 50, Active = true })
-	sceneLines = {}
-	for i = 1, 5 do
-		sceneLines[i] = Ui.text(scene, {
-			Size = UDim2.new(0.8, 0, 0, i <= 2 and 44 or 30), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.24 + (i - 1) * 0.1, 0),
-			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 51, Text = "",
-		})
-	end
 
 	-- Cartel para todo el servidor
 	banner = Ui.frame(gui, { Size = UDim2.fromOffset(560, 44), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60), BackgroundColor3 = COLORS.ink })

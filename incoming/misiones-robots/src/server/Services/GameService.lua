@@ -178,6 +178,10 @@ function GameService.collect(player, data, rock, def, value)
 		multiplier *= 12
 		GameService.notify(player, "¡Mena gigante! Paga x12")
 	end
+	if legacy.era > 0 and math.random() < Legacy.ECHO_CHANCE then -- solo desde la Era 1
+		data.legacy.echoes = (data.legacy.echoes or 0) + 1
+		GameService.notify(player, "¡Eco de la Era! Tienes " .. data.legacy.echoes .. ". Úsalos en el altar para mejorar una pieza")
+	end
 	value = math.floor(value * multiplier * 100) / 100
 	local key = def.id .. "@" .. value
 	local capacity = Formulas.backpackCapacity(data)

@@ -330,4 +330,20 @@ do
 	check(far.hardness > 200 and far.value > 150 and far.value == far.value, "la Era 1.000 sigue dando números válidos")
 end
 
+do -- La sombra del mentor y los ecos de la Era
+	local d = newData()
+	d.legacy.gen, d.legacy.era, d.legacy.name = 2, 1, "Cuarzo"
+	d.legacy.lineage = { { name = "Brasa", trait = "", piece = "Onda", gen = 1, rocks = 10, minutes = 300, marks = { ["2"] = 600, ["3"] = 1800 } } }
+	d.legacy.seconds = 240
+	local before = d.tuercas
+	check(LegacyService.zoneOpened({}, d, 2) == true and d.tuercas == before + 50 and d.legacy.echoes == 1 and d.legacy.wins == 1, "abrir la zona 2 antes que el mentor da 50 tuercas y 1 eco")
+	check(LegacyService.zoneOpened({}, d, 2) == nil and d.tuercas == before + 50, "la misma zona no premia dos veces")
+	d.legacy.seconds = 2400
+	check(LegacyService.zoneOpened({}, d, 3) == false and d.legacy.wins == 1, "llegar después que el mentor no da premio")
+	check(LegacyService.zoneOpened({}, d, 4) == nil and d.legacy.marks["4"] == 2400, "zona que el mentor no abrió: solo se apunta tu marca")
+	check(Legacy.echoCost(1) == 5 and Legacy.echoCost(4) == 20, "forjar con ecos cuesta 5 x nivel")
+	local first = newData()
+	check(LegacyService.zoneOpened({}, first, 2) == nil and first.legacy.marks["2"] == 0, "el primer héroe no corre contra nadie, pero deja sus marcas")
+end
+
 print(fails == 0 and "\nTODO BIEN" or ("\nFALLOS: " .. fails))

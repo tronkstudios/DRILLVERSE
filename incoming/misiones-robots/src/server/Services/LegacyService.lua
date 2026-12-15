@@ -1,6 +1,9 @@
 -- La Estirpe: dar el relevo del taladro al heredero (reglas en Config/Legacy).
---   RemoteFunction "Legacy": Info -> lo que se ofrece y tu linaje; Pass { heir, piece, relic }.
---   RemoteEvent "LegacyPassed" -> el cliente pone la escena del relevo.
+--   RemoteFunction "Legacy": Info -> lo que se ofrece y tu linaje; Pass { heir, piece, relic };
+--     Forge(pieza) -> gasta ecos de la Era en subir una pieza.
+--   LegacyService.zoneOpened: la sombra del mentor (premio por abrir una zona antes que tu antepasado).
+--   RemoteEvent "LegacyPassed" -> el cliente pone la escena del relevo (LegacyScene).
+--   RemoteEvent "LegacyReady" <- el cliente avisa cuando la pantalla está en negro: toca reaparecer.
 --   LegacyService.mentor(parent, cf, player) coloca la estatua del último antepasado
 --   (la llama quien construya la plaza o la parcela; opcional).
 -- También lleva la "lluvia de meteoritos" (mutador de Era): 30 s de monedas x2 cada 4 min.
@@ -19,6 +22,17 @@ local MissionService = require(script.Parent.MissionService)
 local LegacyService = {}
 local GameService
 local remotes = {}
+
+local pending = {} -- jugadores cuya escena del relevo está en marcha
+
+local function respawn(player)
+	if pending[player] then
+		pending[player] = nil
+		if player.Parent then
+			player:LoadCharacter()
+		end
+	end
+end
 
 local function heroName(player, data)
 	return data.legacy.name ~= "" and data.legacy.name or player.DisplayName
@@ -44,6 +58,10 @@ local function info(player, data)
 		pieces = legacy.pieces,
 		mutators = legacy.mutators,
 		lineage = legacy.lineage,
+		echoes = legacy.echoes or 0,
+		marks = legacy.marks or {},
+		seconds = legacy.seconds or 0,
+		wins = legacy.wins or 0,
 		offer = offer,
 		relics = relics,
 	}
@@ -144,12 +162,23 @@ function actions.Pass(player, data, arg)
 	local now = os.time()
 	table.insert(legacy.lineage, {
 		name = heroName(player, data), trait = legacy.trait, piece = pieceId, gen = legacy.gen,
-		rocks = data.rocksBroken, minutes = legacy.started > 0 and math.floor((now - legacy.started) / 60) or 0,
+		rocks = data.rocksBroken, minutes = math.floor((legacy.seconds or 0) / 60),
+		marks = legacy.marks or {}, -- en qué segundo abrió cada zona: la sombra contra la que corre el heredero
 	})
 	if #legacy.lineage > 60 then -- el árbol guarda las últimas 60 generaciones
 		table.remove(legacy.lineage, 1)
 	end
 	local oldName = heroName(player, data)
+	-- Lo que la escena enseña que se queda atrás (hay que apuntarlo antes de reiniciar).
+	local robots = 0
+	for _, count in data.miners do
+		robots += count
+	end
+	for _, count in data.stored do
+		robots += count
+	end
+	local lost = { coins = data.coins, drill = data.drill, zones = data.zones, robots = robots }
+	local relicLevel = relic and data.minerLevels[relic] or 0
 	LegacyService.reset(data, relic)
 	legacy.gen += 1
 	legacy.era += 1
@@ -161,23 +190,113 @@ function actions.Pass(player, data, arg)
 	legacy.started = now
 	legacy.hits = 0
 	legacy.rainUntil = 0
+	legacy.seconds = 0
+	legacy.marks = {}
+	legacy.wins = 0
 	data.tickets += 3 -- regalo de despedida del mentor
 	MissionService.addXp(player, data, 500 * legacy.era)
 	remotes.LegacyPassed:FireClient(player, {
 		from = oldName, to = heir.name, trait = heir.trait, piece = pieceId, pieceLevel = legacy.pieces[pieceId],
-		era = legacy.era, mutators = legacy.mutators, relic = relic,
+		gen = legacy.gen, era = legacy.era, mutators = legacy.mutators, relic = relic, relicLevel = relicLevel,
+		lost = lost,
+		kept = { level = data.level, tickets = data.tickets, tuercas = data.tuercas, dex = Formulas.dexCount(data) },
 	})
 	remotes.LegacyAnnounce:FireAllClients(player.DisplayName, legacy.gen, legacy.era)
-	task.delay(6, function() -- cuando acaba la escena, el heredero aparece en la plaza
-		if player.Parent then
-			player:LoadCharacter()
-		end
+	-- El heredero aparece en la plaza cuando el cliente avisa de que la escena está en negro
+	-- (LegacyReady), o a los 30 s si no avisa.
+	pending[player] = true
+	task.delay(30, function()
+		respawn(player)
 	end)
 	if LegacyService.onPassed then
 		LegacyService.onPassed(player, data) -- p. ej. PlotService.refresh y recolocar al jugador
 	end
 	DataService.save(player)
 	return true, info(player, data)
+end
+
+-- Gasta ecos de la Era en subir de nivel una pieza que ya tienes. arg = id de la pieza.
+function actions.Forge(player, data, arg)
+	local legacy = data.legacy
+	local level = type(arg) == "string" and legacy.pieces[arg] or 0
+	if not Legacy.pieceById[arg] or level <= 0 then
+		return false, "Aún no tienes esa pieza"
+	end
+	local cost = Legacy.echoCost(level)
+	if (legacy.echoes or 0) < cost then
+		return false, "Te faltan ecos"
+	end
+	legacy.echoes -= cost
+	legacy.pieces[arg] = level + 1
+	return true, info(player, data)
+end
+
+-- La sombra del mentor: al abrir una zona se compara tu tiempo jugado con el de tu antepasado.
+function LegacyService.zoneOpened(player, data, zone)
+	local legacy = data.legacy
+	legacy.marks = legacy.marks or {}
+	local key = tostring(zone)
+	if legacy.marks[key] then
+		return nil
+	end
+	local mine = legacy.seconds or 0
+	legacy.marks[key] = mine
+	local mentor = legacy.lineage[#legacy.lineage]
+	local theirs = mentor and mentor.marks and mentor.marks[key]
+	if not theirs then
+		return nil
+	end
+	local minutes = math.max(1, math.floor(math.abs(theirs - mine) / 60 + 0.5))
+	if mine < theirs then
+		local reward = Legacy.raceReward(zone)
+		data.tuercas += reward.tuercas
+		legacy.echoes = (legacy.echoes or 0) + reward.echoes
+		legacy.wins = (legacy.wins or 0) + 1
+		if GameService then
+			GameService.notify(player, string.format("¡Le sacas %d min a %s! +%d tuercas y %d eco", minutes, mentor.name, reward.tuercas, reward.echoes))
+		end
+		return true
+	end
+	if GameService then
+		GameService.notify(player, string.format("%s llegó aquí %d min antes que tú. ¡A por la siguiente zona!", mentor.name, minutes))
+	end
+	return false
+end
+
+-- Rótulo sobre la cabeza para que los demás vean tu linaje (desde la generación 2).
+local function nameplate(player, character)
+	local data = DataService.get(player)
+	local head = character:FindFirstChild("Head")
+	if not data or not head or data.legacy.gen <= 1 then
+		return
+	end
+	local old = head:FindFirstChild("Linaje")
+	if old then
+		old:Destroy()
+	end
+	local mentor = data.legacy.lineage[#data.legacy.lineage]
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Linaje"
+	gui.Size = UDim2.fromOffset(220, 40)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.4, 0)
+	gui.MaxDistance = 60
+	local function line(text, y, height, color)
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(1, height)
+		label.Position = UDim2.fromScale(0, y)
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.Text = text
+		label.TextColor3 = color
+		label.TextStrokeTransparency = 0.3
+		label.Parent = gui
+	end
+	line(string.format("%s · Generación %d", data.legacy.name, data.legacy.gen), 0, 0.58, Color3.fromRGB(255, 214, 90))
+	if mentor then
+		line("Heredero de " .. mentor.name, 0.58, 0.42, Color3.fromRGB(200, 195, 220))
+	end
+	gui.Parent = head
 end
 
 local function onRequest(player, action, arg)
@@ -208,6 +327,44 @@ function LegacyService.start(game_)
 		remote.Parent = folder
 		remotes[name] = remote
 	end
+	local ready = Instance.new("RemoteEvent")
+	ready.Name = "LegacyReady"
+	ready.OnServerEvent:Connect(respawn)
+	ready.Parent = folder
+	Players.PlayerRemoving:Connect(function(player)
+		pending[player] = nil
+	end)
+	MissionService.onZoneOpened = LegacyService.zoneOpened
+	local function watch(player)
+		player.CharacterAdded:Connect(function(character)
+			character:WaitForChild("Head", 10)
+			for _ = 1, 20 do -- los datos pueden tardar un momento en cargar
+				if DataService.get(player) then
+					break
+				end
+				task.wait(0.5)
+			end
+			if character.Parent then
+				nameplate(player, character)
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	-- Tiempo jugado de cada generación (no cuenta el tiempo desconectado).
+	task.spawn(function()
+		while true do
+			task.wait(10)
+			for _, player in Players:GetPlayers() do
+				local data = DataService.get(player)
+				if data then
+					data.legacy.seconds = (data.legacy.seconds or 0) + 10
+				end
+			end
+		end
+	end)
 	local fn = Instance.new("RemoteFunction")
 	fn.Name = "Legacy"
 	fn.OnServerInvoke = onRequest

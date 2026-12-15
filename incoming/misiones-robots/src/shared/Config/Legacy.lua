@@ -7,6 +7,10 @@
 --   * Te llevas UN robot como reliquia (con su nivel). Los robots de Robux nunca se pierden.
 --   * El mundo pasa de ERA: las rocas aguantan más, las menas valen más y hay 2
 --     MUTADORES que cambian las reglas de esa Era.
+--   * La SOMBRA DEL MENTOR: el juego recuerda en qué minuto abrió cada zona tu antepasado.
+--     Cada zona que abres antes que él da premio. Corres contra tu propia partida anterior.
+--   * ECOS DE LA ERA: menas que solo salen desde la Era 1; suben de nivel tus piezas.
+--   * Los demás jugadores ven tu linaje en un rótulo sobre tu cabeza.
 --   * No se pierden: nivel de jugador, Robodéx, vales, tuercas, pases y huecos comprados.
 --   * Se reinician: monedas, taladro, mejoras, zonas, encargos, misiones, mina y robots.
 -- Las Eras no se acaban.
@@ -15,6 +19,19 @@ local Legacy = {}
 Legacy.REQUIRED_DRILL = 14 -- taladro que hay que tener para dar el relevo
 Legacy.ERA_HARDNESS = 0.2  -- cada Era tus golpes rinden 1 / (1 + 0,2 x Era)
 Legacy.ERA_VALUE = 0.15    -- y las menas valen +15 % por Era
+
+-- Ecos de la Era: a partir de la Era 1, 1 de cada 120 rocas suelta un eco. Con ecos se
+-- sube de nivel una pieza que ya tienes sin esperar al siguiente relevo.
+Legacy.ECHO_CHANCE = 1 / 120
+function Legacy.echoCost(level) -- ecos para pasar de `level` a `level + 1`
+	return 5 * level
+end
+
+-- La sombra del mentor: cada zona que abres antes (en tiempo jugado) que tu antepasado
+-- da este premio. Si llegas después no pasa nada.
+function Legacy.raceReward(zone)
+	return { tuercas = 25 * zone, echoes = 1 }
+end
 
 -- Piezas del taladro. value(nivel) es el número que usa el juego y el que sale en el texto.
 Legacy.PIECES = {

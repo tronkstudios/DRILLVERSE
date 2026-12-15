@@ -121,3 +121,20 @@ Nada de esto se ha probado dentro de Studio.
 - Gacha: `Gacha.ODDS`, `Gacha.PITY`, `Gacha.PRICE`, `Gacha.LUCK`. Simulación del ritmo: `sim/sim3.py`.
 - Nivel: `Formulas.XP_PER_LEVEL`, `LEVEL_BONUS` y `FRIEND_XP` (10 % con un amigo en el servidor).
 - Estirpe: `Legacy.ERA_HARDNESS`, `Legacy.ERA_VALUE`, `Legacy.PIECES`, `Legacy.TRAITS`, `Legacy.MUTATORS`.
+
+## Fase 2, añadido del 15 de diciembre: escena del relevo y lo que faltaba de La Estirpe
+
+- `src/client/Controllers/LegacyScene.lua` (nuevo): la escena del relevo, en 3D junto al altar más cercano, en cinco pasos
+  con rótulo y puntos de avance (el relevo, el mentor, el equipaje, la pieza, la nueva Era). Se puede saltar. Si no hay altar
+  en el mapa se ve sobre fondo oscuro. Al fundir a negro dispara `LegacyReady` y el servidor hace `LoadCharacter`.
+- `LegacyService` manda ahora en `LegacyPassed` lo que se pierde (`lost`) y lo que se conserva (`kept`).
+- **La sombra del mentor:** `legacy.marks` guarda en qué segundo jugado abriste cada zona. Al dar el relevo, esas marcas pasan
+  al antepasado y el heredero cobra `Legacy.raceReward(zona)` por cada zona que abra antes. `MissionService.tryUnlock` llama a
+  `MissionService.onZoneOpened`, que pone `LegacyService.start`.
+- **Ecos de la Era:** desde la Era 1, 1 de cada 120 rocas da un eco (`Legacy.ECHO_CHANCE`, en `GameService.collect`). En la
+  pestaña Linaje se gastan en subir una pieza (`Legacy.echoCost`, acción `Forge`).
+- **Rótulo de linaje:** desde la generación 2, todos ven sobre tu cabeza "Nombre · Generación N / Heredero de X".
+- Recomendación de mapa: poner el altar en la cumbre de la última zona en vez de en la plaza, como decía el diseño.
+- Sin hacer todavía del diseño: misiones propias del mentor, personajes descendientes con cadenas nuevas por Era y comprobar
+  con simulación que cada generación dura menos que la anterior.
+- 86 pruebas de lógica pasan. La escena no se ha visto en Studio.

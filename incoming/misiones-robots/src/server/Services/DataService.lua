@@ -65,6 +65,10 @@ local function defaultData()
 			rainUntil = 0,    -- fin de la lluvia de meteoritos en curso
 			started = 0,      -- os.time() en que empezó esta generación
 			hits = 0,         -- golpes hacia la siguiente onda sísmica
+			seconds = 0,      -- tiempo jugado en esta generación
+			marks = {},       -- ["zona"] = segundo jugado en que se abrió (para la sombra del mentor)
+			echoes = 0,       -- ecos de la Era sin gastar
+			wins = 0,         -- zonas ganadas al mentor en esta generación
 		},
 		album = {},          -- [mineral raro] = true
 		chests = {},         -- ["zona"] = true

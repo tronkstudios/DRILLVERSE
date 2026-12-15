@@ -518,6 +518,9 @@ function MissionService.tryUnlock(player, data)
 	if Fields[nextId] and Formulas.fieldUnlocked(data, nextId) then
 		data.zones = nextId
 		notify(player, "¡Zona abierta: " .. Fields[nextId].name .. "!")
+		if MissionService.onZoneOpened then -- lo usa LegacyService (la sombra del mentor)
+			MissionService.onZoneOpened(player, data, nextId)
+		end
 		MissionService.sync(player)
 	end
 end

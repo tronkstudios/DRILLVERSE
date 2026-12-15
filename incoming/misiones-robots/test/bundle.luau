@@ -788,6 +788,10 @@ MODULES["Shared/Config/Legacy"] = function(script, game)
 --   * Te llevas UN robot como reliquia (con su nivel). Los robots de Robux nunca se pierden.
 --   * El mundo pasa de ERA: las rocas aguantan más, las menas valen más y hay 2
 --     MUTADORES que cambian las reglas de esa Era.
+--   * La SOMBRA DEL MENTOR: el juego recuerda en qué minuto abrió cada zona tu antepasado.
+--     Cada zona que abres antes que él da premio. Corres contra tu propia partida anterior.
+--   * ECOS DE LA ERA: menas que solo salen desde la Era 1; suben de nivel tus piezas.
+--   * Los demás jugadores ven tu linaje en un rótulo sobre tu cabeza.
 --   * No se pierden: nivel de jugador, Robodéx, vales, tuercas, pases y huecos comprados.
 --   * Se reinician: monedas, taladro, mejoras, zonas, encargos, misiones, mina y robots.
 -- Las Eras no se acaban.
@@ -796,6 +800,19 @@ local Legacy = {}
 Legacy.REQUIRED_DRILL = 14 -- taladro que hay que tener para dar el relevo
 Legacy.ERA_HARDNESS = 0.2  -- cada Era tus golpes rinden 1 / (1 + 0,2 x Era)
 Legacy.ERA_VALUE = 0.15    -- y las menas valen +15 % por Era
+
+-- Ecos de la Era: a partir de la Era 1, 1 de cada 120 rocas suelta un eco. Con ecos se
+-- sube de nivel una pieza que ya tienes sin esperar al siguiente relevo.
+Legacy.ECHO_CHANCE = 1 / 120
+function Legacy.echoCost(level) -- ecos para pasar de `level` a `level + 1`
+	return 5 * level
+end
+
+-- La sombra del mentor: cada zona que abres antes (en tiempo jugado) que tu antepasado
+-- da este premio. Si llegas después no pasa nada.
+function Legacy.raceReward(zone)
+	return { tuercas = 25 * zone, echoes = 1 }
+end
 
 -- Piezas del taladro. value(nivel) es el número que usa el juego y el que sale en el texto.
 Legacy.PIECES = {
@@ -1912,6 +1929,9 @@ function MissionService.tryUnlock(player, data)
 	if Fields[nextId] and Formulas.fieldUnlocked(data, nextId) then
 		data.zones = nextId
 		notify(player, "¡Zona abierta: " .. Fields[nextId].name .. "!")
+		if MissionService.onZoneOpened then -- lo usa LegacyService (la sombra del mentor)
+			MissionService.onZoneOpened(player, data, nextId)
+		end
 		MissionService.sync(player)
 	end
 end
@@ -2412,8 +2432,11 @@ end
 
 MODULES["Services/LegacyService"] = function(script, game)
 -- La Estirpe: dar el relevo del taladro al heredero (reglas en Config/Legacy).
---   RemoteFunction "Legacy": Info -> lo que se ofrece y tu linaje; Pass { heir, piece, relic }.
---   RemoteEvent "LegacyPassed" -> el cliente pone la escena del relevo.
+--   RemoteFunction "Legacy": Info -> lo que se ofrece y tu linaje; Pass { heir, piece, relic };
+--     Forge(pieza) -> gasta ecos de la Era en subir una pieza.
+--   LegacyService.zoneOpened: la sombra del mentor (premio por abrir una zona antes que tu antepasado).
+--   RemoteEvent "LegacyPassed" -> el cliente pone la escena del relevo (LegacyScene).
+--   RemoteEvent "LegacyReady" <- el cliente avisa cuando la pantalla está en negro: toca reaparecer.
 --   LegacyService.mentor(parent, cf, player) coloca la estatua del último antepasado
 --   (la llama quien construya la plaza o la parcela; opcional).
 -- También lleva la "lluvia de meteoritos" (mutador de Era): 30 s de monedas x2 cada 4 min.
@@ -2432,6 +2455,17 @@ local MissionService = require(script.Parent.MissionService)
 local LegacyService = {}
 local GameService
 local remotes = {}
+
+local pending = {} -- jugadores cuya escena del relevo está en marcha
+
+local function respawn(player)
+	if pending[player] then
+		pending[player] = nil
+		if player.Parent then
+			player:LoadCharacter()
+		end
+	end
+end
 
 local function heroName(player, data)
 	return data.legacy.name ~= "" and data.legacy.name or player.DisplayName
@@ -2457,6 +2491,10 @@ local function info(player, data)
 		pieces = legacy.pieces,
 		mutators = legacy.mutators,
 		lineage = legacy.lineage,
+		echoes = legacy.echoes or 0,
+		marks = legacy.marks or {},
+		seconds = legacy.seconds or 0,
+		wins = legacy.wins or 0,
 		offer = offer,
 		relics = relics,
 	}
@@ -2557,12 +2595,23 @@ function actions.Pass(player, data, arg)
 	local now = os.time()
 	table.insert(legacy.lineage, {
 		name = heroName(player, data), trait = legacy.trait, piece = pieceId, gen = legacy.gen,
-		rocks = data.rocksBroken, minutes = legacy.started > 0 and math.floor((now - legacy.started) / 60) or 0,
+		rocks = data.rocksBroken, minutes = math.floor((legacy.seconds or 0) / 60),
+		marks = legacy.marks or {}, -- en qué segundo abrió cada zona: la sombra contra la que corre el heredero
 	})
 	if #legacy.lineage > 60 then -- el árbol guarda las últimas 60 generaciones
 		table.remove(legacy.lineage, 1)
 	end
 	local oldName = heroName(player, data)
+	-- Lo que la escena enseña que se queda atrás (hay que apuntarlo antes de reiniciar).
+	local robots = 0
+	for _, count in data.miners do
+		robots += count
+	end
+	for _, count in data.stored do
+		robots += count
+	end
+	local lost = { coins = data.coins, drill = data.drill, zones = data.zones, robots = robots }
+	local relicLevel = relic and data.minerLevels[relic] or 0
 	LegacyService.reset(data, relic)
 	legacy.gen += 1
 	legacy.era += 1
@@ -2574,23 +2623,113 @@ function actions.Pass(player, data, arg)
 	legacy.started = now
 	legacy.hits = 0
 	legacy.rainUntil = 0
+	legacy.seconds = 0
+	legacy.marks = {}
+	legacy.wins = 0
 	data.tickets += 3 -- regalo de despedida del mentor
 	MissionService.addXp(player, data, 500 * legacy.era)
 	remotes.LegacyPassed:FireClient(player, {
 		from = oldName, to = heir.name, trait = heir.trait, piece = pieceId, pieceLevel = legacy.pieces[pieceId],
-		era = legacy.era, mutators = legacy.mutators, relic = relic,
+		gen = legacy.gen, era = legacy.era, mutators = legacy.mutators, relic = relic, relicLevel = relicLevel,
+		lost = lost,
+		kept = { level = data.level, tickets = data.tickets, tuercas = data.tuercas, dex = Formulas.dexCount(data) },
 	})
 	remotes.LegacyAnnounce:FireAllClients(player.DisplayName, legacy.gen, legacy.era)
-	task.delay(6, function() -- cuando acaba la escena, el heredero aparece en la plaza
-		if player.Parent then
-			player:LoadCharacter()
-		end
+	-- El heredero aparece en la plaza cuando el cliente avisa de que la escena está en negro
+	-- (LegacyReady), o a los 30 s si no avisa.
+	pending[player] = true
+	task.delay(30, function()
+		respawn(player)
 	end)
 	if LegacyService.onPassed then
 		LegacyService.onPassed(player, data) -- p. ej. PlotService.refresh y recolocar al jugador
 	end
 	DataService.save(player)
 	return true, info(player, data)
+end
+
+-- Gasta ecos de la Era en subir de nivel una pieza que ya tienes. arg = id de la pieza.
+function actions.Forge(player, data, arg)
+	local legacy = data.legacy
+	local level = type(arg) == "string" and legacy.pieces[arg] or 0
+	if not Legacy.pieceById[arg] or level <= 0 then
+		return false, "Aún no tienes esa pieza"
+	end
+	local cost = Legacy.echoCost(level)
+	if (legacy.echoes or 0) < cost then
+		return false, "Te faltan ecos"
+	end
+	legacy.echoes -= cost
+	legacy.pieces[arg] = level + 1
+	return true, info(player, data)
+end
+
+-- La sombra del mentor: al abrir una zona se compara tu tiempo jugado con el de tu antepasado.
+function LegacyService.zoneOpened(player, data, zone)
+	local legacy = data.legacy
+	legacy.marks = legacy.marks or {}
+	local key = tostring(zone)
+	if legacy.marks[key] then
+		return nil
+	end
+	local mine = legacy.seconds or 0
+	legacy.marks[key] = mine
+	local mentor = legacy.lineage[#legacy.lineage]
+	local theirs = mentor and mentor.marks and mentor.marks[key]
+	if not theirs then
+		return nil
+	end
+	local minutes = math.max(1, math.floor(math.abs(theirs - mine) / 60 + 0.5))
+	if mine < theirs then
+		local reward = Legacy.raceReward(zone)
+		data.tuercas += reward.tuercas
+		legacy.echoes = (legacy.echoes or 0) + reward.echoes
+		legacy.wins = (legacy.wins or 0) + 1
+		if GameService then
+			GameService.notify(player, string.format("¡Le sacas %d min a %s! +%d tuercas y %d eco", minutes, mentor.name, reward.tuercas, reward.echoes))
+		end
+		return true
+	end
+	if GameService then
+		GameService.notify(player, string.format("%s llegó aquí %d min antes que tú. ¡A por la siguiente zona!", mentor.name, minutes))
+	end
+	return false
+end
+
+-- Rótulo sobre la cabeza para que los demás vean tu linaje (desde la generación 2).
+local function nameplate(player, character)
+	local data = DataService.get(player)
+	local head = character:FindFirstChild("Head")
+	if not data or not head or data.legacy.gen <= 1 then
+		return
+	end
+	local old = head:FindFirstChild("Linaje")
+	if old then
+		old:Destroy()
+	end
+	local mentor = data.legacy.lineage[#data.legacy.lineage]
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Linaje"
+	gui.Size = UDim2.fromOffset(220, 40)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.4, 0)
+	gui.MaxDistance = 60
+	local function line(text, y, height, color)
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(1, height)
+		label.Position = UDim2.fromScale(0, y)
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.Text = text
+		label.TextColor3 = color
+		label.TextStrokeTransparency = 0.3
+		label.Parent = gui
+	end
+	line(string.format("%s · Generación %d", data.legacy.name, data.legacy.gen), 0, 0.58, Color3.fromRGB(255, 214, 90))
+	if mentor then
+		line("Heredero de " .. mentor.name, 0.58, 0.42, Color3.fromRGB(200, 195, 220))
+	end
+	gui.Parent = head
 end
 
 local function onRequest(player, action, arg)
@@ -2621,6 +2760,44 @@ function LegacyService.start(game_)
 		remote.Parent = folder
 		remotes[name] = remote
 	end
+	local ready = Instance.new("RemoteEvent")
+	ready.Name = "LegacyReady"
+	ready.OnServerEvent:Connect(respawn)
+	ready.Parent = folder
+	Players.PlayerRemoving:Connect(function(player)
+		pending[player] = nil
+	end)
+	MissionService.onZoneOpened = LegacyService.zoneOpened
+	local function watch(player)
+		player.CharacterAdded:Connect(function(character)
+			character:WaitForChild("Head", 10)
+			for _ = 1, 20 do -- los datos pueden tardar un momento en cargar
+				if DataService.get(player) then
+					break
+				end
+				task.wait(0.5)
+			end
+			if character.Parent then
+				nameplate(player, character)
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	-- Tiempo jugado de cada generación (no cuenta el tiempo desconectado).
+	task.spawn(function()
+		while true do
+			task.wait(10)
+			for _, player in Players:GetPlayers() do
+				local data = DataService.get(player)
+				if data then
+					data.legacy.seconds = (data.legacy.seconds or 0) + 10
+				end
+			end
+		end
+	end)
 	local fn = Instance.new("RemoteFunction")
 	fn.Name = "Legacy"
 	fn.OnServerInvoke = onRequest
@@ -2982,6 +3159,22 @@ do
 	d.legacy.era = 1000
 	local far = Legacy.effects(d)
 	check(far.hardness > 200 and far.value > 150 and far.value == far.value, "la Era 1.000 sigue dando números válidos")
+end
+
+do -- La sombra del mentor y los ecos de la Era
+	local d = newData()
+	d.legacy.gen, d.legacy.era, d.legacy.name = 2, 1, "Cuarzo"
+	d.legacy.lineage = { { name = "Brasa", trait = "", piece = "Onda", gen = 1, rocks = 10, minutes = 300, marks = { ["2"] = 600, ["3"] = 1800 } } }
+	d.legacy.seconds = 240
+	local before = d.tuercas
+	check(LegacyService.zoneOpened({}, d, 2) == true and d.tuercas == before + 50 and d.legacy.echoes == 1 and d.legacy.wins == 1, "abrir la zona 2 antes que el mentor da 50 tuercas y 1 eco")
+	check(LegacyService.zoneOpened({}, d, 2) == nil and d.tuercas == before + 50, "la misma zona no premia dos veces")
+	d.legacy.seconds = 2400
+	check(LegacyService.zoneOpened({}, d, 3) == false and d.legacy.wins == 1, "llegar después que el mentor no da premio")
+	check(LegacyService.zoneOpened({}, d, 4) == nil and d.legacy.marks["4"] == 2400, "zona que el mentor no abrió: solo se apunta tu marca")
+	check(Legacy.echoCost(1) == 5 and Legacy.echoCost(4) == 20, "forjar con ecos cuesta 5 x nivel")
+	local first = newData()
+	check(LegacyService.zoneOpened({}, first, 2) == nil and first.legacy.marks["2"] == 0, "el primer héroe no corre contra nadie, pero deja sus marcas")
 end
 
 print(fails == 0 and "\nTODO BIEN" or ("\nFALLOS: " .. fails))
