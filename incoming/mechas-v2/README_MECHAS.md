@@ -313,3 +313,12 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
 - Inclinación al acelerar y frenar, y en las curvas el cuerpo se inclina y gira con retraso; la cola se abre hacia fuera.
 - Reposo: rodillas algo dobladas, respiración más marcada, cambio de peso lento y soplidos de vapor por las toberas cada pocos segundos.
 - Golpe con anticipación, embestida y rebote al volver; aterrizaje con flexión de rodillas.
+
+## Espacio abierto: vuelo libre (sustituye a "Espacio mejorado")
+
+- Los sectores del espacio ya no tienen suelo, borde, plataformas ni decorado de suelo: son espacio abierto con estrellas, planetas de fondo, cinturón de rocas, asteroides sueltos a distintas alturas (tag `SpaceDrift`) y, en los dos últimos, una galaxia muy abajo.
+- Se llega volando (`travel(..., airborne = true)` deja el mecha con vuelo libre activo) a la entrada del sector (`padByKey[idDeZona]`, un punto en el aire). En el espacio no se puede dejar de volar; el botón grande pasa a "Volver a tierra" (acción `Return`). Entre sectores se va volando (`Config.inSpace`).
+- Si entras en un sector que pide un mecha mejor, te lleva volando a la entrada del último que puedes visitar.
+- Planetas a taladrar y enemigos repartidos también en altura. Los enemigos del espacio vuelan en 3D (anclados y movidos por el servidor con tweens cortos), persiguen a tu altura y se inclinan al avanzar. Sus pilotos no saltan en el espacio. Si destrozan tu mecha en el espacio, tras el asiento eyectable vuelves a la base.
+- `launchToSpace` deja el mecha volando en el punto de `spaceDestination` (mundo abierto).
+- Animación: codos casi estirados (solo se doblan un poco al bracear o cargar), brazo libre que bracea desde el hombro; en vuelo rápido brazo del taladro al frente, el otro atrás y piernas atrás (una recogida); parado en el aire brazos abiertos y piernas colgando que se mecen; alabeo en las curvas y el cuerpo mira hacia donde sube o baja.

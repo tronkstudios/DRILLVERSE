@@ -843,179 +843,6 @@ local function giantPlanet(model, centre, radius, colors, ring)
 	end
 end
 
--- SUPERFICIE DE CADA SECTOR: cráteres con borde de rocas, vetas de luz en el suelo, campos de
--- cristales, antenas con baliza, restos de una estación y rocas que flotan encima. Todo crece
--- con el sector (los mechas de allí son más grandes). Devuelve las huellas ({ position,
--- radius }) para que los objetivos y enemigos no aparezcan encima.
-local function sectorSurface(model, cf, half, zone, rng, keepOut)
-	local surface = Instance.new("Model")
-	surface.Name = "Superficie"
-	surface.Parent = model
-	local origin = cf.Position
-	local k = half / 480 -- escala del decorado
-	local used, footprints = {}, {}
-	local rock = dark(zone.ground, 0.15)
-	local SLATE = { CanCollide = true, Material = Enum.Material.Slate }
-	local GLOW = { Material = Enum.Material.Neon, CastShadow = false }
-
-	local function spot(radius)
-		local limit = half - radius - 30
-		for _ = 1, 40 do
-			local p = V(rng:NextNumber(-limit, limit), 0, rng:NextNumber(-limit, limit))
-			local ok = true
-			for _, u in used do
-				if (u.p - p).Magnitude < u.r + radius + 40 then
-					ok = false
-					break
-				end
-			end
-			for _, out in keepOut do
-				if ok and (out.p - p).Magnitude < out.r + radius then
-					ok = false
-				end
-			end
-			if ok then
-				table.insert(used, { p = p, r = radius })
-				table.insert(footprints, { position = origin + p, radius = radius })
-				return p
-			end
-		end
-		return nil
-	end
-	-- Pieza apoyada: p en el plano del sector, y = altura de su base sobre el suelo (0).
-	local function put(parent, sx, sy, sz, p, y, color, props, turn)
-		return box(parent, sx, sy, sz, C(origin + p + V(0, y + sy / 2, 0)) * A(0, turn or 0, 0), color, props)
-	end
-	local function group(name)
-		local g = Instance.new("Model")
-		g.Name = name
-		g.Parent = surface
-		return g
-	end
-
-	-- Cráteres: anillo de rocas sueltas (con huecos, sin tocarse) y fondo oscuro con brillo.
-	for _ = 1, math.floor(3 + 3 * k) do
-		local r = even(rng:NextInteger(26, 60) * k)
-		local p = spot(r + 8)
-		if p then
-			local g = group("Crater")
-			put(g, r * 1.1, 0.4, r * 1.1, p, 0, dark(zone.ground, 0.32), { Material = Enum.Material.Slate })
-			put(g, r * 0.3, 0.3, r * 0.3, p, 0.4, zone.accent, GLOW)
-			local count = 12
-			for i = 1, count do
-				local angle = i / count * math.pi * 2
-				local h = even(rng:NextInteger(3, 7) * k)
-				local q = p + V(math.cos(angle), 0, math.sin(angle)) * r
-				put(g, even(r * 0.4), h, even(8 * k), q, 0, i % 3 == 0 and rock or dark(zone.ground, 0.25), SLATE, -angle + math.pi / 2)
-			end
-		end
-	end
-
-	-- Vetas de luz: tramos rectos en zigzag, pegados al suelo y tocándose por las puntas.
-	for _ = 1, math.floor(2 + 2 * k) do
-		local reach = 40 * k
-		local p = spot(reach)
-		if p then
-			local g = group("Veta")
-			local x, z = p.X, p.Z
-			local w = even(2 * k)
-			-- En escalera (siempre hacia el mismo lado): así un tramo nunca pisa a otro.
-			local dirX = rng:NextNumber() < 0.5 and -1 or 1
-			local dirZ = rng:NextNumber() < 0.5 and -1 or 1
-			for i = 1, 6 do
-				local length = rng:NextInteger(14, 34) * k
-				if i % 2 == 1 then
-					local x2 = math.clamp(x + dirX * length, p.X - reach + w, p.X + reach - w)
-					if math.abs(x2 - x) < 1 then
-						break
-					end
-					put(g, math.abs(x2 - x), 0.3, w, V((x + x2) / 2, 0, z), 0, zone.accent, GLOW)
-					x = x2
-				else
-					local from = z + dirZ * w / 2 -- empieza donde acaba el tramo anterior
-					local z2 = math.clamp(from + dirZ * length, p.Z - reach + w, p.Z + reach - w)
-					if (z2 - from) * dirZ < 1 then
-						break
-					end
-					put(g, w, 0.3, math.abs(z2 - from), V(x, 0, (from + z2) / 2), 0, light(zone.accent, 0.2), GLOW)
-					z = z2 + dirZ * w / 2
-				end
-			end
-		end
-	end
-
-	-- Campos de cristales: prismas de cristal y luz, uno al lado del otro.
-	for _ = 1, math.floor(3 + 2 * k) do
-		local p = spot(16 * k)
-		if p then
-			local g = group("Cristales")
-			local s = 4 * k
-			put(g, s * 5, s * 0.5, s * 3, p, 0, rock, SLATE)
-			for i = -2, 2 do
-				local h = s * rng:NextInteger(3, 9)
-				put(g, s * 0.9, h, s * 0.9, p + V(i * s, 0, rng:NextInteger(-1, 1) * s * 0.9), s * 0.5,
-					i % 2 == 0 and zone.accent or light(zone.accent, 0.4),
-					{ Material = i % 2 == 0 and Enum.Material.Neon or Enum.Material.Glass, Transparency = i % 2 == 0 and 0.15 or 0.35, CastShadow = false })
-			end
-		end
-	end
-
-	-- Antenas: base, mástil, plato y baliza que parpadea (la hace parpadear el cliente).
-	for _ = 1, math.floor(2 + k) do
-		local p = spot(14 * k)
-		if p then
-			local g = group("Antena")
-			local s = 2 * k
-			put(g, s * 8, s * 2, s * 8, p, 0, STEEL2, SOLID)
-			put(g, s * 6, s * 1, s * 6, p, s * 2, HAZARD)
-			put(g, s, s * 24, s, p, s * 3, STEEL, SOLID)
-			put(g, s * 7, s * 1, s * 7, p, s * 27, RGB(200, 205, 215))
-			put(g, s * 2, s * 3, s * 2, p, s * 28, STEEL2)
-			local beacon = put(g, s * 1.6, s * 1.6, s * 1.6, p, s * 31, RGB(255, 70, 70), GLOW)
-			CollectionService:AddTag(beacon, "SpaceBlink")
-			local glow = Instance.new("PointLight")
-			glow.Color = RGB(255, 80, 80)
-			glow.Range = 30 * k
-			glow.Parent = beacon
-		end
-	end
-
-	-- Restos de una estación espacial: módulos tumbados, placas solares y un anillo roto.
-	do
-		local p = spot(85 * k)
-		if p then
-			local g = group("RestosDeEstacion")
-			local s = 4 * k
-			local hull, trim = RGB(205, 210, 220), RGB(70, 80, 100)
-			put(g, s * 12, s * 5, s * 5, p + V(-s * 7, 0, 0), 0, hull, SOLID)       -- módulo largo
-			put(g, s * 2, s * 4, s * 4, p + V(-s * 0, 0, 0), 0, trim, SOLID)        -- unión
-			put(g, s * 6, s * 6, s * 6, p + V(s * 4, 0, 0), 0, hull, SOLID)         -- módulo cuadrado
-			put(g, s * 10, s * 0.5, s * 3, p + V(-s * 7, 0, s * 4), 0, RGB(40, 70, 160), { Material = Enum.Material.Glass, Reflectance = 0.3 }) -- placa solar caída
-			put(g, s * 10, s * 0.5, s * 3, p + V(-s * 7, 0, -s * 4), 0, RGB(40, 70, 160), { Material = Enum.Material.Glass, Reflectance = 0.3 })
-			for i = 0, 2 do
-				put(g, s * 2.5, s * 1, s * 1, p + V(-s * 10 + i * s * 3, 0, 0), s * 5, i % 2 == 0 and HAZARD or trim) -- franjas sobre el módulo
-			end
-			put(g, s * 2, s * 2, s * 2, p + V(s * 4, 0, 0), s * 6, zone.accent, GLOW) -- luz de emergencia
-			-- Trozos del anillo, sueltos por el suelo.
-			for i = 1, 5 do
-				local angle = i * 1.1
-				put(g, s * 3, s * 1.5, s * 1.5, p + V(math.cos(angle), 0, math.sin(angle)) * (s * 18), 0, i % 2 == 0 and hull or trim, SOLID, angle)
-			end
-		end
-	end
-
-	-- Rocas que flotan sobre el sector (se mecen en el cliente).
-	for i = 1, math.floor(8 * k) do
-		local w = even(rng:NextInteger(6, 16) * k)
-		local p = V(rng:NextNumber(-half, half), rng:NextInteger(140, 320) * k, rng:NextNumber(-half, half))
-		local g = group("RocaFlotante")
-		box(g, w, even(w * 0.7), w, C(origin + p), dark(zone.ground, 0.1 + (i % 3) * 0.1), { Material = Enum.Material.Slate, CastShadow = false })
-		box(g, even(w * 0.5), even(w * 0.4), even(w * 0.5), C(origin + p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.3), { Material = Enum.Material.Slate, CastShadow = false })
-		CollectionService:AddTag(g, "SpaceDrift")
-	end
-	return footprints
-end
-
 function MechaWorld.skySector(model, cf, half, zone)
 	local size = half * 2
 	local rng = Random.new(zone.id)
@@ -1024,56 +851,26 @@ function MechaWorld.skySector(model, cf, half, zone)
 		return origin + V(x, y, z)
 	end
 
-	-- Suelo: mosaico de losas de regolito de varios tonos, todas a la misma altura.
-	local cells = 8
-	local tile = size / cells
-	local glassy = { CanCollide = true, Material = Enum.Material.Glass, Transparency = 0.6, Reflectance = 0.1 }
-	for ix = 0, cells - 1 do
-		for iz = 0, cells - 1 do
-			local tone = rng:NextNumber()
-			local color = tone < 0.2 and dark(zone.ground, 0.22) or tone < 0.75 and zone.ground or light(zone.ground, 0.12)
-			box(model, tile, 8, tile, C(at(-half + (ix + 0.5) * tile, -4, -half + (iz + 0.5) * tile)), color,
-				zone.voidFloor and glassy or { CanCollide = true, Material = Enum.Material.Slate })
+	-- Sin suelo: el sector es espacio abierto y se cruza volando en todas direcciones. Para
+	-- dar escala y profundidad, asteroides sueltos a distintas alturas por todo el sector
+	-- (lejos del centro de cada hueco, donde flotan los planetas a taladrar) y, en los dos
+	-- últimos, una galaxia en espiral muy abajo.
+	for i = 1, math.floor(18 * half / 480) do
+		local w = rng:NextInteger(6, 22) * 2
+		local p = at(rng:NextNumber(-half, half) * 1.2, rng:NextNumber(-0.6, 0.6) * half, rng:NextNumber(-half, half) * 1.2)
+		local g = Instance.new("Model")
+		g.Name = "Asteroide suelto"
+		g.Parent = model
+		box(g, w, even(w * 0.7), even(w * 0.85), C(p), dark(zone.ground, rng:NextNumber(0, 0.35)), far({ Material = Enum.Material.Slate }))
+		box(g, even(w * 0.55), even(w * 0.4), even(w * 0.55), C(p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.3), far({ Material = Enum.Material.Slate }))
+		if i % 3 == 0 then
+			box(g, even(w * 0.3), even(w * 0.3), even(w * 0.3), C(p - V(0, even(w * 0.7) / 2 + even(w * 0.3) / 2, 0)), zone.accent, far({ Material = Enum.Material.Neon }))
 		end
-		task.wait()
+		CollectionService:AddTag(g, "SpaceDrift")
 	end
-	-- Borde irregular: salientes de roca por fuera, un escalón más abajo.
-	for side = 1, 4 do
-		local along = -half
-		while along < half - 1 do
-			local length = math.min(rng:NextInteger(3, 8) * 20, half - along)
-			local out = rng:NextInteger(2, 6) * 20
-			local mid = along + length / 2
-			local x, z, sx, sz
-			if side <= 2 then
-				local sign = side == 1 and 1 or -1
-				x, z, sx, sz = mid, sign * (half + out / 2), length, out
-			else
-				local sign = side == 3 and 1 or -1
-				x, z, sx, sz = sign * (half + out / 2), mid, out, length
-			end
-			box(model, sx, 10, sz, C(at(x, -9, z)), dark(zone.ground, 0.18), { CanCollide = true, Material = Enum.Material.Slate })
-			along += length
-		end
-	end
-	-- Superficie: lejos de las plataformas de viaje (borde de abajo, x = 0 y ±150).
-	local padsOut = {}
-	for _, x in { -150, 0, 150 } do
-		table.insert(padsOut, { p = V(x, 0, half - 60), r = 110 })
-	end
-	local footprints = sectorSurface(model, cf, half, zone, Random.new(zone.id * 7 + 1), padsOut)
-	task.wait()
-	-- Panza del asteroide: capas cada vez más pequeñas y picos colgando.
-	if not zone.voidFloor then
-		local y = -8
-		for index, scale in { 0.86, 0.66, 0.44, 0.24 } do
-			local h = 30 + index * 14
-			box(model, size * scale, h, size * scale * rng:NextNumber(0.85, 1), C(at(rng:NextInteger(-20, 20), y - h / 2, rng:NextInteger(-20, 20))), dark(zone.ground, 0.12 + index * 0.1), FAR)
-			y -= h
-		end
-	else
-		-- Debajo del cristal, muy lejos, una galaxia en espiral.
-		local below = at(0, -700, 0)
+	if zone.voidFloor then
+		-- Muy abajo, una galaxia en espiral.
+		local below = at(0, -900, 0)
 		box(model, 160, 40, 160, C(below), RGB(255, 245, 210), far({ Material = Enum.Material.Neon }))
 		for arm = 0, 3 do
 			for i = 1, 16 do
@@ -1148,7 +945,6 @@ function MechaWorld.skySector(model, cf, half, zone)
 			end
 		end
 	end
-	return footprints
 end
 
 ------------------------------------------------------------------ VISTA PREVIA (MODO EDICIÓN)
@@ -1218,13 +1014,7 @@ function MechaWorld.preview()
 	MechaWorld.colossi(folder)
 	MechaWorld.zoneGates(hub)
 	MechaWorld.settle(folder)
-	-- El primer mecha, de pie en la peana "TU MECHA".
-	local first = Config.Mechas[1]
-	local statue = Models.mecha(first)
-	statue.Name = "MechaDeMuestra"
-	statue.PrimaryPart.Anchored = true
-	statue:PivotTo(dock.CFrame * C(0, dock.Size.Y / 2 + 0.2 * first.scale, 0))
-	statue.Parent = folder
+	local _ = dock -- (en el juego, cada jugador ve su mecha equipado sobre la peana)
 	-- Zonas: unos cuantos objetivos de muestra en cada una y el decorado de los sectores.
 	for _, zone in Config.Zones do
 		local cf = Config.zoneCFrame(zone)
@@ -1240,7 +1030,8 @@ function MechaWorld.preview()
 			local def = zone.targets[(i - 1) % #zone.targets + 1]
 			local a = (i + rng:NextNumber() * 0.5) / 8 * math.pi * 2
 			local r = rng:NextInteger(90, 170)
-			local target = Models.target(def, (cf * C(math.cos(a) * r, 0, math.sin(a) * r)).Position, rng)
+			local y = zone.kind == "Sky" and ((i % 3) - 1) * 0.25 * Config.zoneSize(zone) / 2 or 0 -- en el espacio flotan a distintas alturas
+			local target = Models.target(def, (cf * C(math.cos(a) * r, y, math.sin(a) * r)).Position, rng)
 			target.Parent = model
 		end
 		task.wait()

@@ -595,6 +595,11 @@ function Config.zoneDensity(zone)
 end
 
 -- Zona de espacio en la que está una posición (para gravedad y luces), o nil.
+-- ¿Está en el espacio (a la altura de los sectores, dentro o entre ellos)?
+function Config.inSpace(position)
+	return position.Y > Config.MOUNTAIN_ORIGIN.Position.Y + Config.SPACE_HEIGHT - 700
+end
+
 function Config.skyZoneAt(position)
 	for _, zone in Config.Zones do
 		if zone.kind == "Sky" then

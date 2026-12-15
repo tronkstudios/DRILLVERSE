@@ -434,7 +434,10 @@ local function refreshHud()
 	hpFrame.Visible = state.mounted
 	local ability = state.mounted and state.ability and Config.Abilities[state.ability]
 	abilityButton.Visible = ability ~= nil and ability ~= false and not (state.fused and not state.gunner)
-	flyButton.Visible = state.mounted and state.canFly == true
+	-- En el espacio siempre se vuela (no hay suelo): sin botón de aterrizar.
+	local root = character()
+	local spaceNow = root ~= nil and Config.inSpace(root.Position)
+	flyButton.Visible = state.mounted and state.canFly == true and not spaceNow
 	flyButton.BackgroundColor3 = flight and RGB(255, 60, 60) or RGB(255, 120, 40)
 	flyButton.Icon.Text = flight and "ATERRIZAR" or "VOLAR"
 	callButton.Visible = state.canFly == true and state.unlocked and not boarding
@@ -458,7 +461,21 @@ local function refreshHud()
 	end
 end
 
+local returnMode = false -- el botón grande es "Volver a tierra" (en el espacio)
 local function refreshPadButton()
+	returnMode = false
+	if not currentPad and not clash and not dashing and not boarding and state.mounted and not state.gunner then
+		local root = character()
+		if root and Config.inSpace(root.Position) then
+			returnMode = true
+			padButton.Text = "Volver a tierra"
+			padButton.BackgroundColor3 = RGB(60, 170, 255)
+			padButton.RobotIcon.Visible = true
+			padButton.LockIcon.Visible = false
+			padButton.Visible = true
+			return
+		end
+	end
 	if not currentPad or clash or dashing then
 		padButton.Visible = false
 		return
@@ -486,7 +503,9 @@ local function refreshPadButton()
 end
 
 local function usePad()
-	if currentPad and padButton.Visible then
+	if returnMode and padButton.Visible then
+		actionRemote:FireServer("Return")
+	elseif currentPad and padButton.Visible then
 		actionRemote:FireServer("Pad", currentPad)
 	end
 end
@@ -662,6 +681,7 @@ local function applyEnvironment(zone)
 	else
 		stopSpaceFx()
 	end
+	refreshHud() -- en el espacio no hay botón de aterrizar
 	if zone then
 		Lighting.ClockTime = 0
 		Lighting.OutdoorAmbient = zone.ambient or RGB(150, 140, 190)
@@ -1373,6 +1393,7 @@ function rigOf(model)
 		l0 = hipL.C0, r0 = hipR.C0,
 		phase = 0, angle = 0, scale = model:GetAttribute("Scale") or 0.2,
 		springs = {}, spd = 0, yaw = nil, turn = 0, accel = 0, landAt = -10, steamAt = os.clock() + math.random() * 3,
+		vel = Vector3.zero, lastPos = nil,
 		nozzles = {}, flameAt = 0, auraAt = 0, fly = 0,
 	}
 	for _, d in model:GetDescendants() do
@@ -1496,6 +1517,19 @@ local function stepRigs(dt, now)
 				local function sp(key, target, k, d)
 					return spring(rig, key, target, dt, (k or 1) * stiff, (d or 1) * damp)
 				end
+				-- Velocidad real (también de los que mueve el servidor anclados), para las poses de vuelo.
+				local pos = primary.Position
+				if rig.lastPos and dt > 0 then
+					local v = (pos - rig.lastPos) / dt
+					if v.Magnitude < 2000 then
+						rig.vel = rig.vel:Lerp(v, math.min(1, dt * 6))
+					end
+				end
+				rig.lastPos = pos
+				local flySpeed = rig.vel.Magnitude
+				local rush = math.clamp(flySpeed / (90 * math.max(rig.scale, 0.6)), 0, 1) * rig.fly -- volando rápido
+				local hover = rig.fly * (1 - rush)                                                 -- volando quieto
+				local climb = math.clamp(rig.vel.Y / 80, -1, 1) * rig.fly
 				-- Velocidad suavizada, aceleración y giro (para inclinarse en las curvas).
 				local lastSpd = rig.spd
 				rig.spd += (speed - rig.spd) * math.min(1, dt * 6)
@@ -1519,7 +1553,7 @@ local function stepRigs(dt, now)
 				local walk = math.clamp(rig.spd / 16, 0, 1)
 				local swing = math.sin(rig.phase) * walk * 0.6
 				-- Volando, las piernas se quedan atrás y tiemblan un poco.
-				local trail = rig.fly * (0.5 + math.sin(now * 9) * 0.04)
+				local trail = rush * (0.55 + math.sin(now * 9) * 0.04) + hover * (0.12 + math.sin(now * 1.7) * 0.1)
 				local idle = 1 - math.max(walk, rig.fly)
 				local sway = math.sin(now * 0.7 + rig.scale * 5) * idle -- cambia el peso de pierna en reposo
 				local hipL = sp("hipL", swing - trail + sway * 0.03)
@@ -1543,8 +1577,10 @@ local function stepRigs(dt, now)
 				-- al aterrizar y recogidas en el aire.
 				local lift = math.cos(rig.phase)
 				local stance = 0.1 + land * 0.55
-				local kneeL = sp("kneeL", math.max(0, lift) * 0.9 * walk + rig.fly * 0.65 + stance + math.max(0, sway) * 0.06)
-				local kneeR = sp("kneeR", math.max(0, -lift) * 0.9 * walk + rig.fly * 0.4 + stance + math.max(0, -sway) * 0.06)
+				-- Volando: una pierna recogida y la otra estirada (pose de héroe) y, parado en el aire,
+				-- las dos cuelgan y se mecen.
+				local kneeL = sp("kneeL", math.max(0, lift) * 0.9 * walk + rush * 0.7 + hover * (0.25 + math.sin(now * 1.7) * 0.12) + stance * (1 - rig.fly) + math.max(0, sway) * 0.06)
+				local kneeR = sp("kneeR", math.max(0, -lift) * 0.9 * walk + rush * 0.08 + hover * (0.2 - math.sin(now * 1.7) * 0.12) + stance * (1 - rig.fly) + math.max(0, -sway) * 0.06)
 				if rig.KneeL then
 					rig.KneeL.motor.C0 = rig.KneeL.c0 * CFrame.Angles(-kneeL, 0, 0)
 				end
@@ -1581,8 +1617,9 @@ local function stepRigs(dt, now)
 				local kick = (now - rig.recoilAt) / 0.4
 				kick = kick >= 0 and kick < 1 and math.sin(kick * math.pi) or 0
 				-- El golpe va con muelles más vivos (sale rápido y rebota al volver).
-				local drillShoulder = sp("drillShoulder", breathe * 0.05 - charge * 0.45 + strike * 0.55 - kick * 0.3 + rig.fly * 0.3, 1.8, 0.8)
-				local drillElbow = sp("drillElbow", 0.12 + charge * 0.5 - strike * 0.2 + kick * 0.4 + walk * 0.1, 1.8, 0.8)
+				-- Volando rápido el brazo del taladro va estirado al frente; parado en el aire, suelto.
+				local drillShoulder = sp("drillShoulder", breathe * 0.05 - charge * 0.45 + strike * 0.55 - kick * 0.3 + rush * 1.25 + hover * (0.25 + breathe * 0.08) - climb * 0.2, 1.8, 0.8)
+				local drillElbow = sp("drillElbow", 0.03 + charge * 0.5 - strike * 0.05 + kick * 0.3 + hover * 0.1, 1.8, 0.8)
 				local armSwing = sp("armSwing", swing, 0.8, 1)
 				if rig.ShoulderR then
 					rig.ShoulderR.motor.C0 = rig.ShoulderR.c0 * CFrame.Angles(drillShoulder - armSwing * 0.2, 0, 0.04 + breathe * 0.03 + rig.turn * 0.03)
@@ -1598,11 +1635,14 @@ local function stepRigs(dt, now)
 						rig.ElbowL.motor.C0 = rig.ElbowL.c0 * CFrame.Angles(drillElbow, 0, 0)
 					end
 				else
-					local shoulderL = sp("shoulderL", -swing * 0.7 + breathe * 0.04 - rig.fly * 0.9 + kick * 0.3, 0.9, 1)
-					-- El codo va un poco por detrás del hombro: el antebrazo se balancea solo.
-					local elbowL = sp("elbowL", 0.25 + walk * 0.25 + math.max(0, -swing) * 0.5 + rig.fly * 0.5 + charge * 0.6, 0.6, 0.7)
+					-- Brazo libre: bracea al andar (desde el hombro), en vuelo rápido va pegado hacia
+					-- atrás y parado en el aire se abre para equilibrarse.
+					local shoulderL = sp("shoulderL", -swing * 0.8 + breathe * 0.04 - rush * 0.75 + hover * (0.15 - breathe * 0.1) + kick * 0.3 + climb * 0.3, 0.9, 1)
+					-- El codo casi estirado; solo se dobla un poco cuando el brazo va adelante.
+					local elbowL = sp("elbowL", 0.03 + math.max(0, -swing) * 0.3 * walk + charge * 0.4 + hover * 0.15, 0.6, 0.7)
+					local openL = -0.06 - breathe * 0.03 + rig.turn * 0.03 - hover * 0.35 - rush * 0.12
 					if rig.ShoulderL then
-						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(shoulderL, 0, -0.06 - breathe * 0.03 + rig.turn * 0.03)
+						rig.ShoulderL.motor.C0 = rig.ShoulderL.c0 * CFrame.Angles(shoulderL, 0, sp("openL", openL, 0.8))
 					end
 					if rig.ElbowL then
 						rig.ElbowL.motor.C0 = rig.ElbowL.c0 * CFrame.Angles(elbowL, 0, 0)
@@ -1629,7 +1669,8 @@ local function stepRigs(dt, now)
 				if rig.waist and rig.w0 then
 					local lean = breathe * 0.02 - walk * 0.08 - math.clamp(rig.accel / 60, -0.12, 0.12)
 					local twist = math.sin(rig.phase) * walk * 0.08 - rig.turn * 0.12
-					local roll = math.sin(rig.phase) * walk * 0.05 + sway * 0.025 - rig.turn * 0.06
+					local roll = math.sin(rig.phase) * walk * 0.05 + sway * 0.025 - rig.turn * (0.06 + rig.fly * 0.25) -- alabea en las curvas al volar
+					lean += -climb * 0.25 + hover * math.sin(now * 1.1 + rig.scale) * 0.05 -- mira hacia donde sube o baja
 					lean += 0.28 * charge
 					local lunge = (now - rig.lungeAt) / 0.32
 					if lunge >= 0 and lunge < 1 then
@@ -2700,7 +2741,8 @@ function MechaController.start()
 		if padTimer > 0.2 then
 			padTimer = 0
 			findPad()
-			applyEnvironment(root and Config.skyZoneAt(root.Position) or nil)
+			-- Entre dos sectores (volando por el vacío) se mantiene el ambiente del último.
+			applyEnvironment(root and (Config.skyZoneAt(root.Position) or (Config.inSpace(root.Position) and skyZone)) or nil)
 			refreshDock() -- por si la peana llega después del estado
 			refreshOtherDocks()
 			if shopFrame and shopFrame.Visible and state.build then

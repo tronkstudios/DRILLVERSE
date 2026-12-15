@@ -199,7 +199,7 @@ local function canFly(player)
 	local rider = riders[player]
 	local base = rider and rider.root
 	local position = (base or root) and (base or root).Position
-	return position ~= nil and Config.skyZoneAt(position) ~= nil
+	return position ~= nil and Config.inSpace(position)
 end
 
 -- Obra en curso (data.mechaBuild = { id, start, finish }, con os.time()).
@@ -520,6 +520,10 @@ local function onFly(player)
 	if not rider or rider.busy then
 		return
 	end
+	if rider.flying and Config.inSpace(rider.root.Position) then
+		notify(player, "En el espacio no hay suelo: para volver pulsa Volver a tierra")
+		return
+	end
 	if not rider.flying and not canFly(player) then
 		notify(player, Config.FLY_SIZES[sizeOfPlayer(player)] and "Tu mecha solo puede volar en el mundo abierto y en el espacio"
 			or "Solo los mechas XL y XXL pueden volar")
@@ -791,7 +795,7 @@ end
 
 ------------------------------------------------------------------ VIAJES
 -- Despega y aterriza en otra plataforma (subir al espacio, cambiar de sector o volver).
-local function travel(rider, destination, up, title)
+local function travel(rider, destination, up, title, airborne)
 	if rider.busy or not destination then
 		return
 	end
@@ -838,7 +842,11 @@ local function travel(rider, destination, up, title)
 	rider.root.Anchored = false
 	rider.busy = false
 	rider.travelling = false
-	fireAll("Impact", destination.Position, 1)
+	if airborne then
+		setFlying(player, true) -- llega volando y sigue volando: en el espacio no hay suelo
+	else
+		fireAll("Impact", destination.Position, 1)
+	end
 	notify(player, title)
 	sendState(player) -- en el espacio cambia si puedes volar
 end
@@ -860,12 +868,21 @@ function MechaService.launchToSpace(player)
 	goal = goal or padByKey[201]
 	launchedToSpace:Fire(player)
 	if goal then
-		task.spawn(travel, rider, goal, true, "Rumbo al espacio")
+		task.spawn(travel, rider, goal, true, "Rumbo al espacio", true)
 	else
 		setFlying(player, true)
 		fireCrew(player, "Launch", true, 3.2)
 	end
 	return true
+end
+
+-- Volver a tierra desde el espacio (botón del cliente: en el espacio no hay plataformas).
+local function onReturn(player)
+	local rider = riders[player]
+	if not rider or rider.busy or not Config.inSpace(rider.root.Position) or not padByKey.Launch then
+		return
+	end
+	task.spawn(travel, rider, padByKey.Launch, false, "De vuelta en tierra")
 end
 
 ------------------------------------------------------------------ OBJETIVOS
@@ -1015,10 +1032,9 @@ function spawnEnemy(zs, def, home)
 	-- En el espacio los mechas enemigos van volando: flotan sobre el suelo con las toberas
 	-- encendidas y la pose de vuelo (atributo "Flying").
 	if zs.zone.kind == "Sky" then
-		e.hover = 6 * s
+		-- En el espacio no hay suelo: vuelan libres en 3D (los mueve el servidor).
+		e.flyer = true
 		e.bob = math.random() * math.pi * 2
-		humanoid.HipHeight = 9.2 * s + e.hover
-		model:PivotTo(model:GetPivot() + UP * e.hover)
 		model:SetAttribute("Flying", true)
 		model:SetAttribute("AllowFloating", true)
 		Models.setEmitters(model, "Thrust", true)
@@ -1027,6 +1043,11 @@ function spawnEnemy(zs, def, home)
 	model:SetAttribute("ZoneId", zs.zone.id)
 	model.Parent = folder
 	hrp:SetNetworkOwner(nil)
+	if e.flyer then
+		hrp.Anchored = true
+		e.lastStep = os.clock()
+		e.goal = home
+	end
 	CollectionService:AddTag(model, "Mecha")
 	CollectionService:AddTag(model, "MechaEnemy")
 	enemies[model] = e
@@ -1200,8 +1221,8 @@ local function release(rider, e)
 	end
 	if e and e.model.Parent and not e.dead then
 		Models.setEmitters(e.model, "Sparks", false)
-		Models.setEmitters(e.model, "Thrust", false)
-		e.hrp.Anchored = false
+		Models.setEmitters(e.model, "Thrust", e.flyer == true)
+		e.hrp.Anchored = e.flyer == true -- los del espacio no tienen suelo: siguen anclados
 		e.busy = false
 		e.nextAttack = os.clock() + Combat.ENEMY_ATTACK_EVERY
 	end
@@ -1252,6 +1273,16 @@ function destroyRider(player, fromPosition)
 		end
 	end)
 	Debris:AddItem(seat, 4.5)
+	-- En el espacio no hay donde caer: tras el asiento eyectable vuelves a la base.
+	if Config.inSpace(root.Position) and padByKey.Launch then
+		task.delay(3, function()
+			local back = rootOf(player)
+			if back and not riders[player] then
+				back.AssemblyLinearVelocity = Vector3.zero
+				back.CFrame = padByKey.Launch * C(0, 6, 0)
+			end
+		end)
+	end
 end
 
 -- through = false: revienta en el sitio (muerte por habilidad a distancia).
@@ -1298,7 +1329,9 @@ local function killEnemy(player, e, through)
 		end
 		fireAll("MechaDestroyed", center, def.main, def.scale)
 		Models.shatter(model, center - UP * 4, 80, 5)
-		if parents then
+		if zs.zone.kind == "Sky" then
+			fireAll("Eject", cockpit) -- en el espacio el piloto sale disparado y se pierde
+		elseif parents then
 			for _, parent in parents do
 				ejectPilot(parent.def, cockpit, player, zs.groundY)
 			end
@@ -1632,7 +1665,8 @@ local function resolveStrike(e, now)
 	if not rider or rider.busy then
 		return
 	end
-	if flat(rider.root.Position - e.hrp.Position).Magnitude > e.range * 1.15 + rider.arm then
+	local gap = rider.root.Position - e.hrp.Position
+	if (e.flyer and gap.Magnitude or flat(gap).Magnitude) > e.range * 1.15 + rider.arm then
 		return
 	end
 	if Config.isOverpowered(powerOf(player), e.def.power) then
@@ -1750,12 +1784,73 @@ local function tryEnemyFusion(e, now)
 	return true
 end
 
+-- Enemigo volador (espacio): se mueve en 3D hacia su objetivo con un tween corto por paso,
+-- se queda a su distancia de ataque y se mece en el sitio.
+local function flyEnemy(e, goal, face, now)
+	local dt = math.clamp(now - (e.lastStep or now), 0.05, 0.4)
+	e.lastStep = now
+	local position = e.hrp.Position
+	local s = e.def.scale
+	local speed = 34 * math.max(0.8, math.sqrt(s))
+	local offset = goal - position
+	local step = offset.Magnitude > speed * dt and offset.Unit * speed * dt or offset
+	local bob = Vector3.new(0, math.sin(now * 1.3 + e.bob) * 0.8 * s, 0)
+	local nextPosition = position + step + bob * dt
+	local look = flat((face or (position + step)) - position)
+	if look.Magnitude < 0.1 then
+		look = flat(e.hrp.CFrame.LookVector)
+	end
+	if look.Magnitude < 0.1 then
+		look = Vector3.new(0, 0, -1)
+	end
+	-- Se inclina hacia donde va, como un mecha volando de verdad.
+	local tilt = math.clamp(step.Magnitude / (speed * dt + 0.01), 0, 1) * 0.25
+	local cf = CFrame.lookAt(nextPosition, nextPosition + look.Unit) * CFrame.Angles(-tilt, 0, 0)
+	TweenService:Create(e.hrp, TweenInfo.new(dt, Enum.EasingStyle.Linear), { CFrame = cf }):Play()
+end
+
+local function stepFlyer(e, now)
+	local position = e.hrp.Position
+	if e.strikeAt then
+		if now >= e.strikeAt then
+			resolveStrike(e, now)
+		end
+		return
+	end
+	local farFromHome = (position - e.home).Magnitude > Combat.ENEMY_LEASH * 1.5
+	local player = not farFromHome and nearestRider(position, Combat.ENEMY_AGGRO) or nil
+	local rider = player and riders[player]
+	if not rider then
+		if now >= e.nextWander or (e.goal - position).Magnitude < 4 then
+			e.nextWander = now + math.random(4, 8)
+			local r = math.floor(60 * math.max(1, e.def.scale))
+			e.goal = e.home + Vector3.new(math.random(-r, r), math.random(-r, r) * 0.5, math.random(-r, r))
+		end
+		flyEnemy(e, e.goal, nil, now)
+		return
+	end
+	if tryEnemyFusion(e, now) then
+		return
+	end
+	local targetPosition = rider.root.Position
+	local away = flat(position - targetPosition)
+	away = away.Magnitude > 0.1 and away.Unit or flat(rider.root.CFrame.LookVector).Unit
+	-- Se coloca a su distancia de golpe, a la altura del objetivo.
+	flyEnemy(e, targetPosition + away * e.range * 0.7, targetPosition, now)
+	if (targetPosition - position).Magnitude <= e.range * 1.05 and now >= e.nextAttack then
+		e.strikeAt = now + Combat.ENEMY_WINDUP
+		e.strikeTarget = player
+		fireAll("Windup", e.model, Combat.ENEMY_WINDUP)
+	end
+end
+
 local function stepEnemy(e, now)
 	if e.dead or e.busy or not e.model.Parent then
 		return
 	end
-	if e.hover then
-		e.humanoid.HipHeight = 9.2 * e.def.scale + e.hover + math.sin(now * 1.3 + e.bob) * 1.2 * e.def.scale
+	if e.flyer then
+		stepFlyer(e, now)
+		return
 	end
 	local position = e.hrp.Position
 	if e.strikeAt then
@@ -1855,6 +1950,25 @@ local function stepRiders(now, dt)
 			if rider.flying and not canFly(player) then
 				setFlying(player, false) -- ha salido del mundo abierto
 			end
+			-- Cada sector del espacio pide su mecha: si te metes en uno que no te toca, te
+			-- lleva volando a la entrada del último que sí puedes visitar.
+			if now >= (rider.gateAt or 0) then
+				rider.gateAt = now + 1
+				local zone = Config.skyZoneAt(rider.root.Position)
+				if zone and rider.tier < zone.requiredMecha then
+					local best = nil
+					for _, other in Config.Zones do
+						if other.kind == "Sky" and other.requiredMecha <= rider.tier and (not best or other.slot > best.slot) then
+							best = other
+						end
+					end
+					notify(player, string.format("Para entrar en %s necesitas el mecha %s", zone.name, Config.Mechas[zone.requiredMecha].name))
+					local back = best and padByKey[best.id] or padByKey.Launch
+					if back then
+						task.spawn(travel, rider, back, best ~= nil, best and best.name or "De vuelta en tierra", best ~= nil)
+					end
+				end
+			end
 			if rider.hp < rider.maxHp and now - rider.lastDamaged > Ride.REGEN_DELAY then
 				rider.hp = math.min(rider.maxHp, rider.hp + rider.maxHp * Ride.REGEN_PER_SECOND * dt)
 				if now - rider.lastSync > 1 then
@@ -1874,9 +1988,11 @@ local function stepRiders(now, dt)
 				if zs.zone.kind == "Sky" then
 					local offset = zs.cf:PointToObjectSpace(root.Position)
 					if offset.Y < -140 and offset.Y > -700 and math.abs(offset.X) < zs.half + 300 and math.abs(offset.Z) < zs.half + 300 then
-						local back = padByKey[zs.zone.id]
-						root.AssemblyLinearVelocity = Vector3.zero
-						root.CFrame = rider and riderRootCFrame(rider, back) or back * C(0, 6, 0)
+						local back = padByKey.Launch -- sin suelo en el espacio: de vuelta a la base
+						if back then
+							root.AssemblyLinearVelocity = Vector3.zero
+							root.CFrame = rider and riderRootCFrame(rider, back) or back * C(0, 6, 0)
+						end
 						break
 					end
 				end
@@ -1905,6 +2021,9 @@ local function randomSpot(zs, margin)
 			end
 		end
 		if free then
+			if zs.zone.kind == "Sky" then
+				p += Vector3.new(0, math.random(-30, 30) / 100 * zs.half, 0) -- flota a cualquier altura
+			end
 			return p
 		end
 	end
@@ -2059,7 +2178,7 @@ local function onPad(player, slab)
 			notify(player, "Al espacio solo pueden ir los mechas XL y XXL")
 			return
 		end
-		travel(r, goal, up, title)
+		travel(r, goal, up, title, target ~= nil and target.kind == "Sky")
 	end
 	if rider then
 		go(rider)
@@ -2244,13 +2363,21 @@ local function populate(zs, avoid)
 	end
 	-- Los mapas grandes del espacio llevan más objetivos y más enemigos, en proporción.
 	local density = Config.zoneDensity(zone)
+	-- En el espacio todo flota repartido también en altura.
+	local sky = zone.kind == "Sky"
+	local function lift(p)
+		if sky then
+			return p + Vector3.new(0, math.random(-35, 35) / 100 * zs.half, 0)
+		end
+		return p
+	end
 	for _, p in scatter(math.floor(Config.TARGETS_PER_ZONE * density + 0.5), center, reach, reach, math.max(80, biggest * 1.3), avoid, taken) do
-		spawnTarget(zs, p)
+		spawnTarget(zs, lift(p))
 	end
 	for _, def in zone.enemies do
 		local count = def.boss and def.count or math.floor(def.count * math.min(density, 2.5) + 0.5)
 		for _, p in scatter(count, center, reach, reach, 70, avoid, taken) do
-			spawnEnemy(zs, def, p)
+			spawnEnemy(zs, def, lift(p))
 		end
 	end
 end
@@ -2298,29 +2425,11 @@ end
 local function buildSkyZone(zone, skyZones)
 	local zs = newZone(zone)
 	local cf, half = zs.cf, zs.half
-	local model = zs.model
-	local decor = MechaWorld.skySector(model, cf, half, zone)
-
-	-- Plataformas: llegada / volver a tierra, sector siguiente y sector anterior.
-	local avoid = {}
-	for _, spot in decor or {} do
-		table.insert(avoid, { position = spot.position, radius = spot.radius + 50 }) -- cráteres, cristales, antenas y restos: sin objetivos encima
-	end
-	local function pad(x, title, color, key, destination, text)
-		local at = cf * C(x, 0, half - 60)
-		local slab = Models.pad(model, at, title, color, key ~= nil)
-		registerPad(slab, "Travel", key, zone, destination, text)
-		table.insert(avoid, { position = at.Position, radius = 70 })
-	end
-	pad(0, "VOLVER A TIERRA", RGB(90, 220, 255), zone.id, "Launch", "Volver a tierra")
-	local nextZone, previousZone = skyZones[zone.slot + 1], skyZones[zone.slot - 1]
-	if nextZone then
-		pad(150, "" .. string.upper(nextZone.name), nextZone.accent, nil, nextZone.id, "Ir a " .. nextZone.name)
-	end
-	if previousZone then
-		pad(-150, "" .. string.upper(previousZone.name), previousZone.accent, nil, previousZone.id, "Ir a " .. previousZone.name)
-	end
-	populate(zs, avoid)
+	MechaWorld.skySector(zs.model, cf, half, zone)
+	-- Sin suelo ni plataformas: se llega volando a la entrada del sector, mirando hacia dentro.
+	local entry = cf * C(0, 0, half * 0.8)
+	padByKey[zone.id] = CFrame.lookAt(entry.Position, cf.Position)
+	populate(zs, { { position = entry.Position, radius = 140 } })
 end
 
 local function buildWorld()
@@ -2433,6 +2542,7 @@ function MechaService.start(options)
 		Fly = onFly,
 		Call = onCall,
 		Combine = onCombine,
+		Return = onReturn,
 		Sync = sendState,
 		Buy = onBuy,
 		Equip = onEquip,
