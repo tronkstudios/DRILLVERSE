@@ -1,0 +1,958 @@
+-- Escenario de la fase de mechas, al estilo natural de la Pradera pero a escala gigante:
+-- relieve escalonado (MapRelief), cordilleras entre zonas con pasos anchos, bosque y
+-- decorado enorme, la tienda de robots con sus ocho naves, la plataforma de tu mecha,
+-- la de lanzamiento y los colosos de fondo. Todo a cubos, sobre rejilla.
+--
+-- La parcela (la pone el mapa) mide 960 x 1120 y mira hacia -Z desde Config.MOUNTAIN_ORIGIN.
+-- El suelo de aquí va 1 stud por encima de esa losa (Config.GROUND_LIFT) para no solaparse.
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Mecha.MechaConfig)
+local Models = require(Shared.Mecha.MechaModels)
+local Relief = require(script.Parent.MapRelief)
+local Settle = require(Shared.Settle)
+local CollectionService = game:GetService("CollectionService")
+
+local box, dark, light = Models.box, Models.dark, Models.light
+local function even(n)
+	return math.max(2, math.floor(n / 2 + 0.5) * 2)
+end
+local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
+local NEON = { Material = Enum.Material.Neon }
+local SOLID = { CanCollide = true }
+local STEEL, STEEL2, HAZARD, INK = RGB(84, 90, 108), RGB(62, 66, 82), RGB(255, 205, 50), RGB(34, 34, 42)
+
+local MechaWorld = {}
+
+local ORIGIN = Config.MOUNTAIN_ORIGIN.Position
+local LIFT = Config.GROUND_LIFT
+local FLOOR = ORIGIN.Y + LIFT -- altura del suelo llano
+local HALF = Config.ZONE_SIZE
+local HUB = Config.HUB_DEPTH
+local DEPTH = HUB + Config.ZONE_SIZE * 2
+local FLAT = 204 -- media anchura llana de cada zona (el resto, hasta 240, es cordillera)
+
+-- Coordenadas locales (lx = derecha, depth = hacia dentro) a punto del mundo.
+local function at(lx, depth, y)
+	return V(ORIGIN.X + lx, FLOOR + (y or 0), ORIGIN.Z - depth)
+end
+MechaWorld.at = at
+
+------------------------------------------------------------------ RELIEVE
+local mountainZones = {}
+for _, zone in Config.Zones do
+	if zone.kind == "Mountains" then
+		local column = (zone.slot - 1) % 2
+		local row = math.floor((zone.slot - 1) / 2)
+		table.insert(mountainZones, { zone = zone, lx = (column - 0.5) * HALF, depth = HUB + (row + 0.5) * HALF })
+	end
+end
+
+-- Pasos entre zonas: { media anchura, { lx, depth }, { lx, depth } }. Anchos, para mechas.
+local PASSES = {
+	{ 30, { 0, -4 }, { 0, 40 } },          -- entrada desde el camino del mapa
+	{ 34, { -240, 140 }, { -240, 210 } },  -- base -> 101
+	{ 34, { 240, 140 }, { 240, 210 } },    -- base -> 102
+	{ 34, { -240, 590 }, { -240, 690 } },  -- 101 -> 103
+	{ 34, { 240, 590 }, { 240, 690 } },    -- 102 -> 104
+	{ 30, { -50, 400 }, { 50, 400 } },     -- 101 <-> 102
+	{ 30, { -50, 880 }, { 50, 880 } },     -- 103 <-> 104
+}
+
+local function passDistance(lx, depth)
+	local best = math.huge
+	for _, pass in PASSES do
+		local a, b = pass[2], pass[3]
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local t = math.clamp(((lx - a[1]) * dx + (depth - a[2]) * dz) / (dx * dx + dz * dz), 0, 1)
+		local px, pz = a[1] + dx * t - lx, a[2] + dz * t - depth
+		best = math.min(best, math.sqrt(px * px + pz * pz) - pass[1])
+	end
+	return best
+end
+
+-- Zona de montaña más cercana a un punto local.
+local function nearestZone(lx, depth)
+	local best, bestDistance = mountainZones[1], math.huge
+	for _, entry in mountainZones do
+		local d = math.max(math.abs(lx - entry.lx), math.abs(depth - entry.depth))
+		if d < bestDistance then
+			best, bestDistance = entry, d
+		end
+	end
+	return best, bestDistance
+end
+
+-- Altura, tipo de suelo y distancia a lo llano de un punto del mundo.
+local function sample(x, z)
+	local lx, depth = x - ORIGIN.X, ORIGIN.Z - z
+	local entry, toZone = nearestZone(lx, depth)
+	local id = entry.zone.id
+	local inHub = depth < HUB - 10
+	local near = math.max(0, toZone - FLAT)
+	if inHub then
+		near = 0
+	end
+	local pass = passDistance(lx, depth)
+	near = math.min(near, math.max(0, pass))
+	local wobble = math.noise(x / 37, z / 37, 3.3)
+
+	if near == 0 then
+		if inHub then
+			-- Base: losas grandes de dos tonos y una pista central más clara.
+			if math.abs(lx) < 30 then
+				return FLOOR, "road", 0
+			end
+			return FLOOR, (math.floor(lx / 32) + math.floor(depth / 32)) % 2 == 0 and "stone" or "stone2", 0
+		end
+		if pass <= 0 then
+			return FLOOR, "road", 0
+		end
+		-- Caminos de tierra que cruzan cada zona en cruz, y manchas de dos tonos.
+		local cx, cz = math.abs(lx - entry.lx), math.abs(depth - entry.depth)
+		if math.min(cx, cz) < 14 + wobble * 6 then
+			return FLOOR, "road", 0
+		end
+		return FLOOR, math.noise(x / 90, z / 90, id) > 0.1 and "h" .. id or "g" .. id, 0
+	end
+
+	-- Cordillera: sube en escalones de 8; mucho más alta en el borde exterior de la parcela.
+	local edge = math.min(lx + HALF, HALF - lx, DEPTH - depth)
+	local ridge = math.clamp((near - 3) / 30, 0, 1) * (30 + 34 * (math.noise(x / 120, z / 120, 5.1) + 0.5))
+	ridge += math.clamp((70 - edge) / 60, 0, 1) * math.clamp(near / 12, 0, 1) * 90
+	ridge += wobble * 6 * math.clamp(near / 16, 0, 1)
+	local steps = math.max(0, math.floor(ridge / 8))
+	local kind = steps >= 9 and "s" .. id or steps >= 1 and "r" .. id or "g" .. id
+	return FLOOR + steps * 8, kind, near
+end
+
+local grid
+
+function MechaWorld.heightAt(x, z)
+	return grid and grid:heightAt(x, z) or FLOOR
+end
+
+------------------------------------------------------------------ DECORADO
+-- Pino gigante: tronco y copas escalonadas.
+local function pine(parent, p, rng, tint)
+	local h = rng:NextInteger(5, 9) * 4
+	local w = math.floor(h / 4) * 2
+	box(parent, 4, h * 0.5, 4, C(p + V(0, h * 0.25, 0)), RGB(110, 80, 58), SOLID)
+	for i = 0, 2 do
+		local s = w - i * (w / 4)
+		box(parent, s, h * 0.2, s, C(p + V(0, h * (0.42 + i * 0.2), 0)), i % 2 == 0 and tint or dark(tint, 0.12), { CastShadow = i == 0 })
+	end
+end
+
+-- Punto del suelo bajo una pieza: el escalón más bajo que pisa su huella, para que nunca
+-- quede colgando sobre un desnivel del terreno.
+local function settle(q, half)
+	local y = math.huge
+	for _, dx in { -half, 0, half } do
+		for _, dz in { -half, 0, half } do
+			y = math.min(y, MechaWorld.heightAt(q.X + dx, q.Z + dz))
+		end
+	end
+	return V(q.X, y, q.Z)
+end
+
+local function boulders(parent, p, rng, color)
+	for i = 1, rng:NextInteger(2, 3) do
+		local s = rng:NextInteger(2, 6) * 2
+		local q = settle(p + V(rng:NextInteger(-6, 6), 0, rng:NextInteger(-6, 6)), s / 2 - 0.1)
+		box(parent, s, s - 2, s, C(q + V(0, (s - 2) / 2, 0)), i % 2 == 0 and color or dark(color, 0.12), SOLID)
+	end
+end
+
+local function scrapPile(parent, p, rng, accent)
+	local palette = { RGB(150, 96, 70), RGB(110, 116, 132), RGB(176, 130, 60), accent }
+	local y = 0
+	for i = 1, rng:NextInteger(3, 5) do
+		local s = (7 - i) * 2
+		local h = rng:NextInteger(1, 3) * 2
+		box(parent, s + rng:NextInteger(0, 2) * 2, h, s, C(p + V(rng:NextInteger(-2, 2), y + h / 2, rng:NextInteger(-2, 2))), palette[rng:NextInteger(1, #palette)], SOLID)
+		y += h
+	end
+	box(parent, 1, 10, 1, C(p + V(0, y + 5, 0)), STEEL2)
+end
+
+local function crystals(parent, p, rng, color, tip)
+	for i = 1, rng:NextInteger(2, 4) do
+		local w = rng:NextInteger(1, 3) * 2
+		local h = rng:NextInteger(3, 9) * 4
+		local q = settle(p + V(rng:NextInteger(-5, 5), 0, rng:NextInteger(-5, 5)), w / 2 - 0.1)
+		box(parent, w, h, w, C(q + V(0, h / 2, 0)), i % 2 == 0 and color or light(color, 0.2), { CanCollide = true, Material = Enum.Material.Glass, Transparency = 0.15 })
+		box(parent, math.max(w - 1, 1), 2, math.max(w - 1, 1), C(q + V(0, h + 1, 0)), tip, NEON)
+	end
+end
+
+local function lavaVent(parent, p, rng, lava)
+	local s = rng:NextInteger(3, 6) * 2
+	box(parent, s + 4, 4, s + 4, C(p + V(0, 2, 0)), RGB(58, 44, 46), SOLID)
+	box(parent, s, 6, s, C(p + V(0, 3, 0)), RGB(70, 52, 52), SOLID)
+	box(parent, s - 2, 1, s - 2, C(p + V(0, 6.5, 0)), lava, NEON)
+	-- Árbol quemado al lado.
+	-- (sobre el borde de la chimenea, para que no quede colgando en los escalones del terreno)
+	local q = p + V(s / 2 + 1, 4, 0)
+	box(parent, 2, 18, 2, C(q + V(0, 9, 0)), RGB(48, 40, 40), SOLID)
+	box(parent, 8, 2, 2, C(q + V(5, 14, 0)), RGB(48, 40, 40))
+end
+
+local function decorate(model, rng)
+	local nature = Instance.new("Model")
+	nature.Name = "Decorado"
+	nature.Parent = model
+	grid:scatter(rng, 26, function(p, kind, near, roll)
+		if near < 8 or roll > 0.62 then
+			return
+		end
+		local lx, depth = p.X - ORIGIN.X, ORIGIN.Z - p.Z
+		local entry = nearestZone(lx, depth)
+		local zone = entry.zone
+		if depth < HUB or zone.id == 101 then
+			if roll < 0.44 then
+				pine(nature, p, rng, RGB(74, 128, 82))
+			else
+				boulders(nature, p, rng, RGB(150, 144, 136))
+			end
+		elseif zone.id == 102 then
+			if roll < 0.4 then
+				scrapPile(nature, p, rng, zone.accent)
+			else
+				boulders(nature, p, rng, RGB(150, 110, 84))
+			end
+		elseif zone.id == 103 then
+			crystals(nature, p, rng, zone.accent, RGB(120, 255, 230))
+		else
+			if roll < 0.3 then
+				lavaVent(nature, p, rng, zone.accent)
+			else
+				boulders(nature, p, rng, RGB(70, 54, 56))
+			end
+		end
+	end)
+end
+
+function MechaWorld.terrain(folder)
+	local model = Instance.new("Model")
+	model.Name = "TerrenoMechas"
+	model.Parent = folder
+	local colors = table.clone(Relief.GROUND)
+	colors.road = RGB(196, 176, 140)
+	colors.stone, colors.stone2 = RGB(132, 138, 154), RGB(122, 128, 144)
+	for _, entry in mountainZones do
+		local zone = entry.zone
+		colors["g" .. zone.id] = zone.ground
+		colors["h" .. zone.id] = dark(zone.ground, 0.07)
+		colors["r" .. zone.id] = zone.rock or dark(zone.ground, 0.32)
+		colors["s" .. zone.id] = zone.peak or RGB(240, 244, 250)
+	end
+	grid = Relief.new({
+		x0 = ORIGIN.X - HALF, x1 = ORIGIN.X + HALF, z0 = ORIGIN.Z - DEPTH, z1 = ORIGIN.Z,
+		base = ORIGIN.Y, water = ORIGIN.Y, sample = sample, colors = colors,
+		soil = RGB(118, 96, 78), rock = RGB(112, 108, 112),
+	})
+	grid:terrain(model)
+	decorate(model, Random.new(77))
+	return model
+end
+
+------------------------------------------------------------------ PIEZAS GRANDES
+-- Torre de celosía: cuatro patas, travesaños alternos y luz arriba.
+local function lattice(parent, cf, size, height, color, lamp)
+	local half = size / 2 - 1
+	for _, dx in { -1, 1 } do
+		for _, dz in { -1, 1 } do
+			box(parent, 2, height, 2, cf * C(dx * half, height / 2, dz * half), color, SOLID)
+		end
+	end
+	for y = 8, height - 4, 12 do
+		local alt = (y / 12) % 2 < 1
+		box(parent, size - 4, 1, 1, cf * C(0, y, alt and half or -half), dark(color, 0.15))
+		box(parent, 1, 1, size - 4, cf * C(alt and half or -half, y + 4, 0), dark(color, 0.15))
+	end
+	box(parent, size + 2, 2, size + 2, cf * C(0, height + 1, 0), dark(color, 0.25), SOLID)
+	local top = box(parent, 4, 4, 4, cf * C(0, height + 4, 0), lamp, NEON)
+	local light1 = Instance.new("PointLight")
+	light1.Color = lamp
+	light1.Range = 60
+	light1.Parent = top
+end
+
+-- Franja de aviso amarilla y negra a ras de suelo (a lo largo de X).
+local function hazardRow(parent, cf, length, depth)
+	local count = math.floor(length / 4)
+	for i = 0, count - 1 do
+		box(parent, 4, 0.4, depth, cf * C(-length / 2 + 2 + i * 4, 0.2, 0), i % 2 == 0 and HAZARD or INK, { CastShadow = false })
+	end
+end
+
+local function crate(parent, cf, size, color)
+	box(parent, size, size, size, cf * C(0, size / 2, 0), color, SOLID)
+	box(parent, size + 0.4, 1, size + 0.4, cf * C(0, size - 1.5, 0), dark(color, 0.3))
+	box(parent, size + 0.4, 1, size + 0.4, cf * C(0, 1.5, 0), dark(color, 0.3))
+end
+
+local function barrel(parent, cf, color)
+	box(parent, 3, 5, 3, cf * C(0, 2.5, 0), color, SOLID)
+	box(parent, 3.4, 0.6, 3.4, cf * C(0, 4, 0), dark(color, 0.35))
+	box(parent, 3.4, 0.6, 3.4, cf * C(0, 1.4, 0), dark(color, 0.35))
+end
+
+-- Puerta colosal: dos torres con bandas de luz y un dintel con cartel.
+function MechaWorld.gate(parent, cf, width, height, title, color)
+	local model = Instance.new("Model")
+	model.Name = "PuertaColosal"
+	model.Parent = parent
+	local tower = math.floor(height / 6 / 2) * 2
+	for _, side in { -1, 1 } do
+		local x = side * (width / 2 + tower / 2)
+		box(model, tower, height, tower, cf * C(x, height / 2, 0), STEEL, SOLID)
+		box(model, tower + 4, 8, tower + 4, cf * C(x, 4, 0), STEEL2, SOLID)
+		for band = 1, 3 do
+			box(model, tower + 2, 4, tower + 2, cf * C(x, height * band / 4, 0), color, NEON)
+		end
+		box(model, tower + 6, 6, tower + 6, cf * C(x, height + 3, 0), STEEL2, SOLID)
+		box(model, 4, 24, 4, cf * C(x, height + 18, 0), RGB(230, 70, 70))
+		-- Taladro de piedra apuntando al cielo sobre cada torre.
+		for i = 0, 3 do
+			local w = tower - 2 - i * (tower / 5)
+			box(model, w, 6, w, cf * C(x, height + 33 + i * 6, 0), i % 2 == 0 and RGB(205, 210, 220) or RGB(150, 156, 170))
+		end
+	end
+	local beam = box(model, width + tower * 2 + 8, tower, tower - 4, cf * C(0, height - tower / 2 - 10, 0), STEEL2, SOLID)
+	box(model, width, 3, tower - 2, cf * C(0, height - tower - 11.5, 0), color, NEON)
+	Models.billboard(beam, title, UDim2.fromScale(width * 0.9, tower * 1.2), V(0, 0, 0), color).Parent.AlwaysOnTop = false
+	return model
+end
+
+------------------------------------------------------------------ TIENDA DE ROBOTS
+-- Ocho naves, una por mecha, de menor a mayor: cada mecha a tamaño real sobre su peana,
+-- con su cartel (nombre, multiplicador, precio) y una consola para comprar o equipar.
+-- Devuelve { [id] = { console = Part, sign = TextLabel } } y el ancho ocupado.
+function MechaWorld.shop(folder, onBay)
+	onBay = onBay or function() end -- en la vista previa no hay a quién avisar
+	local model = Instance.new("Model")
+	model.Name = "TiendaDeRobots"
+	model.Parent = folder
+	local bays = {}
+	local back = 146        -- profundidad de la pared del fondo
+	local lx = -30          -- borde derecho de la primera nave (la más pequeña, junto a la pista)
+	local sea = Config.SEA_LEVEL
+	for id, def in Config.Mechas do
+		local s = def.scale
+		if id == 6 then
+			lx = -278 -- hueco para el paso hacia la primera zona
+		end
+		if id == #Config.Mechas then
+			-- El último no cabe en ninguna nave: espera fuera, de pie en el mar, sobre una roca.
+			local rock = at(-590, 96)
+			local cf = C(rock) * A(0, math.rad(200), 0)
+			box(model, 120, FLOOR - sea + 8, 120, C(rock.X, (FLOOR + sea - 8) / 2, rock.Z), RGB(112, 108, 112), SOLID)
+			box(model, 96, 4, 96, cf * C(0, 2, 0), STEEL2, SOLID)
+			local colossus = Models.mecha(def)
+			colossus.Name = "Expuesto"
+			for _, d in colossus:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanQuery = false
+				elseif d:IsA("ParticleEmitter") then
+					d:Destroy()
+				end
+			end
+			colossus:PivotTo(cf * C(0, 4 + 0.2 * s, 0))
+			colossus.Parent = model
+			local stand = C(at(-446, 60)) * A(0, math.rad(-90), 0)
+			local board = box(model, 4, 10, 44, C(at(-470, 60, 24)), INK, SOLID)
+			box(model, 4, 24, 4, C(at(-470, 44, 12)), STEEL, SOLID)
+			box(model, 4, 24, 4, C(at(-470, 76, 12)), STEEL, SOLID)
+			local sign = Models.billboard(board, def.name, UDim2.fromScale(42, 9), V(0, 0, 0), def.glow)
+			sign.Parent.AlwaysOnTop = false
+			sign.Parent.MaxDistance = 700
+			local desk = Models.console(model, stand, def.glow)
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ObjectText = def.name
+			prompt.ActionText = "Comprar o equipar"
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 22
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = desk
+			prompt.Triggered:Connect(function(player)
+				onBay(player, id)
+			end)
+			bays[id] = { console = desk, sign = sign, prompt = prompt }
+			break
+		end
+		local width = math.max(28, math.ceil((22 * s + 12) / 4) * 4)
+		local height = math.ceil((27 * s + 16) / 4) * 4
+		local deep = math.clamp(math.ceil((14 * s + 24) / 4) * 4, 36, 88)
+		local centre = lx - width / 2
+		local cf = C(at(centre, back - deep / 2)) * A(0, math.pi, 0) -- mira hacia la entrada (+Z)
+		local bay = Instance.new("Model")
+		bay.Name = "Nave" .. id
+		bay.Parent = model
+		local tone = id % 2 == 0 and STEEL or light(STEEL, 0.06)
+
+		-- Suelo, pared del fondo, pilares y techo con vigas.
+		box(bay, width - 4, 1, deep, cf * C(0, 0.5, 0), RGB(104, 108, 124), SOLID)
+		hazardRow(bay, cf * C(0, 1, -deep / 2 + 1), width - 4, 2)
+		box(bay, width, height, 4, cf * C(0, height / 2, deep / 2 + 2), tone, SOLID)
+		for _, side in { -1, 1 } do
+			box(bay, 4, height, deep + 4, cf * C(side * (width / 2 - 2), height / 2, 2), STEEL2, SOLID)
+			box(bay, 2, height - 8, 2, cf * C(side * (width / 2 - 5), height / 2, -deep / 2 + 1), def.glow, NEON)
+		end
+		box(bay, width + 4, 4, deep + 10, cf * C(0, height + 2, -1), dark(tone, 0.2), SOLID)
+		for beam = 0, math.floor((deep - 8) / 16) do -- solo bajo el techo, sin salirse por detrás
+			box(bay, width - 8, 2, 2, cf * C(0, height - 1, -deep / 2 + 6 + beam * 16), HAZARD)
+		end
+		-- Lámpara pegada al techo, entre la primera viga y la segunda.
+		local lampStrip = box(bay, width - 16, 1, 4, cf * C(0, height - 0.5, -deep / 2 + 14), RGB(255, 244, 214), NEON)
+		local lamp = Instance.new("SurfaceLight")
+		lamp.Face = Enum.NormalId.Bottom
+		lamp.Range = math.min(height, 60)
+		lamp.Brightness = 2
+		lamp.Parent = lampStrip
+		-- Franjas de color del mecha en la pared y pasarela en las naves altas.
+		box(bay, width - 8, 4, 1, cf * C(0, height * 0.7, deep / 2 - 0.5), def.main)
+		box(bay, width - 8, 2, 1, cf * C(0, height * 0.7 - 5, deep / 2 - 0.5), def.accent)
+		if height >= 56 then
+			local walk = math.floor(height * 0.45 / 4) * 4
+			box(bay, width - 8, 1, 6, cf * C(0, walk, deep / 2 - 3), STEEL2, SOLID)
+			box(bay, width - 8, 1, 1, cf * C(0, walk + 4, deep / 2 - 6), HAZARD)
+			for post = 0, math.floor((width - 8) / 12) do
+				box(bay, 1, 4, 1, cf * C(-(width - 8) / 2 + 0.5 + post * 12, walk + 2, deep / 2 - 6), STEEL)
+			end
+			-- Grúa de techo con gancho.
+			box(bay, 4, 3, deep - 8, cf * C(width / 4, height - 3.5, 0), HAZARD, SOLID) -- cuelga de las vigas
+			box(bay, 1, height * 0.2, 1, cf * C(width / 4, height - 5 - height * 0.1, -deep / 4), INK)
+			box(bay, 4, 3, 4, cf * C(width / 4, height - 6.5 - height * 0.2, -deep / 4), STEEL2)
+		end
+		-- Cajas y bidones a los lados.
+		crate(bay, cf * C(width / 2 - 10, 1, deep / 2 - 6), 6, RGB(176, 130, 76))
+		crate(bay, cf * C(width / 2 - 10, 7, deep / 2 - 6), 4, RGB(196, 150, 90))
+		barrel(bay, cf * C(-width / 2 + 9, 1, deep / 2 - 5), def.main)
+		barrel(bay, cf * C(-width / 2 + 13, 1, deep / 2 - 5), def.accent)
+
+		-- El mecha, a tamaño real, sobre su peana.
+		box(bay, math.min(width - 12, 16 * s + 8), 2, math.min(deep - 8, 12 * s + 8), cf * C(0, 2, 2), STEEL2, SOLID)
+		local statue = Models.mecha(def)
+		statue.Name = "Expuesto"
+		for _, d in statue:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanQuery = false
+			elseif d:IsA("ParticleEmitter") then
+				d:Destroy()
+			end
+		end
+		statue:PivotTo(cf * C(0, 3 + 0.2 * s, 2))
+		statue.Parent = bay
+
+		-- Cartel sobre la entrada y consola delante.
+		local signBoard = box(bay, width - 6, 8, 2, cf * C(0, height + 8, -deep / 2 - 4), INK, SOLID)
+		box(bay, width - 4, 1, 3, cf * C(0, height + 12.5, -deep / 2 - 4), def.glow, NEON)
+		local sign = Models.billboard(signBoard, def.name, UDim2.fromScale(width - 8, 7), V(0, 0, 0), def.glow)
+		sign.Parent.AlwaysOnTop = false
+		sign.Parent.MaxDistance = 700
+		local desk = Models.console(bay, cf * C(width / 2 - 8, 0, -deep / 2 - 6), def.glow) -- sobre el suelo, delante de la nave
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ObjectText = def.name
+		prompt.ActionText = "Comprar o equipar"
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 22
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = desk
+		prompt.Triggered:Connect(function(player)
+			onBay(player, id)
+		end)
+		bays[id] = { console = desk, sign = sign, prompt = prompt }
+		lx -= width
+		if id % 4 == 0 then
+			task.wait()
+		end
+	end
+	-- Rótulo general de la tienda.
+	local board = box(model, 120, 16, 4, C(at(-118, 44, 70)), INK, SOLID)
+	box(model, 4, 62, 4, C(at(-172, 44, 31)), STEEL, SOLID)
+	box(model, 4, 62, 4, C(at(-64, 44, 31)), STEEL, SOLID)
+	box(model, 124, 2, 6, C(at(-118, 44, 79)), HAZARD, NEON)
+	local title = Models.billboard(board, "TIENDA DE ROBOTS", UDim2.fromScale(116, 14), V(0, 0, 0), HAZARD)
+	title.Parent.AlwaysOnTop = false
+	title.Parent.MaxDistance = 900
+	return bays
+end
+
+-- Peana donde espera TU mecha equipado, justo delante de la tienda. El mecha lo dibuja
+-- cada cliente (cada jugador ve el suyo). Devuelve la losa central.
+function MechaWorld.dock(folder)
+	local model = Instance.new("Model")
+	model.Name = "PeanaDelMecha"
+	model.Parent = folder
+	local cf = C(at(110, 70))
+	box(model, 76, 1, 76, cf * C(0, 0.5, 0), STEEL2, SOLID)
+	local slab = box(model, 64, 2, 64, cf * C(0, 1, 0), RGB(110, 116, 134), { CanCollide = true, Name = "Pad" })
+	for _, side in { -1, 1 } do
+		hazardRow(model, cf * C(0, 1, side * 35), 76, 4)
+	end
+	for i = -4, 4 do
+		box(model, 2, 0.5, 4, cf * C(0, 2.25, i * 7), HAZARD, NEON) -- flechas de salida
+	end
+	-- Torre de embarque con pasarela a la altura de la cabina de los mechas medianos.
+	lattice(model, cf * C(-46, 0, -20), 12, 80, STEEL, RGB(120, 230, 255))
+	box(model, 30, 1, 8, cf * C(-28, 44, -20), STEEL2, SOLID) -- encaja entre las patas de la torre
+	box(model, 30, 3, 1, cf * C(-28, 46, -23.5), HAZARD)
+	lattice(model, cf * C(46, 0, 20), 12, 60, STEEL, HAZARD)
+	-- Focos en las esquinas.
+	for _, dx in { -1, 1 } do
+		for _, dz in { -1, 1 } do
+			box(model, 2, 16, 2, cf * C(dx * 36, 8, dz * 36), STEEL, SOLID)
+			local head = box(model, 6, 3, 4, cf * C(dx * 36, 17.5, dz * 36), RGB(255, 244, 214), NEON)
+			local spot = Instance.new("SpotLight")
+			spot.Face = dx < 0 and Enum.NormalId.Right or Enum.NormalId.Left
+			spot.Range = 80
+			spot.Angle = 70
+			spot.Brightness = 3
+			spot.Parent = head
+		end
+	end
+	crate(model, cf * C(30, 2, -30), 8, RGB(176, 130, 76))
+	crate(model, cf * C(21, 2, -31), 6, RGB(196, 150, 90))
+	barrel(model, cf * C(-30, 2, 30), RGB(230, 70, 70))
+	barrel(model, cf * C(-26, 2, 31), RGB(90, 160, 255))
+	local label = Models.billboard(slab, "TU MECHA", UDim2.fromScale(50, 8), V(0, 92, 0), RGB(120, 230, 255))
+	label.Parent.MaxDistance = 600
+	return slab
+end
+
+-- Cabina de pintura: bidones de colores y una consola.
+function MechaWorld.paintBooth(folder, onPaint)
+	onPaint = onPaint or function() end
+	local model = Instance.new("Model")
+	model.Name = "CabinaDePintura"
+	model.Parent = folder
+	local cf = C(at(200, 124)) * A(0, math.pi, 0)
+	box(model, 44, 1, 28, cf * C(0, 0.5, 0), RGB(104, 108, 124), SOLID)
+	box(model, 44, 30, 2, cf * C(0, 15, 13), STEEL, SOLID)
+	box(model, 2, 30, 28, cf * C(-21, 15, 0), STEEL2, SOLID)
+	box(model, 2, 30, 28, cf * C(21, 15, 0), STEEL2, SOLID)
+	box(model, 48, 2, 32, cf * C(0, 31, 0), dark(STEEL, 0.2), SOLID)
+	for i, paint in Config.Paints do
+		local color = paint.main or RGB(200, 200, 210)
+		barrel(model, cf * C(-18 + (i - 1) * 5, 1, 8), color)
+		box(model, 4, 6, 1, cf * C(-18 + (i - 1) * 5, 20, 11.5), color)
+	end
+	local desk = Models.console(model, cf * C(0, 1, -10), RGB(255, 120, 220))
+	local board = box(model, 40, 6, 2, cf * C(0, 35, -12), INK, SOLID)
+	Models.billboard(board, "PINTURA", UDim2.fromScale(38, 5), V(0, 0, 0), RGB(255, 120, 220)).Parent.AlwaysOnTop = false
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ObjectText = "Cabina de pintura"
+	prompt.ActionText = "Cambiar colores"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 40
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = desk
+	prompt.Triggered:Connect(onPaint)
+end
+
+-- Plataforma de lanzamiento con torre de servicio gigante. Devuelve la losa.
+function MechaWorld.launch(folder)
+	local model = Instance.new("Model")
+	model.Name = "Lanzamiento"
+	model.Parent = folder
+	local cf = C(at(340, 80))
+	local slab = Models.pad(model, cf, "LANZAMIENTO AL ESPACIO", RGB(90, 220, 255), true)
+	lattice(model, cf * C(-44, 0, -36), 16, 180, RGB(200, 70, 70), RGB(255, 80, 80))
+	for y = 40, 160, 40 do
+		box(model, 30, 2, 12, cf * C(-28, y, -36), STEEL2, SOLID) -- apoyada entre las patas de la torre
+	end
+	box(model, 70, 8, 70, cf * C(0, -3.5, 0), STEEL2, SOLID)
+	return slab
+end
+
+------------------------------------------------------------------ COLOSOS DE FONDO
+-- Cosas enormes que dan escala: un taladro ancestral en el cruce de las cuatro zonas y,
+-- por fuera de la parcela, picos, un mecha caído, agujas de cristal y un supervolcán.
+local function giantPeak(parent, base, width, height, rock, cap)
+	local layers = 9
+	local y = base.Y
+	for i = 1, layers do
+		local t = (i - 1) / (layers - 1)
+		local w = math.floor(width * (1 - 0.86 * t) / 4) * 4
+		local h = math.floor(height / layers / 4) * 4
+		box(parent, w, h, w, C(base.X, y + h / 2, base.Z), i >= layers - 2 and cap or dark(rock, 0.3 * (1 - t)), { CanCollide = true, CastShadow = i < 4 })
+		y += h
+	end
+	return y -- altura de la cima
+end
+
+function MechaWorld.colossi(folder)
+	local model = Instance.new("Model")
+	model.Name = "Colosos"
+	model.Parent = folder
+	local sea = Config.SEA_LEVEL
+
+	-- Taladro ancestral en el cruce central (lx 0, depth 640), de 280 de alto.
+	local cross = at(0, HUB + HALF)
+	local y = grid:heightAt(cross.X, cross.Z)
+	box(model, 56, 12, 56, C(cross.X, y + 6, cross.Z), RGB(120, 116, 124), SOLID)
+	box(model, 40, 60, 40, C(cross.X, y + 42, cross.Z), RGB(96, 100, 118), SOLID)
+	for band = 0, 2 do
+		box(model, 44, 4, 44, C(cross.X, y + 24 + band * 18, cross.Z), HAZARD, NEON)
+	end
+	for i = 0, 9 do
+		local w = 52 - i * 5
+		box(model, w, 20, w, C(cross.X, y + 82 + i * 20, cross.Z), i % 2 == 0 and RGB(205, 210, 220) or RGB(150, 156, 170), { CanCollide = true, Material = Enum.Material.Metal })
+	end
+	local tip = box(model, 4, 16, 4, C(cross.X, y + 280, cross.Z), RGB(120, 230, 255), NEON)
+	local beacon = Instance.new("PointLight")
+	beacon.Color = RGB(120, 230, 255)
+	beacon.Range = 60
+	beacon.Brightness = 4
+	beacon.Parent = tip
+
+	-- Picos nevados detrás de la zona 101 y al fondo.
+	giantPeak(model, V(ORIGIN.X - HALF - 190, sea, ORIGIN.Z - 420), 340, 420, RGB(120, 116, 124), RGB(240, 244, 250))
+	giantPeak(model, V(ORIGIN.X - HALF - 150, sea, ORIGIN.Z - 700), 260, 300, RGB(110, 106, 116), RGB(240, 244, 250))
+	giantPeak(model, V(ORIGIN.X - 250, sea, ORIGIN.Z - DEPTH - 230), 420, 520, RGB(100, 90, 130), RGB(220, 200, 255))
+	task.wait()
+
+	-- Mecha colosal caído junto al Desguace: medio hundido en el mar, inclinado.
+	local wreck = Models.mecha({
+		name = "Coloso caído", main = RGB(120, 110, 104), accent = RGB(86, 80, 80), glow = RGB(70, 90, 100),
+		design = { build = "bulky", legs = "heavy", head = "horns", shoulders = "wide", back = "tanks", drill = "giga" },
+	}, 9)
+	for _, d in wreck:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanQuery = false
+			d.Material = Enum.Material.SmoothPlastic
+			d.CastShadow = false
+		elseif d:IsA("ParticleEmitter") then
+			d:Destroy()
+		end
+	end
+	wreck:PivotTo(C(ORIGIN.X + HALF + 210, sea - 40, ORIGIN.Z - 420) * A(0, math.rad(-70), 0) * A(math.rad(-14), 0, math.rad(9)))
+	wreck.Parent = model
+	task.wait()
+
+	-- Agujas de cristal colosales detrás de la zona 103.
+	local spireRng = Random.new(31)
+	for i = 0, 5 do
+		local h = spireRng:NextInteger(50, 110) * 4
+		local w = spireRng:NextInteger(8, 16) * 4
+		local p = V(ORIGIN.X - HALF - 90 - spireRng:NextInteger(0, 160), sea, ORIGIN.Z - HUB - HALF - 80 - i * 76)
+		box(model, w, h, w, C(p + V(0, h / 2, 0)), i % 2 == 0 and RGB(200, 120, 255) or RGB(120, 150, 255), { Material = Enum.Material.Glass, Transparency = 0.2, CastShadow = false })
+		box(model, w - 8, 40, w - 8, C(p + V(0, h + 20, 0)), RGB(160, 255, 235), NEON)
+		box(model, w - 16, 28, w - 16, C(p + V(0, h + 54, 0)), RGB(255, 255, 255), NEON)
+	end
+
+	-- Supervolcán detrás de la zona 104, con corona de lava y río.
+	local vx, vz = ORIGIN.X + HALF + 230, ORIGIN.Z - HUB - HALF * 1.5
+	local summit = giantPeak(model, V(vx, sea, vz), 440, 380, RGB(72, 54, 56), RGB(96, 60, 54))
+	local crater = box(model, 60, 12, 60, C(vx, summit + 6, vz), RGB(255, 120, 30), NEON)
+	local glow = Instance.new("PointLight")
+	glow.Color = RGB(255, 120, 30)
+	glow.Range = 60
+	glow.Brightness = 6
+	glow.Parent = crater
+	box(model, 12, 380, 4, C(vx - 60, sea + 190, vz + 100), RGB(255, 150, 40), NEON)
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Color = ColorSequence.new(RGB(70, 60, 60))
+	smoke.Size = NumberSequence.new(30, 90)
+	smoke.Transparency = NumberSequence.new(0.3, 1)
+	smoke.Lifetime = NumberRange.new(8, 12)
+	smoke.Speed = NumberRange.new(30, 40)
+	smoke.Rate = 3
+	smoke.EmissionDirection = Enum.NormalId.Top
+	smoke.Parent = crater
+	return model
+end
+
+-- Monolitos y anillo de bloques alrededor de un asteroide del espacio.
+function MechaWorld.skyFrame(model, cf, half, zone)
+	for _, dx in { -1, 1 } do
+		for _, dz in { -1, 1 } do
+			local p = cf * C(dx * (half + 60), 0, dz * (half + 60))
+			box(model, 40, 400, 40, p * C(0, 60, 0), dark(zone.ground, 0.4), { CastShadow = false })
+			for band = -1, 2 do
+				box(model, 44, 8, 44, p * C(0, band * 80, 0), zone.accent, NEON)
+			end
+		end
+	end
+	for i = 0, 27 do
+		local a = i / 28 * math.pi * 2
+		local w = 20 + (i % 3) * 8
+		box(model, w, w, w, cf * C(math.floor(math.cos(a) * (half + 320)), 180 + (i % 2) * 24, math.floor(math.sin(a) * (half + 320))),
+			i % 4 == 0 and zone.accent or light(zone.ground, 0.2), { CastShadow = false, CanQuery = false, Material = i % 4 == 0 and Enum.Material.Neon or Enum.Material.SmoothPlastic })
+	end
+end
+
+-- Puerta colosal en el paso de entrada a cada zona de montaña.
+function MechaWorld.zoneGates(hub)
+	local size, depth = Config.ZONE_SIZE, Config.HUB_DEPTH
+	for _, zone in Config.Zones do
+		if zone.kind == "Mountains" then
+			local column = (zone.slot - 1) % 2
+			local row = math.floor((zone.slot - 1) / 2)
+			MechaWorld.gate(hub, C(at((column - 0.5) * size, depth + row * size + 18)), 68, 96,
+				string.format("%s\n%s", string.upper(zone.name), Config.Mechas[zone.requiredMecha].name), zone.accent)
+		end
+	end
+end
+
+-- SECTOR DEL ESPACIO. Un asteroide enorme (el mapa) en mitad del vacío, con el espacio de
+-- verdad alrededor: estrellas en todas direcciones (también por debajo), un sol, planetas
+-- gigantes con franjas y anillos, lunas, nubes de nebulosa y un cinturón de rocas. Cada
+-- sector es más grande que el anterior y tiene su fondo:
+--   1 sobre un planeta azul, 2 junto a un gigante con anillos, 3 dentro de una nebulosa con
+--   dos soles, 4 al borde de un agujero negro. En los dos últimos el suelo es cristal y debajo
+--   gira una galaxia: tu mecha ya pisa el vacío.
+local FAR = { CastShadow = false, CanQuery = false }
+local function far(extra)
+	local props = table.clone(FAR)
+	for key, value in extra or {} do
+		props[key] = value
+	end
+	return props
+end
+
+local function giantPlanet(model, centre, radius, colors, ring)
+	local base = centre - V(0, radius, 0)
+	Models.sphere(model, base, radius * 2, 11, function(i)
+		return colors[(i - 1) % #colors + 1]
+	end, FAR)
+	if ring then
+		local wide = radius * 0.5
+		local reach = radius * 1.25
+		for _, side in { -1, 1 } do
+			box(model, (reach + wide) * 2, 6, wide, C(centre + V(0, 0, side * (reach + wide / 2))), ring, far({ Transparency = 0.25, Material = Enum.Material.Neon }))
+			box(model, wide, 6, reach * 2, C(centre + V(side * (reach + wide / 2), 0, 0)), light(ring, 0.3), far({ Transparency = 0.35, Material = Enum.Material.Neon }))
+		end
+	end
+end
+
+function MechaWorld.skySector(model, cf, half, zone)
+	local size = half * 2
+	local rng = Random.new(zone.id)
+	local origin = cf.Position
+	local function at(x, y, z)
+		return origin + V(x, y, z)
+	end
+
+	-- Suelo: mosaico de losas de regolito de varios tonos, todas a la misma altura.
+	local cells = 8
+	local tile = size / cells
+	local glassy = { CanCollide = true, Material = Enum.Material.Glass, Transparency = 0.6, Reflectance = 0.1 }
+	for ix = 0, cells - 1 do
+		for iz = 0, cells - 1 do
+			local tone = rng:NextNumber()
+			local color = tone < 0.2 and dark(zone.ground, 0.22) or tone < 0.75 and zone.ground or light(zone.ground, 0.12)
+			box(model, tile, 8, tile, C(at(-half + (ix + 0.5) * tile, -4, -half + (iz + 0.5) * tile)), color,
+				zone.voidFloor and glassy or { CanCollide = true, Material = Enum.Material.Slate })
+		end
+		task.wait()
+	end
+	-- Borde irregular: salientes de roca por fuera, un escalón más abajo.
+	for side = 1, 4 do
+		local along = -half
+		while along < half - 1 do
+			local length = math.min(rng:NextInteger(3, 8) * 20, half - along)
+			local out = rng:NextInteger(2, 6) * 20
+			local mid = along + length / 2
+			local x, z, sx, sz
+			if side <= 2 then
+				local sign = side == 1 and 1 or -1
+				x, z, sx, sz = mid, sign * (half + out / 2), length, out
+			else
+				local sign = side == 3 and 1 or -1
+				x, z, sx, sz = sign * (half + out / 2), mid, out, length
+			end
+			box(model, sx, 10, sz, C(at(x, -9, z)), dark(zone.ground, 0.18), { CanCollide = true, Material = Enum.Material.Slate })
+			along += length
+		end
+	end
+	-- Panza del asteroide: capas cada vez más pequeñas y picos colgando.
+	if not zone.voidFloor then
+		local y = -8
+		for index, scale in { 0.86, 0.66, 0.44, 0.24 } do
+			local h = 30 + index * 14
+			box(model, size * scale, h, size * scale * rng:NextNumber(0.85, 1), C(at(rng:NextInteger(-20, 20), y - h / 2, rng:NextInteger(-20, 20))), dark(zone.ground, 0.12 + index * 0.1), FAR)
+			y -= h
+		end
+	else
+		-- Debajo del cristal, muy lejos, una galaxia en espiral.
+		local below = at(0, -700, 0)
+		box(model, 160, 40, 160, C(below), RGB(255, 245, 210), far({ Material = Enum.Material.Neon }))
+		for arm = 0, 3 do
+			for i = 1, 16 do
+				local t = i / 16
+				local angle = arm * math.pi / 2 + t * 4
+				local r = 160 + t * size * 0.9
+				local w = 90 * (1.15 - t)
+				box(model, w, 14, w, C(below + V(math.cos(angle) * r, rng:NextInteger(-20, 20), math.sin(angle) * r)),
+					i % 3 == 0 and RGB(255, 255, 255) or (i % 2 == 0 and zone.accent or light(zone.ground, 0.5)), far({ Material = Enum.Material.Neon, Transparency = 0.15 }))
+			end
+		end
+	end
+	task.wait()
+
+	-- Estrellas: una esfera entera alrededor, también por debajo.
+	local starColors = { RGB(255, 255, 255), RGB(255, 255, 255), RGB(190, 215, 255), RGB(255, 225, 180), zone.accent }
+	for _ = 1, 220 do
+		local direction = rng:NextUnitVector()
+		local w = rng:NextInteger(3, 9) * 2
+		box(model, w, w, w, C(origin + direction * (half * 1.6 + rng:NextInteger(900, 2200))), starColors[rng:NextInteger(1, #starColors)],
+			far({ Material = Enum.Material.Neon }))
+	end
+	task.wait()
+	-- Cinturón de rocas que rodea el mapa (marca el borde sin paredes).
+	for i = 1, 46 do
+		local angle = i / 46 * math.pi * 2 + rng:NextNumber(-0.05, 0.05)
+		local r = half * 1.45 + rng:NextInteger(120, 420)
+		local w = rng:NextInteger(10, 34) * 2
+		local p = at(math.cos(angle) * r, rng:NextInteger(-160, 220), math.sin(angle) * r)
+		box(model, w, even(w * 0.7), even(w * 0.8), C(p), dark(zone.ground, rng:NextNumber(0, 0.35)), far({ Material = Enum.Material.Slate }))
+		box(model, even(w * 0.6), even(w * 0.4), even(w * 0.6), C(p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.25), far({ Material = Enum.Material.Slate }))
+	end
+	task.wait()
+
+	-- Fondo propio de cada sector.
+	local away = half + 1500
+	local sun = at(-away * 0.9, 700, -away * 1.2)
+	if zone.slot == 1 then
+		-- Órbita baja: un planeta azul inmenso justo debajo, el sol y la luna.
+		giantPlanet(model, at(300, -1750, -400), 1000, { RGB(60, 130, 230), RGB(70, 150, 240), RGB(235, 240, 250), RGB(70, 170, 110), RGB(60, 130, 230) })
+		giantPlanet(model, sun, 240, { RGB(255, 240, 180), RGB(255, 225, 130) })
+		giantPlanet(model, at(away * 0.8, 500, away * 0.9), 150, { RGB(215, 215, 225), RGB(190, 190, 205) })
+	elseif zone.slot == 2 then
+		-- Cinturón de asteroides junto a un gigante de gas con anillos.
+		giantPlanet(model, at(away * 0.7, 300, -away * 1.3), 620, { RGB(230, 180, 120), RGB(205, 150, 100), RGB(245, 215, 170), RGB(190, 130, 90) }, RGB(240, 220, 180))
+		giantPlanet(model, sun, 170, { RGB(255, 245, 200), RGB(255, 230, 150) })
+		giantPlanet(model, at(-away * 0.5, -500, away), 200, { RGB(150, 160, 185), RGB(120, 128, 150) })
+	elseif zone.slot == 3 then
+		-- Nebulosa: nubes de colores translúcidas y dos soles.
+		local clouds = { RGB(255, 120, 200), RGB(120, 160, 255), RGB(120, 255, 220), RGB(190, 120, 255) }
+		for i = 1, 26 do
+			local direction = rng:NextUnitVector()
+			local w = rng:NextInteger(12, 30) * 20
+			box(model, w, even(w * 0.45), even(w * 0.7), C(origin + direction * (half * 1.5 + rng:NextInteger(700, 1500))), clouds[i % #clouds + 1],
+				far({ Material = Enum.Material.Neon, Transparency = 0.82 }))
+		end
+		giantPlanet(model, sun, 260, { RGB(255, 200, 230), RGB(255, 150, 210) })
+		giantPlanet(model, at(away, 500, away * 0.4), 180, { RGB(190, 220, 255), RGB(140, 190, 255) })
+		giantPlanet(model, at(away * 0.3, -600, -away * 1.2), 420, { RGB(120, 90, 200), RGB(160, 120, 235), RGB(100, 70, 170) }, RGB(255, 170, 230))
+	else
+		-- Borde del universo: un agujero negro con su disco de luz y galaxias lejanas.
+		local hole = at(0, 500, -away * 1.3)
+		giantPlanet(model, hole, 520, { RGB(6, 4, 12) }, RGB(255, 190, 90))
+		for i = 1, 7 do
+			local direction = rng:NextUnitVector()
+			local centre = origin + direction * (half * 1.6 + 1700)
+			box(model, 90, 30, 90, C(centre), RGB(255, 245, 220), far({ Material = Enum.Material.Neon }))
+			for k = 1, 10 do
+				local angle = k * 0.8 + i
+				local r = 80 + k * 26
+				box(model, 44, 12, 44, C(centre + V(math.cos(angle) * r, 0, math.sin(angle) * r)), k % 2 == 0 and zone.accent or RGB(200, 210, 255), far({ Material = Enum.Material.Neon, Transparency = 0.2 }))
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------ VISTA PREVIA (MODO EDICIÓN)
+-- Construye toda la fase de mechas en workspace.Mechas para verla sin pulsar
+-- Play. No necesita jugadores ni servicios, y sale siempre igual (semillas fijas). Desde la
+-- barra de comandos:
+--   require(game.ServerScriptService.Server.Services.MechaWorld).preview()
+-- Es solo para mirar: al arrancar el juego, MechaService.start() la borra y construye la de
+-- verdad (misma forma, con sus botones, objetivos y enemigos).
+-- Quita el parpadeo de caras a ras (z-fighting) en todo lo que cuelga de root: pasa
+-- Settle.fix por las piezas ancladas. Los mechas (modelos con atributo Scale) se saltan,
+-- porque MechaModels.mecha ya se corrige a sí mismo antes de soldarse.
+-- Devuelve los pares que quedan (debe ser 0).
+function MechaWorld.settle(root)
+	-- Por partes (cada hijo de root por separado) y cediendo entre una y otra: pasado de
+	-- una vez sobre decenas de miles de piezas bloquea el servidor. Los sectores del espacio
+	-- (AllowFloating) se saltan: son decorado lejano de piezas enormes. Los objetivos y los
+	-- mechas tampoco: se corrigen al crearlos o no lo necesitan.
+	local left = 0
+	local function collect(instance, list)
+		for _, child in instance:GetChildren() do
+			if child:IsA("Model") and (child:GetAttribute("Scale") ~= nil or child:GetAttribute("AllowFloating")
+				or CollectionService:HasTag(child, "MechaTarget")) then
+				continue
+			end
+			if child:IsA("BasePart") and child.Anchored and child.Size.Magnitude < 400 then
+				table.insert(list, child)
+			end
+			collect(child, list)
+		end
+	end
+	for _, child in root:GetChildren() do
+		local list = {}
+		if child:IsA("BasePart") then
+			table.insert(list, child)
+		elseif not (child:IsA("Model") and (child:GetAttribute("AllowFloating") or child:GetAttribute("Scale") ~= nil)) then
+			collect(child, list)
+		end
+		if #list > 1 then
+			left += Settle.fix(list)
+		end
+		task.wait()
+	end
+	return left
+end
+
+MechaWorld.PREVIEW_NAME = "Mechas" -- la misma carpeta que usa el juego al arrancar
+
+function MechaWorld.preview()
+	local old = workspace:FindFirstChild(MechaWorld.PREVIEW_NAME)
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = MechaWorld.PREVIEW_NAME
+	folder.Parent = workspace
+	MechaWorld.terrain(folder)
+	local hub = Instance.new("Model")
+	hub.Name = "BaseDeMechas"
+	hub.Parent = folder
+	MechaWorld.gate(hub, C(at(0, 16)), 76, 132, "BASE DE MECHAS", RGB(255, 170, 40))
+	for id, bay in MechaWorld.shop(folder, nil) do
+		bay.sign.Text = Config.Mechas[id].name
+	end
+	local dock = MechaWorld.dock(folder)
+	MechaWorld.paintBooth(folder, nil)
+	MechaWorld.launch(folder)
+	MechaWorld.colossi(folder)
+	MechaWorld.zoneGates(hub)
+	MechaWorld.settle(folder)
+	-- El primer mecha, de pie en la peana "TU MECHA".
+	local first = Config.Mechas[1]
+	local statue = Models.mecha(first)
+	statue.Name = "MechaDeMuestra"
+	statue.PrimaryPart.Anchored = true
+	statue:PivotTo(dock.CFrame * C(0, dock.Size.Y / 2 + 0.2 * first.scale, 0))
+	statue.Parent = folder
+	-- Zonas: unos cuantos objetivos de muestra en cada una y el decorado de los sectores.
+	for _, zone in Config.Zones do
+		local cf = Config.zoneCFrame(zone)
+		local model = Instance.new("Model")
+		model.Name = zone.name
+		if zone.kind ~= "Mountains" then
+			model:SetAttribute("AllowFloating", true)
+			MechaWorld.skySector(model, cf, Config.zoneSize(zone) / 2, zone)
+		end
+		model.Parent = folder
+		local rng = Random.new(zone.id)
+		for i = 1, 8 do
+			local def = zone.targets[(i - 1) % #zone.targets + 1]
+			local a = (i + rng:NextNumber() * 0.5) / 8 * math.pi * 2
+			local r = rng:NextInteger(90, 170)
+			local target = Models.target(def, (cf * C(math.cos(a) * r, 0, math.sin(a) * r)).Position, rng)
+			target.Parent = model
+		end
+		task.wait()
+	end
+	return folder
+end
+
+return MechaWorld
