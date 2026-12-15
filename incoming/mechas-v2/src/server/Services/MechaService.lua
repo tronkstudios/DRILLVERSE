@@ -536,6 +536,7 @@ local function onCall(player)
 	local rider = riders[player]
 	if rider then
 		if rider.busy then
+			notify(player, "Espera a que tu mecha termine la maniobra")
 			return
 		end
 		if rider.flying then
@@ -795,8 +796,28 @@ local function travel(rider, destination, up, title)
 		return
 	end
 	local player = rider.player
+	-- Si iba volando, se para el vuelo del cliente antes de llevárselo: si no, al soltarlo
+	-- al llegar su control de vuelo seguiría tirando hacia el sitio de antes.
+	if rider.flying then
+		setFlying(player, false)
+	end
 	rider.busy = true
+	rider.travelling = true
 	rider.root.Anchored = true
+	-- Pase lo que pase (se baja, se cae el jugador o hay un error), el mecha no se queda
+	-- bloqueado: a los 8 s se suelta sí o sí.
+	task.delay(8, function()
+		if riders[player] == rider and rider.travelling then
+			warn("[MechaService] viaje sin terminar para", player.Name, "- se suelta el mecha")
+			rider.travelling = false
+			rider.busy = false
+			if rider.root.Parent then
+				rider.root.Anchored = false
+			end
+			Models.setEmitters(rider.model, "Thrust", false)
+			sendState(player)
+		end
+	end)
 	Models.setEmitters(rider.model, "Thrust", true)
 	fireCrew(player, "Launch", up, 3.2)
 	fireAll("Impact", groundUnder(rider).Position, 0.6)
@@ -816,6 +837,7 @@ local function travel(rider, destination, up, title)
 	Models.setEmitters(rider.model, "Thrust", false)
 	rider.root.Anchored = false
 	rider.busy = false
+	rider.travelling = false
 	fireAll("Impact", destination.Position, 1)
 	notify(player, title)
 	sendState(player) -- en el espacio cambia si puedes volar
