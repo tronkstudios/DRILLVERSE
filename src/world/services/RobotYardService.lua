@@ -38,6 +38,7 @@ local TICK = 1 / 15          -- pasos de los robots
 local BUILD_TICK = 0.5       -- pasos de las obras
 local PARCEL = 26            -- lado de cada parcela
 local SPACE_CYCLES = 4       -- tandas en un planeta antes de cambiar de sitio
+local BREAK_EVERY = { XL = 1.6, XXL = 0.7 } -- segundos entre bloques de planeta rotos por el láser
 
 local CONCRETE = RGB(168, 166, 160)
 local STEEL = RGB(150, 156, 168)
@@ -796,7 +797,21 @@ local function spaceTarget(worker)
 			surface = best.Position
 		end
 	end
-	return { center = pick.center, surface = surface, stand = stand }
+	return { center = pick.center, surface = surface, stand = stand, index = pick.index }
+end
+
+-- Bloque del planeta `index` más cercano a `position` (o nil si no le queda ninguno).
+local function nearestBlock(index, position)
+	local best, bestD
+	for _, block in CollectionService:GetTagged("PlanetBlock") do
+		if block:GetAttribute("Planet") == index and block:IsA("BasePart") and block:HasTag("Rock") and block.Parent then
+			local d = (block.Position - position).Magnitude
+			if not bestD or d < bestD then
+				best, bestD = block, d
+			end
+		end
+	end
+	return best
 end
 
 function RobotYardService.spaceHeight()
@@ -891,6 +906,19 @@ local function stepSpace(player, worker, dt, now)
 			setLaser(worker, worker.target.surface)
 		end
 	elseif worker.state == "drill" then
+		-- El láser rompe de verdad los bloques del planeta, uno tras otro (el planeta se rehace
+		-- solo: SpaceService). Si el planeta ya no tiene bloques, se busca otro.
+		if worker.target.index and now >= (worker.nextBreak or 0) then
+			worker.nextBreak = now + BREAK_EVERY[worker.def.size]
+			local block = nearestBlock(worker.target.index, worker.position)
+			if block then
+				setLaser(worker, block.Position)
+				GameService.damageRock(block, block:GetAttribute("HP") or math.huge, player)
+			else
+				worker.cycles = SPACE_CYCLES -- planeta destruido: a otro
+				worker.timer = now
+			end
+		end
 		if now >= worker.timer then
 			pay(player, worker)
 			worker.cycles += 1
