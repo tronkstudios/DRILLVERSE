@@ -1,0 +1,231 @@
+-- El mapa en marcha: lo reutiliza (o lo rehace si cambia la versión), localiza las
+-- piezas que usa el juego y pone y repone las rocas. La construcción está en MapBuilder.
+-- El mapa se guarda en Workspace.Map para verlo sin dar a Play. Para rehacerlo a mano:
+--   require(game.ServerScriptService.Server.Services.MapService).build()
+local CollectionService = game:GetService("CollectionService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Fields = require(Shared.Config.Fields)
+local Models = require(Shared.Models)
+local NumberFormat = require(Shared.NumberFormat)
+local MapBuilder = require(script.Parent.MapBuilder)
+
+local V, RGB = Vector3.new, Color3.fromRGB
+
+local MapService = {}
+MapService.VERSION = 14 -- súbela al cambiar el mapa para que se reconstruya solo
+MapService.PLOT_SIZE = 48
+MapService.PLOT_FLOOR = 0.6
+MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
+-- Borde de entrada de la parcela de mechas, a la altura del suelo y mirando hacia dentro.
+MapService.MOUNTAIN_ORIGIN = CFrame.new(MapBuilder.LAND.edge)
+MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners)
+MapService.sellPoints = {} -- mostradores donde se vende
+MapService.sellPad = nil
+MapService.water = {}      -- mar y playa: devuelven al jugador a tierra
+MapService.plots = {}      -- [n] = { id, cf, model, sign, prompt }
+MapService.boards = {}     -- [nombre] = tablón de clasificación
+MapService.fields = {}     -- [id] = modelo de la zona (con su carpeta Rocks)
+MapService.chests = {}     -- cofres escondidos (atributo Chest = zona)
+
+local defs = setmetatable({}, { __mode = "k" }) -- [roca] = definición de su mineral
+
+local FIELD_RESPAWN = 4
+
+-- Dónde vuelve quien se cae: el principio de su región.
+local RESCUE = {
+	{ z = -720, cf = MapService.spawnCFrame },
+	{ z = -1500, cf = CFrame.new(0, -35, -895) },
+	{ z = -math.huge, cf = CFrame.new(0, 45, -1615) },
+}
+
+function MapService.rescueCFrame(position)
+	for _, point in RESCUE do
+		if position.Z > point.z then
+			return point.cf
+		end
+	end
+	return MapService.spawnCFrame
+end
+
+------------------------------------------------------------------ ROCAS
+function MapService.pickRock(field)
+	local total = 0
+	for _, rock in field.rocks do
+		total += rock.weight
+	end
+	local roll = math.random() * total
+	for _, rock in field.rocks do
+		roll -= rock.weight
+		if roll <= 0 then
+			return rock
+		end
+	end
+	return field.rocks[1]
+end
+
+function MapService.updateRockLabel(rock)
+	local gui = rock:FindFirstChild("Health")
+	if not gui then
+		return
+	end
+	local hp, maxHp = rock:GetAttribute("HP"), rock:GetAttribute("MaxHP")
+	local ice = rock:GetAttribute("Ice") or 0
+	gui.Bar.Fill.Size = UDim2.fromScale(math.clamp(ice > 0 and 1 or hp / maxHp, 0, 1), 1)
+	gui.Bar.Fill.BackgroundColor3 = ice > 0 and RGB(120, 210, 255) or RGB(84, 214, 104)
+	gui.Bar.Text.Text = ice > 0 and "Hielo  " .. NumberFormat(math.ceil(ice)) or string.format("%s  %s", rock:GetAttribute("RockId"), NumberFormat(math.ceil(hp)))
+end
+
+local function healthBar(rock)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Health"
+	gui.Size = UDim2.fromOffset(130, 24)
+	gui.StudsOffset = V(0, rock:GetAttribute("Height") - rock.Size.Y / 2 + 1.4, 0)
+	gui.MaxDistance = 34
+	gui.Parent = rock
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.BackgroundColor3 = RGB(38, 32, 50)
+	bar.BorderSizePixel = 0
+	bar.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Color = Color3.new(1, 1, 1)
+	stroke.Parent = bar
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = RGB(84, 214, 104)
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+	local text = Instance.new("TextLabel")
+	text.Name = "Text"
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextScaled = true
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.TextStrokeTransparency = 0.2
+	text.ZIndex = 2
+	text.Parent = bar
+end
+
+-- Prepara una roca y devuelve la función que la pone en el mundo. opts (todo opcional):
+--   def = mineral fijo, stats(def) -> vida, valor (minas privadas), scale = tamaño,
+--   temp = true: no vuelve a salir al romperse.
+function MapService.spawnRock(field, position, folder, opts)
+	opts = opts or {}
+	local def = opts.def or MapService.pickRock(field)
+	local hp, value = def.hp, def.value
+	if opts.stats then
+		hp, value = opts.stats(def)
+	end
+	local rock = Models.rock(def, field.id, position, opts.scale)
+	defs[rock] = def
+	rock:SetAttribute("FieldId", field.id)
+	rock:SetAttribute("RockId", def.id)
+	rock:SetAttribute("MaxHP", hp)
+	rock:SetAttribute("HP", hp)
+	rock:SetAttribute("Value", value)
+	rock:SetAttribute("SpawnPos", position)
+	rock:SetAttribute("Temp", opts.temp)
+	healthBar(rock)
+	MapService.updateRockLabel(rock)
+	return rock, function()
+		rock.Parent = folder
+		CollectionService:AddTag(rock, "Rock")
+	end
+end
+
+-- Definición del mineral de una roca, también de las rocas que ya venían en el mapa.
+function MapService.defOf(rock)
+	if not defs[rock] then
+		for _, def in Fields[rock:GetAttribute("FieldId")].rocks do
+			if def.id == rock:GetAttribute("RockId") then
+				defs[rock] = def
+			end
+		end
+	end
+	return defs[rock]
+end
+
+function MapService.respawnLater(rock)
+	local field = Fields[rock:GetAttribute("FieldId")]
+	local position = rock:GetAttribute("SpawnPos")
+	local folder, temp = rock.Parent, rock:GetAttribute("Temp")
+	rock:Destroy()
+	if temp then
+		return
+	end
+	task.delay(FIELD_RESPAWN, function()
+		if folder and folder.Parent then
+			local new, place = MapService.spawnRock(field, position, folder)
+			place()
+			if MapService.onRespawn then -- las mecánicas de zona visten las rocas nuevas
+				MapService.onRespawn(field, new)
+			end
+		end
+	end)
+end
+
+-- Devuelve el id de la zona en la que está una posición (o nil).
+function MapService.fieldAt(position)
+	for _, field in Fields do
+		local d = position - field.center
+		if math.abs(d.X) <= MapBuilder.HALF and math.abs(d.Z) <= MapBuilder.HALF and math.abs(d.Y) < 60 then
+			return field.id
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------ MONTAJE
+function MapService.build()
+	return MapBuilder.build(MapService)
+end
+
+-- Localiza en el mapa guardado las piezas que usa el juego.
+local function link(map)
+	for _, list in { MapService.shops, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
+		table.clear(list)
+	end
+	for _, d in map:GetDescendants() do
+		if d:IsA("BasePart") then
+			local shop = d:GetAttribute("Shop")
+			if shop == "Sell" then
+				table.insert(MapService.sellPoints, d)
+			elseif shop then
+				MapService.shops[shop] = d
+			elseif d:GetAttribute("Chest") then
+				table.insert(MapService.chests, d)
+			elseif d:GetAttribute("Leaderboard") then
+				MapService.boards[d:GetAttribute("Leaderboard")] = d
+			elseif d.Name == "SellPad" then
+				MapService.sellPad = d
+			elseif d.Name == "Water" or d.Name == "Beach" then
+				table.insert(MapService.water, d)
+			end
+		elseif d:IsA("Model") and d:GetAttribute("Plot") then
+			MapService.plots[d:GetAttribute("Plot")] = {
+				id = d:GetAttribute("Plot"),
+				cf = d:GetAttribute("Center"),
+				model = d,
+				sign = d:FindFirstChild("NameSign"),
+				prompt = d:FindFirstChild("UpgradeCounter", true):FindFirstChildOfClass("ProximityPrompt"),
+			}
+		elseif d:IsA("Model") and d:GetAttribute("FieldId") then
+			MapService.fields[d:GetAttribute("FieldId")] = d
+		end
+	end
+end
+
+function MapService.start()
+	local map = workspace:FindFirstChild("Map")
+	if not map or map:GetAttribute("Version") ~= MapService.VERSION then
+		map = MapService.build()
+	end
+	link(map)
+end
+
+return MapService

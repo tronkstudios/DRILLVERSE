@@ -1,0 +1,171 @@
+--- /tmp/MapMines.orig.lua	2026-12-15 01:09:54.657257550 +0000
++++ MapMines.lua	2026-12-15 01:09:54.688569297 +0000
+@@ -7,6 +7,7 @@
+ local Models = require(Shared.Models)
+ local Props = require(script.Parent.MapProps)
+ local Relief = require(script.Parent.MapRelief)
++local World = require(Shared.Config.World)
+ 
+ local box, dark, light = Models.box, Models.dark, Models.light
+ local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
+@@ -41,6 +42,9 @@
+ 	{ 5, { { -80, 352, 10 }, { -28, 352, 9 } } }, { 5, { { 32, 380, 12 }, { -22, 380, 11 } } },
+ 	{ 5, { { -64, 432, 13 }, { 8, 432, 13 } } },
+ }
++for _, path in World.GATE.paths do -- ramal a la puerta del mundo abierto
++	table.insert(PATHS, path)
++end
+ 
+ -- Coordenadas del punto vistas desde la parcela: lado y fondo (+ = hacia la roca).
+ local function inPlot(p, x, z)
+--- /tmp/MapBuilder.orig.lua	2026-12-15 01:09:54.659494147 +0000
++++ MapBuilder.lua	2026-12-15 01:09:54.689080230 +0000
+@@ -21,6 +21,7 @@
+ local Relief = require(script.Parent.MapRelief)
+ local MapGates = require(script.Parent.MapGates)
+ local ZoneGates = require(script.Parent.ZoneGates)
++local WorldGate = require(script.Parent.WorldGate)
+ local MapThemes = require(script.Parent.MapThemes)
+ local Props = require(script.Parent.MapProps)
+ local QuestNpcs = require(script.Parent.QuestNpcs)
+@@ -591,6 +592,7 @@
+ 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
+ 	task.wait()
+ 	MapMines.build(service)
++	WorldGate.build(map) -- puerta del mundo abierto, antes de plantar
+ 	task.wait()
+ 	local hub = MapNatural.buildHub(prompt)
+ 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
+--- /tmp/MapService.orig.lua	2026-12-15 01:09:54.661538869 +0000
++++ MapService.lua	2026-12-15 01:09:54.689557221 +0000
+@@ -13,7 +13,7 @@
+ local V, RGB = Vector3.new, Color3.fromRGB
+ 
+ local MapService = {}
+-MapService.VERSION = 13 -- súbela al cambiar el mapa para que se reconstruya solo
++MapService.VERSION = 14 -- súbela al cambiar el mapa para que se reconstruya solo
+ MapService.PLOT_SIZE = 48
+ MapService.PLOT_FLOOR = 0.6
+ MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
+--- /tmp/MinerService.orig.lua	2026-12-15 01:09:54.663598381 +0000
++++ MinerService.lua	2026-12-15 01:09:54.690113950 +0000
+@@ -287,8 +287,16 @@
+ 				taken[miner.target] = true
+ 			end
+ 		end
++		-- En mecha los robots no te siguen: se quedan en la mina hasta que bajes.
++		local parked = player:GetAttribute("CombatDisabled") == true
+ 		for _, miner in squad.list do
+-			if not miner.escort then
++			if miner.escort and parked and not miner.parked then
++				miner.parked = true
++				miner.position, miner.target = miner.home.Position, nil
++			elseif miner.escort and not parked then
++				miner.parked = nil
++			end
++			if not miner.escort or parked then
+ 				workAtMine(player, squad, miner, data, mine, taken, now, delta)
+ 			elseif root then
+ 				escort(player, squad, miner, data, root, rocks, taken, now, delta)
+--- /tmp/DataService.orig.lua	2026-12-15 01:09:04.867472910 +0000
++++ DataService.lua	2026-12-15 01:09:04.883904704 +0000
+@@ -18,6 +18,8 @@
+ local DataService = {}
+ local cache = {}
+ local noSave = {} -- jugadores cuyos datos no se pudieron leer en Studio: no pisar lo guardado
++local teleporting = {} -- jugadores que se van a otro place: ya se guardó, no guardar encima
++local ARRIVAL_WAIT = 12 -- segundos que espera el place de llegada al guardado del de salida
+ 
+ local function defaultData()
+ 	return {
+@@ -47,6 +49,7 @@
+ 		enemiesBeaten = 0,   -- para el combate
+ 		doubleCoins = false,
+ 		receipts = {},       -- compras de Robux ya entregadas
++		saveId = 0,          -- sube en cada guardado: el place de llegada espera al último
+ 	}
+ end
+ 
+@@ -76,9 +79,24 @@
+ function DataService.load(player)
+ 	local data = defaultData()
+ 	if store then
+-		local success, saved = withRetries(function()
+-			return store:GetAsync("player_" .. player.UserId)
+-		end)
++		-- Si viene de otro place, espera a leer el guardado que hizo al salir.
++		local joinData = player:GetJoinData()
++		local teleportData = joinData and joinData.TeleportData
++		local expected = type(teleportData) == "table" and tonumber(teleportData.saveId) or nil
++		local options = Instance.new("DataStoreGetOptions")
++		options.UseCache = false
++		local success, saved
++		local deadline = os.clock() + ARRIVAL_WAIT
++		repeat
++			success, saved = withRetries(function()
++				return store:GetAsync("player_" .. player.UserId, options)
++			end)
++			local fresh = not expected or (type(saved) == "table" and (saved.saveId or 0) >= expected)
++			if not success or fresh then
++				break
++			end
++			task.wait(1)
++		until os.clock() > deadline or not player.Parent
+ 		if success and type(saved) == "table" then
+ 			data = reconcile(saved, defaultData())
+ 		elseif not success then
+@@ -96,11 +114,40 @@
+ 
+ function DataService.save(player)
+ 	local data = cache[player]
+-	if data and store and not noSave[player] then
+-		withRetries(function()
++	if data and store and not noSave[player] and not teleporting[player] then
++		data.saveId = (data.saveId or 0) + 1
++		return withRetries(function()
+ 			store:SetAsync("player_" .. player.UserId, data)
+ 		end)
+ 	end
++	return false
++end
++
++-- Antes de viajar a otro place: guarda y deja de guardar a este jugador aquí.
++-- Devuelve el saveId que tiene que esperar el place de llegada (o nil si falla).
++function DataService.prepareTeleport(player)
++	local data = cache[player]
++	if not data or teleporting[player] then
++		return nil
++	end
++	if not store or noSave[player] then
++		return nil
++	end
++	local ok = DataService.save(player)
++	if not ok then
++		return nil
++	end
++	teleporting[player] = true
++	return data.saveId
++end
++
++-- El viaje ha fallado: se vuelve a guardar con normalidad.
++function DataService.cancelTeleport(player)
++	teleporting[player] = nil
++end
++
++function DataService.isTeleporting(player)
++	return teleporting[player] == true
+ end
+ 
+ function DataService.get(player)
+@@ -108,9 +155,10 @@
+ end
+ 
+ function DataService.release(player)
+-	DataService.save(player)
++	DataService.save(player) -- no hace nada si se va a otro place: ya se guardó al salir
+ 	cache[player] = nil
+ 	noSave[player] = nil
++	teleporting[player] = nil
+ end
+ 
+ function DataService.start()
