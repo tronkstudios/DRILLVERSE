@@ -704,19 +704,21 @@ local function buildExtract(map, extract, index)
 		light1.Parent = lamp
 	end
 	spot("Extract", c, { Index = index })
-	if index == 1 then
-		-- Aparición y tablón con las reglas.
-		local spawn = Instance.new("SpawnLocation")
-		spawn.Name = "Llegada"
-		spawn.Anchored = true
-		spawn.Size = V(11, 0.6, 11)
-		spawn.CFrame = CFrame.lookAt(World.CAMP.spawn + V(0, 0.3, 0), World.CAMP.spawn + V(0, 0.3, -1))
-		spawn.Color = RGB(182, 174, 160)
-		spawn.Material = Enum.Material.SmoothPlastic
-		spawn.TopSurface = Enum.SurfaceType.Smooth
-		spawn.Neutral = true
-		spawn.Duration = 0
-		spawn.Parent = m
+	-- Se aparece en cualquiera de las zonas de extracción, al azar: con el servidor lleno
+	-- (60) la gente se reparte por el mapa en vez de amontonarse en un sitio.
+	local spawnAt = c + V(0, 0, -8)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = index == 1 and "Llegada" or "Aparicion" .. index
+	spawn.Anchored = true
+	spawn.Size = V(11, 0.6, 11)
+	spawn.CFrame = CFrame.lookAt(spawnAt + V(0, 0.3, 0), spawnAt + V(0, 0.3, -1))
+	spawn.Color = RGB(182, 174, 160)
+	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.TopSurface = Enum.SurfaceType.Smooth
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = m
+	do -- tablón con las reglas en todas, porque se puede aparecer en cualquiera
 		local boardAt = c + V(-19, 0, 4)
 		Props.board(m, CFrame.lookAt(boardAt, boardAt + V(1, 0, 0)), 18, 12, "MUNDO ABIERTO", {
 			"Rocas y enemigos salen al azar",

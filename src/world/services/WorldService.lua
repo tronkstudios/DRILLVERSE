@@ -217,11 +217,27 @@ local function enemiesNear(position, range)
 	return n
 end
 
+local function totalEnemies()
+	local n = 0
+	for _, site in sites do
+		for _, model in site.models do
+			if model and model.Parent then
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
 local function stepRoam()
 	local now = os.clock()
 	local g = WorldBuilder.grid()
+	local room = World.MAX_ENEMIES - totalEnemies() -- tope para todo el servidor
 	for _, player in Players:GetPlayers() do
 		local root = rootOf(player)
+		if room <= 0 then
+			break
+		end
 		if root and now >= (nextGroup[player] or 0) and player:GetAttribute("CombatDisabled") ~= true
 			and root.Position.Y < World.Sky.CLOUD_BOTTOM and root.Position.Z > World.Z0
 			and not Layout.extractAt(root.Position, 30)
@@ -243,6 +259,7 @@ local function stepRoam()
 						}
 						table.insert(sites, site)
 						wake(site)
+						room -= site.slots
 						break
 					end
 				end

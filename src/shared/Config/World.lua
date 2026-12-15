@@ -155,6 +155,11 @@ World.ROCK_RESPAWN = 20
 World.VEIN_ROCKS = 6      -- rocas por veta
 -- Rocas: no hay sitios fijos. Salen al azar alrededor de cada jugador y se quitan al alejarse.
 World.ROCKS_AROUND = 18   -- rocas que se mantienen cerca de cada jugador
+-- Servidor lleno (hasta 60): topes para todo el servidor. Con mucha gente cerca, se
+-- reparten las mismas rocas y enemigos entre todos en vez de multiplicarse.
+World.MAX_PLAYERS = 60
+World.MAX_WILD_ROCKS = 650
+World.MAX_ENEMIES = 170
 World.ROCKS_RANGE = 180   -- hasta esta distancia
 World.ROCKS_FORGET = 420  -- más lejos de todos los jugadores, se quitan
 

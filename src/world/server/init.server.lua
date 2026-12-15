@@ -47,7 +47,7 @@ start("RobotYardService", RobotYardService) -- taller de robots grandes por tall
 MechaService.spaceDestination = function(_player)
 	local station = World.Space.STATION
 	local a, d = math.random() * math.pi * 2, math.random(12, station.r - 22)
-	return CFrame.new(station.x + math.cos(a) * d, World.Space.FLOOR + 6, station.z + math.sin(a) * d)
+	return CFrame.new(station.x + math.cos(a) * d, World.Space.FLOOR, station.z + math.sin(a) * d) -- los pies
 end
 -- Botón SUBIR AL ESPACIO del cliente (solo sale en mecha XL o XXL).
 do

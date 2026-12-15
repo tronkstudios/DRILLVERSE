@@ -312,9 +312,15 @@ local function stepWild()
 			rock:Destroy()
 		end
 	end
+	local total = 0
+	for _ in wild do
+		total += 1
+	end
 	for _, s in spots do
-		for _ = 1, math.min(3, World.ROCKS_AROUND - s.count) do -- de pocas en pocas: van apareciendo
-			MapService.spawnWild(s.position)
+		for _ = 1, math.min(3, World.ROCKS_AROUND - s.count, World.MAX_WILD_ROCKS - total) do -- de pocas en pocas
+			if MapService.spawnWild(s.position) then
+				total += 1
+			end
 		end
 	end
 end
