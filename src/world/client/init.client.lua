@@ -24,6 +24,15 @@ SquadController.start()
 MechaController.start()
 WorldController.start()
 CloudController.start()
+-- Barra rápida (con el taladro) y vida del ambiente, como en Drillverse, si están.
+for _, name in { "HotbarController", "AmbientLife" } do
+	local module = Controllers:FindFirstChild(name)
+	if module then
+		task.spawn(function()
+			require(module).start()
+		end)
+	end
+end
 -- Brisa en las plantas: el mismo PlantSway que Drillverse, si está en Controllers.
 local PlantSway = Controllers:FindFirstChild("PlantSway")
 if PlantSway then

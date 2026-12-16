@@ -197,7 +197,7 @@ local function buildLaunchButton()
 	launchButton = Instance.new("TextButton")
 	launchButton.Name = "SubirAlEspacio"
 	launchButton.AnchorPoint = Vector2.new(1, 1)
-	launchButton.Position = UDim2.new(1, -24, 1, -170)
+	launchButton.Position = UDim2.new(1, -140, 1, -170) -- a la izquierda de "Mis robots"
 	launchButton.Size = UDim2.fromOffset(230, 56)
 	launchButton.BackgroundColor3 = RGB(40, 120, 200)
 	launchButton.Font = Enum.Font.FredokaOne
