@@ -164,8 +164,15 @@ function SquadController.start()
 		Size = UDim2.fromOffset(520, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	panel:AddTag("PanelGrande")
+	panel:SetAttribute("Lateral", true)
+	Players.LocalPlayer:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+		corner.Visible = not Players.LocalPlayer:GetAttribute("VentanaCentro")
+	end)
 	Ui.scaled(panel)
+	Ui.canvas(panel)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.orange, BorderSizePixel = 0 })
+	Ui.header(header)
 	Ui.text(header, { Size = UDim2.new(1, -70, 1, -14), Position = UDim2.fromOffset(14, 7), Text = "Mis robots" })
 	local _, close = Ui.button(header, { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = COLORS.red }, nil, function()
 		panel.Visible = false

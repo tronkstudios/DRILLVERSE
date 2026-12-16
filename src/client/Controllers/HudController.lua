@@ -31,9 +31,9 @@ local state = nil
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
 local COLORS = {
-	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
-	orange = RGB(240, 130, 35), blue = RGB(60, 140, 240), green = RGB(60, 185, 85),
-	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(112, 106, 130),
+	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
+	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
+	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
 	robux = RGB(20, 160, 110), red = RGB(225, 65, 70), golden = RGB(128, 96, 36),
 }
 
@@ -180,7 +180,7 @@ local function row(list, order, icon, width, color)
 		end
 		return l
 	end
-	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(206, 200, 226), TextStrokeTransparency = 1 })
+	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(196, 210, 226), TextStrokeTransparency = 1 })
 end
 
 -- Botón de la derecha de una fila normal.
@@ -197,17 +197,22 @@ local function buildTop(gui)
 	outline(coinBox)
 	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6) })
 	ui.coins = text(coinBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0" })
-	local bagBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), Position = UDim2.fromOffset(228, 0), BackgroundColor3 = COLORS.row, BorderSizePixel = 0 })
+	local bagBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), Position = UDim2.fromOffset(228, 0), BackgroundColor3 = RGB(30, 62, 120), BorderSizePixel = 0 })
 	outline(bagBox)
 	Ui.candy(bagBox)
 	ui.bagFill = make("Frame", bagBox, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0 })
 	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(0, 12) })
+	make("UIGradient", ui.bagFill, { Rotation = 90, Color = ColorSequence.new(RGB(150, 235, 255), RGB(40, 150, 235)) })
 	Icons.new(bagBox, "bag", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
 	ui.bag = text(bagBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0 / 25", ZIndex = 2 })
 	-- Fondo oscuro para que no se mezcle con los rótulos de los NPC que quedan detrás.
-	local powerBox = make("Frame", top, { Size = UDim2.fromOffset(260, 28), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 54), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0 })
+	-- Potencia = energía: píldora morada de caramelo (color de acento por función).
+	local powerBox = make("Frame", top, { Size = UDim2.fromOffset(260, 28), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 54), BackgroundColor3 = RGB(140, 80, 230), BorderSizePixel = 0 })
+	outline(powerBox, nil, 2.5)
 	make("UICorner", powerBox, { CornerRadius = UDim.new(1, 0) })
-	ui.power = text(powerBox, { Size = UDim2.new(1, -16, 1, -6), Position = UDim2.fromOffset(8, 3) })
+	make("UIGradient", powerBox, { Rotation = 90, Color = ColorSequence.new(RGB(255, 255, 255), RGB(185, 185, 185)) })
+	Icons.new(powerBox, "power", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), ZIndex = 2 })
+	ui.power = text(powerBox, { Size = UDim2.new(1, -40, 1, -6), Position = UDim2.fromOffset(32, 3), ZIndex = 2 })
 	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
 end
@@ -227,6 +232,10 @@ local function buildSide(gui)
 	end
 	local side = make("Frame", gui, { Size = UDim2.fromOffset(92, #buttons * 86 - 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), BackgroundTransparency = 1 })
 	scaled(side)
+	-- Con una ventana centrada abierta, la columna se aparta para no tapar sus bordes.
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+		side.Visible = not player:GetAttribute("VentanaCentro")
+	end)
 	make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center })
 	for i, def in buttons do
 		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(92, 76), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, def.click)
@@ -299,6 +308,14 @@ local function build()
 	for _, panel in ui.panels do
 		panel:AddTag("PanelGrande")
 	end
+	-- Mando: la cruceta izquierda abre y cierra la tienda de taladros.
+	game:GetService("ContextActionService"):BindAction("DrillverseTiendaMando", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			togglePanel("Drills")
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.DPadLeft)
 	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(560, 46), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
 	scaled(ui.toast)
 	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -14), Position = UDim2.fromOffset(12, 7), ZIndex = 5 })

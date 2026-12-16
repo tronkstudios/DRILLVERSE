@@ -441,20 +441,34 @@ function QuestController.start()
 	label.Text = "Misiones"
 
 	-- Nivel de jugador: encima de la columna derecha (Mis robots y Misiones), sin taparla.
-	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -82), BackgroundColor3 = COLORS.panel })
-	Ui.make("UICorner", levelBox, { CornerRadius = UDim.new(0, 10) })
+	-- Nivel = progresión: morado, con la barra de experiencia de cian a verde.
+	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -82), BackgroundColor3 = RGB(110, 60, 200) })
+	Ui.header(levelBox)
 	Ui.scaled(levelBox)
 	levelLabel = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 3), TextColor3 = GOLD })
 	local levelBack = Ui.make("Frame", levelBox, { Size = UDim2.new(1, -12, 0, 8), Position = UDim2.fromOffset(6, 23), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })
-	levelBar = Ui.make("Frame", levelBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = RGB(120, 200, 255), BorderSizePixel = 0 })
+	Ui.make("UICorner", levelBack, { CornerRadius = UDim.new(1, 0) })
+	levelBar = Ui.make("Frame", levelBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 })
+	Ui.make("UICorner", levelBar, { CornerRadius = UDim.new(1, 0) })
+	Ui.make("UIGradient", levelBar, { Color = ColorSequence.new(RGB(52, 217, 255), RGB(120, 240, 110)) })
 	levelNote = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 11), Position = UDim2.fromOffset(6, 33), TextStrokeTransparency = 1, TextColor3 = RGB(190, 185, 210) })
 
 	panel = Ui.frame(gui, {
 		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	panel:AddTag("PanelGrande")
+	panel:SetAttribute("Lateral", true)
+	-- Con una ventana centrada abierta, el botón y el panel de Nivel se apartan.
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+		local hide = player:GetAttribute("VentanaCentro") == true
+		corner.Visible = not hide
+		levelBox.Visible = not hide
+	end)
 	Ui.scaled(panel)
+	Ui.canvas(panel)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.green, BorderSizePixel = 0 })
+	Ui.header(header)
 	Ui.text(header, { Size = UDim2.new(1, -70, 1, -14), Position = UDim2.fromOffset(14, 7), Text = "Misiones" })
 	local _, close = Ui.button(header, { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = COLORS.red }, nil, function()
 		panel.Visible = false

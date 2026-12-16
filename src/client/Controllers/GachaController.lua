@@ -308,8 +308,12 @@ function GachaController.start()
 		Size = UDim2.fromOffset(880, 520), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	panel:AddTag("PanelGrande") -- ventana centrada: las columnas laterales se apartan (PanelNav)
 	Ui.scaled(panel)
-	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })
+	Ui.canvas(panel)
+	-- Cápsulas = rareza: cabecera morada de caramelo.
+	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = Color3.fromRGB(125, 70, 215), BorderSizePixel = 0 })
+	Ui.header(header)
 	title = Ui.text(header, { Size = UDim2.new(1, -430, 1, -12), Position = UDim2.fromOffset(14, 6) })
 	local _, dexLabel = Ui.button(header, { Size = UDim2.fromOffset(92, 34), Position = UDim2.new(1, -420, 0, 7), BackgroundColor3 = COLORS.gold }, nil, function()
 		GachaController.open(current, not dexMode)

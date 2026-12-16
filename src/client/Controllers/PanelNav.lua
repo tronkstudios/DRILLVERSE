@@ -1,7 +1,9 @@
 -- Ventanas grandes cómodas con mando (bóveda: "every menu reachable and closable with a gamepad").
 --   * Al abrir una ventana jugando con mando, se selecciona su primer botón (arriba a la izquierda).
 --   * B cierra la ventana abierta (solo mientras hay una; si no, B sigue siendo de combate).
---   * Las ventanas se marcan con la etiqueta "PanelGrande" (HUD, Misiones, Mis robots).
+--   * Las ventanas se marcan con la etiqueta "PanelGrande" (HUD, Misiones, Mis robots, cápsulas).
+--   * Mientras hay una ventana centrada abierta (las que no llevan el atributo Lateral), el
+--     jugador lleva el atributo VentanaCentro y las columnas de botones laterales se apartan.
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
@@ -52,6 +54,15 @@ local function closeAll()
 end
 
 local function refresh()
+	local centered = false
+	for _, panel in openPanels() do
+		if not panel:GetAttribute("Lateral") then
+			centered = true
+		end
+	end
+	if (player:GetAttribute("VentanaCentro") or false) ~= centered then
+		player:SetAttribute("VentanaCentro", centered or nil)
+	end
 	if #openPanels() > 0 then
 		ContextActionService:BindActionAtPriority(CLOSE_ACTION, function(_, state)
 			if state == Enum.UserInputState.Begin then

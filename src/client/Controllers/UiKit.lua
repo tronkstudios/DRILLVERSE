@@ -15,10 +15,10 @@ local WHITE = Color3.new(1, 1, 1)
 local UiKit = {}
 
 UiKit.COLORS = {
-	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40), well = RGB(44, 38, 60),
-	orange = RGB(240, 130, 35), blue = RGB(60, 140, 240), green = RGB(60, 185, 85),
-	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(112, 106, 130),
-	red = RGB(225, 65, 70), robux = RGB(20, 160, 110), soft = RGB(206, 200, 226),
+	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26), well = RGB(16, 26, 40),
+	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
+	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
+	red = RGB(225, 65, 70), robux = RGB(20, 160, 110), soft = RGB(196, 210, 226),
 	cantAfford = RGB(255, 120, 120),
 }
 local COLORS = UiKit.COLORS
@@ -336,6 +336,8 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 		Name = name, Size = UDim2.fromOffset(size.X, size.Y), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54),
 		Visible = false, Active = true,
 	}, COLORS.panel, 18, true)
+	-- Lienzo de la ventana: algo más claro arriba (bóveda, Ink and Candy).
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(175, 182, 200)) }, frame)
 	local pop = UiKit.scaled(frame)
 	local header = UiKit.box(frame, { Size = UDim2.new(1, 0, 0, 54) }, color, 18)
 	Icons.new(header, icon, { Size = UDim2.fromOffset(62, 62), Position = UDim2.fromOffset(6, -12), ZIndex = 3 })

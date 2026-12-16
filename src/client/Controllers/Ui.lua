@@ -8,9 +8,9 @@ local Ui = {}
 local scales = {}
 
 Ui.COLORS = {
-	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
-	blue = RGB(60, 140, 240), green = RGB(60, 185, 85), orange = RGB(240, 130, 35),
-	grey = RGB(112, 106, 130), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
+	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
+	blue = RGB(40, 150, 235), green = RGB(60, 185, 85), orange = RGB(255, 138, 31),
+	grey = RGB(88, 104, 124), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
 }
 
 function Ui.make(class, parent, props)
@@ -25,8 +25,25 @@ end
 function Ui.frame(parent, props)
 	local frame = Ui.make("Frame", parent, props)
 	frame.BorderSizePixel = 0
-	Ui.make("UIStroke", frame, { Thickness = 3, Color = Ui.COLORS.ink, LineJoinMode = Enum.LineJoinMode.Miter })
+	Ui.make("UIStroke", frame, { Thickness = 3, Color = Ui.COLORS.ink, LineJoinMode = Enum.LineJoinMode.Round })
+	Ui.make("UICorner", frame, { CornerRadius = UDim.new(0, 10) })
 	return frame
+end
+
+-- Fondo de ventana "lienzo al atardecer" (bóveda): un poco más claro arriba que abajo.
+function Ui.canvas(panel)
+	Ui.make("UIGradient", panel, { Name = "Lienzo", Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 182, 200)) })
+end
+
+-- Cabecera de color con brillo y labio, redondeada como la ventana.
+function Ui.header(header)
+	Ui.make("UICorner", header, { CornerRadius = UDim.new(0, 10) })
+	Ui.make("UIGradient", header, { Name = "Caramelo", Rotation = 90, Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.8, Color3.fromRGB(222, 222, 222)),
+		ColorSequenceKeypoint.new(0.82, Color3.fromRGB(160, 160, 160)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 160, 160)),
+	}) })
 end
 
 function Ui.text(parent, props)

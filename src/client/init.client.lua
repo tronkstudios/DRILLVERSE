@@ -49,6 +49,8 @@ local RailsController = require(Controllers:WaitForChild("RailsController"))
 RailsController.start() -- vagonetas: panel de destinos y viaje
 local AmbientLife = require(Controllers:WaitForChild("AmbientLife"))
 AmbientLife.start() -- mariposas, luciérnagas, hojas que caen y brillo del agua
+local PanelNav = require(Controllers:WaitForChild("PanelNav"))
+PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
 	BarrierController.setZones(state.zones)
