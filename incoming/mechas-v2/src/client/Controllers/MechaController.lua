@@ -278,6 +278,17 @@ local function buildGui()
 		BackgroundColor3 = RGB(16, 18, 28), BackgroundTransparency = 0.12, BorderSizePixel = 0, Visible = false,
 	}, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 12) }, hpFrame)
+	-- Debajo de las tarjetas de dinero y mochila, y se encoge como el resto del HUD.
+	local hpScale = new("UIScale", {}, hpFrame)
+	local function placeHp()
+		local view = workspace.CurrentCamera.ViewportSize
+		local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+		local inset = game:GetService("GuiService"):GetGuiInset().Y
+		hpScale.Scale = scale
+		hpFrame.Position = UDim2.new(0.5, 0, 0, inset + 16 + math.ceil(82 * scale))
+	end
+	placeHp()
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeHp)
 	new("UIStroke", { Thickness = 3, Color = RGB(120, 230, 255), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hpFrame)
 	hpName = new("TextLabel", {
 		Position = UDim2.fromOffset(44, 6), Size = UDim2.new(0.62, -30, 0, 24), BackgroundTransparency = 1,
