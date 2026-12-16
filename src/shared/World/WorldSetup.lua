@@ -22,6 +22,7 @@ function WorldSetup.apply()
 	local floor = World.MECHA_FLOOR
 	MechaConfig.MOUNTAIN_ORIGIN = CFrame.lookAt(Vector3.new(0, floor, World.Z0), Vector3.new(0, floor, World.Z0 - 1000))
 	MechaConfig.BUILD_GROUND = false -- la losa la pone WorldBuilder
+	MechaConfig.SPACE_MIN_Y = World.Sky.SPACE_START -- por encima de 1100 ya es espacio (la estación está a 1600)
 
 	-- Aquí no hay mecánicas de zona ni temblores: los minerales de cada zona salen en vetas
 	-- y los enemigos rondan solos.
