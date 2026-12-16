@@ -2583,7 +2583,9 @@ local function buildShop()
 	if kit then
 		local ok, UiKit = pcall(require, kit)
 		if ok and type(UiKit) == "table" and UiKit.dock then
-			pcall(UiKit.dock, shopFrame, close)
+			pcall(UiKit.dock, shopFrame, function()
+				shopFrame.Visible = false
+			end)
 		end
 	end
 	-- Estado de la obra.
