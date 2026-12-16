@@ -1,11 +1,11 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
-> **Studio en uso:** probando desde 00:14 (hilo de picar).
 
-> **Studio en uso:** probando audio desde 00:15 (hilo de audio). No pares ni arranques Play hasta que quite esta nota.
+> **En cola:** 1) premios y progresión (te toca ya: Studio libre). 2) Navidad.
 
 
-## 17-12-2026 · Audio · música por zona y sonido por capas (instalado, PENDIENTE de probar en Play)
+
+## 17-12-2026 · Audio · música por zona y sonido por capas (probado en Play, sin publicar)
 
 **Para los demás hilos.** `SoundController.play(nombre, posición?, tono?, ganancia?)` sigue igual. Nombres disponibles en `Assets.Sounds`: `click`, `error`, `buy`, `sell`, `bag_full`, `reward`, `level_up`, `reveal_1` a `reveal_5`, `streak_big`. No hace falta poner sonido a LevelUp, CrateOpened, RobotGot, GachaResult ni Notify: ya lo hace `StarterPlayerScripts.Audio`. Todo sonido nuevo sin SoundGroup entra solo en Efectos.
 
@@ -16,6 +16,10 @@
 - Nuevos: `Controllers.MusicController`, `Controllers.AudioSettings` (botón de nota en la barra superior), `StarterPlayerScripts.Audio` y `ServerScriptService.AudioAjustes` (guarda `data.audio`).
 
 **Comprobado.** 29 pistas (APM) y 58 efectos (Pro Sound Effects y Roblox) cargan en el cliente de Play. Los volúmenes salen de medir PlaybackLoudness. Copia en `src/`.
+
+**Probado en Play (un jugador, ratón).** Música de la plaza tras la intro; las 12 zonas, el margen del borde, la vuelta a la plaza y el jefe. Picar roca real: golpe, crujido creciente, etapas, rotura, racha y gemas. Rotura de cristal, hielo, lava, metal y cósmico, venta, subida de nivel, mochila llena (no se repite), error y cápsulas, lanzados con los remotos. Panel: bajar música, silenciar y guardar; los datos malos se rechazan. Ningún sonido se queda fuera de la mezcla y no hay errores de audio en la consola.
+
+**Pendiente.** Oírlo con oído humano (la elección sale del título, la ficha y la medición), móvil y mando, y comprobar que el volumen se conserva al volver a entrar con DataStore real.
 
 **Revertir.** Borrar los 4 scripts nuevos y volver a las versiones de `SoundController` y `Assets` del primer commit.
 
@@ -94,3 +98,21 @@ Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos lo
 **Pendiente.** DataStore real (API desactivada en Studio), compra de prueba con IDs reales, móvil y mando, y ver los aspectos en 3D: las capturas de Studio salían sin 3D. Si hay otro place en el universo que guarde partidas, necesita este mismo `DataService`. La instantánea `src/` NO está actualizada con estos cambios: manda el place.
 
 **Revertir.** Con los IDs a cero no hay venta posible. El código anterior de estos módulos está en `src/`.
+
+## 17-12-2026 · Cómo se siente picar (probado en Play, sin publicar)
+
+**Modificado.**
+- `Controllers.RockFeel` (nuevo): comodidad, calidad según FPS (3 niveles), receta de efectos por material (piedra, metal, cristal, hielo, lava, cósmico) y ritmo (rocas seguidas con menos de 3,5 s sin golpear).
+- `Controllers.Effects`: emisores, fragmentos y gemas de reservas con tope, sin física del motor. Los efectos de otros se reducen o no salen de lejos.
+- `Controllers.DrillAnimator`: freno de broca en cada golpe, retroceso por material, pausa de 50-80 ms en las etapas 2 y 3 y al romper (máximo 140 ms cada 0,6 s), temblor de cámara suave.
+- `Controllers.RockWearController` y `Shared.RockWear`: 75 % grietas, 50 % se desprende lo alto, 25 % mineral a la vista; la roca se sacude con cada golpe. La flecha de racha, el punto débil y la capa de hielo ya no se cortan con la roca.
+- `Controllers.FloatingNumbers`: un número por roca que suma hasta el total; contador «+N mineral» junto al jugador. Con la mochila llena ya no sale un «+1» falso ni vuelan gemas.
+- `Controllers.DrillController`: ganchos de sonido `stage` y `collect`.
+- `Controllers.ComfortButton` y `ServerScriptService.ComodidadAjustes` (nuevos): engranaje arriba con menos movimiento, menos destellos y vibración. Se guarda en `data.comfort`.
+- `Formulas.BASE_HITS_PER_SECOND`: de 3 a 4. **Cambia la progresión:** +33 % de golpes por segundo al empezar; como las mejoras de velocidad se suman a la base, el aumento relativo baja después. Quien ajuste precios o tiempos debe contar con ello (`sim_ritmo.luau` hay que repetirlo).
+
+**Probado.** 4 golpes/s reales, etapas, rotura, gemas, contador, ritmo x3 y x6, mochila llena, modo reducido (0 temblor, 0 pausas, 0 inclinación) y guardado de opciones dentro de la sesión. 16,7 ms de media en este PC, peor fotograma 36 ms. Los seis materiales se ejecutan sin errores.
+
+**Pendiente.** Ver el 3D en pantalla (las capturas de Studio salen sin 3D; la forma de las etapas se revisó dibujando sus piezas aparte), móvil real, mando y vibración, dos jugadores en la misma roca y guardado con DataStore.
+
+**Revertir.** Versión anterior de cada script en el historial de esta carpeta.

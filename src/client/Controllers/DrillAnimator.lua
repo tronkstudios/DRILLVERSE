@@ -35,14 +35,14 @@ local HIT_BITE = 0.45 -- la broca se frena al morder la roca (0-1) y vuelve a co
 local HEAT_SPIN = 0.7 -- giro extra de la broca con el ritmo al máximo
 -- Golpe seco: la broca y el cuerpo se paran un instante. Solo al romper una etapa o la roca, y
 -- con un tope por ventana para que picar rápido no se sienta a tirones.
-local STOP_STAGE = 0.05
+local STOP_STAGE = 0.05 -- segunda etapa; la primera no para, para no cortar el ritmo
 local STOP_CORE = 0.066
 local STOP_BREAK = 0.08
 local STOP_WINDOW = 0.6
 local STOP_BUDGET = 0.14
 local STOP_SPEED = 0.06 -- velocidad de la animación durante la pausa
 local SHAKE_DECAY = 3.2 -- cuánto baja el temblor de cámara por segundo
-local SHAKE_OFFSET = 0.5 -- studs con el temblor al máximo
+local SHAKE_OFFSET = 1.5 -- studs con el temblor al máximo
 local VIBRATION = 0.035 -- studs de temblor al perforar
 local DRILL_SPARK_RATE = 28 -- chispas por segundo en la punta mientras perforas
 local DRILL_LEAN = 0.2 -- rad que se inclina el cuerpo hacia delante al taladrar
@@ -721,7 +721,9 @@ function DrillAnimator.start()
 	RockWearController.onStage = function(rock, stage, position)
 		local mine = rock == workRock and os.clock() - lastWork < 0.6
 		if mine then
-			hitStop(if stage == 3 then STOP_CORE else STOP_STAGE)
+			if stage > 1 then
+				hitStop(if stage == 3 then STOP_CORE else STOP_STAGE)
+			end
 			addShake(0.16 + stage * 0.05)
 			RockFeel.haptic("stage")
 			Effects.setTarget(RockWearController.visual(rock))

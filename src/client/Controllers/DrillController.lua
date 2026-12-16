@@ -264,6 +264,7 @@ function DrillController.start()
 		local mine = lastRockPosition ~= nil and os.clock() - lastHit < 1.5 and (lastRockPosition - position).Magnitude < 1
 		if mine then
 			local count = RockFeel.broke()
+			FloatingNumbers.finish()
 			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull, function(index, at)
 				if SoundController.collect then
 					SoundController.collect(index, count, at)

@@ -11,7 +11,7 @@ local Legacy = require(Shared.Config.Legacy)
 
 local Formulas = {}
 
-Formulas.BASE_HITS_PER_SECOND = 3
+Formulas.BASE_HITS_PER_SECOND = 4
 Formulas.BASE_BACKPACK = 25
 Formulas.BASE_SHINY_CHANCE = 0.01
 Formulas.SHINY_MULTIPLIER = 5

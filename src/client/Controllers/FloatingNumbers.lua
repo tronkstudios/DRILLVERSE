@@ -35,6 +35,7 @@ local player = Players.LocalPlayer
 local myRock: Instance? = nil -- última roca que has golpeado tú
 local myHitTime = -10
 local lastBackpack: number? = nil
+local finishers: { [Instance]: () -> () } = {} -- último golpe de cada roca
 
 -- 1234 -> "1.2K", 2500000 -> "2.5M"
 local function short(value: number): string
@@ -215,6 +216,14 @@ function FloatingNumbers.myHit(rock: Instance)
 	myHitTime = os.clock()
 end
 
+-- La roca que estabas picando se ha roto: el número llega al total.
+function FloatingNumbers.finish()
+	local finisher = myRock and finishers[myRock]
+	if finisher then
+		finisher()
+	end
+end
+
 -- Has roto una roca. La cantidad sale de cuánto ha subido la mochila (FloatingNumbers.backpack):
 -- si no sube (mochila llena), no se enseña nada.
 function FloatingNumbers.gain(_position: Vector3, name: string, color: Color3)
@@ -288,6 +297,19 @@ local function watchRock(rock: Instance)
 		local new = take(at, "-" .. short(damage), color, if mine then 1.4 else 0.9, if mine then 0.9 else 0.7)
 		tag, order = new, new.order
 	end
+
+	-- El golpe que la rompe no llega como cambio de vida: es todo lo que le quedaba.
+	finishers[rock] = function()
+		local left = rock:GetAttribute("HP")
+		if typeof(left) == "number" and left > 0 then
+			damaged(left, false)
+		end
+	end
+	rock.Destroying:Connect(function()
+		task.defer(function()
+			finishers[rock] = nil
+		end)
+	end)
 
 	for _, name in { "HP", "Ice" } do
 		local last = rock:GetAttribute(name)

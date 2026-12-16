@@ -1,8 +1,9 @@
 -- Botón pequeño con las opciones de comodidad: menos movimiento, menos destellos y vibración.
 -- Guarda cada opción en un atributo del jugador (ReducedMotion, ReducedFlashes, NoHaptics) que
--- leen RockFeel, Juice, Ui y Toasts. Dura la sesión; el "Reducir movimiento" de los ajustes de
--- Roblox también vale y se recuerda siempre.
+-- leen RockFeel, Juice, Ui y Toasts. Se guardan solas (ServerScriptService.ComodidadAjustes);
+-- el "Reducir movimiento" de los ajustes de Roblox también vale.
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -38,16 +39,30 @@ function ComfortButton.start()
 		return
 	end
 	started = true
-	local gui = make("ScreenGui", nil, { Name = "Comodidad", ResetOnSpawn = false, DisplayOrder = 3, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	local gui = make("ScreenGui", nil, { Name = "Comodidad", ResetOnSpawn = false, DisplayOrder = 15, ClipToDeviceSafeArea = false, ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local open = make("TextButton", gui, {
-		Name = "Abrir", Size = UDim2.fromOffset(44, 44), Position = UDim2.fromOffset(14, 8), BackgroundColor3 = ROW,
+		Name = "Abrir", Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 60, 0.5, 0), BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, -- a la derecha del botón de sonido
 		Font = Enum.Font.FredokaOne, Text = "⚙", TextSize = 26, TextColor3 = WHITE, AutoButtonColor = true,
 	})
-	dress(open, 12)
+	make("UICorner", open, { CornerRadius = UDim.new(1, 0) })
 	local card = make("Frame", gui, {
-		Name = "Opciones", Size = UDim2.fromOffset(270, 48 * #OPTIONS + 12), Position = UDim2.fromOffset(66, 8), BackgroundColor3 = PANEL, Visible = false, Active = true,
+		Name = "Opciones", Size = UDim2.fromOffset(270, 48 * #OPTIONS + 12), Position = UDim2.new(0, 60, 1, 8), BackgroundColor3 = PANEL, Visible = false, Active = true,
 	})
 	dress(card, 14)
+	local touched = false
+	local function save()
+		touched = true
+		local remote = ReplicatedStorage:FindFirstChild("ComodidadAjustes")
+		if remote then
+			local values = {}
+			for _, option in OPTIONS do
+				values[option.attribute] = player:GetAttribute(option.attribute) == true
+			end
+			task.spawn(function()
+				remote:InvokeServer("save", values)
+			end)
+		end
+	end
 	for i, option in OPTIONS do
 		local button = make("TextButton", card, {
 			Name = option.attribute, Size = UDim2.new(1, -16, 0, 44), Position = UDim2.fromOffset(8, 8 + (i - 1) * 48), BackgroundColor3 = ROW, Text = "", AutoButtonColor = true,
@@ -70,12 +85,25 @@ function ComfortButton.start()
 		player:GetAttributeChangedSignal(option.attribute):Connect(paint)
 		button.Activated:Connect(function()
 			player:SetAttribute(option.attribute, not (player:GetAttribute(option.attribute) == true))
+			save()
 		end)
 	end
 	open.Activated:Connect(function()
 		card.Visible = not card.Visible
 	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	-- Lo guardado llega del servidor; si el jugador ya ha tocado algo, manda lo suyo.
+	task.spawn(function()
+		local remote = ReplicatedStorage:WaitForChild("ComodidadAjustes", 30)
+		local ok, saved = pcall(function()
+			return remote and remote:InvokeServer("load")
+		end)
+		if ok and type(saved) == "table" and not touched then
+			for _, option in OPTIONS do
+				player:SetAttribute(option.attribute, saved[option.attribute] == true)
+			end
+		end
+	end)
 end
 
 return ComfortButton

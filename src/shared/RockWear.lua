@@ -65,6 +65,7 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 	local out: { Piece } = {}
 	local fallen: { Piece } = {}
 	local columns = 0
+	local exposed = false
 	local stone = pieces[1].color
 
 	-- El mineral se distingue de la piedra por el color (se parece más al del mineral).
@@ -111,6 +112,15 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 			table.insert(fallen, p)
 		elseif top <= cut + 0.02 then
 			table.insert(out, p) -- queda por debajo del corte: intacta
+			-- Grietas en las cuatro caras de los bloques grandes: la roca entera se ve a punto de ceder.
+			local thin = math.min(p.size.X, p.size.Z)
+			if upright and not isOre(p.color) and thin > height * 0.25 or upright and p.size.Y > height * 0.35 and thin > height * 0.1 then
+				for side, q in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+					if stage > 1 or side % 2 == index % 2 or index == 1 then
+						crack(p.cf, p.size, q[1], q[2], index * 5 + side)
+					end
+				end
+			end
 		elseif bottom >= cut - 0.02 or not upright then
 			if not upright and y < cut then
 				table.insert(out, p)
@@ -144,9 +154,21 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 					if index == 1 and (stage == 3 or stage == 2 and k % 2 == 1) then
 						local s = height * ((if stage == 3 then 0.19 else 0.1) + 0.04 * noise(seed, columns))
 						add(cf * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, noise(seed, k) * 1.5, 0), Vector3.new(s, s, s), oreColor, oreMaterial, 0, "ore")
+						exposed = true
 					end
 				end
 			end
+		end
+	end
+
+	-- Última etapa: si la forma de la roca no ha dejado mineral a la vista, asoma un corazón de mineral.
+	if stage == 3 and not exposed then
+		local center = Vector3.new(pieces[1].cf.Position.X, cut, pieces[1].cf.Position.Z)
+		for i = 1, 4 do
+			local s = height * (0.3 - i * 0.035)
+			local turn = CFrame.Angles(0, i * 1.7 + noise(seed, i), 0)
+			local away = if i == 1 then 0 else height * 0.2
+			add(CFrame.new(center) * turn * CFrame.new(away, -s * 0.15, 0), Vector3.new(s, s, s), oreColor, oreMaterial, 0, "ore")
 		end
 	end
 
