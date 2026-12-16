@@ -8,9 +8,9 @@ local Ui = {}
 local scales = {}
 
 Ui.COLORS = {
-	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
-	blue = RGB(40, 150, 235), green = RGB(60, 185, 85), orange = RGB(255, 138, 31),
-	grey = RGB(88, 104, 124), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
+	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
+	blue = RGB(60, 140, 240), green = RGB(60, 185, 85), orange = RGB(240, 130, 35),
+	grey = RGB(112, 106, 130), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
 }
 
 function Ui.make(class, parent, props)

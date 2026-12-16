@@ -13,6 +13,7 @@ local NumberFormat = require(Shared.NumberFormat)
 local VERSION = require(Shared.Config.Version)
 local DrillShop = require(script.Parent.DrillShop)
 local RobotShop = require(script.Parent.RobotShop)
+local RobuxShop = require(script.Parent.RobuxShop)
 local Inventory = require(script.Parent.Inventory)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
@@ -30,9 +31,9 @@ local state = nil
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
 local COLORS = {
-	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
-	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
-	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
+	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
+	orange = RGB(240, 130, 35), blue = RGB(60, 140, 240), green = RGB(60, 185, 85),
+	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(112, 106, 130),
 	robux = RGB(20, 160, 110), red = RGB(225, 65, 70), golden = RGB(128, 96, 36),
 }
 
@@ -110,8 +111,6 @@ local function buyProduct(name)
 	local id = Products.DevProducts[name]
 	if id and id ~= 0 then
 		MarketplaceService:PromptProductPurchase(player, id)
-	else
-		toast("Configura el ID del producto en Products.lua")
 	end
 end
 
@@ -181,7 +180,7 @@ local function row(list, order, icon, width, color)
 		end
 		return l
 	end
-	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(196, 210, 226), TextStrokeTransparency = 1 })
+	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(206, 200, 226), TextStrokeTransparency = 1 })
 end
 
 -- Botón de la derecha de una fila normal.
@@ -223,9 +222,12 @@ local function buildSide(gui)
 			togglePanel("Inventory")
 		end },
 	}
+	if Products.shopVisible() then -- sin nada a la venta, la tienda ni aparece
+		table.insert(buttons, { name = "Tienda", icon = "gem", color = COLORS.robux, click = function() togglePanel("RobuxShop") end })
+	end
 	local side = make("Frame", gui, { Size = UDim2.fromOffset(92, #buttons * 86 - 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), BackgroundTransparency = 1 })
 	scaled(side)
-	make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+	make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center })
 	for i, def in buttons do
 		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(92, 76), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, def.click)
 		b.label.Text = def.name
@@ -258,11 +260,13 @@ local function buildInventory(gui)
 	end
 end
 
-local function mineMaxed(product)
-	if product == "MineLevel" then
-		return state.mine.Level >= Mine.upgrades.Level.maxLevel
+-- Tienda de Robux: ver RobuxShop.lua.
+local function buildRobuxShop(gui)
+	ui.robuxShop = RobuxShop.create(gui, { request = request })
+	ui.panels.RobuxShop = ui.robuxShop.frame
+	ui.openers.RobuxShop = function()
+		ui.robuxShop.open(1)
 	end
-	return state.mine.ExtraSlots >= Mine.MAX_EXTRA_SLOTS
 end
 
 local function buildMinePanel(gui)
@@ -280,29 +284,6 @@ local function buildMinePanel(gui)
 			end),
 		}
 	end
-	local passRow, passName, passDetail = row(list, 20, "gem", 0.62, COLORS.golden)
-	passName.Text = "Pase x2 monedas"
-	passDetail.Text = "Para siempre"
-	ui.pass = rowButton(passRow, nil, COLORS.robux, function()
-		local id = Products.GamePasses.DoubleCoins
-		if id ~= 0 then
-			MarketplaceService:PromptGamePassPurchase(player, id)
-		else
-			toast("Configura el ID del pase en Products.lua")
-		end
-	end)
-	ui.mineProducts = {}
-	for i, def in { { "MineLevel", "+1 nivel de mina", "Al momento", "mine" }, { "MineSlot", "+1 hueco extra", "Para un robot más", "robot" } } do
-		local r, name, detail = row(list, 10 + i, def[4], 0.62, COLORS.golden)
-		name.Text, detail.Text = def[2], def[3]
-		ui.mineProducts[def[1]] = rowButton(r, "gem", COLORS.robux, function()
-			if mineMaxed(def[1]) then
-				toast("Ya está al máximo")
-			else
-				buyProduct(def[1])
-			end
-		end)
-	end
 end
 
 local function build()
@@ -313,18 +294,11 @@ local function build()
 	buildMinerPanel(gui)
 	buildMinePanel(gui)
 	buildInventory(gui)
+	buildRobuxShop(gui)
 	-- Ventanas grandes: mientras hay una abierta, la tarjeta de la guía se aparta (centro despejado).
 	for _, panel in ui.panels do
 		panel:AddTag("PanelGrande")
 	end
-	-- Mando: la cruceta izquierda abre y cierra la tienda de taladros.
-	game:GetService("ContextActionService"):BindAction("DrillverseTiendaMando", function(_, inputState)
-		if inputState == Enum.UserInputState.Begin then
-			togglePanel("Drills")
-			return Enum.ContextActionResult.Sink
-		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.DPadLeft)
 	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(560, 46), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
 	scaled(ui.toast)
 	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -14), Position = UDim2.fromOffset(12, 7), ZIndex = 5 })
@@ -360,7 +334,10 @@ local function render()
 	ui.robotShop.render(state)
 	ui.inventory.render(state)
 
-	ui.pass.label.Text = state.doubleCoins and "Activo" or "Robux"
+	ui.robuxShop.render(state)
+	if ui.sideButtons.Tienda then -- no estorba en los primeros minutos: sale con el segundo taladro
+		ui.sideButtons.Tienda.Visible = state.drill >= 2
+	end
 
 	ui.mine.Level.name.Text = "Nivel de mina " .. state.mine.Level + 1
 	ui.mine.Level.detail.Text = string.format("%d rocas de %s", state.mineRocks, state.mineOres)
@@ -369,9 +346,6 @@ local function render()
 	ui.mine.Escort.detail.Text = string.format("%d robots te siguen a la vez", state.maxEscorts)
 	for kind, item in ui.mine do
 		setPrice(item.button, state.mineCosts[kind], COLORS.green)
-	end
-	for product, item in ui.mineProducts do
-		item.label.Text = mineMaxed(product) and "MÁX" or "Robux"
 	end
 
 end

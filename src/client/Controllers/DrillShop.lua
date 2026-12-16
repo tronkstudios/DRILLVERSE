@@ -22,19 +22,19 @@ local DrillShop = {}
 
 -- Misma paleta que el resto de la interfaz (HudController / Ui).
 local C = {
-	back = Color3.fromRGB(23, 35, 51),
-	card = Color3.fromRGB(36, 52, 74),
+	back = Color3.fromRGB(54, 48, 72),
+	card = Color3.fromRGB(78, 70, 102),
 	cardLight = Color3.fromRGB(52, 78, 108),
 	well = Color3.fromRGB(16, 26, 40),
-	stroke = Color3.fromRGB(10, 16, 26),
-	orange = Color3.fromRGB(255, 138, 31),
+	stroke = Color3.fromRGB(30, 24, 40),
+	orange = Color3.fromRGB(240, 130, 35),
 	green = Color3.fromRGB(60, 185, 85),
-	blue = Color3.fromRGB(40, 150, 235),
+	blue = Color3.fromRGB(60, 140, 240),
 	red = Color3.fromRGB(225, 65, 70),
-	grey = Color3.fromRGB(88, 104, 124),
+	grey = Color3.fromRGB(112, 106, 130),
 	gold = Color3.fromRGB(235, 165, 30),
 	text = Color3.fromRGB(255, 255, 255),
-	dim = Color3.fromRGB(196, 210, 226),
+	dim = Color3.fromRGB(206, 200, 226),
 }
 
 -- Qué se enseña de cada mejora (icono y texto del efecto por nivel).
@@ -292,7 +292,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end)
 		upgradeRows[kind] = { title = title, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
 	end
-	label(upgradePage, { Size = UDim2.new(1, -232, 0, 16), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 232, 1, 0), Text = "Las mejoras se reinician al comprar un taladro nuevo.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
+	label(upgradePage, { Size = UDim2.new(1, -232, 0, 16), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 232, 1, 0), Text = "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
 
 	---------------------------------------------------------------- página: comprar
 	local list = new("ScrollingFrame", {
@@ -365,7 +365,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			row.title.Text = string.format("%s  ·  Nv. %d/%d", up.name, level, up.maxLevel)
 			TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
 			if not cost then
-				setButton(row, "MÁXIMO", C.grey, nil)
+				setButton(row, if level < up.maxLevel then "Otro taladro" else "MÁXIMO", C.grey, nil)
 			else
 				-- Una sola acción verde: lo que puedes pagar ya. Si no, cuánto te falta.
 				if state.coins >= cost then

@@ -3,14 +3,12 @@
 --   * Izquierda: los 15 robotillos de la cápsula, con su rareza y si ya los tienes.
 --   * Derecha: el % EXACTO de cada rareza con tu suerte de ahora (se actualiza solo),
 --     el % de Dorado y Arcoíris, de dónde sale tu suerte y cuánto falta para las garantías.
---   * Abajo: tirar x1, x3 (pase) o x10 con monedas o con vales, cápsula diaria y auto-abrir.
+--   * Abajo: tirar x1 o x10 con monedas o con vales, y cápsula diaria.
 --   * Al tirar salen las tarjetas de lo conseguido; legendarios, míticos y arcoíris se
 --     anuncian a todo el servidor con un cartel arriba.
--- Normas de Roblox: los % están siempre a la vista antes de tirar. Si el jugador tiene
--- restringidos los objetos aleatorios de pago (info.restricted), no se le ofrecen compras
--- de vales ni pociones: solo puede tirar con monedas y con vales gratis.
+-- Los % están siempre a la vista antes de tirar. Aquí no se vende nada con Robux: las cápsulas
+-- se abren solo con monedas y vales ganados jugando.
 local CollectionService = game:GetService("CollectionService")
-local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,27 +17,24 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Gacha = require(Shared.Config.Gacha)
 local Miners = require(Shared.Config.Miners)
-local Products = require(Shared.Config.Products)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
--- Ui.COLORS no trae el verde de los botones de Robux: se añade aquí sin tocar la tabla compartida.
-local COLORS = setmetatable({ robux = Color3.fromRGB(20, 160, 110) }, { __index = Ui.COLORS })
+local COLORS = Ui.COLORS
 local RGB = Color3.fromRGB
 local GOLD = RGB(255, 214, 90)
 
 local GachaController = {}
 local gachaRemote
 local gui, panel, title, grid, oddsRows, mutationLabel, luckLabel, pityLabel, walletLabel, messageLabel
-local rollButtons, ticketToggle, dailyButton, autoButton, shopRow
+local rollButtons, ticketToggle, dailyButton
 local resultLayer, banner
 local current = 1 -- cápsula abierta
 local info = nil
 local useTickets = false
-local auto = false
 local cards = {}
 local dexMode = false -- la rejilla enseña el Robodéx entero en vez de la cápsula
 
@@ -107,9 +102,6 @@ local function refresh()
 	local parts = {}
 	for _, part in info.luckParts do
 		local text = string.format("%s x%s", part.name, (string.format("%.2f", part.mult):gsub("0+$", ""):gsub("%.$", ""):gsub("%.", ",")))
-		if part.left then
-			text ..= " (" .. clock(part.left) .. ")"
-		end
 		table.insert(parts, text)
 	end
 	local luckText = (string.format("%.2f", info.luck):gsub("0+$", ""):gsub("%.$", ""):gsub("%.", ","))
@@ -121,26 +113,20 @@ local function refresh()
 	local unlocked = info.unlocked[current]
 	for _, item in rollButtons do
 		local count = item.count
-		local locked = count == 3 and not info.passes.TripleOpen
 		if not unlocked then
 			item.label.Text = "Cerrada"
-		elseif locked then
-			item.label.Text = "x3 (pase)"
 		elseif useTickets then
 			item.label.Text = string.format("x%d · %d vales", count, count)
 		else
 			item.label.Text = string.format("x%d · %s", count, NumberFormat(price * count))
 		end
-		local can = unlocked and (locked or (useTickets and info.tickets >= count) or (not useTickets and info.coins >= price * count))
-		item.button.BackgroundColor3 = can and (locked and COLORS.robux or COLORS.green) or COLORS.grey
+		local can = unlocked and ((useTickets and info.tickets >= count) or (not useTickets and info.coins >= price * count))
+		item.button.BackgroundColor3 = can and COLORS.green or COLORS.grey
 	end
 	ticketToggle.label.Text = useTickets and "Pagando con vales" or "Pagando con monedas"
 	ticketToggle.button.BackgroundColor3 = useTickets and COLORS.gold or COLORS.blue
 	dailyButton.label.Text = info.dailyIn <= 0 and "¡Vale diario gratis!" or ("Vale diario en " .. clock(info.dailyIn))
 	dailyButton.button.BackgroundColor3 = info.dailyIn <= 0 and COLORS.green or COLORS.grey
-	autoButton.label.Text = info.passes.AutoOpen and (auto and "Auto: SÍ" or "Auto: NO") or "Auto (pase)"
-	autoButton.button.BackgroundColor3 = info.passes.AutoOpen and (auto and COLORS.green or COLORS.blue) or COLORS.robux
-	shopRow.Visible = not info.restricted
 	-- Los que ya tienes
 	local owned = info.dexOwned or {}
 	for id, card in cards do
@@ -235,15 +221,6 @@ local function showResults(capsuleId, results)
 		resultLayer:ClearAllChildren()
 	end)
 	Ui.text(resultLayer, { Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 1, -70), Text = "Toca para seguir", TextXAlignment = Enum.TextXAlignment.Center })
-	if auto then -- con auto-abrir la tarjeta se quita sola
-		task.delay(0.9, function()
-			if alive and auto then
-				alive = false
-				resultLayer.Visible = false
-				resultLayer:ClearAllChildren()
-			end
-		end)
-	end
 	task.spawn(function()
 		for i, result in results do
 			if not alive then
@@ -297,15 +274,6 @@ local function roll(count)
 	if rolling or not info then
 		return false
 	end
-	if count == 3 and not info.passes.TripleOpen then
-		local id = Products.GamePasses.TripleOpen
-		if id ~= 0 then
-			MarketplaceService:PromptGamePassPurchase(player, id)
-		else
-			say("Configura el ID del pase en Products.lua")
-		end
-		return false
-	end
 	rolling = true
 	local ok, result = gachaRemote:InvokeServer("Roll", { capsule = current, count = count, tickets = useTickets })
 	rolling = false
@@ -316,17 +284,6 @@ local function roll(count)
 	end
 	say(type(result) == "string" and result or "No se ha podido tirar")
 	return false
-end
-
-local function buy(kind, name)
-	local id = kind == "pass" and Products.GamePasses[name] or Products.DevProducts[name]
-	if not id or id == 0 then
-		say("Configura el ID en Products.lua")
-	elseif kind == "pass" then
-		MarketplaceService:PromptGamePassPurchase(player, id)
-	else
-		MarketplaceService:PromptProductPurchase(player, id)
-	end
 end
 
 ------------------------------------------------------------------ ABRIR Y CERRAR
@@ -340,7 +297,6 @@ end
 
 function GachaController.close()
 	panel.Visible = false
-	auto = false
 end
 
 ------------------------------------------------------------------ ARRANQUE
@@ -400,32 +356,18 @@ function GachaController.start()
 	messageLabel = Ui.text(panel, { Size = UDim2.new(0, 340, 0, 18), Position = UDim2.fromOffset(526, 380), TextColor3 = RGB(255, 140, 140), TextXAlignment = Enum.TextXAlignment.Center })
 	rollButtons = {}
 	for i, count in Gacha.MULTI do
-		local button, label = Ui.button(panel, { Size = UDim2.fromOffset(160, 50), Position = UDim2.new(0, 12 + (i - 1) * 168, 1, -106), BackgroundColor3 = COLORS.green }, nil, function()
-			if roll(count) then
-				auto = false
-			end
+		local button, label = Ui.button(panel, { Size = UDim2.fromOffset(244, 50), Position = UDim2.new(0, 12 + (i - 1) * 256, 1, -106), BackgroundColor3 = COLORS.green }, nil, function()
+			roll(count)
 		end)
 		table.insert(rollButtons, { button = button, label = label, count = count })
 	end
 	do
-		local button, label = Ui.button(panel, { Size = UDim2.fromOffset(170, 50), Position = UDim2.new(0, 526, 1, -106), BackgroundColor3 = COLORS.blue }, nil, function()
+		local button, label = Ui.button(panel, { Size = UDim2.fromOffset(340, 50), Position = UDim2.new(0, 526, 1, -106), BackgroundColor3 = COLORS.blue }, nil, function()
 			useTickets = not useTickets
 			refresh()
 		end)
 		ticketToggle = { button = button, label = label }
-		button, label = Ui.button(panel, { Size = UDim2.fromOffset(160, 50), Position = UDim2.new(0, 706, 1, -106), BackgroundColor3 = COLORS.blue }, nil, function()
-			if not info then
-				return
-			end
-			if not info.passes.AutoOpen then
-				buy("pass", "AutoOpen")
-				return
-			end
-			auto = not auto
-			refresh()
-		end)
-		autoButton = { button = button, label = label }
-		button, label = Ui.button(panel, { Size = UDim2.fromOffset(200, 40), Position = UDim2.new(0, 12, 1, -48), BackgroundColor3 = COLORS.grey }, nil, function()
+		button, label = Ui.button(panel, { Size = UDim2.fromOffset(500, 40), Position = UDim2.new(0, 12, 1, -48), BackgroundColor3 = COLORS.grey }, nil, function()
 			local ok, result = gachaRemote:InvokeServer("Daily")
 			if ok and type(result) == "table" then
 				info = result
@@ -435,19 +377,6 @@ function GachaController.start()
 			end
 		end)
 		dailyButton = { button = button, label = label }
-	end
-	-- Tienda (Robux). Oculta si el jugador tiene restringidos los objetos aleatorios de pago.
-	shopRow = Ui.make("Frame", panel, { Size = UDim2.new(1, -230, 0, 40), Position = UDim2.new(0, 220, 1, -48), BackgroundTransparency = 1 })
-	local offers = {
-		{ "product", "Tickets3", "3 vales" }, { "product", "Tickets10", "10 vales" }, { "product", "Tickets30", "30 vales" },
-		{ "product", "Luck15", "Suerte x2 15 min" }, { "product", "Luck60", "Suerte x2 1 h" }, { "pass", "Luck", "Suerte x1,5 siempre" },
-	}
-	for i, offer in offers do
-		local _, label = Ui.button(shopRow, { Size = UDim2.fromOffset(102, 40), Position = UDim2.fromOffset((i - 1) * 108, 0), BackgroundColor3 = COLORS.robux }, nil, function()
-			buy(offer[1], offer[2])
-		end)
-		local price = offer[1] == "pass" and Products.PASS_PRICES[offer[2]] or Products.GACHA[offer[2]].price
-		label.Text = offer[3] .. "\n" .. price .. " R$"
 	end
 
 	-- Capa de resultados y cartel de avisos
@@ -493,22 +422,12 @@ function GachaController.start()
 		end)
 	end)
 
-	-- Los % se refrescan solos mientras la pantalla está abierta (la poción se acaba, etc.)
-	-- y el pase de auto-abrir tira una cápsula cada poco.
+	-- Los datos se refrescan solos mientras la pantalla está abierta.
 	task.spawn(function()
-		local tick = 0
 		while true do
-			task.wait(1.2)
+			task.wait(5)
 			if panel.Visible then
-				tick += 1
-				if auto and info and info.passes.AutoOpen and not resultLayer.Visible then
-					if not roll(1) then
-						auto = false
-						refresh()
-					end
-				elseif tick % 4 == 0 then
-					fetch()
-				end
+				fetch()
 			end
 		end
 	end)

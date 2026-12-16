@@ -26,6 +26,10 @@ AmbienceController.start()
 CartController.start()
 local GuideController = require(Controllers:WaitForChild("GuideController"))
 GuideController.start() -- objetivo de los primeros minutos, con flecha y rastro de luces
+local RevealController = require(Controllers:WaitForChild("RevealController"))
+RevealController.start() -- tarjeta de premios sorpresa y minerales nuevos
+local LuckPanel = require(Controllers:WaitForChild("LuckPanel"))
+LuckPanel.start() -- panel de Tesoros con las probabilidades (se abre desde la Mochila)
 CombatController.start()
 SquadController.start()
 ZoneController.start()
@@ -44,9 +48,7 @@ PlantSway.start() -- hojas y hierba que se mecen cerca de la cámara
 local RailsController = require(Controllers:WaitForChild("RailsController"))
 RailsController.start() -- vagonetas: panel de destinos y viaje
 local AmbientLife = require(Controllers:WaitForChild("AmbientLife"))
-AmbientLife.start()
-local PanelNav = require(Controllers:WaitForChild("PanelNav"))
-PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra -- mariposas, luciérnagas, hojas que caen y brillo del agua
+AmbientLife.start() -- mariposas, luciérnagas, hojas que caen y brillo del agua
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
 	BarrierController.setZones(state.zones)

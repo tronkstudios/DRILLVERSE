@@ -10,13 +10,9 @@ local Sprites = require(script.Parent.IconSprites)
 
 local Icons = {}
 
--- Iconos "de caramelo" (17-12-2026): dibujados en SVG con el estilo Ink and Candy de la bóveda
--- (borde de tinta, degradado, brillo y sombra dura). Fuente: carpeta iconos/ junto al proyecto.
 Icons.IMAGES = {
-	coin = 70406688746849, nut = 116259696023449, gem = 82834425768070, bag = 134388944616988,
-	drill = 135979885092371, robot = 117021056013086, mine = 136074885725552, shop = 83659966130995,
-	home = 87089603416888, lock = 84112607794424, up = 81938966746549, power = 88846416038905,
-	star = 108656119028485, clock = 130374083874097, sword = 95775761318146, check = 114768756376610,
+	coin = 0, nut = 0, gem = 0, bag = 0, drill = 0, robot = 0, mine = 0, shop = 0,
+	home = 0, lock = 0, up = 0, power = 0, star = 0, clock = 0, sword = 0, check = 0,
 }
 
 -- Nombres antiguos que ya no tienen dibujo propio.

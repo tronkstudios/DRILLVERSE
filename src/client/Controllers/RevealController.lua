@@ -11,7 +11,9 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Minerals = require(Shared.Config.Minerals)
+local MineralModels = require(Shared.MineralModels)
 local Ui = require(script.Parent.Ui)
+local UiKit = require(script.Parent.UiKit)
 local Juice = require(script.Parent.Juice)
 local SoundController = require(script.Parent.SoundController)
 
@@ -19,9 +21,9 @@ local player = Players.LocalPlayer
 local RevealController = {}
 
 local WIDTH, HEIGHT = 330, 84
-local HOLD = { 1.1, 1.3, 1.9, 2.3, 3 }         -- s a la vista según la rareza
-local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85 }     -- s de "?" antes de abrirse
-local CONFETTI = { 0, 0, 10, 16, 26 }
+local HOLD = { 1.1, 1.3, 1.9, 2.3, 3, 4.5 }         -- s a la vista según la rareza
+local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85, 1.3 }     -- s de "?" antes de abrirse
+local CONFETTI = { 0, 0, 10, 16, 26, 44 }
 local MAX_QUEUE = 6
 
 local gui, queue, busy = nil, {}, false
@@ -54,14 +56,28 @@ local function confetti(color, count)
 	end
 end
 
+-- Columna de luz donde estaba la roca (épico o mejor): se ve dónde ha salido.
+local function beam(position, color, rarity)
+	local high = 30 + rarity * 10
+	local pillar = Ui.make("Part", nil, {
+		Name = "LuzTesoro", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon,
+		Color = color, Transparency = 0.35, Size = Vector3.new(3, high, 3), CFrame = CFrame.new(position + Vector3.new(0, high / 2 - 2, 0)),
+	})
+	pillar.Parent = workspace
+	local time = 0.6 + rarity * 0.3
+	tween(pillar, time, { Size = Vector3.new(0.2, high, 0.2), Transparency = 1 })
+	task.delay(time + 0.1, pillar.Destroy, pillar)
+end
+
 local function show(info)
-	local rarity = math.clamp(math.floor(tonumber(info.rarity) or 1), 1, 5)
+	local rarity = math.clamp(math.floor(tonumber(info.rarity) or 1), 1, 6)
 	local tier = Minerals.RARITY[rarity]
 	local reduced = Juice.reduced()
 	local holder = gui.Holder
 	local card = Ui.frame(holder, { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Ui.COLORS.panel, ZIndex = 2 })
 	Ui.make("UICorner", card, { CornerRadius = UDim.new(0, 14) })
 	local border = card:FindFirstChildOfClass("UIStroke")
+	border.LineJoinMode = Enum.LineJoinMode.Round
 	local scale = Ui.make("UIScale", card, { Scale = reduced and 1 or 0.5 })
 	local icon = Ui.make("Frame", card, { Size = UDim2.fromOffset(60, 60), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0, ZIndex = 3 })
 	Ui.make("UICorner", icon, { CornerRadius = UDim.new(0, 12) })
@@ -89,7 +105,16 @@ local function show(info)
 	detail.Text = tostring(info.text or "")
 	name.Text, name.TextColor3 = string.rep("★", rarity) .. "  " .. tier.name, tier.color:Lerp(Color3.new(1, 1, 1), 0.2)
 	icon.BackgroundColor3 = typeof(info.color) == "Color3" and info.color or tier.color
-	mark.Text = info.kind == "ore" and "!" or "★"
+	mark.Text = "★"
+	local def = type(info.ore) == "string" and MineralModels.find(info.ore)
+	if def then -- el mineral o tesoro en 3D
+		mark.Visible = false
+		icon.BackgroundColor3 = UiKit.tint(tier.color, 0.6)
+		UiKit.viewport(icon, MineralModels.build(def), { Size = UDim2.fromScale(1, 1), ZIndex = 4 }, math.rad(35))
+	end
+	if not reduced and rarity >= 4 and typeof(info.position) == "Vector3" then
+		beam(info.position, tier.color, rarity)
+	end
 	sound(rarity)
 	if not reduced and rarity >= 3 then
 		scale.Scale = 1.22
