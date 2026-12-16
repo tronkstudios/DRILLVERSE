@@ -346,7 +346,9 @@ function MechaModels.mecha(def, scale, withPilot)
 	local ax = torsoW / 2 + 1.8 -- distancia del centro a los brazos
 	-- La cabina nunca es más pequeña que el piloto: en los mechas pequeños se queda a tamaño
 	-- real (u = 1) y sobresale del torso, así que los hombros se separan para dejarle sitio.
-	local u = math.max(s, 1)
+	-- (Los enemigos llevan un piloto bestia que crece con el mecha: su cabina escala igual
+	-- que el cuerpo y nunca quedan cabezones.)
+	local u = withPilot and s or math.max(s, 0.92)
 	local narrowAx = ax
 	ax = math.max(ax, 3 * u / s + 2.2)
 	local legW = design.legs == "heavy" and 1.35 or design.legs == "slim" and 0.8 or 1

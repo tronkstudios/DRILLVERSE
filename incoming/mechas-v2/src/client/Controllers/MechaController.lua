@@ -1549,9 +1549,15 @@ local function stepRigs(dt, now)
 				local land = math.max(0, 1 - (now - rig.landAt) / 0.6)
 				land = land * land
 
-				rig.phase += rig.spd * dt * 0.3 / rig.scale
+				-- Paso sin patinar ni pedalear: la cadencia sube con la velocidad pero con tope, y a
+				-- partir de ahí se alarga la zancada (pierna de unos 9 studs por unidad de tamaño).
+				local legLength = 9 * rig.scale
+				local cadence = math.clamp(rig.spd / (2.2 * legLength), 0.45, 1.35) / math.sqrt(math.max(rig.scale, 0.6))
+				rig.phase += math.pi * 2 * cadence * dt * math.clamp(rig.spd / 3, 0, 1)
 				local walk = math.clamp(rig.spd / 16, 0, 1)
-				local swing = math.sin(rig.phase) * walk * 0.6
+				local stride = rig.spd / math.max(cadence, 0.1) -- lo que avanza en un ciclo
+				local amplitude = math.clamp(stride / (2.6 * legLength), 0.18, 0.75)
+				local swing = math.sin(rig.phase) * walk * amplitude
 				-- Volando, las piernas se quedan atrás y tiemblan un poco.
 				local trail = rush * (0.55 + math.sin(now * 9) * 0.04) + hover * (0.12 + math.sin(now * 1.7) * 0.1)
 				local idle = 1 - math.max(walk, rig.fly)

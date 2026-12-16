@@ -77,16 +77,16 @@ Config.Combat = {
 -- Mechas del jugador (uno por zona). El primero es gratis al tener el taladro de entrada.
 -- El precio se calcula solo: unos 10 minutos de ingresos con el mecha anterior.
 Config.Mechas = {
-	{ id = 1, name = "Chatarrero",      size = "XS", ability = "Embestida", multiplier = 20,     scale = 0.45,
+	{ id = 1, name = "Chatarrero",      size = "XS", ability = "Embestida", multiplier = 20,     scale = 0.8,
 	  design = { build = "slim", legs = "slim", head = "fin", shoulders = "block", back = "thrusters", drill = "cone" },
 	  main = RGB(255, 170, 40), accent = RGB(70, 80, 100), glow = RGB(120, 230, 255) },
-	{ id = 2, name = "Rompepiedras",    size = "S", ability = "Pisoton", multiplier = 60,     scale = 0.6,
+	{ id = 2, name = "Rompepiedras",    size = "S", ability = "Pisoton", multiplier = 60,     scale = 0.9,
 	  design = { build = "normal", legs = "heavy", head = "jaw", shoulders = "block", back = "tanks", drill = "cone" },
 	  main = RGB(90, 190, 90), accent = RGB(250, 240, 200), glow = RGB(255, 230, 80) },
-	{ id = 3, name = "Titán Carmesí",   size = "M", ability = "Lanza", multiplier = 200,    scale = 0.8,
+	{ id = 3, name = "Titán Carmesí",   size = "M", ability = "Lanza", multiplier = 200,    scale = 1.0,
 	  design = { build = "normal", legs = "normal", head = "horns", shoulders = "spike", back = "thrusters", drill = "lance" },
 	  main = RGB(225, 45, 60), accent = RGB(250, 250, 255), glow = RGB(255, 220, 70) },
-	{ id = 4, name = "Coloso Volcánico", size = "L", ability = "Erupcion", multiplier = 700,   scale = 1.1,
+	{ id = 4, name = "Coloso Volcánico", size = "L", ability = "Erupcion", multiplier = 700,   scale = 1.2,
 	  design = { build = "bulky", legs = "heavy", head = "mono", shoulders = "wide", back = "tanks", drill = "giga" },
 	  main = RGB(60, 50, 55), accent = RGB(255, 120, 30), glow = RGB(255, 80, 40) },
 	{ id = 5, name = "Rompecielos",     size = "XL", ability = "Salva", multiplier = 2500,   scale = 1.5,

@@ -323,3 +323,8 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
 - `launchToSpace` deja el mecha volando en el punto de `spaceDestination` (mundo abierto).
 - Animación: codos casi estirados (solo se doblan un poco al bracear o cargar), brazo libre que bracea desde el hombro; en vuelo rápido brazo del taladro al frente, el otro atrás y piernas atrás (una recogida); parado en el aire brazos abiertos y piernas colgando que se mecen; alabeo en las curvas y el cuerpo mira hacia donde sube o baja.
 - Otros places: `Config.SPACE_MIN_Y` fija desde qué altura es espacio; `MechaService.groundDestination(player) -> CFrame` (pies) es el destino de "Volver a tierra". En el espacio se puede aterrizar y guardar el mecha si hay suelo debajo (una estación), aunque sea zona segura.
+
+## Proporciones y paso
+
+- Mechas pequeños menos cabezones: la cabina tiene que caber el jugador, así que ahora crece el cuerpo. Escalas: Chatarrero 0,8, Rompepiedras 0,9, Titán Carmesí 1,0, Coloso Volcánico 1,2 (los grandes igual). La cabina de los mechas del jugador mide como mínimo 0,92. Los enemigos llevan cabina a la escala de su cuerpo (su piloto bestia crece con él).
+- Paso sin pedalear ni patinar: cadencia ligada a la velocidad con tope (más lenta en los grandes) y, a partir de ahí, zancada más larga (amplitud según lo que avanza por ciclo y la longitud de pierna).
