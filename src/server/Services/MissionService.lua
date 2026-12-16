@@ -23,6 +23,7 @@ local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
 
 local DataService = require(script.Parent.DataService)
+local Onboarding = require(script.Parent.Onboarding)
 
 local MissionService = {}
 local GameService -- se enlaza en start para no requerirse en círculo
@@ -110,6 +111,9 @@ function MissionService.grantRobot(player, data, robotId, from, quiet)
 		return
 	end
 	addToDex(player, data, robotId)
+	if robotId == "Minibot" and from == "quest" then
+		Onboarding.log(player, data, "first_robot")
+	end
 	local where
 	if Formulas.minerCount(data) < Formulas.mineSlots(data) then
 		data.miners[robotId] = (data.miners[robotId] or 0) + 1
@@ -425,6 +429,57 @@ function MissionService.talk(player, npcId)
 	remotes.QuestDialog:FireClient(player, npc.id, lines)
 end
 
+-- Misiones con auto = true: al cumplirse se cobran solas y empieza la siguiente.
+-- Se repite si la nueva ya está cumplida (por ejemplo, el taladro comprado antes).
+-- El paso avanza antes de dar el premio: no se puede cobrar dos veces.
+local advancing = {}
+local function autoAdvance(player, data, npc)
+	local entry = data.quests[npc.id]
+	if not entry or not npc.chain or advancing[player] then
+		return false
+	end
+	advancing[player] = true
+	local advanced = false
+	local ok, err = pcall(function()
+		while true do
+			local quest = npc.chain[entry.step]
+			if not quest or not quest.auto or MissionService.npcStatus(data, npc) ~= "ready" then
+				break
+			end
+			local goal = goalOf(data, quest)
+			entry.step += 1
+			entry.progress = 0
+			advanced = true
+			notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
+			local zone = type(npc.place) == "number" and npc.place or data.zones
+			giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone)
+			local nextQuest = npc.chain[entry.step]
+			if nextQuest and MissionService.npcStatus(data, npc) == "active" then
+				notify(player, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(nextQuest, goalOf(data, nextQuest))))
+			end
+		end
+	end)
+	advancing[player] = nil
+	if not ok then
+		warn("[MissionService] autoAdvance", npc.id, err)
+	end
+	if advanced then
+		checkMythics(player, data)
+		GameService.sync(player)
+	end
+	return advanced
+end
+
+local function autoAdvanceAll(player, data)
+	local advanced = false
+	for _, npc in Quests.NPCS do
+		if npc.chain and autoAdvance(player, data, npc) then
+			advanced = true
+		end
+	end
+	return advanced
+end
+
 ------------------------------------------------------------------ TABLONES
 local function advanceBoard(player, data, fieldId, index, amount)
 	local key = tostring(fieldId)
@@ -478,7 +533,7 @@ local function feed(player, data, kind, info)
 			local goal = goalOf(data, quest)
 			entry.progress = math.min((entry.progress or 0) + amount, goal)
 			changed = true
-			if entry.progress >= goal then
+			if entry.progress >= goal and not quest.auto then
 				notify(player, Legacy.descendant(npc.name, data.legacy and data.legacy.era or 0) .. ": ¡misión cumplida! Ven a por tu premio")
 			end
 		end
@@ -491,6 +546,9 @@ local function feed(player, data, kind, info)
 		if chispa.progress >= chispa.goal then
 			notify(player, "Chispa: ¡misión cumplida! Ven a por tu premio")
 		end
+	end
+	if autoAdvanceAll(player, data) then
+		changed = true
 	end
 	return changed
 end
@@ -544,6 +602,13 @@ function MissionService.tryUnlock(player, data)
 		if MissionService.onZoneOpened then -- lo usa LegacyService (la sombra del mentor)
 			MissionService.onZoneOpened(player, data, nextId)
 		end
+		if nextId == 2 then
+			Onboarding.log(player, data, "zone_2")
+		end
+		MissionService.sync(player)
+	end
+	-- Misiones automáticas que se miran en los datos (taladro comprado, zona abierta).
+	if autoAdvanceAll(player, data) then
 		MissionService.sync(player)
 	end
 end
@@ -729,7 +794,18 @@ function MissionService.migrate(data)
 end
 
 function MissionService.playerLoaded(player, data)
+	-- Cuenta nueva: sin rocas, sin monedas ganadas y sin haber hablado con nadie.
+	local isNew = (data.rocksBroken or 0) == 0 and (data.lifetimeEarned or 0) == 0 and next(data.quests) == nil
 	MissionService.migrate(data)
+	-- La cadena de Bujía empieza sola: así cuentan las primeras rocas sin ir antes a hablar
+	-- con ella. A quien ya la tenía empezada no se le toca.
+	local guide = Quests.byId[Quests.GUIDE_NPC]
+	if guide and not data.quests[guide.id] then
+		data.quests[guide.id] = { step = 1, progress = 0 }
+	end
+	Onboarding.playerLoaded(player, data, isNew)
+	-- Quien tenía cumplida y sin cobrar una misión automática la cobra ahora, una vez.
+	autoAdvanceAll(player, data)
 	checkMythics(player, data)
 	MissionService.sync(player)
 end

@@ -9,6 +9,8 @@
 --   robots (robots que tienes), mineLevel (nivel de mina), album (raros del álbum).
 -- Premios (reward): coins = n x potencia de la zona del personaje, tuercas, robot = id,
 --   crate = id de caja, slot = huecos de robot.
+-- auto = true: el premio se cobra solo al cumplirla y la siguiente empieza en el acto
+--   (introducción: no hay que volver a la plaza y no se pierde lo que hagas mientras).
 local Fields = require(script.Parent.Fields)
 
 local Quests = {}
@@ -54,15 +56,16 @@ local function q(kind, goal, text, reward, extra)
 end
 
 local NPCS = {}
+Quests.GUIDE_NPC = "Bujia" -- su cadena empieza sola al entrar (no hace falta hablar con ella)
 
 -- Jefa Bujía: la historia principal, en la plaza. Va guiando el juego de principio a fin.
 table.insert(NPCS, {
 	id = "Bujia", name = "Jefa Bujía", place = "plaza", color = Color3.fromRGB(255, 140, 40),
 	hello = "¡Te doy la bienvenida a Drillverse! Aquí cada roca esconde algo. Ayúdame y te doy robots.",
 	chain = {
-		q("break", 5, "Rompe 5 rocas", { robot = "Minibot", tuercas = 10 }),
-		q("sell", 40, "Vende tus minerales en un puesto de VENDER", { coins = 60 }),
-		q("drill", 2, "Compra el Taladro de mano", { crate = "Chatarra" }),
+		q("break", 5, "Rompe 5 rocas", { robot = "Minibot", tuercas = 10 }, { auto = true }),
+		q("sell", 40, "Gana %d monedas vendiendo en un puesto de VENDER", { coins = 60 }, { auto = true }),
+		q("drill", 2, "Compra el Taladro de mano", { crate = "Chatarra" }, { auto = true }),
 		q("zone", 2, "Abre el Bosque de Setas", { slot = 1 }),
 		q("robots", 3, "Ten 3 robots", { tuercas = 30 }),
 		q("zone", 3, "Abre la Playa de Coral", { crate = "Chatarra" }),

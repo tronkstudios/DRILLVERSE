@@ -20,6 +20,7 @@ local MapService = require(script.Parent.MapService)
 local CartService = require(script.Parent.CartService)
 local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
+local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
 
 local MAX_DRILL_DISTANCE = 20
@@ -170,6 +171,7 @@ end
 function GameService.collect(player, data, rock, def, value)
 	local fieldId = rock:GetAttribute("FieldId")
 	data.rocksBroken += 1
+	Onboarding.log(player, data, "first_rock")
 	local multiplier = MechanicsService.broken(player, data, rock, def, value)
 	if not multiplier then
 		return -- el premio ya se ha dado aparte
@@ -346,6 +348,9 @@ function GameService.sell(player)
 		total += entry.value * (entry.normal + entry.shiny * Formulas.SHINY_MULTIPLIER)
 	end
 	total = GameService.addCoins(player, data, total)
+	if total > 0 then
+		Onboarding.log(player, data, "first_sale")
+	end
 	MissionService.event(player, data, "sell", { amount = total })
 	data.backpack = {}
 	data.backpackCount = 0
@@ -369,6 +374,9 @@ function handlers.Drill(player, data)
 		data.upgrades[kind] = 0
 	end
 	giveDrill(player)
+	if nextDrill.id == 2 then
+		Onboarding.log(player, data, "first_drill")
+	end
 	GameService.notify(player, "¡Nuevo taladro: " .. nextDrill.name .. "!")
 	MissionService.tryUnlock(player, data)
 	return true
