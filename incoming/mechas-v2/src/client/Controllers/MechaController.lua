@@ -327,7 +327,7 @@ local function buildGui()
 
 	-- Cartel de arranque: rótulo pequeño, nombre grande y una línea que se abre.
 	card = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromScale(0.8, 0.2),
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.16), Size = UDim2.fromScale(0.5, 0.11),
 		BackgroundTransparency = 1, Visible = false, ZIndex = 16,
 	}, gui)
 	new("TextLabel", {
@@ -349,13 +349,13 @@ local function buildGui()
 	cineBottom = new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 14 }, gui)
 
 	banner = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.26), Size = UDim2.fromScale(0.8, 0.11),
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.16), Size = UDim2.fromScale(0.5, 0.06),
 		BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, Text = "", Visible = false, ZIndex = 15,
 	}, gui)
 	new("UIStroke", { Thickness = 4, Color = Color3.new(0, 0, 0) }, banner)
 
 	hint = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.62), Size = UDim2.fromOffset(300, 30),
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.23), Size = UDim2.fromOffset(260, 24),
 		BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1),
 		TextStrokeTransparency = 0, Text = "Acércate más", Visible = false,
 	}, gui)
@@ -426,7 +426,7 @@ local function buildGui()
 	}, clashFrame)
 	clashTimer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = RGB(255, 80, 80), BorderSizePixel = 0 }, timerTrack)
 	clashButton = new("TextButton", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.74), Size = UDim2.fromOffset(170, 170),
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -48, 1, -60), Size = UDim2.fromOffset(130, 130),
 		BackgroundColor3 = RGB(255, 80, 80), Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1),
 		Text = "¡PULSA!", ZIndex = 11, Visible = false,
 	}, clashFrame)
@@ -435,9 +435,10 @@ local function buildGui()
 	new("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }, clashButton)
 	new("UIScale", {}, clashButton)
 	new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 8), Size = UDim2.fromOffset(420, 24),
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 0, -10), Size = UDim2.fromOffset(300, 20),
 		BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeTransparency = 0, Text = "[ESPACIO]  ·  mando: A  ·  toca la pantalla", ZIndex = 11,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextStrokeTransparency = 0, Text = "[ESPACIO]  ·  mando: A  ·  toca aquí", ZIndex = 11,
 	}, clashButton)
 end
 
@@ -2559,10 +2560,10 @@ end
 
 local function buildShop()
 	shopFrame = new("Frame", {
-		Name = "TiendaDeMechas", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.66, 0.74), BackgroundColor3 = SHOP.back, BorderSizePixel = 0, Visible = false, ZIndex = 20,
+		Name = "TiendaDeMechas", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0),
+		Size = UDim2.new(0.42, 0, 0.8, 0), BackgroundColor3 = SHOP.back, BorderSizePixel = 0, Visible = false, ZIndex = 20,
 	}, gui)
-	new("UIAspectRatioConstraint", { AspectRatio = 1.6 }, shopFrame)
+	new("UISizeConstraint", { MaxSize = Vector2.new(470, 620) }, shopFrame)
 	new("UIStroke", { Thickness = 4, Color = SHOP.stroke }, shopFrame)
 	Icons.new(shopFrame, "robot", { Position = UDim2.fromScale(0.02, 0.025), Size = UDim2.fromScale(0.05, 0.08) })
 	shopText(shopFrame, { Text = "TIENDA DE MECHAS", Position = UDim2.fromScale(0.08, 0.025), Size = UDim2.fromScale(0.5, 0.08), Max = 34 })
@@ -2577,6 +2578,14 @@ local function buildShop()
 	close.Activated:Connect(function()
 		shopFrame.Visible = false
 	end)
+	-- Ventana pegada a la derecha, nunca en medio; tocar fuera la cierra.
+	local kit = script.Parent:FindFirstChild("UiKit")
+	if kit then
+		local ok, UiKit = pcall(require, kit)
+		if ok and type(UiKit) == "table" and UiKit.dock then
+			pcall(UiKit.dock, shopFrame, close)
+		end
+	end
 	-- Estado de la obra.
 	shopBar = new("Frame", { BackgroundColor3 = SHOP.well, BorderSizePixel = 0, Position = UDim2.fromScale(0.02, 0.13), Size = UDim2.fromScale(0.96, 0.075) }, shopFrame)
 	new("UIStroke", { Thickness = 2, Color = SHOP.stroke }, shopBar)
@@ -2587,11 +2596,11 @@ local function buildShop()
 		BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromScale(0.02, 0.23), Size = UDim2.fromScale(0.96, 0.75),
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 8,
 	}, shopFrame) :: any
-	new("UIGridLayout", { CellSize = UDim2.new(0.24, -4, 0, 0), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	new("UIGridLayout", { CellSize = UDim2.new(0.33, -4, 0, 0), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 	local grid = list:FindFirstChildOfClass("UIGridLayout")
 	local function resize()
-		local w = list.AbsoluteSize.X * 0.24
-		grid.CellSize = UDim2.new(0.24, -4, 0, math.floor(w * 1.45))
+		local w = list.AbsoluteSize.X * 0.33
+		grid.CellSize = UDim2.new(0.33, -4, 0, math.floor(w * 1.45))
 	end
 	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 	resize()
