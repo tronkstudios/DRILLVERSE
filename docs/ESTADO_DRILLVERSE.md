@@ -1,9 +1,37 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
 
-> **En cola:** 1) premios y progresión (te toca ya: Studio libre). 2) Navidad.
 
+> **En cola:** 1) interfaz (prueba corta en Play y fotos del HUD; sus scripts ya están guardados).
 
+## 17-12-2026 · Enganche · premios del día, mina sin conexión y Megaveta (ESCRITO, SIN INSTALAR EN STUDIO Y SIN PROBAR)
+
+Informe: https://claude.ai/artifact/8fE1w5Tufuah4NEU5Wr3LL. El código solo está en esta carpeta; el place no se ha tocado. Cedo el turno de Studio.
+
+**Para instalarlo (en Edit).** Crear cuatro ModuleScript con estos archivos:
+- `src/shared/Config/Enganche.lua` -> `ReplicatedStorage.Shared.Config.Enganche`
+- `src/server/Services/PremiosService.lua` y `MegavetaService.lua` -> `ServerScriptService.Server.Services`
+- `src/client/Controllers/PremiosController.lua` -> `StarterPlayerScripts.Client.Controllers`
+
+Después, en `ServerScriptService.Server`, tras `LegacyService.start(GameService)` (encadena `MissionService.onFeed`): `require(Services.PremiosService).start(GameService)` y `require(Services.MegavetaService).start(GameService)`. En `Client`, antes de `HudController.start`: `require(Controllers:WaitForChild("PremiosController")).start()`.
+
+**Por probar en Play.** Cobrar dos veces el mismo día (debe pagar una); faltar días (`PremiosService.now` adelanta el reloj); cambio de día con misiones a medias; ausencias de 4 min, 1 h y 20 h; Megaveta con uno y dos jugadores, tiempo agotado, Ir y Volver; botón y ventana en móvil. Revisar que la interfaz nueva no choque con el botón Premios (debajo de Misiones).
+
+**Comprobado.** Solo el cálculo del depósito, con las tablas reales: se llena en 4 a 11 horas según el taladro.
+
+## 17-12-2026 · Navidad · evento con interruptor (instalado en el place, sin publicar)
+
+**Interruptor.** Atributo `Modo` de `ServerScriptService.Navidad`: `auto` (16-12 a 6-1), `on` u `off`. Fechas y premios en `Shared.Config.Navidad`. Publicado, manda la clave de Configs `navidad_modo` si existe.
+
+**Nuevos (nada ajeno editado).** `Shared.Config.Navidad`, `ServerScriptService.Navidad` (+ `Decorado`) y `StarterPlayerScripts.Navidad`. Envuelven en marcha `VeinService.rockBroken` y `MapService.onRespawn`, y cambian `Assets.Music.hub` por villancicos de APM mientras dura. Datos en `data.navidad`. Copia en `src/navidad/`.
+
+**Probado en Play.** Se enciende solo; 1.270 objetos de decorado; 21 rocas rotas (6 navideñas) dan 7 copos; 61 FPS en el PC. Al apagarlo se van decorado, rocas, nieve e interfaz, pero el suelo seguía nevado: corregido (tabla de colores con claves débiles), SIN volver a probar.
+
+**Pendiente.** Repetir el apagado; abrir el panel de copos; entrega de premios, gorros y estela; volumen de los villancicos (puesto a ojo, 0,3); móvil; ver el 3D. Islas Flotantes no lleva abetos (no hay suelo junto a la puerta).
+
+**Aviso a interfaz.** Los 8 iconos subidos (`Icons.IMAGES`) no cargan: «Requester does not have permission for Asset». Los botones salen sin dibujo.
+
+**Revertir.** `Modo = off`, o borrar los scripts nuevos.
 
 ## 17-12-2026 · Audio · música por zona y sonido por capas (probado en Play, sin publicar)
 
@@ -116,3 +144,22 @@ Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos lo
 **Pendiente.** Ver el 3D en pantalla (las capturas de Studio salen sin 3D; la forma de las etapas se revisó dibujando sus piezas aparte), móvil real, mando y vibración, dos jugadores en la misma roca y guardado con DataStore.
 
 **Revertir.** Versión anterior de cada script en el historial de esta carpeta.
+
+## 17-12-2026 · Premios sorpresa, tesoros y progresión
+
+**Modificado (en el place, sin publicar).**
+- `Config/Veins` y `Services/VeinService` (nuevos): vetas misteriosas (cristales cian y «?») en el 8 % de las rocas de zona. Dan monedas, tuercas o un vale según la rareza, las rompa el jugador o su robot. Primera sorpresa como tarde en la roca 8, veta escondida tras 22 rocas sin ninguna, raro o mejor en 8 vetas y legendario en 60.
+- `Config/Treasures` (nuevo): factor suerte. Cada roca de zona que rompe el jugador puede dar un tesoro vendible: 1 de cada 25, 100, 400, 1.500 y 10.000. Seguro: raro a las 150 rocas y legendario a las 2.500. Va a la mochila sin ocupar sitio. La mina privada no cuenta. No se vende suerte ni tiradas.
+- `RevealController` (nuevo): tarjeta de revelación por rareza, en cola y sin capturar clics. Usa los sonidos `reveal_1` a `reveal_6` si existen en `Assets.Sounds`; si no, «buy» con otro tono. Respeta «reducir movimiento».
+- `LuckPanel` (nuevo): panel de Tesoros con probabilidades, valor y seguro. Se abre desde la Mochila (`Inventory`).
+- `Upgrades`, `Formulas.upgradeCost`, `GameService` y `DrillShop`: Mochila y Suerte se conservan al cambiar de taladro, con tope de 4 niveles por taladro. Potencia y Velocidad se siguen reiniciando.
+- `Minerals` (rareza Mítico) y `MineralModels` (figuras de los tesoros). `GameService`: llamadas a VeinService en `damageRock` y `collect`, y `luck` en el estado.
+- Datos nuevos: `data.veins` y `data.luck`, dentro de la partida. Se guardan con el `UpdateAsync` de DataService y se crean solos en partidas antiguas.
+
+**Ritmo simulado** (200 partidas por perfil, tablas reales, sin contar robots ni dudas de un jugador real; medianas). Segunda zona: 2,1 min experimentado y 3,3 principiante. Taladro 3: 2,8 y 3,0. Zona 3: 4,9 y 8,1. El mayor hueco sin nada nuevo en 20 min baja de 1,9 a 1,3 min y de 2,6 a 1,5. La simulación no incluye los tesoros. Es más rápido que los 10-20 min de la guía para la segunda zona; no se ha frenado porque el usuario quiere un juego ágil. `docs/sim_ritmo.luau` es una versión retocada de la que se ejecutó: falta volver a pasarla.
+
+**Probado (Play en Studio).** Cuenta nueva con los remotos reales: 5 rocas, un Minibot, venta, premio de 60, compra del taladro, una caja y paso 4. Salieron una veta escondida y dos tesoros. Compra del taladro 3 con la Mochila en nivel 3 conservada y la Potencia a 0. Contadores, seguros, recarga y partida veterana: 13/13 en prueba aislada (antes de añadir los tesoros). Tesoros: 2 millones de tiradas, ningún tramo peor que lo declarado salvo el Fósil (1/410 frente a 1/400, ruido); el Reloj y la Corona salen algo más por el seguro. La consola no da errores nuevos.
+
+**Pendiente.** Ver las vetas y figuras en 3D (Studio no pintaba el 3D en las capturas), móvil y mando, dos jugadores, y guardar con DataStore real. Tras la prueba solo se cambiaron textos del panel de Tesoros (compila, sin volver a abrirlo). No se ha repetido `prueba_bujia_auto.luau`. `src/` no tiene aún los últimos cambios de estos archivos: manda el place.
+
+**Revertir.** `Veins.ENABLED = false` quita las vetas. Para quitar los tesoros, vaciar `Treasures.LIST`. Quitar `keep` y `perDrill` de `Upgrades` devuelve el reinicio de antes.
