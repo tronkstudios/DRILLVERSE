@@ -225,6 +225,24 @@ local function buildLaunchButton()
 	end)
 end
 
+------------------------------------------------------------------ SOLO EN EL ESPACIO
+-- Nebulosas y planetas de fondo: enormes y lejanos. Desde el suelo se verían como cubos
+-- flotando en el cielo, así que solo aparecen cuando la cámara está en el espacio.
+local CollectionService = game:GetService("CollectionService")
+local spaceShown
+local function showSpace(on)
+	if on == spaceShown then
+		return
+	end
+	spaceShown = on
+	for _, part in CollectionService:GetTagged("SpaceOnly") do
+		part.LocalTransparencyModifier = on and 0 or 1
+	end
+end
+CollectionService:GetInstanceAddedSignal("SpaceOnly"):Connect(function(part)
+	part.LocalTransparencyModifier = spaceShown and 0 or 1
+end)
+
 ------------------------------------------------------------------ ARRANQUE
 function WorldController.start()
 	DEFAULT_GRAVITY = workspace.Gravity
@@ -252,6 +270,7 @@ function WorldController.start()
 		local position = root.Position
 		-- Ambiente: lo decide la cámara (se nota al atravesar las nubes).
 		local eye = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position or position
+		showSpace(eye.Y > World.Sky.SPACE_START)
 		if not MechaConfig.skyZoneAt(eye) then
 			local layer = Layout.layerAt(eye.Y)
 			if layer ~= "ground" then

@@ -1076,6 +1076,7 @@ local function buildCosmos(parent, rng)
 		{ V(900, 4200, -2600), 260, RGB(240, 240, 250), false },
 	} do
 		local ball = box(m, p[2], p[2], p[2], C(p[1]), p[3], far)
+		ball:AddTag("SpaceOnly") -- desde el suelo no se ven (WorldController)
 		ball.Shape = Enum.PartType.Ball
 		ball.Material = Enum.Material.SmoothPlastic
 		if p[4] then
@@ -1084,6 +1085,7 @@ local function buildCosmos(parent, rng)
 			ringPart.Size = V(4, p[2] * 2.1, p[2] * 2.1)
 			ringPart.CFrame = C(p[1]) * A(0.35, 0, 0.2) * A(0, 0, math.rad(90))
 			ringPart.Transparency = 0.45
+			ringPart:AddTag("SpaceOnly")
 		end
 	end
 	-- Nebulosas: velos de color muy transparentes, enormes y lejanos.
@@ -1094,6 +1096,7 @@ local function buildCosmos(parent, rng)
 		local veil = box(m, rng:NextNumber(900, 1600), rng:NextNumber(400, 800), 40, CFrame.lookAt(at, V(0, Space.FLOOR, 0)), tints[i % 3 + 1], far)
 		veil.Material = Enum.Material.Neon
 		veil.Transparency = 0.88
+		veil:AddTag("SpaceOnly")
 	end
 end
 
