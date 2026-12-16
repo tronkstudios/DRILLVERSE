@@ -16,6 +16,7 @@ local RobotShop = require(script.Parent.RobotShop)
 local Inventory = require(script.Parent.Inventory)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
+local Juice = require(script.Parent.Juice)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -200,6 +201,7 @@ local function buildTop(gui)
 	local top = make("Frame", gui, { Size = UDim2.fromOffset(440, 84), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), BackgroundTransparency = 1 })
 	scaled(top)
 	local coinBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 })
+	ui.coinBox = coinBox
 	outline(coinBox)
 	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6) })
 	ui.coins = text(coinBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0" })
@@ -232,6 +234,8 @@ local function buildSide(gui)
 	for i, def in buttons do
 		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(92, 76), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, def.click)
 		b.label.Text = def.name
+		ui.sideButtons = ui.sideButtons or {}
+		ui.sideButtons[def.name] = b.frame
 	end
 end
 
@@ -332,7 +336,11 @@ local function setPrice(item, cost, color, enabled)
 end
 
 local function render()
-	ui.coins.Text = NumberFormat(state.coins)
+	-- Efectos de recompensa (Juice): protegidos para que un fallo nunca deje el HUD a medias.
+	if not pcall(Juice.coins, ui.coins, ui.coinBox, state.coins) then -- sube rodando al ganar
+		ui.coins.Text = NumberFormat(state.coins)
+	end
+	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- late si ya te llega
 	ui.bag.Text = string.format("%d / %d", state.backpackCount, state.backpackCapacity)
 	FloatingNumbers.backpack(state.backpackCount)
 	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
@@ -387,6 +395,7 @@ function HudController.start(onState)
 	remotes.Sold.OnClientEvent:Connect(function(amount)
 		SoundController.play("sell")
 		toast("+" .. NumberFormat(amount) .. " monedas")
+		pcall(Juice.sold, ui.coinBox, amount)
 	end)
 	remotes.OpenShop.OnClientEvent:Connect(showPanel)
 end
