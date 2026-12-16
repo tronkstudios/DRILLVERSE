@@ -118,10 +118,13 @@ local function sample(x, z)
 	-- Cordillera: sube en escalones de 8; mucho más alta en el borde exterior de la parcela.
 	local edge = math.min(lx + HALF, HALF - lx, DEPTH - depth)
 	local ridge = math.clamp((near - 3) / 30, 0, 1) * (30 + 34 * (math.noise(x / 120, z / 120, 5.1) + 0.5))
-	ridge += math.clamp((70 - edge) / 60, 0, 1) * math.clamp(near / 12, 0, 1) * 90
+	-- Borde exterior: sube en ladera ancha y de altura variable (no en muro liso).
+	local rim = 40 + 50 * (math.noise(x / 160, z / 160, 7.7) + 0.5)
+	ridge += math.clamp((150 - edge) / 140, 0, 1) * math.clamp(near / 12, 0, 1) * rim
 	ridge += wobble * 6 * math.clamp(near / 16, 0, 1)
 	local steps = math.max(0, math.floor(ridge / 8))
-	local kind = steps >= 9 and "s" .. id or steps >= 1 and "r" .. id or "g" .. id
+	-- Estratos: los escalones de roca alternan dos tonos; nieve en lo más alto.
+	local kind = steps >= 9 and "s" .. id or steps >= 1 and (steps % 2 == 0 and "r" or "q") .. id or "g" .. id
 	return FLOOR + steps * 8, kind, near
 end
 
@@ -244,6 +247,7 @@ function MechaWorld.terrain(folder)
 		colors["g" .. zone.id] = zone.ground
 		colors["h" .. zone.id] = dark(zone.ground, 0.07)
 		colors["r" .. zone.id] = zone.rock or dark(zone.ground, 0.32)
+		colors["q" .. zone.id] = light(colors["r" .. zone.id], 0.1)
 		colors["s" .. zone.id] = zone.peak or RGB(240, 244, 250)
 	end
 	grid = Relief.new({
@@ -703,15 +707,43 @@ end
 ------------------------------------------------------------------ COLOSOS DE FONDO
 -- Cosas enormes que dan escala: un taladro ancestral en el cruce de las cuatro zonas y,
 -- por fuera de la parcela, picos, un mecha caído, agujas de cristal y un supervolcán.
-local function giantPeak(parent, base, width, height, rock, cap)
-	local layers = 9
+-- Montaña gigante de fondo: capas que se estrechan de forma irregular (cada una desplazada
+-- dentro de la anterior), estratos de dos tonos, rocas en las repisas y cima nevada.
+-- lava = color: un río de lava baja escalón a escalón por un lado.
+local function giantPeak(parent, base, width, height, rock, cap, lava)
+	local rng = Random.new(math.floor(base.X * 7 + base.Z * 3))
+	local layers = 11
+	local h = math.floor(height / layers / 4) * 4
 	local y = base.Y
+	local cx, cz, wx, wz = base.X, base.Z, width, width
 	for i = 1, layers do
 		local t = (i - 1) / (layers - 1)
-		local w = math.floor(width * (1 - 0.86 * t) / 4) * 4
-		local h = math.floor(height / layers / 4) * 4
-		box(parent, w, h, w, C(base.X, y + h / 2, base.Z), i >= layers - 2 and cap or dark(rock, 0.3 * (1 - t)), { CanCollide = true, CastShadow = i < 4 })
+		local color = i >= layers - 2 and cap or (i % 2 == 0 and dark(rock, 0.28 * (1 - t)) or light(dark(rock, 0.28 * (1 - t)), 0.07))
+		box(parent, wx, h, wz, C(cx, y + h / 2, cz), color, { CanCollide = true, CastShadow = i < 4, Material = Enum.Material.Slate })
 		y += h
+		if i == layers then
+			break
+		end
+		-- La siguiente capa: más estrecha y desplazada (sin salirse de esta).
+		local nx = math.max(8, math.floor(wx * rng:NextNumber(0.8, 0.9) / 4) * 4)
+		local nz = math.max(8, math.floor(wz * rng:NextNumber(0.8, 0.9) / 4) * 4)
+		local ox = rng:NextNumber(-0.5, 0.5) * (wx - nx)
+		local oz = rng:NextNumber(-0.5, 0.5) * (wz - nz)
+		-- Repisa más ancha de esta capa: una roca suelta encima (sin tocar la capa de arriba).
+		local gapX = (wx - nx) / 2 - ox
+		local rockW = math.floor(math.min(gapX * 0.7, 24))
+		if rockW >= 6 then
+			local rx = cx + wx / 2 - gapX / 2
+			box(parent, rockW, math.floor(rockW * 0.6), rockW, C(rx, y + math.floor(rockW * 0.6) / 2, cz), dark(rock, 0.15), { CanCollide = true, Material = Enum.Material.Slate })
+		end
+		if lava then
+			-- Lava por la repisa del otro lado.
+			local gapLX = (wx - nx) / 2 + ox
+			if gapLX >= 4 then
+				box(parent, gapLX, 1, math.min(12, nz), C(cx - wx / 2 + gapLX / 2, y + 0.5, cz + oz), lava, { Material = Enum.Material.Neon, CastShadow = false })
+			end
+		end
+		cx, cz, wx, wz = cx + ox, cz + oz, nx, nz
 	end
 	return y -- altura de la cima
 end
@@ -742,9 +774,11 @@ function MechaWorld.colossi(folder)
 	beacon.Parent = tip
 
 	-- Picos nevados detrás de la zona 101 y al fondo.
-	giantPeak(model, V(ORIGIN.X - HALF - 190, sea, ORIGIN.Z - 420), 340, 420, RGB(120, 116, 124), RGB(240, 244, 250))
-	giantPeak(model, V(ORIGIN.X - HALF - 150, sea, ORIGIN.Z - 700), 260, 300, RGB(110, 106, 116), RGB(240, 244, 250))
-	giantPeak(model, V(ORIGIN.X - 250, sea, ORIGIN.Z - DEPTH - 230), 420, 520, RGB(100, 90, 130), RGB(220, 200, 255))
+	-- (Apoyados en el agua del mapa, que queda medio stud por debajo del nivel del mar.)
+	local water = sea - 0.5
+	giantPeak(model, V(ORIGIN.X - HALF - 190, water, ORIGIN.Z - 420), 340, 420, RGB(120, 116, 124), RGB(240, 244, 250))
+	giantPeak(model, V(ORIGIN.X - HALF - 150, water, ORIGIN.Z - 700), 260, 300, RGB(110, 106, 116), RGB(240, 244, 250))
+	giantPeak(model, V(ORIGIN.X - 250, water, ORIGIN.Z - DEPTH - 230), 420, 520, RGB(100, 90, 130), RGB(220, 200, 255))
 	task.wait()
 
 	-- Agujas de cristal colosales detrás de la zona 103.
@@ -752,7 +786,7 @@ function MechaWorld.colossi(folder)
 	for i = 0, 5 do
 		local h = spireRng:NextInteger(50, 110) * 4
 		local w = spireRng:NextInteger(8, 16) * 4
-		local p = V(ORIGIN.X - HALF - 90 - spireRng:NextInteger(0, 160), sea, ORIGIN.Z - HUB - HALF - 80 - i * 76)
+		local p = V(ORIGIN.X - HALF - 90 - spireRng:NextInteger(0, 160), sea - 0.5, ORIGIN.Z - HUB - HALF - 80 - i * 76)
 		box(model, w, h, w, C(p + V(0, h / 2, 0)), i % 2 == 0 and RGB(200, 120, 255) or RGB(120, 150, 255), { Material = Enum.Material.Glass, Transparency = 0.2, CastShadow = false })
 		box(model, w - 8, 40, w - 8, C(p + V(0, h + 20, 0)), RGB(160, 255, 235), NEON)
 		box(model, w - 16, 28, w - 16, C(p + V(0, h + 54, 0)), RGB(255, 255, 255), NEON)
@@ -760,14 +794,13 @@ function MechaWorld.colossi(folder)
 
 	-- Supervolcán detrás de la zona 104, con corona de lava y río.
 	local vx, vz = ORIGIN.X + HALF + 230, ORIGIN.Z - HUB - HALF * 1.5
-	local summit = giantPeak(model, V(vx, sea, vz), 440, 380, RGB(72, 54, 56), RGB(96, 60, 54))
+	local summit = giantPeak(model, V(vx, sea - 0.5, vz), 440, 380, RGB(72, 54, 56), RGB(96, 60, 54), RGB(255, 140, 40))
 	local crater = box(model, 60, 12, 60, C(vx, summit + 6, vz), RGB(255, 120, 30), NEON)
 	local glow = Instance.new("PointLight")
 	glow.Color = RGB(255, 120, 30)
 	glow.Range = 60
 	glow.Brightness = 6
 	glow.Parent = crater
-	box(model, 12, 380, 4, C(vx - 60, sea + 190, vz + 100), RGB(255, 150, 40), NEON)
 	local smoke = Instance.new("ParticleEmitter")
 	smoke.Color = ColorSequence.new(RGB(70, 60, 60))
 	smoke.Size = NumberSequence.new(30, 90)
@@ -843,7 +876,7 @@ local function giantPlanet(model, centre, radius, colors, ring)
 	end
 end
 
-function MechaWorld.skySector(model, cf, half, zone)
+function MechaWorld.skySector(model, cf, half, zone, noBackdrop)
 	local size = half * 2
 	local rng = Random.new(zone.id)
 	local origin = cf.Position
@@ -868,17 +901,27 @@ function MechaWorld.skySector(model, cf, half, zone)
 		end
 		CollectionService:AddTag(g, "SpaceDrift")
 	end
+	-- Fondo (estrellas, planetas gigantes, nebulosas, galaxias): en un modelo aparte con tag
+	-- "SpaceBackdrop". El cliente lo esconde mientras no estás en el espacio (desde tierra no
+	-- deben verse cubos gigantes flotando) y la vista previa de edición no lo construye.
+	if noBackdrop then
+		return
+	end
+	local backdrop = Instance.new("Model")
+	backdrop.Name = "FondoDelEspacio"
+	backdrop.Parent = model
+	CollectionService:AddTag(backdrop, "SpaceBackdrop")
 	if zone.voidFloor then
 		-- Muy abajo, una galaxia en espiral.
 		local below = at(0, -900, 0)
-		box(model, 160, 40, 160, C(below), RGB(255, 245, 210), far({ Material = Enum.Material.Neon }))
+		box(backdrop, 160, 40, 160, C(below), RGB(255, 245, 210), far({ Material = Enum.Material.Neon }))
 		for arm = 0, 3 do
 			for i = 1, 16 do
 				local t = i / 16
 				local angle = arm * math.pi / 2 + t * 4
 				local r = 160 + t * size * 0.9
 				local w = 90 * (1.15 - t)
-				box(model, w, 14, w, C(below + V(math.cos(angle) * r, rng:NextInteger(-20, 20), math.sin(angle) * r)),
+				box(backdrop, w, 14, w, C(below + V(math.cos(angle) * r, rng:NextInteger(-20, 20), math.sin(angle) * r)),
 					i % 3 == 0 and RGB(255, 255, 255) or (i % 2 == 0 and zone.accent or light(zone.ground, 0.5)), far({ Material = Enum.Material.Neon, Transparency = 0.15 }))
 			end
 		end
@@ -890,7 +933,7 @@ function MechaWorld.skySector(model, cf, half, zone)
 	for _ = 1, 220 do
 		local direction = rng:NextUnitVector()
 		local w = rng:NextInteger(3, 9) * 2
-		box(model, w, w, w, C(origin + direction * (half * 1.6 + rng:NextInteger(900, 2200))), starColors[rng:NextInteger(1, #starColors)],
+		box(backdrop, w, w, w, C(origin + direction * (half * 1.6 + rng:NextInteger(900, 2200))), starColors[rng:NextInteger(1, #starColors)],
 			far({ Material = Enum.Material.Neon }))
 	end
 	task.wait()
@@ -900,8 +943,8 @@ function MechaWorld.skySector(model, cf, half, zone)
 		local r = half * 1.45 + rng:NextInteger(120, 420)
 		local w = rng:NextInteger(10, 34) * 2
 		local p = at(math.cos(angle) * r, rng:NextInteger(-160, 220), math.sin(angle) * r)
-		box(model, w, even(w * 0.7), even(w * 0.8), C(p), dark(zone.ground, rng:NextNumber(0, 0.35)), far({ Material = Enum.Material.Slate }))
-		box(model, even(w * 0.6), even(w * 0.4), even(w * 0.6), C(p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.25), far({ Material = Enum.Material.Slate }))
+		box(backdrop, w, even(w * 0.7), even(w * 0.8), C(p), dark(zone.ground, rng:NextNumber(0, 0.35)), far({ Material = Enum.Material.Slate }))
+		box(backdrop, even(w * 0.6), even(w * 0.4), even(w * 0.6), C(p + V(0, even(w * 0.7) / 2 + even(w * 0.4) / 2, 0)), dark(zone.ground, 0.25), far({ Material = Enum.Material.Slate }))
 	end
 	task.wait()
 
@@ -910,38 +953,38 @@ function MechaWorld.skySector(model, cf, half, zone)
 	local sun = at(-away * 0.9, 700, -away * 1.2)
 	if zone.slot == 1 then
 		-- Órbita baja: un planeta azul inmenso justo debajo, el sol y la luna.
-		giantPlanet(model, at(300, -1750, -400), 1000, { RGB(60, 130, 230), RGB(70, 150, 240), RGB(235, 240, 250), RGB(70, 170, 110), RGB(60, 130, 230) })
-		giantPlanet(model, sun, 240, { RGB(255, 240, 180), RGB(255, 225, 130) })
-		giantPlanet(model, at(away * 0.8, 500, away * 0.9), 150, { RGB(215, 215, 225), RGB(190, 190, 205) })
+		giantPlanet(backdrop, at(300, -1750, -400), 1000, { RGB(60, 130, 230), RGB(70, 150, 240), RGB(235, 240, 250), RGB(70, 170, 110), RGB(60, 130, 230) })
+		giantPlanet(backdrop, sun, 240, { RGB(255, 240, 180), RGB(255, 225, 130) })
+		giantPlanet(backdrop, at(away * 0.8, 500, away * 0.9), 150, { RGB(215, 215, 225), RGB(190, 190, 205) })
 	elseif zone.slot == 2 then
 		-- Cinturón de asteroides junto a un gigante de gas con anillos.
-		giantPlanet(model, at(away * 0.7, 300, -away * 1.3), 620, { RGB(230, 180, 120), RGB(205, 150, 100), RGB(245, 215, 170), RGB(190, 130, 90) }, RGB(240, 220, 180))
-		giantPlanet(model, sun, 170, { RGB(255, 245, 200), RGB(255, 230, 150) })
-		giantPlanet(model, at(-away * 0.5, -500, away), 200, { RGB(150, 160, 185), RGB(120, 128, 150) })
+		giantPlanet(backdrop, at(away * 0.7, 300, -away * 1.3), 620, { RGB(230, 180, 120), RGB(205, 150, 100), RGB(245, 215, 170), RGB(190, 130, 90) }, RGB(240, 220, 180))
+		giantPlanet(backdrop, sun, 170, { RGB(255, 245, 200), RGB(255, 230, 150) })
+		giantPlanet(backdrop, at(-away * 0.5, -500, away), 200, { RGB(150, 160, 185), RGB(120, 128, 150) })
 	elseif zone.slot == 3 then
 		-- Nebulosa: nubes de colores translúcidas y dos soles.
 		local clouds = { RGB(255, 120, 200), RGB(120, 160, 255), RGB(120, 255, 220), RGB(190, 120, 255) }
 		for i = 1, 26 do
 			local direction = rng:NextUnitVector()
 			local w = rng:NextInteger(12, 30) * 20
-			box(model, w, even(w * 0.45), even(w * 0.7), C(origin + direction * (half * 1.5 + rng:NextInteger(700, 1500))), clouds[i % #clouds + 1],
+			box(backdrop, w, even(w * 0.45), even(w * 0.7), C(origin + direction * (half * 1.5 + rng:NextInteger(700, 1500))), clouds[i % #clouds + 1],
 				far({ Material = Enum.Material.Neon, Transparency = 0.82 }))
 		end
-		giantPlanet(model, sun, 260, { RGB(255, 200, 230), RGB(255, 150, 210) })
-		giantPlanet(model, at(away, 500, away * 0.4), 180, { RGB(190, 220, 255), RGB(140, 190, 255) })
-		giantPlanet(model, at(away * 0.3, -600, -away * 1.2), 420, { RGB(120, 90, 200), RGB(160, 120, 235), RGB(100, 70, 170) }, RGB(255, 170, 230))
+		giantPlanet(backdrop, sun, 260, { RGB(255, 200, 230), RGB(255, 150, 210) })
+		giantPlanet(backdrop, at(away, 500, away * 0.4), 180, { RGB(190, 220, 255), RGB(140, 190, 255) })
+		giantPlanet(backdrop, at(away * 0.3, -600, -away * 1.2), 420, { RGB(120, 90, 200), RGB(160, 120, 235), RGB(100, 70, 170) }, RGB(255, 170, 230))
 	else
 		-- Borde del universo: un agujero negro con su disco de luz y galaxias lejanas.
 		local hole = at(0, 500, -away * 1.3)
-		giantPlanet(model, hole, 520, { RGB(6, 4, 12) }, RGB(255, 190, 90))
+		giantPlanet(backdrop, hole, 520, { RGB(6, 4, 12) }, RGB(255, 190, 90))
 		for i = 1, 7 do
 			local direction = rng:NextUnitVector()
 			local centre = origin + direction * (half * 1.6 + 1700)
-			box(model, 90, 30, 90, C(centre), RGB(255, 245, 220), far({ Material = Enum.Material.Neon }))
+			box(backdrop, 90, 30, 90, C(centre), RGB(255, 245, 220), far({ Material = Enum.Material.Neon }))
 			for k = 1, 10 do
 				local angle = k * 0.8 + i
 				local r = 80 + k * 26
-				box(model, 44, 12, 44, C(centre + V(math.cos(angle) * r, 0, math.sin(angle) * r)), k % 2 == 0 and zone.accent or RGB(200, 210, 255), far({ Material = Enum.Material.Neon, Transparency = 0.2 }))
+				box(backdrop, 44, 12, 44, C(centre + V(math.cos(angle) * r, 0, math.sin(angle) * r)), k % 2 == 0 and zone.accent or RGB(200, 210, 255), far({ Material = Enum.Material.Neon, Transparency = 0.2 }))
 			end
 		end
 	end
@@ -1022,7 +1065,7 @@ function MechaWorld.preview()
 		model.Name = zone.name
 		if zone.kind ~= "Mountains" then
 			model:SetAttribute("AllowFloating", true)
-			MechaWorld.skySector(model, cf, Config.zoneSize(zone) / 2, zone)
+			MechaWorld.skySector(model, cf, Config.zoneSize(zone) / 2, zone, true) -- sin fondo: en edición solo se ve el sector
 		end
 		model.Parent = folder
 		local rng = Random.new(zone.id)

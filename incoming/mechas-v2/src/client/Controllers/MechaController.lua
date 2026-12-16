@@ -560,6 +560,31 @@ end
 -- balizas que parpadean y rocas que flotan meciéndose.
 local spaceFx = nil
 
+-- Desde tierra no se ve nada del espacio: los sectores (con sus planetas de fondo, que son
+-- enormes) se guardan en una carpeta local hasta que subes. Así no hay cubos gigantes
+-- flotando en el cielo del mapa, y además pesa menos.
+local skyStore = nil
+local skyHome = {}
+local skyShown = nil
+local function showSky(visible)
+	skyShown = visible
+	if not skyStore then
+		skyStore = Instance.new("Folder")
+		skyStore.Name = "EspacioOculto"
+		skyStore.Parent = ReplicatedStorage
+	end
+	for _, model in CollectionService:GetTagged("SkySector") do
+		if visible then
+			if model.Parent == skyStore then
+				model.Parent = skyHome[model] or workspace
+			end
+		elseif model.Parent and model.Parent ~= skyStore then
+			skyHome[model] = model.Parent
+			model.Parent = skyStore
+		end
+	end
+end
+
 local function stopSpaceFx()
 	if not spaceFx then
 		return
@@ -2747,6 +2772,10 @@ function MechaController.start()
 		if padTimer > 0.2 then
 			padTimer = 0
 			findPad()
+			local space = root ~= nil and Config.inSpace(root.Position)
+			if space ~= skyShown or not space then
+				showSky(space) -- (también recoge sectores que lleguen tarde)
+			end
 			-- Entre dos sectores (volando por el vacío) se mantiene el ambiente del último.
 			applyEnvironment(root and (Config.skyZoneAt(root.Position) or (Config.inSpace(root.Position) and skyZone)) or nil)
 			refreshDock() -- por si la peana llega después del estado

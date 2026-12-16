@@ -2412,6 +2412,7 @@ local function newZone(zone)
 	model.Name = zone.name
 	if zone.kind ~= "Mountains" then
 		model:SetAttribute("AllowFloating", true) -- sectores del cielo: flotan a propósito
+		CollectionService:AddTag(model, "SkySector") -- el cliente los esconde desde tierra
 	end
 	model.Parent = folder
 	local cf = Config.zoneCFrame(zone)

@@ -328,3 +328,9 @@ WingL/R, Jaw, LeverL/R y, con cola, Tail y TailTip. El cliente las anima por C0.
 
 - Mechas pequeños menos cabezones: la cabina tiene que caber el jugador, así que ahora crece el cuerpo. Escalas: Chatarrero 0,8, Rompepiedras 0,9, Titán Carmesí 1,0, Coloso Volcánico 1,2 (los grandes igual). La cabina de los mechas del jugador mide como mínimo 0,92. Los enemigos llevan cabina a la escala de su cuerpo (su piloto bestia crece con él).
 - Paso sin pedalear ni patinar: cadencia ligada a la velocidad con tope (más lenta en los grandes) y, a partir de ahí, zancada más larga (amplitud según lo que avanza por ciclo y la longitud de pierna).
+
+## Vista desde tierra y montañas de fondo
+
+- El fondo de cada sector del espacio (estrellas, planetas gigantes, nebulosas, galaxias) va en `FondoDelEspacio` (tag `SpaceBackdrop`); los sectores llevan tag `SkySector` y el cliente los guarda en `ReplicatedStorage.EspacioOculto` mientras no estás en el espacio (`Config.inSpace`). La vista previa de edición no construye el fondo.
+- Borde exterior de las zonas de montaña: ladera ancha de altura variable en vez de muro liso; los escalones de roca alternan dos tonos (estratos).
+- Montañas gigantes de fondo (`giantPeak`): 11 capas que se estrechan desplazadas, estratos, rocas en las repisas, cima nevada; el supervolcán lleva la lava bajando por las repisas (se quitó la barra de lava vertical que flotaba). Apoyadas en el agua (medio stud bajo el nivel del mar).
