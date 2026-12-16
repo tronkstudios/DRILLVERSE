@@ -21,3 +21,39 @@
 **Pendiente.** Dos jugadores en la misma roca, móvil y mando, y partidas reales con DataStore (en Studio las API están desactivadas). Ver los eventos en el panel de Analytics tras publicar. La distancia de 391 studs hasta la primera roca sigue ahí: es la siguiente fricción, y la bóveda la señala como fallo típico de los simuladores.
 
 **Revertir.** Quitar `auto = true` de las 3 misiones de Bujía y lo que queda se desactiva solo. Para volver al texto original, las instantáneas están en el primer commit de esta carpeta.
+
+## 16-12-2026 · Monetización · revisión y propuesta (PENDIENTE de visto bueno del usuario)
+
+Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos los IDs de Robux siguen a cero.
+
+**Observado.**
+- `Products.lua` ya define 9 productos (MechaDorado, MineLevel, MineSlot, Tickets3/10/30, Luck15/60, Starter), 5 pases (DoubleCoins, Luck, TripleOpen, AutoOpen, Vip) y la suscripción Club.
+- Tickets*, Luck* (producto y pase) y Starter son objetos aleatorios de pago o modificadores de probabilidad según Roblox. Chocan con la sección 7 de DRILLVERSE.md.
+- `processReceipt` ignora el resultado de `DataService.save`: si el guardado falla, confirma la compra igualmente y se puede perder.
+- El comentario «si devuelve false, Roblox devuelve el dinero» es incorrecto: la referencia de MarketplaceService dice que las compras sin resolver no se reembolsan. Afecta a MineLevel y MineSlot al máximo, al segundo Starter y a jugadores restringidos.
+- `DataService` usa SetAsync sin bloqueo de sesión.
+- Los pases se guardan en `data` y no se retiran nunca (reembolsos y pruebas gratuitas de pases).
+- Vip promete vale diario y etiqueta, pero el código solo da los 2 huecos. Club solo aplica la suerte: faltan el vale diario y la skin.
+- El tablón de monedas usa `lifetimeEarned`, que ya incluye el x2 de pago.
+- MechaDorado suma `ExtraSlots` sin respetar MAX_EXTRA_SLOTS.
+- MineLevel costaría los mismos Robux en el nivel 1 (100 monedas) que en los últimos.
+- Con ID 0, los botones enseñan al jugador «Configura el ID…».
+
+**Propuesta.** Ola 1: aspecto de broca (pase 49), hueco de robot (producto 79, máx. 4), pack de inicio de contenido fijo (pase 99). Ola 2: mochila x1,5 (pase 99), Robot Dorado (producto 199, máx. 3), producción x2 15 min (producto 19). Ola 3: monedas x2 (pase 199), VIP (pase 299), impulso de servidor 15 min (producto 49). Retirar de la venta: vales, pociones, pase de suerte, abrir x3, auto-abrir, nivel de mina y Club.
+
+**Siguiente paso si se aprueba.** Primero arreglar recibos, guardado y pases con pruebas; después la ola 1, con IDs a cero.
+
+## 17-12-2026 · Interfaz al estilo de la bóveda (Ink and Candy)
+
+**Modificado (en el place, sin publicar).**
+- Paleta de la guía en Ui, HudController, UiKit, DrillShop y FloatingNumbers: carbón #172333, naranja #FF8A1F y azul/cian.
+- `Toasts` (nuevo): avisos en cola arriba a la derecha. Hay 3 visibles como máximo y los repetidos se juntan con «x2». Tienen tres tipos (premio, problema e información) y su duración depende de lo que tardas en leerlos. En pantallas estrechas bajan por debajo del marcador. `HudController.toast` ahora los usa.
+- `Ui.candy`: esquinas redondas, degradado con labio oscuro y hundimiento al pulsar (crece al seleccionarlo con mando). Se aplica a los botones laterales, al marcador de monedas y mochila, a todos los `Ui.button` y a los botones de la tienda.
+- `DrillShop`: esquinas redondas, cabecera naranja incrustada y una sola acción verde (lo que puedes pagar ya). Lo que no puedes pagar dice «Faltan N» en gris y tiembla al pulsarlo, sin movimiento si «reducir movimiento» está activo.
+- `QuestController`: el panel de Nivel sube por encima de la columna derecha y ya no tapa «Mis robots».
+- `GuideController`: la tarjeta de objetivo se esconde mientras hay una ventana grande abierta (etiqueta `PanelGrande`, o el atributo `OpenPanel`).
+- `GachaController`: el banner empieza oculto y ya no deja una barra negra arriba.
+
+**Probado (Play en Studio).** Los avisos se apilan y fusionan, y en una ventana de 812×663 ya no tapan el marcador ni la tarjeta de misión. La tienda abierta no tiene solapes y muestra «Faltan N». La consola no da errores nuevos. En la última pasada, Studio no pintaba el 3D (mundo y escaparates en negro, con todos los ViewportFrame llenos). Parece que la vista de juego no estaba en primer plano: hay que volver a mirarlo.
+
+**Coordinación.** Hay varios hilos en el mismo place. Antes de Play, anota «Studio en uso: probando desde HH:MM» al principio de este archivo y bórralo al terminar. El hilo de audio es el dueño de SoundController, Config/Assets (la parte de sonidos) y MusicController.

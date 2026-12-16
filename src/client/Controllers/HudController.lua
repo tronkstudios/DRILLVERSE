@@ -313,6 +313,10 @@ local function build()
 	buildMinerPanel(gui)
 	buildMinePanel(gui)
 	buildInventory(gui)
+	-- Ventanas grandes: mientras hay una abierta, la tarjeta de la guía se aparta (centro despejado).
+	for _, panel in ui.panels do
+		panel:AddTag("PanelGrande")
+	end
 	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(560, 46), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
 	scaled(ui.toast)
 	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -14), Position = UDim2.fromOffset(12, 7), ZIndex = 5 })

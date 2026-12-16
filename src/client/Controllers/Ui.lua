@@ -73,7 +73,10 @@ local function pressable(button)
 	button.SelectionLost:Connect(function() to(1) end)
 end
 
-function Ui.candy(object, radius)
+Ui.reducedMotion = reducedMotion
+
+-- skipPress: para botones que ya traen su propia animación al pulsar.
+function Ui.candy(object, radius, skipPress)
 	Ui.make("UICorner", object, { CornerRadius = UDim.new(0, radius or 12) })
 	for _, child in object:GetChildren() do
 		if child:IsA("UIStroke") then
@@ -83,7 +86,7 @@ function Ui.candy(object, radius)
 	if not object:FindFirstChildOfClass("UIGradient") then
 		Ui.make("UIGradient", object, { Name = "Caramelo", Rotation = 90, Color = CANDY_SHADE })
 	end
-	if object:IsA("GuiButton") then
+	if object:IsA("GuiButton") and not skipPress then
 		pressable(object)
 	end
 end

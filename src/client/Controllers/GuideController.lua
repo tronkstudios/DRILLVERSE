@@ -383,6 +383,19 @@ local function refresh()
 	end
 end
 
+-- ¿Hay alguna ventana grande abierta? (tienda, robots, mochila, misiones…)
+local function panelOpen()
+	if player:GetAttribute("OpenPanel") then
+		return true
+	end
+	for _, panel in CollectionService:GetTagged("PanelGrande") do
+		if panel.Visible and panel:IsDescendantOf(player.PlayerGui) then
+			return true
+		end
+	end
+	return false
+end
+
 function GuideController.start()
 	build()
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
@@ -393,6 +406,7 @@ function GuideController.start()
 	end)
 	local elapsed = REFRESH
 	RunService.RenderStepped:Connect(function(dt)
+		card.Visible = not panelOpen()
 		-- La flecha gira y bota cada fotograma; el objetivo se calcula cada REFRESH segundos.
 		if goalAt then
 			local t = os.clock()

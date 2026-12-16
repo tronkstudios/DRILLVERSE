@@ -16,6 +16,7 @@ local Icons = require(Shared.Icons)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local SoundController = require(script.Parent.SoundController)
+local Ui = require(script.Parent.Ui)
 
 local DrillShop = {}
 
@@ -23,8 +24,8 @@ local DrillShop = {}
 local C = {
 	back = Color3.fromRGB(23, 35, 51),
 	card = Color3.fromRGB(36, 52, 74),
-	cardLight = Color3.fromRGB(104, 94, 136),
-	well = Color3.fromRGB(38, 32, 52),
+	cardLight = Color3.fromRGB(52, 78, 108),
+	well = Color3.fromRGB(16, 26, 40),
 	stroke = Color3.fromRGB(10, 16, 26),
 	orange = Color3.fromRGB(255, 138, 31),
 	green = Color3.fromRGB(60, 185, 85),
@@ -53,11 +54,27 @@ local function new(className: string, props: { [string]: any }, parent: Instance
 	return obj
 end
 
--- La interfaz del juego es de bloques: sin esquinas redondeadas.
-local function corner(_obj: Instance, _radius: number) end
+-- Estilo "Ink and Candy" de la bóveda: esquinas redondas y bordes de tinta.
+local function corner(obj: Instance, radius: number)
+	new("UICorner", { CornerRadius = UDim.new(0, radius) }, obj)
+end
 
 local function stroke(obj: Instance, thickness: number, color: Color3?)
-	return new("UIStroke", { Thickness = thickness, Color = color or C.stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, LineJoinMode = Enum.LineJoinMode.Miter }, obj)
+	return new("UIStroke", { Thickness = thickness, Color = color or C.stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, LineJoinMode = Enum.LineJoinMode.Round }, obj)
+end
+
+-- "No te llega": el botón tiembla un momento (sin movimiento si está reducido).
+local function nope(button: GuiObject)
+	SoundController.play("click", nil, 0.55)
+	if Ui.reducedMotion() then
+		return
+	end
+	task.spawn(function()
+		for _, angle in { -7, 7, -5, 5, -2, 0 } do
+			button.Rotation = angle
+			task.wait(0.035)
+		end
+	end)
 end
 
 local function label(parent: Instance, props: { [string]: any }): TextLabel
@@ -90,7 +107,7 @@ local function juicyButton(parent: Instance, props: { [string]: any }, iconName:
 	end
 	b.BorderSizePixel = 0
 	stroke(b, 3)
-	new("Frame", { Size = UDim2.new(1, 0, 0, 5), Position = UDim2.new(0, 0, 1, -5), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.72, BorderSizePixel = 0 }, b)
+	Ui.candy(b, 12, true)
 	local scale = new("UIScale", {}, b)
 	local icon = nil
 	if iconName then
@@ -189,9 +206,10 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local fit = new("UIScale", {}, frame)
 	shop.frame = frame
 
-	local header = new("Frame", { Size = UDim2.new(1, 0, 0, 58), BackgroundColor3 = C.orange, BorderSizePixel = 0 }, frame)
-	corner(header, 20)
-	new("Frame", { Size = UDim2.new(1, 0, 0, 5), Position = UDim2.new(0, 0, 1, -5), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.72, BorderSizePixel = 0 }, header)
+	-- Cabecera incrustada del color del menú (bóveda: "inset header slab").
+	local header = new("Frame", { Size = UDim2.new(1, -16, 0, 54), Position = UDim2.fromOffset(8, 7), BackgroundColor3 = C.orange, BorderSizePixel = 0 }, frame)
+	stroke(header, 3)
+	Ui.candy(header, 14)
 	Icons.new(header, "drill", { Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(14, 8) })
 	label(header, { Size = UDim2.new(1, -300, 1, -16), Position = UDim2.fromOffset(66, 8), Text = "TIENDA DE TALADROS", MaxTextSize = 30 })
 
@@ -263,7 +281,13 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		corner(bar, 5)
 		local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = info.color, BorderSizePixel = 0 }, bar)
 		corner(fill, 5)
-		local buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(132, 48), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0) }, "coin", function()
+		local buy, buyText, buyIcon
+		buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(132, 48), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0) }, "coin", function()
+			local cost = state and state.upgradeCosts[kind]
+			if cost and state.coins < cost then
+				nope(buy)
+				return
+			end
 			callbacks.request("Upgrade", kind)
 		end)
 		upgradeRows[kind] = { title = title, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
@@ -297,8 +321,13 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		local badge = new("Frame", { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = C.cardLight, BorderSizePixel = 0, ZIndex = 3, Visible = false }, card)
 		stroke(badge, 2)
 		Icons.new(badge, "lock", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(3, 3), ZIndex = 4 })
-		local buy, buyText, buyIcon = juicyButton(card, { Size = UDim2.new(1, -16, 0, 44), Position = UDim2.new(0, 8, 1, -52) }, "coin", function()
+		local buy, buyText, buyIcon
+		buy, buyText, buyIcon = juicyButton(card, { Size = UDim2.new(1, -16, 0, 44), Position = UDim2.new(0, 8, 1, -52) }, "coin", function()
 			if state and drill.id == state.drill + 1 then
+				if state.coins < drill.price then
+					nope(buy)
+					return
+				end
 				callbacks.request("Drill")
 			end
 		end)
@@ -338,7 +367,12 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			if not cost then
 				setButton(row, "MÁXIMO", C.grey, nil)
 			else
-				setButton(row, NumberFormat(cost), if state.coins >= cost then C.green else C.grey, "Coin")
+				-- Una sola acción verde: lo que puedes pagar ya. Si no, cuánto te falta.
+				if state.coins >= cost then
+					setButton(row, NumberFormat(cost), C.green, "Coin")
+				else
+					setButton(row, "Faltan " .. NumberFormat(cost - state.coins), C.grey, "Coin")
+				end
 			end
 		end
 
@@ -352,7 +386,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			elseif id < state.drill then
 				setButton(parts, "SUPERADO", C.grey, nil)
 			elseif id == state.drill + 1 then
-				setButton(parts, NumberFormat(drill.price), if state.coins >= drill.price then C.green else C.red, "Coin")
+				if state.coins >= drill.price then
+					setButton(parts, NumberFormat(drill.price), C.green, "Coin")
+				else
+					setButton(parts, "Faltan " .. NumberFormat(drill.price - state.coins), C.grey, "Coin")
+				end
 			else
 				setButton(parts, "BLOQUEADO", C.grey, nil)
 			end
