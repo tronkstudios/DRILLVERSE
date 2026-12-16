@@ -80,10 +80,11 @@ local function shops(key)
 	return found
 end
 
-local function rocks()
+-- skipStarter = sin las rocas de la cantera de bienvenida de la plaza (para mandar a la Pradera).
+local function rocks(skipStarter)
 	local found = {}
 	for _, rock in CollectionService:GetTagged("Rock") do
-		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) and not rock:GetAttribute("OwnerId") then
+		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) and not rock:GetAttribute("OwnerId") and not (skipStarter and rock:GetAttribute("Starter")) then
 			table.insert(found, rock)
 		end
 	end
@@ -129,7 +130,7 @@ local function objective()
 		end
 		return key, "Compra el " .. name, "En la tienda de Taladros de la plaza", progress, nearest(shops("Drills"))
 	elseif info.step == 4 then
-		return key, "Abre el Bosque de Setas", "Cumple los 3 encargos de la Pradera (panel de la derecha)", progress, if full then sell() else nearest(rocks())
+		return key, "Abre el Bosque de Setas", "Cumple los 3 encargos de la Pradera (panel de la derecha)", progress, if full then sell() else nearest(rocks(true))
 	elseif info.step == 5 then
 		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots de la plaza", progress, nearest(shops("Miners"))
 	end
