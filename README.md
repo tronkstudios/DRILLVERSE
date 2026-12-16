@@ -22,6 +22,7 @@ iconos de minerales, probar en móvil y mando, y dar de alta los productos de Ro
 - Carretillas para correr más y mechas en la última fase (`docs/README_MECHAS.md`).
 - Mina privada mejorable. Los robots pican en ella; con "Mis robots" eliges cuáles te acompañan.
 - Clasificaciones globales: monedas ganadas, rocas rotas y enemigos derrotados.
+- Premio diario con racha, misiones del día, panel «Top» (servidor, semana y siempre), comercio entre jugadores, códigos y premio por el grupo. Eventos y jefes hechos pero apagados (`docs/RETENCION.md`).
 - Robux: robot dorado, nivel de mina, hueco extra y pase x2. Los IDs van en `src/shared/Config/Products.lua`.
 
 Todos los modelos se hacen con piezas desde código (`src/shared/Models.lua`).

@@ -3,6 +3,14 @@
 Cada miniversión (v0.1.N) es una pieza integrada y probada en Play. Con todo lo planeado
 dentro será la v0.2; la v1.0 será la que se lance al público.
 
+## Próxima: funciones para que la gente vuelva (sin probar en Play)
+- Premio diario con racha de 7 días (el séptimo trae caja) y tres misiones del día con premio extra por hacerlas todas.
+- Panel «Top»: los del servidor, los mejores de la semana y los de siempre.
+- Comercio de robots, monedas y tuercas entre jugadores del mismo servidor, con «Listo» de los dos y cuenta atrás.
+- Códigos promocionales y premio por unirse al grupo de TronkStudios (falta poner el ID del grupo).
+- Cuatro eventos de servidor y cuatro jefes cooperativos, apagados para el lanzamiento (`Config/Events.lua`).
+- Detalles: `docs/RETENCION.md`.
+
 ## v0.1.9: valle de las minas privadas
 - Las ocho minas están ahora en un valle con relieve: cada una es una boca excavada en la roca, con entibado, raíles, vagoneta y montones de mineral, y un patio llano delante.
 - El cartel del dueño cuelga de cadenas en la entrada y «Mejorar mina» es un puesto de madera con su yunque. Camino de tierra, faroles, vallas, bosque y playa alrededor.

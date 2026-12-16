@@ -185,8 +185,8 @@ local function untrack(rock: Instance)
 end
 
 local function track(rock: Instance)
-	if not rock:IsA("BasePart") or entries[rock] then
-		return
+	if not rock:IsA("BasePart") or entries[rock] or rock:GetAttribute("BossId") then
+		return -- los jefes de evento no se desmoronan como las rocas
 	end
 	local entry: Entry = { rock = rock, stage = 0, model = nil, hidden = {}, connections = {} }
 	entries[rock] = entry
