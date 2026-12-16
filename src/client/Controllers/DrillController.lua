@@ -1,0 +1,257 @@
+-- Con un taladro en la mano, mantén pulsado en cualquier punto de la pantalla (ratón, dedo o
+-- gatillo del mando): la broca gira mientras pulses. Si el cursor está sobre una roca, va a por
+-- ella; si no, taladra la roca que tengas delante al alcance del brazo.
+-- El cliente solo pide golpes; el servidor decide el daño.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local DrillAnimator = require(script.Parent.DrillAnimator)
+local SoundController = require(script.Parent.SoundController)
+local FloatingNumbers = require(script.Parent.FloatingNumbers)
+local RockWearController = require(script.Parent.RockWearController)
+
+local APPROACH_RANGE = 45 -- studs: si pulsas una roca más lejana, el personaje no va solo hasta ella
+local FRONT_COS = math.cos(math.rad(30)) -- cono de 60° delante del personaje: solo se taladra lo que tiene delante
+local TURN_COS = math.cos(math.rad(60)) -- más de lado que esto, ni se gira ni se taladra
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local player = Players.LocalPlayer
+
+local DrillController = {}
+
+local holding = false
+local pointer = Vector2.zero
+local hitsPerSecond = 3
+local lastHit = 0
+local lastRockPosition = nil -- última roca que has golpeado tú (para saber si la rotura es tuya)
+local lastRockName = nil -- su mineral, para el "+1 Oro" al romperla
+local clickQueued = false -- pico: hay un clic pendiente de convertirse en golpe
+local clickTime = 0
+local CLICK_MEMORY = 3 -- s que se recuerda un clic mientras el personaje se acerca a la roca
+local approaching = false -- el personaje está caminando solo hacia la roca pulsada
+local standPoint = Vector3.zero -- hasta dónde tiene que acercarse
+
+local function humanoidAndRoot()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and root then
+		return humanoid, root
+	end
+	return nil, nil
+end
+
+local function stopApproach()
+	if approaching then
+		approaching = false
+		DrillAnimator.aim(nil)
+	end
+end
+
+-- Anda hacia la roca. Va después del mando del jugador en cada fotograma: si no, el mando, que
+-- está parado, cancelaría el paso. Si el jugador se mueve por su cuenta, manda él.
+local function approachStep()
+	local humanoid, root = humanoidAndRoot()
+	if not approaching or not humanoid or humanoid.MoveDirection.Magnitude > 0.1 then
+		return
+	end
+	local way = (standPoint - root.Position) * Vector3.new(1, 0, 1)
+	if way.Magnitude > 0.2 then
+		humanoid:Move(way.Unit)
+	end
+end
+
+local function equippedDrill()
+	local character = player.Character
+	local tool = character and character:FindFirstChildOfClass("Tool")
+	return tool and tool:GetAttribute("DrillId") and tool
+end
+
+-- Roca más cercana delante del personaje, al alcance de la herramienta (sin apuntar).
+local function rockInFront(root, reach)
+	local best, bestDistance = nil, math.huge
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	for _, rock in CollectionService:GetTagged("Rock") do
+		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) then
+			local flat = (rock.Position - root.Position) * Vector3.new(1, 0, 1)
+			local gap = flat.Magnitude - math.max(rock.Size.X, rock.Size.Z) / 2
+			if gap <= reach + 1.5 and gap < bestDistance and math.abs(rock.Position.Y - root.Position.Y) < 14 then
+				if flat.Magnitude < 0.1 or look.Magnitude < 0.1 or flat.Unit:Dot(look.Unit) > TURN_COS then
+					best, bestDistance = rock, gap
+				end
+			end
+		end
+	end
+	if not best then
+		return nil
+	end
+	local y = math.min(root.Position.Y, RockWearController.topY(best) - 0.4)
+	return best, false, Vector3.new(best.Position.X, math.max(y, best.Position.Y - best.Size.Y / 2 + 0.6), best.Position.Z)
+end
+
+local function rockUnderPointer()
+	local camera = workspace.CurrentCamera
+	-- input.Position no cuenta la barra superior de Roblox: hay que usar ScreenPointToRay.
+	local ray = camera:ScreenPointToRay(pointer.X, pointer.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = CollectionService:GetTagged("Rock")
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 250, params)
+	local hit = result and result.Instance
+	local weak = hit ~= nil and hit.Name == "Weak" -- cubo brillante de la Cueva de Cristal
+	while hit and not hit:HasTag("Rock") do
+		hit = hit.Parent
+		if hit == workspace then
+			return nil
+		end
+	end
+	return hit, weak, result and result.Position
+end
+
+-- Punto de la roca que toca la herramienta: la cara que mira al personaje a la altura pulsada
+-- o, si ahí no llega (las rocas anchas no dejan acercarse más), un poco más abajo.
+local function touchPoint(rock, root, position, reach)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { rock }
+	local ground = rock.Position.Y - rock.Size.Y / 2
+	local point = position
+	for _, part in { 1, 0.65, 0.35 } do
+		local goal = Vector3.new(position.X, ground + (position.Y - ground) * part, position.Z)
+		local from = Vector3.new(root.Position.X, goal.Y, root.Position.Z)
+		local result = workspace:Raycast(from, (goal - from) * 1.2, params)
+		point = result and result.Position or goal
+		if (point - from).Magnitude <= reach then
+			break
+		end
+	end
+	return point
+end
+
+function DrillController.setHitsPerSecond(value)
+	hitsPerSecond = value
+end
+
+function DrillController.start()
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.ButtonR2 then
+			holding = true
+			pointer = workspace.CurrentCamera.ViewportSize / 2
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = true
+			clickQueued = true
+			clickTime = os.clock()
+			pointer = Vector2.new(input.Position.X, input.Position.Y)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			pointer = Vector2.new(input.Position.X, input.Position.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.ButtonR2 or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			holding = false
+		end
+	end)
+
+	DrillAnimator.start()
+	RunService:BindToRenderStep("DrillApproach", Enum.RenderPriority.Character.Value, approachStep)
+	FloatingNumbers.start()
+
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		-- "Perforando" = se mantiene pulsado y el último golpe es reciente (giro de la broca y motor).
+		-- Con el taladro en la mano, pulsar siempre hace girar la broca, haya roca o no.
+		local drilling = holding and equippedDrill() ~= nil
+		DrillAnimator.setDrilling(drilling, hitsPerSecond)
+		SoundController.setDrilling(drilling, hitsPerSecond)
+		local tool = equippedDrill()
+		-- Todos los taladros, también el Taladrito inicial, pican mientras mantienes pulsado.
+		local isPick = false
+		local wants = holding
+		if not tool or not wants then
+			clickQueued = clickQueued and isPick and wants
+			stopApproach()
+			return
+		end
+		local rock, weak, position = rockUnderPointer()
+		local humanoid, root = humanoidAndRoot()
+		-- Una roca pulsada de lado o detrás no cuenta: entonces vale la que haya delante.
+		local aside = false
+		if root and rock then
+			local away = (rock.Position - root.Position) * Vector3.new(1, 0, 1)
+			local ahead = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+			local size = math.max(rock.Size.X, rock.Size.Z) / 2
+			-- (una lejana sí: el personaje anda hasta ella y llega mirándola)
+			aside = away.Magnitude > size + 1 and away.Magnitude < size + DrillAnimator.reach() + 4 and ahead.Magnitude > 0.1 and away.Unit:Dot(ahead.Unit) < TURN_COS
+		end
+		if root and (not rock or aside or (rock.Position - root.Position).Magnitude > APPROACH_RANGE) then
+			rock, weak, position = rockInFront(root, DrillAnimator.reach())
+		end
+		if not rock or not position or not humanoid or not root then
+			stopApproach()
+			return
+		end
+		-- La roca se va rompiendo desde arriba: se apunta a lo que queda de ella, no al aire.
+		local top = RockWearController.topY(rock)
+		if position.Y > top - 0.15 then
+			position = Vector3.new(position.X, top - 0.15, position.Z)
+		end
+		-- Si la roca queda fuera del alcance del brazo, el personaje se acerca solo y no se golpea
+		-- hasta que la punta llega: así nunca se taladra el aire.
+		local reach = DrillAnimator.reach()
+		position = touchPoint(rock, root, position, reach)
+		local flat = Vector3.new(position.X - root.Position.X, 0, position.Z - root.Position.Z)
+		if flat.Magnitude > reach then
+			if flat.Magnitude > APPROACH_RANGE then
+				stopApproach()
+				return
+			end
+			approaching = true
+			DrillAnimator.aim(position)
+			standPoint = position - flat.Unit * reach * 0.8
+			return
+		end
+		approaching = false
+		-- Solo se taladra lo que queda delante. Parado, el personaje se gira hacia la roca y empieza
+		-- cuando ya la encara; andando no se gira: la broca da vueltas en vacío hacia delante.
+		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+		local facing = if flat.Magnitude > 0.5 and look.Magnitude > 0.1 then flat.Unit:Dot(look.Unit) else 1
+		if facing < FRONT_COS then
+			local turn = facing > TURN_COS and humanoid.MoveDirection.Magnitude < 0.1
+			DrillAnimator.aim(if turn then position else nil)
+			return
+		end
+		if now - lastHit < 1 / hitsPerSecond then
+			return
+		end
+		lastHit = now
+		clickQueued = false
+		lastRockPosition = rock.Position
+		lastRockName = rock:GetAttribute("RockId")
+		FloatingNumbers.myHit(rock)
+		-- Animación y efectos; el sonido suena en el momento del impacto (con el pico llega un poco después).
+		DrillAnimator.hit(rock, position, function()
+			SoundController.hit(rock, position)
+		end)
+		remotes.Drill:FireServer(rock, weak)
+	end)
+
+	remotes.RockBroken.OnClientEvent:Connect(function(position, color)
+		local mine = lastRockPosition ~= nil and os.clock() - lastHit < 1.5 and (lastRockPosition - position).Magnitude < 1
+		DrillAnimator.rockBroken(position, color, mine)
+		if mine and typeof(lastRockName) == "string" then
+			FloatingNumbers.gain(position, lastRockName, color)
+		end
+		SoundController.rockBroken(position, color)
+	end)
+end
+
+return DrillController
