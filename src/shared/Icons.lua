@@ -46,6 +46,18 @@ local ICONS = {
 	star = { -- misiones
 		"...kk...", "..kyyk..", "kkkyykkk", "kyyyyyyk", ".kyyyyk.", "..kyyk..", ".kyykyk.", ".kk..kk.",
 	},
+	gift = { -- premio diario
+		".kk..kk.", "k.rkkr.k", "kkkkkkkk", "krryyrrk", "kkkyykkk", ".kryyrk.", ".kryyrk.", ".kkkkkk.",
+	},
+	trophy = { -- clasificación
+		"kkkkkkkk", "kyylyyyk", ".kylyyk.", ".kyyyyk.", "..kyyk..", "...kk...", "..kyyk..", ".kkkkkk.",
+	},
+	trade = { -- comercio
+		".....k..", "kkkkkgk.", "kggggggk", "kkkkkgk.", ".kbkkkkk", "kbbbbbbk", ".kbkkkkk", "..k.....",
+	},
+	ticket = { -- códigos
+		"........", "kkkkkkkk", "kppkpwpk", ".kpkpwk.", ".kpkpwk.", "kppkpwpk", "kkkkkkkk", "........",
+	},
 	clock = {
 		"..kkkk..", ".kwwwwk.", "kwwkwwwk", "kwwkwwwk", "kwwkkkwk", "kwwwwwwk", ".kwwwwk.", "..kkkk..",
 	},

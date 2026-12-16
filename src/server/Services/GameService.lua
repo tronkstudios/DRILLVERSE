@@ -34,6 +34,11 @@ GameService.MinersChanged = minerChanged.Event
 function GameService.MinersChangedFire(player)
 	minerChanged:Fire(player)
 end
+-- Enganches para RetentionService y EventService:
+GameService.coinBoosts = {}    -- (player, data) -> multiplicador extra de monedas (grupo, eventos)
+GameService.coinListeners = {} -- (player, data, monedas) cada vez que alguien gana monedas
+GameService.shinyBoost = 1     -- multiplica la probabilidad de brillo (eventos)
+GameService.bossHit = nil      -- (player, data, parte) si se taladra un jefe de evento
 
 local function snapshot(data)
 	local nextDrill = Drills[data.drill + 1]
@@ -106,9 +111,16 @@ function GameService.notify(player, text)
 end
 
 function GameService.addCoins(player, data, amount)
-	amount = math.max(math.floor(amount * Formulas.coinMultiplier(data)), 1)
+	local extra = 1
+	for _, boost in GameService.coinBoosts do
+		extra *= boost(player, data)
+	end
+	amount = math.max(math.floor(amount * Formulas.coinMultiplier(data) * extra), 1)
 	data.coins += amount
 	data.lifetimeEarned += amount
+	for _, listener in GameService.coinListeners do
+		listener(player, data, amount)
+	end
 	return amount
 end
 
@@ -171,7 +183,7 @@ function GameService.collect(player, data, rock, def, value)
 		end
 		local entry = data.backpack[key] or { normal = 0, shiny = 0, value = value }
 		data.backpack[key] = entry
-		if math.random() < Formulas.shinyChance(data) then
+		if math.random() < Formulas.shinyChance(data) * GameService.shinyBoost then
 			entry.shiny += 1
 			shinies += 1
 		else
@@ -244,6 +256,12 @@ local function onDrill(player, rock, weakHit)
 
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root or (root.Position - rock.Position).Magnitude > MAX_DRILL_DISTANCE + rock.Size.X / 2 then
+		return
+	end
+	if rock:GetAttribute("BossId") then -- jefe de evento: lo lleva EventService
+		if GameService.bossHit then
+			GameService.bossHit(player, data, rock)
+		end
 		return
 	end
 	local fieldId = rock:GetAttribute("FieldId")

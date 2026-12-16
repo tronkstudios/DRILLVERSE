@@ -22,6 +22,9 @@ local NumberFormat = require(Shared.NumberFormat)
 local DataService = require(script.Parent.DataService)
 
 local MissionService = {}
+-- Funciones (player, data, kind, info) que oyen los mismos avisos que las misiones
+-- (las misiones del día de RetentionService, por ejemplo).
+MissionService.listeners = {}
 local GameService -- se enlaza en start para no requerirse en círculo
 local remotes = {}
 local rng = Random.new()
@@ -122,6 +125,8 @@ local function giveReward(player, data, reward, power)
 		notify(player, "Premio: " .. table.concat(parts, ", "))
 	end
 end
+
+MissionService.giveReward = giveReward -- para los premios diarios, códigos y eventos
 
 -- Míticos: se dan solos una vez.
 local function checkMythics(player, data)
@@ -362,6 +367,9 @@ end
 local function feed(player, data, kind, info)
 	local amount = info.amount or 1
 	local changed = false
+	for _, listener in MissionService.listeners do
+		task.spawn(listener, player, data, kind, info)
+	end
 	-- Personajes
 	for _, npc in Quests.NPCS do
 		local entry = data.quests[npc.id]

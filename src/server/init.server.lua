@@ -10,6 +10,9 @@ local MinerService = require(Services.MinerService)
 local MonetizationService = require(Services.MonetizationService)
 local LeaderboardService = require(Services.LeaderboardService)
 local QuestNpcs = require(Services.QuestNpcs)
+local RetentionService = require(Services.RetentionService)
+local TradeService = require(Services.TradeService)
+local EventService = require(Services.EventService)
 
 DataService.start()
 MapService.start()
@@ -20,5 +23,8 @@ CombatService.start() -- necesita el mapa y los remotos de GameService
 MonetizationService.start()
 LeaderboardService.start()
 QuestNpcs.start() -- después de MapService y GameService: conecta los personajes del mapa
+RetentionService.start(GameService) -- premio diario, misiones del día, Top, códigos y grupo
+TradeService.start(GameService)
+EventService.start(GameService) -- apagado para el lanzamiento (Config/Events.ENABLED)
 
 print("[Drillverse] servidor listo")

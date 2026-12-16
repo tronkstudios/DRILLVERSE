@@ -47,6 +47,12 @@ local function defaultData()
 		enemiesBeaten = 0,   -- para el combate
 		doubleCoins = false,
 		receipts = {},       -- compras de Robux ya entregadas
+		-- Para que vuelvan (RetentionService y TradeService)
+		daily = { lastDay = 0, streak = 0 },            -- premio diario: último día cobrado y racha
+		dailyQuests = { day = 0, list = {}, bonus = false }, -- misiones del día
+		weekly = { week = 0, coins = 0, rocks = 0 },    -- clasificación semanal
+		codesUsed = {},      -- [CÓDIGO] = true
+		groupReward = false, -- premio por unirse al grupo ya cobrado
 	}
 end
 
