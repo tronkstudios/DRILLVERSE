@@ -7,15 +7,29 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local RockWear = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RockWear"))
 local Effects = require(script.Parent.Effects)
+local RockFeel = require(script.Parent.RockFeel)
 
 local player = Players.LocalPlayer
 
 local RockWearController = {}
 
 local MAX_DISTANCE = 220 -- más lejos no se calcula el desgaste (no se vería)
+local JOLT_PUSH = 0.16 -- studs que se desplaza la roca con un golpe
+local JOLT_TILT = 0.045 -- rad que se inclina
+local JOLT_DECAY = 13 -- cuanto más alto, antes deja de temblar
+local JOLT_SPEED = 46 -- rad/s del temblor
+local COPY_HOLD = 4 -- s sin golpes antes de devolver su sitio a una roca entera
+local JOLT_PARTS = 110 -- con más piezas que estas, la roca no se sacude (móvil)
+-- Cosas que cuelgan de la roca pero no son roca: flecha de racha (se mueve), punto débil (lo
+-- cambia de sitio el servidor) y capa de hielo. No se copian ni se cortan.
+local NOT_ROCK = { Mark = true, Weak = true, IceShell = true }
+
+-- Aviso de que una roca ha bajado de etapa: function(rock, stage, position).
+RockWearController.onStage = nil :: ((BasePart, number, Vector3) -> ())?
 
 type Entry = {
 	rock: BasePart,
@@ -23,6 +37,12 @@ type Entry = {
 	model: Model?,
 	hidden: { BasePart },
 	connections: { RBXScriptConnection },
+	base: CFrame,
+	parts: number,
+	jolt: number, -- fuerza del temblor en curso (0 = quieta)
+	joltAge: number,
+	joltAxis: Vector3, -- hacia dónde la empuja el golpe
+	touched: number,
 }
 
 local entries: { [BasePart]: Entry } = {}
@@ -44,6 +64,10 @@ local function groundY(rock: BasePart): number
 end
 
 local function heightOf(rock: BasePart): number
+	local known = rock:GetAttribute("Height")
+	if typeof(known) == "number" then
+		return math.max(known, 1)
+	end
 	-- Altura real: de la base a la pieza más alta (los minerales sobresalen un poco).
 	local ground = groundY(rock)
 	local top = rock.Position.Y + rock.Size.Y / 2
@@ -79,12 +103,13 @@ local function seedOf(rock: BasePart): number
 	return math.floor(math.abs(p.X * 13 + p.Z * 7 + p.Y)) % 1000
 end
 
-local function apply(entry: Entry, stage: number, animate: boolean)
+-- copy = también con la roca entera: se enseña una copia exacta para poder sacudirla.
+local function apply(entry: Entry, stage: number, animate: boolean, copy: boolean?)
 	local rock = entry.rock
 	local previous = entry.stage
 	entry.stage = stage
 	restore(entry)
-	if stage <= 0 then
+	if stage <= 0 and not copy then
 		return
 	end
 
@@ -99,18 +124,25 @@ local function apply(entry: Entry, stage: number, animate: boolean)
 		table.insert(sources, part)
 	end
 	take(rock)
-	for _, d in rock:GetDescendants() do
-		if d:IsA("BasePart") then
-			take(d)
+	local function walk(parent: Instance)
+		for _, d in parent:GetChildren() do
+			if NOT_ROCK[d.Name] then
+				continue
+			end
+			if d:IsA("BasePart") then
+				take(d)
+			end
+			walk(d)
 		end
 	end
+	walk(rock)
 	if #pieces == 0 or sources[1] ~= rock then
 		return -- la roca está escondida (regenerándose): nada que mostrar
 	end
 
 	local ground, height = groundY(rock), heightOf(rock)
 	local oreColor, oreMaterial = oreLook(rock)
-	local worn, fallen = RockWear.slice(pieces, ground, height, stage, oreColor, oreMaterial, seedOf(rock))
+	local worn = RockWear.slice(pieces, ground, height, stage, oreColor, oreMaterial, seedOf(rock))
 
 	local model = Instance.new("Model")
 	model.Name = "Worn"
@@ -130,29 +162,25 @@ local function apply(entry: Entry, stage: number, animate: boolean)
 		part.CFrame = piece.cf
 		part.Parent = model
 	end
+	local base = CFrame.new(rock.Position.X, ground, rock.Position.Z)
+	model.WorldPivot = base -- se inclina desde el suelo
 	model.Parent = container()
 	entry.model = model
+	entry.base = base
+	entry.parts = #worn
 	for _, part in sources do
 		part.LocalTransparencyModifier = 1
 		table.insert(entry.hidden, part)
 	end
 
 	if animate and stage > previous then
-		-- Cascotes que saltan desde lo que se acaba de romper.
-		local stone = rock.Color
-		local cut = RockWear.cutY(ground, height, stage)
-		local shown = 0
-		for _, piece in fallen do
-			if shown >= 4 then
-				break
-			end
-			if piece.cf.Position.Y < RockWear.cutY(ground, height, previous) + height * 0.2 then
-				shown += 1
-				Effects.chips(piece.cf.Position, piece.color, 3, 16 + stage * 3, piece.material == Enum.Material.Neon, true)
-			end
+		-- Se desprende un trozo: fragmentos del material de la roca desde el borde roto.
+		local top = Vector3.new(rock.Position.X, RockWear.cutY(ground, height, stage), rock.Position.Z)
+		Effects.stage(top, rock.Color, oreColor, RockFeel.materialOf(rock), stage, ground)
+		local notify = RockWearController.onStage
+		if notify then
+			notify(rock, stage, top)
 		end
-		Effects.chips(Vector3.new(rock.Position.X, cut, rock.Position.Z), stone, 5 + stage * 2, 18, false, true)
-		Effects.chips(Vector3.new(rock.Position.X, cut, rock.Position.Z), oreColor, 3, 20, oreMaterial == Enum.Material.Neon, true)
 	end
 end
 
@@ -188,7 +216,7 @@ local function track(rock: Instance)
 	if not rock:IsA("BasePart") or entries[rock] then
 		return
 	end
-	local entry: Entry = { rock = rock, stage = 0, model = nil, hidden = {}, connections = {} }
+	local entry: Entry = { rock = rock, stage = 0, model = nil, hidden = {}, connections = {}, base = CFrame.new(), parts = 0, jolt = 0, joltAge = 0, joltAxis = Vector3.xAxis, touched = 0 }
 	entries[rock] = entry
 	table.insert(entry.connections, rock:GetAttributeChangedSignal("HP"):Connect(function()
 		refresh(entry, true)
@@ -221,12 +249,58 @@ function RockWearController.stage(rock: BasePart): number
 	return if entry then entry.stage else 0
 end
 
+-- Sacude la roca: se va hacia atrás con el golpe y vuelve temblando. from = quien golpea.
+local moving: { [Entry]: boolean } = {}
+function RockWearController.jolt(rock: BasePart, from: Vector3, strength: number)
+	local entry = entries[rock]
+	if not entry or RockFeel.reducedMotion() then
+		return
+	end
+	if not entry.model then
+		apply(entry, entry.stage, false, true)
+	end
+	if not entry.model or entry.parts > (if RockFeel.tier() == 1 then JOLT_PARTS / 2 else JOLT_PARTS) then
+		return
+	end
+	local away = (rock.Position - from) * Vector3.new(1, 0, 1)
+	entry.joltAxis = if away.Magnitude > 0.1 then away.Unit else Vector3.zAxis
+	entry.jolt, entry.joltAge, entry.touched = strength, 0, os.clock()
+	moving[entry] = true
+end
+
+local function updateJolts(dt: number)
+	for entry in moving do
+		local model = entry.model
+		if not model or entries[entry.rock] ~= entry then
+			moving[entry] = nil
+			continue
+		end
+		entry.joltAge += dt
+		local amount = entry.jolt * math.exp(-entry.joltAge * JOLT_DECAY)
+		if amount > 0.02 then
+			local wave = amount * math.cos(entry.joltAge * JOLT_SPEED)
+			local tilt = CFrame.fromAxisAngle(Vector3.yAxis:Cross(entry.joltAxis), wave * JOLT_TILT)
+			model:PivotTo(CFrame.new(entry.joltAxis * wave * JOLT_PUSH) * entry.base * tilt)
+		elseif entry.jolt > 0 then
+			entry.jolt = 0
+			model:PivotTo(entry.base)
+		elseif entry.stage > 0 then
+			moving[entry] = nil
+		elseif os.clock() - entry.touched > COPY_HOLD then
+			-- Roca entera que ya nadie golpea: vuelve la original.
+			moving[entry] = nil
+			restore(entry)
+		end
+	end
+end
+
 function RockWearController.start()
 	CollectionService:GetInstanceAddedSignal("Rock"):Connect(track)
 	CollectionService:GetInstanceRemovedSignal("Rock"):Connect(untrack)
 	for _, rock in CollectionService:GetTagged("Rock") do
 		track(rock)
 	end
+	RunService.RenderStepped:Connect(updateJolts)
 end
 
 return RockWearController

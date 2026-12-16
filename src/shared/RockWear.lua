@@ -11,8 +11,10 @@ local RockWear = {}
 
 -- Vida (de 0 a 1) por debajo de la cual se pasa a cada nivel de desgaste.
 RockWear.THRESHOLDS = { 0.75, 0.5, 0.25 }
--- Altura a la que queda cortada la roca en cada nivel (proporción de su altura).
-RockWear.CUT = { 0.74, 0.5, 0.28 }
+-- Altura a la que queda cortada la roca en cada nivel (proporción de su altura):
+--   1 (75 %) grietas largas, casi sin perder altura; 2 (50 %) se desprende la parte de arriba;
+--   3 (25 %) queda el corazón de la roca con el mineral a la vista.
+RockWear.CUT = { 0.92, 0.62, 0.36 }
 RockWear.STAGES = #RockWear.THRESHOLDS
 
 export type Piece = {
@@ -26,6 +28,7 @@ export type Piece = {
 
 local BLACK = Color3.new(0, 0, 0)
 local JAG = { 0.09, -0.07, 0.03, -0.12 }
+local JAG_SCALE = { 0.45, 1, 0.8 } -- el borde roto es más suave en la primera etapa
 
 -- Nivel de desgaste (0 = entera ... 3 = casi rota) según la vida.
 function RockWear.stageOf(hp: number, maxHp: number): number
@@ -79,7 +82,7 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 	-- Grieta en zigzag pegada a una cara lateral de una columna (dos tramos oscuros medio hundidos).
 	local function crack(cf: CFrame, size: Vector3, sideX: number, sideZ: number, n: number)
 		local dark = stone:Lerp(BLACK, 0.55)
-		local len = math.min(size.Y * 0.7, height * (0.16 + 0.05 * stage))
+		local len = math.min(size.Y * 0.8, height * (if stage == 1 then 0.6 else 0.2 + 0.05 * stage))
 		local thick = math.max(height * 0.028, 0.1)
 		if len < thick * 1.5 then
 			return
@@ -123,21 +126,23 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 			local quads = if wide then { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } else { { 0, 0 } }
 			for k, q in quads do
 				columns += 1
-				local jag = JAG[(columns + index + stage) % #JAG + 1] * height * (if wide then 1 else 0.6)
+				local jag = JAG[(columns + index + stage) % #JAG + 1] * height * (if wide then 1 else 0.6) * JAG_SCALE[stage]
 				local h = math.clamp(keep + jag, math.min(full, height * 0.06), full)
 				local size = if wide then Vector3.new(p.size.X / 2, h, p.size.Z / 2) else Vector3.new(p.size.X, h, p.size.Z)
 				local cf = p.cf * CFrame.new(q[1] * p.size.X / 4, -full / 2 + h / 2, q[2] * p.size.Z / 4)
 				local tone = if k % 2 == 0 then p.color:Lerp(BLACK, 0.07) else p.color
 				add(cf, size, tone, p.material, p.transparency)
 				if wide then
-					if (k + stage) % 2 == 0 then
+					if (k + stage) % 2 == 0 or stage == 1 then
 						crack(cf, size, q[1], 0, columns)
-					else
-						crack(cf, size, 0, q[2], columns)
 					end
-					-- Mineral que asoma por la rotura (solo en el bloque principal).
-					if index == 1 and (k + stage) % 2 == 1 then
-						local s = height * (0.1 + 0.03 * noise(seed, columns))
+					if (k + stage) % 2 == 1 or stage == 1 then
+						crack(cf, size, 0, q[2], columns + 7)
+					end
+					-- Mineral que asoma por la rotura (solo en el bloque principal): un poco en la
+					-- segunda etapa y todo el corazón en la última.
+					if index == 1 and (stage == 3 or stage == 2 and k % 2 == 1) then
+						local s = height * ((if stage == 3 then 0.19 else 0.1) + 0.04 * noise(seed, columns))
 						add(cf * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, noise(seed, k) * 1.5, 0), Vector3.new(s, s, s), oreColor, oreMaterial, 0, "ore")
 					end
 				end

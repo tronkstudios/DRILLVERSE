@@ -453,6 +453,7 @@ function QuestController.start()
 		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	panel:AddTag("PanelGrande")
 	Ui.scaled(panel)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.green, BorderSizePixel = 0 })
 	Ui.text(header, { Size = UDim2.new(1, -70, 1, -14), Position = UDim2.fromOffset(14, 7), Text = "Misiones" })

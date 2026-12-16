@@ -12,6 +12,8 @@ local DrillAnimator = require(script.Parent.DrillAnimator)
 local SoundController = require(script.Parent.SoundController)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local RockWearController = require(script.Parent.RockWearController)
+local RockFeel = require(script.Parent.RockFeel)
+local ComfortButton = require(script.Parent.ComfortButton)
 
 local APPROACH_RANGE = 45 -- studs: si pulsas una roca más lejana, el personaje no va solo hasta ella
 local FRONT_COS = math.cos(math.rad(30)) -- cono de 60° delante del personaje: solo se taladra lo que tiene delante
@@ -28,6 +30,8 @@ local hitsPerSecond = 3
 local lastHit = 0
 local lastRockPosition = nil -- última roca que has golpeado tú (para saber si la rotura es tuya)
 local lastRockName = nil -- su mineral, para el "+1 Oro" al romperla
+local lastRockMaterial = nil -- y de qué estaba hecha (chispas, fragmentos y sonido)
+local bagFull = false -- mochila llena: las gemas no vuelan hacia ti, porque no te llevas nada
 local clickQueued = false -- pico: hay un clic pendiente de convertirse en golpe
 local clickTime = 0
 local CLICK_MEMORY = 3 -- s que se recuerda un clic mientras el personaje se acerca a la roca
@@ -164,6 +168,17 @@ function DrillController.start()
 	DrillAnimator.start()
 	RunService:BindToRenderStep("DrillApproach", Enum.RenderPriority.Character.Value, approachStep)
 	FloatingNumbers.start()
+	ComfortButton.start()
+	-- Ganchos para el sonido (opcionales): SoundController.stage(material, etapa, posición) y
+	-- SoundController.collect(índice de la gema, rocas seguidas, posición).
+	DrillAnimator.onStage = function(rock, stage, position)
+		if SoundController.stage then
+			SoundController.stage(RockFeel.materialOf(rock), stage, position)
+		end
+	end
+	remotes.State.OnClientEvent:Connect(function(state)
+		bagFull = state.backpackCount >= state.backpackCapacity
+	end)
 
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
@@ -236,6 +251,7 @@ function DrillController.start()
 		clickQueued = false
 		lastRockPosition = rock.Position
 		lastRockName = rock:GetAttribute("RockId")
+		lastRockMaterial = RockFeel.materialOf(rock)
 		FloatingNumbers.myHit(rock)
 		-- Animación y efectos; el sonido suena en el momento del impacto (con el pico llega un poco después).
 		DrillAnimator.hit(rock, position, function()
@@ -246,9 +262,21 @@ function DrillController.start()
 
 	remotes.RockBroken.OnClientEvent:Connect(function(position, color)
 		local mine = lastRockPosition ~= nil and os.clock() - lastHit < 1.5 and (lastRockPosition - position).Magnitude < 1
-		DrillAnimator.rockBroken(position, color, mine)
-		if mine and typeof(lastRockName) == "string" then
-			FloatingNumbers.gain(position, lastRockName, color)
+		if mine then
+			local count = RockFeel.broke()
+			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull, function(index, at)
+				if SoundController.collect then
+					SoundController.collect(index, count, at)
+				end
+			end)
+			if typeof(lastRockName) == "string" and not bagFull then
+				FloatingNumbers.gain(position, lastRockName, color)
+			end
+			if RockFeel.MILESTONES[count] then
+				FloatingNumbers.rhythm(position, count)
+			end
+		else
+			DrillAnimator.rockBroken(position, color, false)
 		end
 		SoundController.rockBroken(position, color)
 	end)

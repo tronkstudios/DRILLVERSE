@@ -15,19 +15,34 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Effects = require(script.Parent.Effects)
+local RockFeel = require(script.Parent.RockFeel)
 local RockWearController = require(script.Parent.RockWearController)
 
 local player = Players.LocalPlayer
 local random = Random.new()
 
 local DrillAnimator = {}
+-- La roca que picas ha bajado de etapa: function(rock, stage, position). Para el sonido.
+DrillAnimator.onStage = nil :: ((BasePart, number, Vector3) -> ())?
 
 -- Taladros
 local SPIN_IDLE = 0 -- rad/s con el taladro en reposo
 local SPIN_BASE = 22 -- rad/s al perforar
 local SPIN_PER_HIT = 3.5 -- rad/s extra por cada golpe/s
-local RECOIL_DISTANCE = 0.32 -- studs que retrocede el taladro en cada golpe
+local RECOIL_DISTANCE = 0.4 -- studs que retrocede el taladro en cada golpe
 local RECOIL_RECOVERY = 13 -- cuanto más alto, antes vuelve a su sitio
+local HIT_BITE = 0.45 -- la broca se frena al morder la roca (0-1) y vuelve a coger velocidad
+local HEAT_SPIN = 0.7 -- giro extra de la broca con el ritmo al máximo
+-- Golpe seco: la broca y el cuerpo se paran un instante. Solo al romper una etapa o la roca, y
+-- con un tope por ventana para que picar rápido no se sienta a tirones.
+local STOP_STAGE = 0.05
+local STOP_CORE = 0.066
+local STOP_BREAK = 0.08
+local STOP_WINDOW = 0.6
+local STOP_BUDGET = 0.14
+local STOP_SPEED = 0.06 -- velocidad de la animación durante la pausa
+local SHAKE_DECAY = 3.2 -- cuánto baja el temblor de cámara por segundo
+local SHAKE_OFFSET = 0.5 -- studs con el temblor al máximo
 local VIBRATION = 0.035 -- studs de temblor al perforar
 local DRILL_SPARK_RATE = 28 -- chispas por segundo en la punta mientras perforas
 local DRILL_LEAN = 0.2 -- rad que se inclina el cuerpo hacia delante al taladrar
@@ -78,7 +93,13 @@ local hitsPerSecond = 3
 local spinSpeed = 0
 local angle = 0
 local recoil = 0
-local shake = 0
+local shake = 0 -- 0-1; lo que se ve es su cuadrado, así los golpes sueltos casi no mueven nada
+local shaking = false
+local clock = 0 -- reloj de la animación: se frena durante el golpe seco
+local stopUntil = -10
+local stops: { { at: number, time: number } } = {}
+local recoilPower = 1
+local workRock: BasePart? = nil -- roca que estás picando
 local swingStart = -10
 local swingTime = SWING_MAX_TIME
 local raise = SWING_READY -- pico: 0 = clavado en la roca, 1 = arriba del todo
@@ -184,6 +205,31 @@ local function rootPart(): BasePart?
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	return if root and root:IsA("BasePart") then root else nil
+end
+
+-- Golpe seco de `time` segundos si queda margen en la ventana.
+local function hitStop(time: number)
+	if RockFeel.reducedMotion() then
+		return
+	end
+	local now, used = os.clock(), 0
+	for i = #stops, 1, -1 do
+		if now - stops[i].at > STOP_WINDOW then
+			table.remove(stops, i)
+		else
+			used += stops[i].time
+		end
+	end
+	if used + time <= STOP_BUDGET then
+		table.insert(stops, { at = now, time = time })
+		stopUntil = now + time
+	end
+end
+
+local function addShake(amount: number)
+	if not RockFeel.reducedMotion() then
+		shake = math.min(shake + amount, 0.85)
+	end
 end
 
 local function mineral(rock: BasePart): (Color3, boolean)
@@ -366,13 +412,16 @@ end
 -- Llamar en cada golpe. onImpact se ejecuta en el instante del impacto visual
 -- (inmediato con taladro, un poco después con el pico): úsalo para el sonido.
 function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> ())?)
-	local color, neon = mineral(rock)
+	local color = mineral(rock)
 	local point = position or rock.Position
 	local current = rig
 	local isPick = current ~= nil and current.pivot == nil
 	target = point
 	lastWork = os.clock()
-	Effects.setTarget(RockWearController.visual(rock))
+	workRock = rock
+	RockFeel.work()
+	local material = RockFeel.materialOf(rock)
+	local profile = RockFeel.profile(material)
 	if not isPick then
 		lastImpact = os.clock()
 		local hp = rock:GetAttribute("MaxHP")
@@ -383,14 +432,18 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 		if not rock.Parent then
 			return
 		end
-		shake = math.min(shake + (if isPick then 0.8 else 0.5), 1)
+		addShake(0.05)
 		local root = rootPart()
 		local toPlayer = if root then (root.Position + Vector3.new(0, 2, 0) - point) else Vector3.yAxis
-		Effects.impact(point, color, toPlayer, neon)
+		if root then
+			RockWearController.jolt(rock, root.Position, profile.jolt * (1 + RockFeel.heat() * 0.4))
+		end
+		Effects.setTarget(RockWearController.visual(rock))
+		Effects.impact(point, rock.Color, color, material, toPlayer, rock.Position.Y - rock.Size.Y / 2)
 		local now = rig
 		if now and now.sparks then
 			now.sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
-			now.sparks:Emit(10)
+			now.sparks:Emit(RockFeel.count(6))
 		end
 		if onImpact then
 			onImpact()
@@ -403,21 +456,31 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 		task.delay(swingTime * SWING_IMPACT, impact)
 	else
 		recoil = 1
+		recoilPower = profile.recoil
+		spinSpeed *= 1 - HIT_BITE
 		impact()
 	end
 end
 
 -- Llamar cuando se rompe una roca (de cualquier jugador o minero).
 -- mine = true si la has roto tú: las gemas vuelan hacia tu personaje.
-function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?)
+-- material = de qué era la roca (nil = se deduce del color). gems = soltar gemas hacia ti. onGem se llama con cada gema que llega.
+function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?, material: string?, gems: boolean?, onGem: ((number, Vector3) -> ())?)
 	local root = rootPart()
-	Effects.rockBreak(position, color, if mine then root else nil)
+	if mine then
+		Effects.setTarget(nil)
+		hitStop(STOP_BREAK)
+		RockFeel.haptic("break")
+	end
+	Effects.rockBreak(position, RockFeel.stoneOfColor(color), color, material or RockFeel.materialOfColor(color), if mine then root else nil, gems ~= false, onGem)
 	if mine and lastImpact > os.clock() - 1.5 then
 		kick = 1 -- tirón hacia atrás y el esfuerzo se suelta
 		lastImpact = -10
 	end
-	if root and (root.Position - position).Magnitude < 35 then
-		shake = 1
+	if mine then
+		addShake(0.42 + RockFeel.heat() * 0.12)
+	elseif root and (root.Position - position).Magnitude < 30 then
+		addShake(0.12)
 	end
 end
 
@@ -444,14 +507,20 @@ local function update(dt: number)
 
 	local now = os.clock()
 	local active = drilling and tool ~= nil
-	local targetSpin = if active then SPIN_BASE + hitsPerSecond * SPIN_PER_HIT else SPIN_IDLE
-	spinSpeed += (targetSpin - spinSpeed) * math.min(dt * 6, 1)
+	local realDt = dt
+	if now < stopUntil then
+		dt *= STOP_SPEED
+	end
+	clock += dt
+	local heat = RockFeel.heat()
+	local targetSpin = if active then (SPIN_BASE + hitsPerSecond * SPIN_PER_HIT) * (1 + heat * HEAT_SPIN) else SPIN_IDLE
+	spinSpeed += (targetSpin - spinSpeed) * math.min(dt * 9, 1)
 	angle += spinSpeed * dt
-	recoil *= math.exp(-dt * RECOIL_RECOVERY)
+	recoil *= math.exp(-dt * math.max(RECOIL_RECOVERY, hitsPerSecond * 3.5))
 	kick *= math.exp(-dt * 5)
 	local pressing = active and now - lastImpact < EFFORT_HOLD
 	effort += ((if pressing then 1 else 0) - effort) * math.min(dt * (if pressing then EFFORT_IN else EFFORT_OUT), 1)
-	shake *= math.exp(-dt * 9)
+	shake = math.max(shake - realDt * SHAKE_DECAY * (0.35 + shake), 0)
 	local swingT = (now - swingStart) / swingTime
 	raise = if swingT < 1 then swingCurve(swingT) else SWING_READY
 
@@ -474,6 +543,7 @@ local function update(dt: number)
 			end
 			if current.sparks then
 				current.sparks.Enabled = active and effort > 0.3 -- en vacío no saca chispas
+				current.sparks.Rate = DRILL_SPARK_RATE * RockFeel.limits().scale * (1 + heat)
 			end
 		end
 
@@ -484,7 +554,7 @@ local function update(dt: number)
 				-- En vacío tiembla poco; contra la roca, según su dureza y el tamaño del taladro.
 				local size = math.clamp(current.length / 2.5, 0.7, 1.8)
 				local v = if active then VIBRATION * (0.5 + effort * (0.6 + hardness * 1.6) * size) else 0
-				offset = CFrame.new(random:NextNumber(-v, v), random:NextNumber(-v, v), recoil * RECOIL_DISTANCE)
+				offset = CFrame.new(random:NextNumber(-v, v), random:NextNumber(-v, v), recoil * recoilPower * RECOIL_DISTANCE)
 			else
 				-- Pico: la muñeca vuelca el pico hacia delante en el golpe y lo echa atrás al subir.
 				-- Gira alrededor de la mano (el pico se agarra por debajo de su centro).
@@ -519,9 +589,12 @@ local function update(dt: number)
 
 	-- Pequeño temblor de cámara.
 	if b then
-		if shake > 0.02 then
-			b.humanoid.CameraOffset = Vector3.new(random:NextNumber(-1, 1), random:NextNumber(-1, 1), 0) * shake * 0.14
-		elseif b.humanoid.CameraOffset ~= Vector3.zero then
+		-- Ruido suave (no saltos al azar) y solo cuando ha pasado el golpe seco.
+		if shake > 0.12 and now >= stopUntil then
+			shaking = true
+			b.humanoid.CameraOffset = Vector3.new(math.noise(now * 11, 3.7), math.noise(now * 11, 9.2), 0) * 2 * shake * shake * SHAKE_OFFSET
+		elseif shaking then
+			shaking = false -- solo se toca la cámara si la ha movido este script (el combate también la usa)
 			b.humanoid.CameraOffset = Vector3.zero
 		end
 	end
@@ -565,7 +638,7 @@ local function updateBody()
 	end
 	local right = b.root.CFrame.RightVector
 	-- Temblor del cuerpo mientras aprieta (senos rápidos: no salta de un fotograma a otro).
-	local t = os.clock()
+	local t = clock
 	local size = math.clamp(current.length / 2.5, 0.7, 1.8)
 	local tremble = if isPick then 0 else effort * EFFORT_SHAKE * (0.4 + hardness) * size
 	local jx = (math.sin(t * 53) + math.sin(t * 37.3) * 0.6) * tremble
@@ -645,6 +718,18 @@ end
 
 function DrillAnimator.start()
 	Effects.start()
+	RockWearController.onStage = function(rock, stage, position)
+		local mine = rock == workRock and os.clock() - lastWork < 0.6
+		if mine then
+			hitStop(if stage == 3 then STOP_CORE else STOP_STAGE)
+			addShake(0.16 + stage * 0.05)
+			RockFeel.haptic("stage")
+			Effects.setTarget(RockWearController.visual(rock))
+			if DrillAnimator.onStage then
+				DrillAnimator.onStage(rock, stage, position)
+			end
+		end
+	end
 	RockWearController.start()
 	RunService.RenderStepped:Connect(update)
 	RunService.PreSimulation:Connect(updateBody)

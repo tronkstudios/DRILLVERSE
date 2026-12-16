@@ -44,7 +44,9 @@ PlantSway.start() -- hojas y hierba que se mecen cerca de la cámara
 local RailsController = require(Controllers:WaitForChild("RailsController"))
 RailsController.start() -- vagonetas: panel de destinos y viaje
 local AmbientLife = require(Controllers:WaitForChild("AmbientLife"))
-AmbientLife.start() -- mariposas, luciérnagas, hojas que caen y brillo del agua
+AmbientLife.start()
+local PanelNav = require(Controllers:WaitForChild("PanelNav"))
+PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra -- mariposas, luciérnagas, hojas que caen y brillo del agua
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
 	BarrierController.setZones(state.zones)

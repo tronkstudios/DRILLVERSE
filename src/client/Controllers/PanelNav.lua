@@ -1,0 +1,97 @@
+-- Ventanas grandes cómodas con mando (bóveda: "every menu reachable and closable with a gamepad").
+--   * Al abrir una ventana jugando con mando, se selecciona su primer botón (arriba a la izquierda).
+--   * B cierra la ventana abierta (solo mientras hay una; si no, B sigue siendo de combate).
+--   * Las ventanas se marcan con la etiqueta "PanelGrande" (HUD, Misiones, Mis robots).
+local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local PanelNav = {}
+local CLOSE_ACTION = "DrillverseCerrarVentana"
+
+local function usingGamepad()
+	local last = UserInputService:GetLastInputType()
+	return last.Name:find("Gamepad") ~= nil
+end
+
+local function openPanels()
+	local list = {}
+	for _, panel in CollectionService:GetTagged("PanelGrande") do
+		if panel:IsA("GuiObject") and panel.Visible and panel:IsDescendantOf(player.PlayerGui) then
+			table.insert(list, panel)
+		end
+	end
+	return list
+end
+
+-- El botón visible más arriba y a la izquierda de la ventana.
+local function firstButton(panel)
+	local best
+	for _, d in panel:GetDescendants() do
+		if d:IsA("GuiButton") and d.Visible and d.Selectable and d.AbsoluteSize.X > 0 then
+			local p = d.AbsolutePosition
+			if not best or p.Y < best.AbsolutePosition.Y - 4 or (math.abs(p.Y - best.AbsolutePosition.Y) <= 4 and p.X < best.AbsolutePosition.X) then
+				best = d
+			end
+		end
+	end
+	return best
+end
+
+local function closeAll()
+	for _, panel in openPanels() do
+		panel.Visible = false
+	end
+	if player:GetAttribute("OpenPanel") then
+		player:SetAttribute("OpenPanel", nil)
+	end
+	GuiService.SelectedObject = nil
+end
+
+local function refresh()
+	if #openPanels() > 0 then
+		ContextActionService:BindActionAtPriority(CLOSE_ACTION, function(_, state)
+			if state == Enum.UserInputState.Begin then
+				closeAll()
+				return Enum.ContextActionResult.Sink
+			end
+			return Enum.ContextActionResult.Pass
+		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonB)
+	else
+		ContextActionService:UnbindAction(CLOSE_ACTION)
+		local selected = GuiService.SelectedObject
+		if selected and not selected:IsDescendantOf(player.PlayerGui) then
+			GuiService.SelectedObject = nil
+		end
+	end
+end
+
+local function watch(panel)
+	if not panel:IsA("GuiObject") then
+		return
+	end
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		refresh()
+		if panel.Visible and usingGamepad() then
+			task.defer(function()
+				local button = firstButton(panel)
+				if button then
+					GuiService.SelectedObject = button
+				end
+			end)
+		end
+	end)
+end
+
+function PanelNav.start()
+	for _, panel in CollectionService:GetTagged("PanelGrande") do
+		watch(panel)
+	end
+	CollectionService:GetInstanceAddedSignal("PanelGrande"):Connect(watch)
+	refresh()
+end
+
+return PanelNav

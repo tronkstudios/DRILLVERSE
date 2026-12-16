@@ -1,5 +1,24 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> **Studio en uso:** probando desde 00:14 (hilo de picar).
+
+> **Studio en uso:** probando audio desde 00:15 (hilo de audio). No pares ni arranques Play hasta que quite esta nota.
+
+
+## 17-12-2026 · Audio · música por zona y sonido por capas (instalado, PENDIENTE de probar en Play)
+
+**Para los demás hilos.** `SoundController.play(nombre, posición?, tono?, ganancia?)` sigue igual. Nombres disponibles en `Assets.Sounds`: `click`, `error`, `buy`, `sell`, `bag_full`, `reward`, `level_up`, `reveal_1` a `reveal_5`, `streak_big`. No hace falta poner sonido a LevelUp, CrateOpened, RobotGot, GachaResult ni Notify: ya lo hace `StarterPlayerScripts.Audio`. Todo sonido nuevo sin SoundGroup entra solo en Efectos.
+
+**Modificado (en el place, sin publicar).**
+- `Controllers.SoundController`: motor por capas con tomas que no se repiten, voces reutilizadas, mezcla Música/Efectos y bajada de música en premios. `hit` sube de tono según se rompe la roca, `stage` y `collect` son los ganchos del hilo de picar y la racha sube por escala pentatónica.
+- `Shared.Config.Assets`: ids, mezcla y música de las 12 zonas, la plaza y el jefe.
+- `Shared.Config.Combat`: solo la tabla `Sounds` (estaba vacía).
+- Nuevos: `Controllers.MusicController`, `Controllers.AudioSettings` (botón de nota en la barra superior), `StarterPlayerScripts.Audio` y `ServerScriptService.AudioAjustes` (guarda `data.audio`).
+
+**Comprobado.** 29 pistas (APM) y 58 efectos (Pro Sound Effects y Roblox) cargan en el cliente de Play. Los volúmenes salen de medir PlaybackLoudness. Copia en `src/`.
+
+**Revertir.** Borrar los 4 scripts nuevos y volver a las versiones de `SoundController` y `Assets` del primer commit.
+
 ## 16-12-2026 · Fase 3 (primera entrega) · del primer golpe al primer robot
 
 **Dónde se trabaja.** Place de Studio «Drillverse» (placeId 105066796348766, universo 10787554223), abierto desde Proyectos compartidos. El repo tronkstudios/DRILLVERSE (main, 1f668ac) está muy por detrás del place: no tiene GuideController, Gacha, Legacy, Mecha, Rails… y le faltan otros cambios. Esta carpeta (`studio/`) es una instantánea en texto del place (primer commit = place sin tocar) para ver diferencias.
@@ -57,3 +76,21 @@ Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos lo
 **Probado (Play en Studio).** Los avisos se apilan y fusionan, y en una ventana de 812×663 ya no tapan el marcador ni la tarjeta de misión. La tienda abierta no tiene solapes y muestra «Faltan N». La consola no da errores nuevos. En la última pasada, Studio no pintaba el 3D (mundo y escaparates en negro, con todos los ViewportFrame llenos). Parece que la vista de juego no estaba en primer plano: hay que volver a mirarlo.
 
 **Coordinación.** Hay varios hilos en el mismo place. Antes de Play, anota «Studio en uso: probando desde HH:MM» al principio de este archivo y bórralo al terminar. El hilo de audio es el dueño de SoundController, Config/Assets (la parte de sonidos) y MusicController.
+
+## 17-12-2026 · Monetización · recortes, recibos y ola 1 (instalado en el place, IDs a cero, sin publicar)
+
+**Origen.** El usuario pidió quitar lo propuesto. La ola 1 y los arreglos los encargó el coordinador. FALTA el visto bueno expreso del usuario a catálogo y precios antes de poner ningún ID real.
+
+**Quitado.** Vales, pociones, pase de suerte, abrir x3, auto-abrir, nivel de mina por Robux y Club: de `Products`, `Gacha`, `GachaService`, `GachaController`, `Formulas` y `HudController`. Las cápsulas siguen, solo con monedas y vales ganados (x1 y x10). El Robot Dorado y las monedas x2 no se enseñan mientras su ID sea 0.
+
+**Modificado.**
+- `DataService`: UpdateAsync con bloqueo de sesión (`data.session`). Un servidor que ya no es dueño no puede pisar la partida. El guardado final espera hasta 25 s al cerrar.
+- `MonetizationService`: solo confirma la compra si premio y recibo están guardados juntos; espera a que cargue la partida; entrega siempre lo pagado (los topes se miran al ofrecer). Los pases se comprueban en cada sesión y cada minuto, y se retiran si dejan de ser del jugador.
+- Nuevos: `Config/Skins`, `Models.applySkin`, petición `SetSkin`, `Controllers/RobuxShop`. Botón Tienda en el HUD desde el segundo taladro; en el juego publicado no aparece mientras todos los IDs sean 0.
+- `Formulas.mineSlots` suma los 2 huecos VIP (ya no van en `questSlots`).
+
+**Probado en Play.** `docs/prueba_monetizacion.luau`, con DataStore de mentira. Primera pasada: 28 de 32. Los 4 fallos eran la misma causa (marca `released` sin limpiar al recargar al mismo jugador); corregida, y repetidos los 8 casos de recibos: 8/8. El archivo completo no se ha vuelto a pasar tras el arreglo. En el cliente: la tienda abre con clic y muestra comprado y máximo; el servidor rechaza un aspecto sin pase; vale diario y tirada x1 funcionan y x3 se rechaza.
+
+**Pendiente.** DataStore real (API desactivada en Studio), compra de prueba con IDs reales, móvil y mando, y ver los aspectos en 3D: las capturas de Studio salían sin 3D. Si hay otro place en el universo que guarde partidas, necesita este mismo `DataService`. La instantánea `src/` NO está actualizada con estos cambios: manda el place.
+
+**Revertir.** Con los IDs a cero no hay venta posible. El código anterior de estos módulos está en `src/`.

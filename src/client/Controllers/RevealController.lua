@@ -1,0 +1,158 @@
+-- Momento de revelación: enseña en grande lo que acaba de dar el servidor (remoto "Reveal" de
+-- VeinService): vetas misteriosas, minerales nuevos, raros del álbum y brillantes.
+--   * Cuanto más raro, más espectáculo: común = tarjeta corta; raro o mejor = primero tiembla
+--     un "?" y luego se abre con destello y confeti del color de la rareza.
+--   * Una a la vez, en cola. No tapa el centro ni captura clics: se puede seguir picando.
+--   * La rareza va escrita, no solo en color. Con movimiento reducido no hay temblor ni destello.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Assets = require(Shared.Config.Assets)
+local Minerals = require(Shared.Config.Minerals)
+local Ui = require(script.Parent.Ui)
+local Juice = require(script.Parent.Juice)
+local SoundController = require(script.Parent.SoundController)
+
+local player = Players.LocalPlayer
+local RevealController = {}
+
+local WIDTH, HEIGHT = 330, 84
+local HOLD = { 1.1, 1.3, 1.9, 2.3, 3 }         -- s a la vista según la rareza
+local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85 }     -- s de "?" antes de abrirse
+local CONFETTI = { 0, 0, 10, 16, 26 }
+local MAX_QUEUE = 6
+
+local gui, queue, busy = nil, {}, false
+
+-- Sonido propio si el audio lo tiene (reveal_1 ... reveal_5); si no, uno ya existente.
+local function sound(rarity)
+	if Assets.Sounds["reveal_" .. rarity] then
+		SoundController.play("reveal_" .. rarity)
+	else
+		SoundController.play("buy", nil, 0.9 + rarity * 0.15)
+	end
+end
+
+local function tween(object, time, goal, style, direction)
+	local t = TweenService:Create(object, TweenInfo.new(time, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)
+	t:Play()
+	return t
+end
+
+local function confetti(color, count)
+	for _ = 1, count do
+		local bit = Ui.make("Frame", gui, {
+			Size = UDim2.fromOffset(math.random(7, 13), math.random(7, 13)), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = gui.Holder.Position, BorderSizePixel = 0, ZIndex = 1,
+			BackgroundColor3 = color:Lerp(Color3.new(1, 1, 1), math.random() * 0.5), Rotation = math.random(0, 90),
+		})
+		local angle, far = math.random() * math.pi * 2, math.random(110, 230)
+		tween(bit, 0.8, { Position = bit.Position + UDim2.fromOffset(math.cos(angle) * far, math.sin(angle) * far * 0.6 + 40), Rotation = math.random(180, 540), BackgroundTransparency = 1 })
+		task.delay(0.85, bit.Destroy, bit)
+	end
+end
+
+local function show(info)
+	local rarity = math.clamp(math.floor(tonumber(info.rarity) or 1), 1, 5)
+	local tier = Minerals.RARITY[rarity]
+	local reduced = Juice.reduced()
+	local holder = gui.Holder
+	local card = Ui.frame(holder, { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Ui.COLORS.panel, ZIndex = 2 })
+	Ui.make("UICorner", card, { CornerRadius = UDim.new(0, 14) })
+	local border = card:FindFirstChildOfClass("UIStroke")
+	local scale = Ui.make("UIScale", card, { Scale = reduced and 1 or 0.5 })
+	local icon = Ui.make("Frame", card, { Size = UDim2.fromOffset(60, 60), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0, ZIndex = 3 })
+	Ui.make("UICorner", icon, { CornerRadius = UDim.new(0, 12) })
+	local mark = Ui.text(icon, { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), Text = "?", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4 })
+	local title = Ui.text(card, { Size = UDim2.new(1, -94, 0, 28), Position = UDim2.fromOffset(84, 8), ZIndex = 3 })
+	local detail = Ui.text(card, { Size = UDim2.new(1, -94, 0, 20), Position = UDim2.fromOffset(84, 36), ZIndex = 3 })
+	local name = Ui.text(card, { Size = UDim2.new(1, -94, 0, 16), Position = UDim2.fromOffset(84, 59), ZIndex = 3 })
+	if not reduced then
+		tween(scale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
+	end
+
+	local wait_ = reduced and 0 or SUSPENSE[rarity]
+	if wait_ > 0 then
+		title.Text, detail.Text = "¿Qué será?", ""
+		local stop = os.clock() + wait_
+		while os.clock() < stop do
+			card.Rotation = math.random(-3, 3)
+			task.wait(0.04)
+		end
+		card.Rotation = 0
+	end
+
+	border.Color = tier.color
+	title.Text, title.TextColor3 = tostring(info.title or ""), tier.color:Lerp(Color3.new(1, 1, 1), 0.35)
+	detail.Text = tostring(info.text or "")
+	name.Text, name.TextColor3 = string.rep("★", rarity) .. "  " .. tier.name, tier.color:Lerp(Color3.new(1, 1, 1), 0.2)
+	icon.BackgroundColor3 = typeof(info.color) == "Color3" and info.color or tier.color
+	mark.Text = info.kind == "ore" and "!" or "★"
+	sound(rarity)
+	if not reduced and rarity >= 3 then
+		scale.Scale = 1.22
+		tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		local glow = Ui.make("Frame", card, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 5 })
+		Ui.make("UICorner", glow, { CornerRadius = UDim.new(0, 14) })
+		tween(glow, 0.3, { BackgroundTransparency = 1 })
+		confetti(tier.color, CONFETTI[rarity])
+	end
+	-- Con más en cola, cada una se ve menos rato.
+	task.wait(HOLD[rarity] * (#queue > 1 and 0.6 or 1))
+	if not reduced then
+		tween(scale, 0.16, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In).Completed:Wait()
+	end
+	card:Destroy()
+end
+
+local function run()
+	if busy then
+		return
+	end
+	busy = true
+	while #queue > 0 do
+		local ok, err = pcall(show, table.remove(queue, 1))
+		if not ok then
+			warn("[Reveal]", err)
+			for _, child in gui.Holder:GetChildren() do
+				if child:IsA("GuiObject") then
+					child:Destroy()
+				end
+			end
+		end
+	end
+	busy = false
+end
+
+-- Si se llena la cola, se cae la menos rara.
+local function push(info)
+	if type(info) ~= "table" then
+		return
+	end
+	table.insert(queue, info)
+	if #queue > MAX_QUEUE then
+		local lowest = 1
+		for i, other in queue do
+			if (other.rarity or 1) < (queue[lowest].rarity or 1) then
+				lowest = i
+			end
+		end
+		table.remove(queue, lowest)
+	end
+	task.spawn(run)
+end
+
+function RevealController.start()
+	gui = Ui.make("ScreenGui", nil, { Name = "Revelacion", ResetOnSpawn = false, DisplayOrder = 8, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	local holder = Ui.make("Frame", gui, {
+		Name = "Holder", Size = UDim2.fromOffset(WIDTH, HEIGHT), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.4), BackgroundTransparency = 1, Active = false,
+	})
+	Ui.scaled(holder)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Reveal").OnClientEvent:Connect(push)
+end
+
+return RevealController

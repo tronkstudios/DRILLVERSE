@@ -1,32 +1,40 @@
 -- Números flotantes (solo visuales, en el cliente):
---   · Daño a las rocas: "-12" encima de la roca cada vez que pierde vida. En amarillo y más
---     grande si el golpe es tuyo; en gris y pequeño si es de otro jugador o de un robot.
+--   · Daño a las rocas: los golpes seguidos sobre la misma roca se suman en UN número que crece
+--     ("-12", "-24", "-36"...). Amarillo y grande si es tuyo, naranja si el golpe ha sido fuerte;
+--     gris y pequeño si es de otro jugador o de un robot; azul si es a la capa de hielo.
 --   · Daño a jugadores: "-8" en rojo encima de cualquier personaje que pierde vida.
---   · Lo que consigues: "+1 Oro" con el color del mineral cuando rompes una roca.
+--   · Lo que consigues: "+12 Oro" a tu lado; va sumando mientras sigues con el mismo mineral.
+--   · Ritmo: "¡Ritmo x6!" al encadenar rocas sin parar (solo espectáculo, no cambia premios).
 -- No hace falta tocar el servidor: el daño sale de los cambios de vida que ya se replican.
+-- Los carteles salen de una reserva con tope y los mueve un solo bucle.
 local CollectionService = game:GetService("CollectionService")
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local RockFeel = require(script.Parent.RockFeel)
 
 local random = Random.new()
 
 local FloatingNumbers = {}
 
 local MAX_DISTANCE = 90 -- studs: más lejos no se enseñan números
-local MERGE_TIME = 0.12 -- s: los golpes muy seguidos sobre la misma roca se suman en un número
+local OTHERS_DISTANCE = 45 -- los de los demás, solo de cerca
+local CHAIN_TIME = 0.75 -- s sin golpes para empezar un número nuevo
+local GAIN_HOLD = 2.4 -- s que se queda el contador de mineral sin ganar más
+local GAIN_DELAY = 0.6 -- s que tardan las gemas en llegar a ti
 local INK = Color3.fromRGB(10, 16, 26)
+local WHITE = Color3.new(1, 1, 1)
 local YELLOW = Color3.fromRGB(255, 220, 70)
+local ORANGE = Color3.fromRGB(255, 138, 31)
 local GREY = Color3.fromRGB(205, 205, 215)
+local ICE = Color3.fromRGB(150, 226, 255)
 local RED = Color3.fromRGB(255, 80, 80)
 local GREEN = Color3.fromRGB(110, 235, 120)
 
+local player = Players.LocalPlayer
 local myRock: Instance? = nil -- última roca que has golpeado tú
 local myHitTime = -10
-local pending: { position: Vector3, name: string, color: Color3 }? = nil
 local lastBackpack: number? = nil
-local recentGain = 0
-local recentGainTime = -10
 
 -- 1234 -> "1.2K", 2500000 -> "2.5M"
 local function short(value: number): string
@@ -42,57 +50,163 @@ local function short(value: number): string
 	return tostring(math.floor(value + 0.5))
 end
 
-local function near(position: Vector3): boolean
+local function near(position: Vector3, distance: number): boolean
 	local camera = workspace.CurrentCamera
-	return camera ~= nil and (camera.CFrame.Position - position).Magnitude < MAX_DISTANCE
+	return camera ~= nil and (camera.CFrame.Position - position).Magnitude < distance
 end
 
--- Enseña un texto que sube y se desvanece. size = alto del texto en studs.
-function FloatingNumbers.show(position: Vector3, text: string, color: Color3, size: number?, life: number?)
-	local height = size or 1.4
-	local time = life or 0.9
-	local anchor = Instance.new("Attachment")
-	anchor.WorldPosition = position + Vector3.new(random:NextNumber(-0.8, 0.8), 0, random:NextNumber(-0.8, 0.8))
-	anchor.Parent = workspace.Terrain
+------------------------------------------------------------------ RESERVA DE CARTELES
+type Tag = {
+	anchor: Attachment, gui: BillboardGui, label: TextLabel, stroke: UIStroke, scale: UIScale,
+	live: boolean, age: number, life: number, popAge: number, pop: number, height: number, side: number, keep: boolean,
+	order: number, -- cambia cada vez que se reutiliza: así nadie sigue usando un cartel que ya es de otro
+}
+local tags: { Tag } = {}
+local orders = 0
 
+local function newTag(): Tag
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "FloatingNumber"
+	anchor.Parent = workspace.Terrain
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "FloatingNumber"
-	gui.Size = UDim2.fromScale(height * 6, height)
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.MaxDistance = MAX_DISTANCE
+	gui.Enabled = false
 	gui.Adornee = anchor
 	gui.Parent = anchor
-
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
-	label.Size = UDim2.fromScale(1, 1)
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromScale(0.8, 0.7)
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
-	label.Text = text
-	label.TextColor3 = color
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = INK
 	stroke.Thickness = 3
-	stroke.LineJoinMode = Enum.LineJoinMode.Miter
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	stroke.Parent = label
 	local scale = Instance.new("UIScale")
-	scale.Scale = 0.3
 	scale.Parent = label
+	return { anchor = anchor, gui = gui, label = label, stroke = stroke, scale = scale, live = false, age = 0, life = 1, popAge = 0, pop = 0, height = 1, side = 0, keep = false, order = 0 }
+end
 
-	-- Aparece con un saltito, sube y se va.
-	TweenService:Create(scale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	TweenService:Create(gui, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { StudsOffset = Vector3.new(random:NextNumber(-0.6, 0.6), height * 2.4, 0) }):Play()
-	local fade = TweenInfo.new(time * 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, time * 0.65)
-	TweenService:Create(label, fade, { TextTransparency = 1 }):Play()
-	TweenService:Create(stroke, fade, { Transparency = 1 }):Play()
-	Debris:AddItem(anchor, time + 0.05)
+-- keep = no sube ni se roba para otro número (contador de mineral).
+local function take(position: Vector3, text: string, color: Color3, height: number, life: number, keep: boolean?): Tag
+	local chosen: Tag? = nil
+	local oldest: Tag? = nil
+	local live = 0
+	for _, tag in tags do
+		if not tag.live then
+			chosen = chosen or tag
+		else
+			live += 1
+			if not tag.keep and (not oldest or tag.age > oldest.age) then
+				oldest = tag
+			end
+		end
+	end
+	if live >= RockFeel.limits().numbers and oldest then
+		chosen = oldest -- lleno: se recicla el más viejo
+	end
+	if not chosen then
+		chosen = newTag()
+		table.insert(tags, chosen :: Tag)
+	end
+	local tag = chosen :: Tag
+	orders += 1
+	tag.order = orders
+	tag.live, tag.age, tag.life, tag.popAge, tag.pop = true, 0, life, 0, 0.5
+	tag.height, tag.keep = height, keep == true
+	tag.side = random:NextNumber(-0.6, 0.6)
+	tag.anchor.WorldPosition = position
+	tag.gui.Adornee = tag.anchor
+	tag.gui.Size = UDim2.fromScale(height * 7, height * 1.4)
+	tag.gui.StudsOffset = Vector3.zero
+	tag.label.Text = text
+	tag.label.TextColor3 = color
+	tag.label.TextTransparency = 0
+	tag.stroke.Transparency = 0
+	tag.scale.Scale = if RockFeel.reducedMotion() then 1 else 0.5
+	tag.gui.Enabled = true
+	return tag
+end
+
+-- Cambia el texto de un cartel que sigue vivo y le da otro golpecito.
+local function bump(tag: Tag, text: string, color: Color3, pop: number)
+	tag.label.Text = text
+	tag.label.TextColor3 = color
+	tag.age, tag.popAge, tag.pop = 0, 0, pop
+end
+
+local function update(dt: number)
+	local reduced = RockFeel.reducedMotion()
+	for _, tag in tags do
+		if not tag.live then
+			continue
+		end
+		tag.age += dt
+		tag.popAge += dt
+		if tag.age >= tag.life then
+			tag.live = false
+			tag.gui.Enabled = false
+			continue
+		end
+		-- Golpecito: se pasa de tamaño y vuelve (empieza grande, así se ve desde el primer fotograma).
+		if not reduced then
+			local t = math.min(tag.popAge / 0.18, 1)
+			tag.scale.Scale = 1 + tag.pop * (1 - t) * (1 - t)
+		end
+		local part = tag.age / tag.life
+		if not tag.keep then
+			local rise = if reduced then 0.4 else 1 - (1 - part) * (1 - part)
+			tag.gui.StudsOffset = Vector3.new(tag.side * rise, tag.height * 1.5 * rise, 0)
+		end
+		local fade = math.clamp((part - 0.65) / 0.35, 0, 1)
+		tag.label.TextTransparency = fade
+		tag.stroke.Transparency = fade
+	end
+end
+
+-- Enseña un texto que sube y se desvanece. size = alto del texto en studs.
+function FloatingNumbers.show(position: Vector3, text: string, color: Color3, size: number?, life: number?)
+	take(position + Vector3.new(random:NextNumber(-0.8, 0.8), 0, random:NextNumber(-0.8, 0.8)), text, color, size or 1.4, life or 0.9)
 end
 
 ------------------------------------------------------------------ LO QUE CONSIGUES
-local function showGain(position: Vector3, name: string, color: Color3, amount: number)
-	FloatingNumbers.show(position + Vector3.new(0, 2.5, 0), string.format("+%s %s", short(amount), name), color:Lerp(Color3.new(1, 1, 1), 0.25), 1.7, 1.4)
+-- Un solo contador a tu lado: "+4 Oro" -> "+9 Oro" mientras sigues con el mismo mineral.
+local gainTag: Tag? = nil
+local gainOrder, gainTotal, gainName = 0, 0, ""
+local pending: { name: string, color: Color3, at: number }? = nil
+local recentGain, recentGainTime = 0, -10
+
+local function addGain(name: string, color: Color3, amount: number)
+	task.delay(GAIN_DELAY, function()
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root or not root:IsA("BasePart") then
+			return
+		end
+		local bright = color:Lerp(WHITE, 0.35)
+		local tag = gainTag
+		if tag and tag.live and tag.order == gainOrder and gainName == name then
+			gainTotal += amount
+			bump(tag, string.format("+%s %s", short(gainTotal), name), bright, 0.45)
+			return
+		end
+		if tag and tag.live and tag.order == gainOrder then
+			tag.keep = false -- mineral distinto: el anterior se va
+			tag.age = math.max(tag.age, tag.life * 0.65)
+		end
+		gainTotal, gainName = amount, name
+		local new = take(root.Position, string.format("+%s %s", short(amount), name), bright, 1.5, GAIN_HOLD, true)
+		new.gui.Adornee = root
+		new.gui.StudsOffset = Vector3.new(0, 4.4, 0)
+		gainTag, gainOrder = new, new.order
+	end)
 end
 
 -- DrillController avisa de cada golpe tuyo: así se sabe qué números de daño son tuyos.
@@ -101,22 +215,15 @@ function FloatingNumbers.myHit(rock: Instance)
 	myHitTime = os.clock()
 end
 
--- Has roto una roca: enseña "+N Mineral". La cantidad sale de cuánto ha subido la mochila
--- (FloatingNumbers.backpack); si ese dato no llega enseguida, se enseña +1.
-function FloatingNumbers.gain(position: Vector3, name: string, color: Color3)
+-- Has roto una roca. La cantidad sale de cuánto ha subido la mochila (FloatingNumbers.backpack):
+-- si no sube (mochila llena), no se enseña nada.
+function FloatingNumbers.gain(_position: Vector3, name: string, color: Color3)
 	if os.clock() - recentGainTime < 0.5 and recentGain > 0 then
-		showGain(position, name, color, recentGain)
+		addGain(name, color, recentGain)
 		recentGain = 0
 		return
 	end
-	local mine = { position = position, name = name, color = color }
-	pending = mine
-	task.delay(0.5, function()
-		if pending == mine then
-			pending = nil
-			showGain(position, name, color, 1)
-		end
-	end)
+	pending = { name = name, color = color, at = os.clock() }
 end
 
 -- HudController avisa de cuántas cosas llevas en la mochila cada vez que llega el estado.
@@ -127,9 +234,9 @@ function FloatingNumbers.backpack(count: number)
 		return
 	end
 	local waiting = pending
-	if waiting then
-		pending = nil
-		showGain(waiting.position, waiting.name, waiting.color, count - before)
+	pending = nil
+	if waiting and os.clock() - waiting.at < 2 then
+		addGain(waiting.name, waiting.color, count - before)
 	else
 		recentGain = count - before
 		recentGainTime = os.clock()
@@ -141,45 +248,57 @@ function FloatingNumbers.reward(position: Vector3, text: string)
 	FloatingNumbers.show(position, text, GREEN, 1.7, 1.4)
 end
 
+-- Rocas seguidas sin parar.
+function FloatingNumbers.rhythm(position: Vector3, count: number)
+	FloatingNumbers.show(position + Vector3.new(0, 3.5, 0), string.format("¡Ritmo x%d!", count), YELLOW:Lerp(ORANGE, RockFeel.heat()), 1.9 + RockFeel.heat() * 0.6, 1.2)
+end
+
 ------------------------------------------------------------------ DAÑO A ROCAS
 local function watchRock(rock: Instance)
 	if not rock:IsA("BasePart") then
 		return
 	end
-	local last = rock:GetAttribute("HP")
-	local sum, waiting = 0, false
-	local connection
-	connection = rock:GetAttributeChangedSignal("HP"):Connect(function()
-		local hp = rock:GetAttribute("HP")
-		if typeof(hp) ~= "number" then
+	local sum, hits, lastDamage, lastTime = 0, 0, 0, -10
+	local tag: Tag? = nil
+	local order = 0
+
+	local function damaged(damage: number, ice: boolean)
+		local mine = myRock == rock and os.clock() - myHitTime < 0.6
+		if not near(rock.Position, if mine then MAX_DISTANCE else OTHERS_DISTANCE) then
 			return
 		end
-		local before = last
-		last = hp
-		if typeof(before) ~= "number" or hp >= before or not near(rock.Position) then
+		local now = os.clock()
+		local strong = mine and hits > 0 and damage >= lastDamage * 1.8 -- crítico, punto débil o golpe doble
+		lastDamage = damage
+		local color = if ice then ICE elseif strong then ORANGE elseif mine then YELLOW else GREY
+		local current = tag
+		if current and current.live and current.order == order and now - lastTime < CHAIN_TIME then
+			lastTime = now
+			sum += damage
+			hits += 1
+			current.height = (if mine then 1.4 else 0.9) + math.min(hits, 12) * 0.05
+			current.gui.Size = UDim2.fromScale(current.height * 7, current.height * 1.4)
+			bump(current, "-" .. short(sum), color, if strong then 0.9 elseif mine then 0.35 else 0.15)
 			return
 		end
-		sum += before - hp
-		if waiting then
-			return
-		end
-		waiting = true
-		task.delay(MERGE_TIME, function()
-			waiting = false
-			local damage = sum
-			sum = 0
-			if not rock.Parent then
-				return
+		lastTime, sum, hits = now, damage, 1
+		local height = rock:GetAttribute("Height")
+		local tall = if typeof(height) == "number" then height else rock.Size.Y
+		local at = Vector3.new(rock.Position.X, rock.Position.Y - rock.Size.Y / 2 + tall + 2.2, rock.Position.Z)
+		local new = take(at, "-" .. short(damage), color, if mine then 1.4 else 0.9, if mine then 0.9 else 0.7)
+		tag, order = new, new.order
+	end
+
+	for _, name in { "HP", "Ice" } do
+		local last = rock:GetAttribute(name)
+		rock:GetAttributeChangedSignal(name):Connect(function()
+			local value, before = rock:GetAttribute(name), last
+			last = value
+			if typeof(value) == "number" and typeof(before) == "number" and value < before then
+				damaged(before - value, name == "Ice")
 			end
-			local mine = myRock == rock and os.clock() - myHitTime < 0.6
-			local height = rock:GetAttribute("Height")
-			local top = rock.Position + Vector3.new(0, (if typeof(height) == "number" then height else rock.Size.Y) * 0.6 + 1, 0)
-			FloatingNumbers.show(top, "-" .. short(damage), if mine then YELLOW else GREY, if mine then 1.5 else 1, if mine then 0.9 else 0.7)
 		end)
-	end)
-	rock.Destroying:Connect(function()
-		connection:Disconnect()
-	end)
+	end
 end
 
 ------------------------------------------------------------------ DAÑO A JUGADORES
@@ -193,7 +312,7 @@ local function watchCharacter(character: Model)
 		local before = last
 		last = health
 		local head = character:FindFirstChild("Head")
-		if health < before - 0.5 and head and head:IsA("BasePart") and near(head.Position) then
+		if health < before - 0.5 and head and head:IsA("BasePart") and near(head.Position, MAX_DISTANCE) then
 			FloatingNumbers.show(head.Position + Vector3.new(0, 1.5, 0), "-" .. short(before - health), RED, 1.5, 1)
 		end
 	end)
@@ -215,6 +334,7 @@ function FloatingNumbers.start()
 	for _, other in Players:GetPlayers() do
 		watchPlayer(other)
 	end
+	RunService.RenderStepped:Connect(update)
 end
 
 return FloatingNumbers
