@@ -452,7 +452,9 @@ function GachaController.start()
 
 	-- Capa de resultados y cartel de avisos
 	resultLayer = Ui.make("Frame", gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.35, Visible = false, ZIndex = 10 })
-	banner = Ui.frame(gui, { Size = UDim2.fromOffset(560, 44), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60), BackgroundColor3 = COLORS.ink })
+	-- Oculto de verdad mientras no hay aviso (escondido solo por posición asomaba por arriba
+	-- como una barra negra vacía).
+	banner = Ui.frame(gui, { Size = UDim2.fromOffset(560, 44), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60), BackgroundColor3 = COLORS.ink, Visible = false })
 	Ui.scaled(banner)
 	local bannerText = Ui.text(banner, { Size = UDim2.new(1, -16, 1, -10), Position = UDim2.fromOffset(8, 5), TextXAlignment = Enum.TextXAlignment.Center })
 
@@ -480,9 +482,14 @@ function GachaController.start()
 		local rarity = Miners.RARITY[def.rarity]
 		bannerText.Text = string.format("¡%s ha sacado %s (%s)!", name, def.name, rarity.name)
 		bannerText.TextColor3 = def.mutation and Miners.MUTATIONS[def.mutation].color or rarity.color
+		banner.Visible = true
 		TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 70) }):Play()
 		task.delay(5, function()
-			TweenService:Create(banner, TweenInfo.new(0.3), { Position = UDim2.new(0.5, 0, 0, -60) }):Play()
+			local out = TweenService:Create(banner, TweenInfo.new(0.3), { Position = UDim2.new(0.5, 0, 0, -60) })
+			out:Play()
+			out.Completed:Once(function()
+				banner.Visible = banner.Position.Y.Offset > 0
+			end)
 		end)
 	end)
 

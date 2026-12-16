@@ -15,7 +15,7 @@ local FloatingNumbers = {}
 
 local MAX_DISTANCE = 90 -- studs: más lejos no se enseñan números
 local MERGE_TIME = 0.12 -- s: los golpes muy seguidos sobre la misma roca se suman en un número
-local INK = Color3.fromRGB(30, 24, 40)
+local INK = Color3.fromRGB(10, 16, 26)
 local YELLOW = Color3.fromRGB(255, 220, 70)
 local GREY = Color3.fromRGB(205, 205, 215)
 local RED = Color3.fromRGB(255, 80, 80)

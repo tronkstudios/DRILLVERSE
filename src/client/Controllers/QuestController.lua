@@ -440,8 +440,9 @@ function QuestController.start()
 	end)
 	label.Text = "Misiones"
 
-	-- Nivel de jugador: encima del botón, con su barra de experiencia.
-	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 20), BackgroundColor3 = COLORS.panel })
+	-- Nivel de jugador: encima de la columna derecha (Mis robots y Misiones), sin taparla.
+	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -82), BackgroundColor3 = COLORS.panel })
+	Ui.make("UICorner", levelBox, { CornerRadius = UDim.new(0, 10) })
 	Ui.scaled(levelBox)
 	levelLabel = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 3), TextColor3 = GOLD })
 	local levelBack = Ui.make("Frame", levelBox, { Size = UDim2.new(1, -12, 0, 8), Position = UDim2.fromOffset(6, 23), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })

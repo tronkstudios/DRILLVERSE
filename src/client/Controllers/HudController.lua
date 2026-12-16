@@ -17,6 +17,8 @@ local Inventory = require(script.Parent.Inventory)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
 local Juice = require(script.Parent.Juice)
+local Toasts = require(script.Parent.Toasts)
+local Ui = require(script.Parent.Ui)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -28,9 +30,9 @@ local state = nil
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
 local COLORS = {
-	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
-	orange = RGB(240, 130, 35), blue = RGB(60, 140, 240), green = RGB(60, 185, 85),
-	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(112, 106, 130),
+	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
+	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
+	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
 	robux = RGB(20, 160, 110), red = RGB(225, 65, 70), golden = RGB(128, 96, 36),
 }
 
@@ -68,7 +70,7 @@ local function button(parent, props, icon, vertical, onClick)
 		b[k] = v
 	end
 	outline(b)
-	make("Frame", b, { Size = UDim2.new(1, 0, 0, 5), Position = UDim2.new(0, 0, 1, -5), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.72, BorderSizePixel = 0 })
+	Ui.candy(b)
 	local label
 	if vertical then
 		Icons.new(b, icon, { Size = UDim2.new(1, 0, 0.56, 0), Position = UDim2.new(0.5, 0, 0.06, 0), AnchorPoint = Vector2.new(0.5, 0) })
@@ -100,18 +102,8 @@ local function toast(message)
 	if string.find(message, "Mochila llena", 1, true) then
 		SoundController.play("bag_full")
 	end
-	local t = ui.toast
-	t.Label.Text = message
-	t.Visible = true
-	t.Position = UDim2.new(0.5, 0, 0.82, 12)
-	TweenService:Create(t, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Position = UDim2.fromScale(0.5, 0.82) }):Play()
-	local token = {}
-	ui.toastToken = token
-	task.delay(2.6, function()
-		if ui.toastToken == token then
-			t.Visible = false
-		end
-	end)
+	-- Cola de avisos arriba a la derecha (Toasts): ya no se pisan ni tapan la herramienta.
+	Toasts.show(message)
 end
 
 local function buyProduct(name)
@@ -189,7 +181,7 @@ local function row(list, order, icon, width, color)
 		end
 		return l
 	end
-	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(206, 200, 226), TextStrokeTransparency = 1 })
+	return r, line(7, 25), line(34, 19, { TextColor3 = RGB(196, 210, 226), TextStrokeTransparency = 1 })
 end
 
 -- Botón de la derecha de una fila normal.
@@ -202,12 +194,15 @@ local function buildTop(gui)
 	scaled(top)
 	local coinBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 })
 	ui.coinBox = coinBox
+	Ui.candy(coinBox)
 	outline(coinBox)
 	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6) })
 	ui.coins = text(coinBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0" })
 	local bagBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), Position = UDim2.fromOffset(228, 0), BackgroundColor3 = COLORS.row, BorderSizePixel = 0 })
 	outline(bagBox)
+	Ui.candy(bagBox)
 	ui.bagFill = make("Frame", bagBox, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0 })
+	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(0, 12) })
 	Icons.new(bagBox, "bag", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
 	ui.bag = text(bagBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0 / 25", ZIndex = 2 })
 	-- Fondo oscuro para que no se mezcle con los rótulos de los NPC que quedan detrás.

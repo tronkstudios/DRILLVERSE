@@ -8,9 +8,9 @@ local Ui = {}
 local scales = {}
 
 Ui.COLORS = {
-	panel = RGB(54, 48, 72), row = RGB(78, 70, 102), ink = RGB(30, 24, 40),
-	blue = RGB(60, 140, 240), green = RGB(60, 185, 85), orange = RGB(240, 130, 35),
-	grey = RGB(112, 106, 130), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
+	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
+	blue = RGB(40, 150, 235), green = RGB(60, 185, 85), orange = RGB(255, 138, 31),
+	grey = RGB(88, 104, 124), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
 }
 
 function Ui.make(class, parent, props)
@@ -41,6 +41,53 @@ function Ui.text(parent, props)
 	return label
 end
 
+-- Acabado "de caramelo" (bóveda, Ink and Candy): esquinas redondas, brillo arriba y un
+-- labio más oscuro abajo. Los botones además se hunden un poco al pulsarlos.
+local CANDY_SHADE = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(240, 240, 240)),
+	ColorSequenceKeypoint.new(0.83, Color3.fromRGB(214, 214, 214)),
+	ColorSequenceKeypoint.new(0.85, Color3.fromRGB(150, 150, 150)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 150, 150)),
+})
+
+local function reducedMotion()
+	local player = game:GetService("Players").LocalPlayer
+	return (player and player:GetAttribute("ReducedMotion")) or game:GetService("GuiService").ReducedMotionEnabled
+end
+
+local function pressable(button)
+	local scale = Ui.make("UIScale", button, { Name = "Pulsar" })
+	local tweens = game:GetService("TweenService")
+	local function to(value, style)
+		if reducedMotion() then
+			scale.Scale = 1
+			return
+		end
+		tweens:Create(scale, TweenInfo.new(0.09, style or Enum.EasingStyle.Quad), { Scale = value }):Play()
+	end
+	button.MouseButton1Down:Connect(function() to(0.92) end)
+	button.MouseButton1Up:Connect(function() to(1, Enum.EasingStyle.Back) end)
+	button.MouseLeave:Connect(function() to(1) end)
+	button.SelectionGained:Connect(function() to(1.06, Enum.EasingStyle.Back) end)
+	button.SelectionLost:Connect(function() to(1) end)
+end
+
+function Ui.candy(object, radius)
+	Ui.make("UICorner", object, { CornerRadius = UDim.new(0, radius or 12) })
+	for _, child in object:GetChildren() do
+		if child:IsA("UIStroke") then
+			child.LineJoinMode = Enum.LineJoinMode.Round
+		end
+	end
+	if not object:FindFirstChildOfClass("UIGradient") then
+		Ui.make("UIGradient", object, { Name = "Caramelo", Rotation = 90, Color = CANDY_SHADE })
+	end
+	if object:IsA("GuiButton") then
+		pressable(object)
+	end
+end
+
 function Ui.button(parent, props, icon, onClick)
 	local button = Ui.make("TextButton", nil, { Text = "", BorderSizePixel = 0 })
 	for key, value in props do
@@ -54,6 +101,7 @@ function Ui.button(parent, props, icon, onClick)
 	else
 		label = Ui.text(button, { Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6), TextXAlignment = Enum.TextXAlignment.Center })
 	end
+	Ui.candy(button)
 	button.Parent = parent
 	button.Activated:Connect(onClick)
 	return button, label

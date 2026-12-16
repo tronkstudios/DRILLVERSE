@@ -21,19 +21,19 @@ local DrillShop = {}
 
 -- Misma paleta que el resto de la interfaz (HudController / Ui).
 local C = {
-	back = Color3.fromRGB(54, 48, 72),
-	card = Color3.fromRGB(78, 70, 102),
+	back = Color3.fromRGB(23, 35, 51),
+	card = Color3.fromRGB(36, 52, 74),
 	cardLight = Color3.fromRGB(104, 94, 136),
 	well = Color3.fromRGB(38, 32, 52),
-	stroke = Color3.fromRGB(30, 24, 40),
-	orange = Color3.fromRGB(240, 130, 35),
+	stroke = Color3.fromRGB(10, 16, 26),
+	orange = Color3.fromRGB(255, 138, 31),
 	green = Color3.fromRGB(60, 185, 85),
-	blue = Color3.fromRGB(60, 140, 240),
+	blue = Color3.fromRGB(40, 150, 235),
 	red = Color3.fromRGB(225, 65, 70),
-	grey = Color3.fromRGB(112, 106, 130),
+	grey = Color3.fromRGB(88, 104, 124),
 	gold = Color3.fromRGB(235, 165, 30),
 	text = Color3.fromRGB(255, 255, 255),
-	dim = Color3.fromRGB(206, 200, 226),
+	dim = Color3.fromRGB(196, 210, 226),
 }
 
 -- Qué se enseña de cada mejora (icono y texto del efecto por nivel).
