@@ -93,7 +93,8 @@ Rails.stations = {
 }
 
 ------------------------------------------------------------------ TRAZADO
-local samples = {} -- un punto por stud
+local samples = {} -- un punto por stud (perfil a ras de suelo)
+local lifts          -- cuánto sube el viaducto en cada punto (se rellena más abajo)
 local cells = {}   -- [casilla de 8 studs] = { índices de samples }
 
 local function emit(p, carry)
@@ -140,7 +141,12 @@ local function point(s)
 	local i = math.floor(s)
 	local a = samples[i + 1]
 	local b = samples[i + 2]
-	return b and a:Lerp(b, s - i) or a
+	local p = b and a:Lerp(b, s - i) or a
+	if Rails.elevated and lifts then
+		local la, lb = lifts[i + 1], lifts[i + 2]
+		p += V(0, lb and la + (lb - la) * (s - i) or la, 0)
+	end
+	return p
 end
 
 function Rails.at(s)
@@ -158,7 +164,7 @@ function Rails.near(x, z)
 				local s = samples[i]
 				local d = math.sqrt((s.X - x) ^ 2 + (s.Z - z) ^ 2)
 				if d < best then
-					best, height = d, s.Y
+					best, height = d, s.Y + (Rails.elevated and lifts and lifts[i] or 0)
 				end
 			end
 		end
@@ -180,7 +186,7 @@ end
 
 ------------------------------------------------------------------ VIADUCTO
 -- Cuánto sube la vía sobre su perfil a ras de suelo, a s studs del principio (0 = no sube).
-local lifts = table.create(#samples, 0)
+lifts = table.create(#samples, 0)
 do
 	local via = Rails.VIADUCT
 	local first = Rails.stations[via.from]
@@ -212,12 +218,19 @@ do
 		end
 		lifts[k] = via.height * t * t * (3 - 2 * t)
 	end
-	for k, p in samples do
-		samples[k] = V(p.X, p.Y + lifts[k], p.Z)
-	end
 end
 
+-- El mapa está horneado en el place: las piezas de la vía son las que se construyeron la última
+-- vez. Por eso el viaducto solo cuenta si la vía guardada ya se hizo con él: MapRails.build lo
+-- apunta en workspace (atributo «ViaductoVias», que se guarda con el place y llega al cliente
+-- con el propio Workspace). Sin ese atributo todo sigue a ras de suelo, como la vía antigua, y
+-- las vagonetas nunca vuelan por encima de unos raíles que no se han movido.
+Rails.elevated = workspace:GetAttribute("ViaductoVias") == true
+
 function Rails.lift(s)
+	if not Rails.elevated then
+		return 0
+	end
 	return lifts[math.clamp(math.floor(s + 0.5), 0, Rails.length) + 1]
 end
 

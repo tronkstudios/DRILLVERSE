@@ -362,6 +362,10 @@ end
 
 -- groundAt(x, z) = altura del suelo en cualquier punto del mundo.
 function MapRails.build(groundAt)
+	-- La vía que se construye ahora va por el viaducto: se apunta en el place para que el
+	-- servidor y los clientes muevan las vagonetas a esa misma altura (ver Config/Rails).
+	workspace:SetAttribute("ViaductoVias", true)
+	Rails.elevated = true
 	local model = Instance.new("Model")
 	model.Name = "Vagonetas"
 	model.Parent = workspace.Map
@@ -386,6 +390,35 @@ function MapRails.build(groundAt)
 	end
 	gap.Parent = workspace
 	return model
+end
+
+-- Rehace SOLO la vía en el mapa guardado (modo edición), sin hornear el mapa entero: quita el
+-- modelo Vagonetas y lo construye otra vez con el trazado actual, apoyado en el mismo relieve
+-- que usa MapBuilder. El túnel no hay que vaciarlo otra vez (ahí la vía no cambia de altura).
+-- Devuelve el modelo nuevo y el antiguo (ya fuera del mapa) por si se quiere guardar de respaldo.
+function MapRails.rebuild()
+	local map = workspace:FindFirstChild("Map")
+	assert(map, "no hay workspace.Map: abre el place con el mapa guardado")
+	local old = map:FindFirstChild("Vagonetas")
+	if old then
+		old.Parent = nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	local relief = {}
+	for _, name in { "Superficie", "ValleDeLasMinas", "Subsuelo", "Alturas", "ParcelaMechas", "Entorno" } do
+		table.insert(relief, map:FindFirstChild(name))
+	end
+	params.FilterDescendantsInstances = relief
+	local model = MapRails.build(function(x, z)
+		local hit = workspace:Raycast(V(x, 400, z), V(0, -600, 0), params)
+		return hit and hit.Position.Y or -8
+	end)
+	local gap = workspace:FindFirstChild("HuecoVia") -- solo sirve mientras se plantan árboles
+	if gap then
+		gap:Destroy()
+	end
+	return model, old
 end
 
 -- Vacía el monte por dentro de los túneles: las montañas (MapBorder) se construyen después de la

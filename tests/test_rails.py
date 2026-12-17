@@ -28,6 +28,7 @@ Vec.__sub = function(a, b) return Vec.new(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
 Vec.__mul = function(a, k) return Vec.new(a.X * k, a.Y * k, a.Z * k) end
 function Vec:Lerp(b, t) return self + (b - self) * t end
 local Vector3, CFrame = Vec, { new = function() end }
+local workspace = { GetAttribute = function() return true end } -- vía ya construida con viaducto
 """
 
 

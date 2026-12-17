@@ -22,6 +22,30 @@ Se probaron la detección de copias, el diagnóstico con y sin Rojo en PATH y la
 
 La vista previa anterior cubría solo los contenedores principales y omitía scripts vecinos. El nuevo comando tools/extraer.py amplía la extracción a los servicios de scripts y admite .rbxl directamente. Genera un proyecto independiente bajo snapshots/ para que Syncback nunca modifique la configuración de trabajo. Se probaron dos extracciones locales y se compararon rutas y contenidos. Mantener el archivo fuente intacto ante advertencias de compatibilidad del terreno. El resultado contiene código y modelos compartidos, sin sustituir el mapa original.
 
+## 17 de diciembre de 2026 · Versión definitiva y actualización general
+
+**Motivo.** Había tres versiones distintas del juego (el place de Studio, GitHub y el clon del PC) y se pidió una sola, con la actualización general encima: rendimiento, HUD, tres recompensas por roca, economía, vías, tipografía y cápsulas.
+
+**Versión definitiva.** Manda la copia del place exportada el 17-12 a las 16:24 (`snapshots/drillverse.rbxl`, fuera de Git): era la más nueva (43 scripts por delante de GitHub y 6 que solo estaban allí). Está volcada en `studio/src` (commit 5a7c5dc). El trabajo local del PC (rama `backup/pc-local-2026-12-17`) se fusionó entero en `src/`, `incoming_previo_2026-12-15/`, `docs/` y `assets/`; donde chocaba con main gana main. Sus scripts de juego eran anteriores al place (aún vendían suerte y vales, que el place ya quitó), así que no lo sustituyen; se portaron las piezas que solo añadían: `MapCheck.holes/fillHoles`, `Relief.railBed` y las mayúsculas con tilde de `Abilities`.
+
+**Rendimiento (causas encontradas leyendo el código).** 1) Cada icono eran de 130 a 390 Frames creados de uno en uno: una venta creaba más de 5.000 instancias. Ahora `Icons` usa una sola imagen por icono (EditableImage) o, si la experiencia no lo permite, una plantilla ya fusionada que se clona. 2) Cada roca rota mandaba el estado completo (87 robots) y dos veces el de encargos, y el cliente repintaba todo: `GameService.sync` y `MissionService.sync` agrupan a 5 envíos por segundo como mucho y el HUD pinta solo lo que cambia. 3) El servidor reescribía la etiqueta de vida de la roca en cada golpe: ahora la pinta el cliente (`RockLabels`) y solo a menos de 70 studs. 4) Bucles por fotograma de `AmbienceController` y `WaveController` recortados. 5) `DrillShop` no se pinta cerrada.
+
+**Recompensas.** `Config/Drops`: exactamente tres tiradas independientes por roca, tabla normalizada al 100 %, decididas en `GameService.collect`. Brillante 1 de cada 84 rocas (antes 1 de cada 25), tuercas 1 de 556, vale 1 de 3.334. `DropsController` enseña las tres en una franja fija con rareza, cantidad y valor.
+
+**Economía.** Precios de taladros por tiempo de juego (`Config/Drills`), mejoras con tope por taladro (`Upgrades`, `Formulas`), y derivados (tablones, robots, cápsulas, mina) atados al precio del taladro siguiente. Simulación (`tools/economia/`): antes, taladro 6 a los 10,7 min (5 min con suerte); ahora taladro 4 a los 12 min, taladro 6 a los 53 min, último a las 15,3 h; con suerte x3, un 35 a 40 % más rápido. No se tocó nada de Robux ni las probabilidades de las cápsulas. Servidor e interfaz leen los mismos módulos.
+
+**Vías.** De la Plaza en adelante la vía va por un viaducto de 11 studs (`Rails.VIADUCT`): cinco de los seis caminos pasan por debajo con 8,5 studs libres; queda un paso a nivel dentro del llano de la estación de Superficie. Como el mapa está horneado, el viaducto solo se activa si la vía guardada se rehízo con él (atributo `ViaductoVias` en workspace); `MapRails.rebuild()` rehace solo la vía. `CombatService` ya no golpea a quien viaja.
+
+**Tipografía y cápsulas.** `Theme` define seis papeles de texto, colores, rarezas y márgenes; `Ui.text` y `UiKit.label` limitan su tamaño al papel que toca. HUD con cifras de tamaño fijo y barra de meta del siguiente taladro. Cápsulas: botones con estado (abriendo, cerrada, cuánto falta) y resumen de resultados; las probabilidades ya se veían antes de tirar y no cambian.
+
+**Pruebas ejecutadas (todas en la nube, sin Roblox).** `luau-compile` de todos los scripts de `studio/src` y `src`: sin errores. `tests/luau/test_drops.luau` con 2 millones de rocas: tres resultados por roca, tabla al 100 %, frecuencias medidas iguales a las declaradas. `tests/test_rails.py`: estaciones, túnel y tramo Minas-Plaza sin cambios, pendiente máxima 0,55 por stud, altura libre en cada camino. `python3 -m unittest discover -s tests`: 3 pruebas bien. Simulador de economía.
+
+**Sin probar.** Nada se ha ejecutado en Studio: ni PC, ni móvil real, ni mando, ni dos jugadores, ni guardado real. En particular faltan por ver en Play: FPS antes y después, aspecto del HUD y de la franja en pantalla pequeña, EditableImage en la experiencia publicada, la vía rehecha y sus caballetes, y que ningún texto quede pequeño con el tope por papel. Quedan sin unificar los carteles del mundo (`QuestNpcs`, `ZoneController`) y el decorado de Navidad sigue creando unas 3.400 piezas al arrancar.
+
+**Instalar en Studio.** `python3 tools/instalador/construir.py snapshots/revision-XXXX salida.rbxm` genera un modelo con los 32 scripts que cambian. En Studio parado: arrastrarlo a ServerStorage y, en la barra de comandos, `require(game.ServerStorage.ActualizacionDrillverse.Instalar).instalar()` y luego `.vias()`. No pisa scripts que hayan cambiado en el place después de la exportación (los lista como saltados).
+
+**Cómo revertir.** En Studio, `.deshacer()` devuelve scripts y vía desde `ServerStorage.RespaldoActualizacion` (o Ctrl+Z). En Git, cada bloque es un commit de la rama `claude/project-thread-sp2trn`.
+
 ## Para futuras entradas
 
 Indica fecha, motivo, decisión, rutas afectadas, pruebas ejecutadas, pendientes y cómo revertir. Para recuperar la estructura previa consulta el commit 812e72f en una carpeta separada.
