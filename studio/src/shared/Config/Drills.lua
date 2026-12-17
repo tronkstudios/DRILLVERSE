@@ -1,9 +1,9 @@
 -- Taladros a pie: uno nuevo por zona. Potencia ~x2,6 cada vez.
 -- PRECIOS (reequilibrado del 17-12-2026): salen de tools/economia/sim_economia.py, no de multiplicar
 -- los antiguos. Objetivo de tiempo ACTIVO de un jugador medio hasta cada taladro:
---   2: 30 s · 3: 3,5 min · 4: 11 min · 5: 26 min · 6: 48 min · 7: 1 h 23 · 8: 2 h 08 · 9: 3 h 07
---   10: 4 h 21 · 11: 5 h 50 · 12: 7 h 33 · 13: 9 h 40 · 14: 14 h 40
--- (antes: el 5 a los 6 minutos y el 14 a las 4 h 30). El Taladro de mano sigue a 60 porque el
+--   2: 30 s · 3: 4 min · 4: 12 min · 5: 28 min · 6: 53 min · 7: 1 h 31 · 8: 2 h 21 · 9: 3 h 25
+--   10: 4 h 46 · 11: 6 h 24 · 12: 8 h 17 · 13: 10 h 36 · 14: 15 h 20
+-- (antes: el 5 a los 5 minutos y el 14 a las 3 h 40; con suerte, el 6 a los 5 minutos). El Taladro de mano sigue a 60 porque el
 -- tutorial de Bujía cuenta con ello. Si cambias un precio, vuelve a pasar el simulador.
 -- style = aspecto (ver DRILL_STYLES en Models). El penúltimo desbloquea los mechas.
 -- Se empieza con el Taladrito (id 1): pequeño y de poco daño. Sustituye al antiguo pico, así que las
@@ -22,5 +22,5 @@ return {
 	{ id = 11, name = "Taladro láser",       power = 14500,  price = 80000000 },
 	{ id = 12, name = "Barrena Titán",       power = 37000,  price = 240000000 },
 	{ id = 13, name = "Taladro de tormenta", power = 95000,  price = 750000000 },
-	{ id = 14, name = "Barrena Infinita",    power = 240000, price = 2200000000 },
+	{ id = 14, name = "Barrena Infinita",    power = 240000, price = 1800000000 },
 }

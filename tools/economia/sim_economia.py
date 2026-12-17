@@ -1,7 +1,7 @@
 """Simulador de ritmo de DRILLVERSE (tiempo activo hasta cada taladro y hasta agotar mejoras).
 
 Modelo (valores esperados, un jugador que pica en la zona de su taladro):
-  * Cada roca da de media 12,92 x potencia de la zona en monedas (tabla de Fields: vida = valor).
+  * Cada roca da de media su vida en monedas (tabla de Fields: vida = valor x 4 minerales).
   * Ciclo por roca = tiempo de romperla + ir a la siguiente + parte del viaje a vender.
   * Compra una mejora si se amortiza antes de la mitad del tiempo que falta para el taladro.
   * Al abrir cada zona cobra los tres encargos de nivel 1 y el cofre.
@@ -11,8 +11,10 @@ Uso: python tools/economia/sim_economia.py
 import math
 
 HP = [4, 8, 14, 30, 80]
-W = [42, 24, 18, 12, 4]
-AVG_HP = sum(h * w for h, w in zip(HP, W)) / 100  # 12.92 x potencia de la zona
+
+
+def avg_hp(weights):
+    return sum(h * w for h, w in zip(HP, weights)) / sum(weights)
 ZONE_POWER = [1, 3, 8, 20, 50, 130, 330, 850, 2200, 5600, 14500, 37000]
 DRILL_POWER = [1, 3, 8, 20, 50, 130, 330, 850, 2200, 5600, 14500, 37000, 95000, 240000]
 
@@ -23,6 +25,8 @@ ANTES = dict(
     up_floor=20, max_level=20, base_hits=4,
     board=lambda z, prices: ZONE_POWER[z] * 120 * 3, chest=lambda z, prices: ZONE_POWER[z] * 150,
     ores=4.0, shiny=0.01, vein_rate=0.10, vein_coins=28.75,
+    weights=[42, 24, 18, 12, 4],
+    treasure=3.6,  # monedas medias por roca en tesoros, x potencia de la zona (Config/Treasures)
 )
 
 
@@ -39,12 +43,12 @@ def simulate(cfg, luck=1.0, skill=1.0, log=False):
         power = DRILL_POWER[drill - 1] * (1 + up["Power"][1] * lv["Power"])
         hits = cfg["base_hits"] + up["Speed"][1] * lv["Speed"]
         cap = 25 + up["Backpack"][1] * lv["Backpack"]
-        hp = AVG_HP * ZONE_POWER[z]
+        hp = avg_hp(cfg["weights"]) * ZONE_POWER[z]
         t_break = hp / (power * hits)
         rocks_per_trip = cap / cfg["ores"]
         cycle = t_break + 2.5 / skill + 14.0 / skill / rocks_per_trip
         shiny = cfg["shiny"] + up["Luck"][1] * lv["Luck"]
-        per_rock = hp * cfg["ores"] / 4 * (1 + 4 * shiny * luck) + cfg["vein_rate"] * cfg["vein_coins"] * ZONE_POWER[z] * luck
+        per_rock = hp * cfg["ores"] / 4 * (1 + 4 * shiny * luck) + (cfg["vein_rate"] * cfg["vein_coins"] + cfg["treasure"]) * ZONE_POWER[z] * luck
         return per_rock / cycle
 
     def cost(kind, drill, level):
