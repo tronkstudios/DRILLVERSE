@@ -18,6 +18,8 @@ end
 local DataService = {}
 local cache = {}
 local noSave = {} -- jugadores cuyos datos no se pudieron leer en Studio: no pisar lo guardado
+local teleporting = {} -- jugadores que se van a otro place: ya se guardó, no guardar encima
+local ARRIVAL_WAIT = 12 -- segundos que espera el place de llegada al guardado del de salida
 
 local function defaultData()
 	return {
@@ -41,6 +43,36 @@ local function defaultData()
 		quests = {},         -- [personaje] = { step = misión actual, progress = n }
 		chispa = { done = 0 }, -- misión sin fin actual: { kind, goal, zone, ore, progress }
 		mythics = {},        -- [robotId] = true cuando ya se ha dado
+		level = 1,           -- nivel de jugador (sin tope)
+		xp = 0,              -- experiencia hacia el siguiente nivel
+		gacha = { sinceE = 0, sinceL = 0, rolls = 0 }, -- tiradas sin épico / sin legendario / totales
+		tickets = 0,         -- vales de cápsula (misiones, diario, tiempo jugado y Robux)
+		dex = {},            -- Robodéx: [robotId o "Robot+G"] = true
+		dexClaimed = 0,      -- premios del Robodéx ya cobrados
+		luckUntil = 0,       -- os.time() hasta el que dura la poción de suerte
+		daily = 0,           -- os.time() de la última cápsula diaria
+		playSeconds = 0,     -- tiempo jugado hacia el próximo vale
+		passes = {},         -- pases: Luck, TripleOpen, AutoOpen, Vip, Club
+		starterBought = false,
+		-- La Estirpe (ver Config/Legacy)
+		legacy = {
+			gen = 1,          -- generación actual (1 = el primer héroe)
+			era = 0,          -- Era del mundo (relevos dados)
+			name = "",        -- nombre del héroe actual ("" = el del jugador)
+			trait = "",       -- rasgo del heredero actual
+			pieces = {},      -- piezas del taladro reliquia: [id] = nivel
+			mutators = {},    -- mutadores de la Era actual
+			relic = "",       -- robot reliquia que se trajo
+			lineage = {},     -- antepasados: { name, trait, piece, gen, rocks, minutes }
+			rainUntil = 0,    -- fin de la lluvia de meteoritos en curso
+			started = 0,      -- os.time() en que empezó esta generación
+			hits = 0,         -- golpes hacia la siguiente onda sísmica
+			seconds = 0,      -- tiempo jugado en esta generación
+			marks = {},       -- ["zona"] = segundo jugado en que se abrió (para la sombra del mentor)
+			echoes = 0,       -- ecos de la Era sin gastar
+			wins = 0,         -- zonas ganadas al mentor en esta generación
+			lesson = { step = 1, progress = 0 }, -- lección del mentor en curso (desde la generación 2)
+		},
 		album = {},          -- [mineral raro] = true
 		chests = {},         -- ["zona"] = true
 		rocksBroken = 0,
@@ -82,9 +114,24 @@ end
 function DataService.load(player)
 	local data = defaultData()
 	if store then
-		local success, saved = withRetries(function()
-			return store:GetAsync("player_" .. player.UserId)
-		end)
+		-- Si viene de otro place, espera a leer el guardado que hizo al salir.
+		local joinData = player:GetJoinData()
+		local teleportData = joinData and joinData.TeleportData
+		local expected = type(teleportData) == "table" and tonumber(teleportData.saveId) or nil
+		local options = Instance.new("DataStoreGetOptions")
+		options.UseCache = false
+		local success, saved
+		local deadline = os.clock() + ARRIVAL_WAIT
+		repeat
+			success, saved = withRetries(function()
+				return store:GetAsync("player_" .. player.UserId, options)
+			end)
+			local fresh = not expected or (type(saved) == "table" and (saved.saveId or 0) >= expected)
+			if not success or fresh then
+				break
+			end
+			task.wait(1)
+		until os.clock() > deadline or not player.Parent
 		if success and type(saved) == "table" then
 			data = reconcile(saved, defaultData())
 		elseif not success then
@@ -102,11 +149,40 @@ end
 
 function DataService.save(player)
 	local data = cache[player]
-	if data and store and not noSave[player] then
-		withRetries(function()
+	if data and store and not noSave[player] and not teleporting[player] then
+		data.saveId = (data.saveId or 0) + 1
+		return withRetries(function()
 			store:SetAsync("player_" .. player.UserId, data)
 		end)
 	end
+	return false
+end
+
+-- Antes de viajar a otro place: guarda y deja de guardar a este jugador aquí.
+-- Devuelve el saveId que tiene que esperar el place de llegada (o nil si falla).
+function DataService.prepareTeleport(player)
+	local data = cache[player]
+	if not data or teleporting[player] then
+		return nil
+	end
+	if not store or noSave[player] then
+		return nil
+	end
+	local ok = DataService.save(player)
+	if not ok then
+		return nil
+	end
+	teleporting[player] = true
+	return data.saveId
+end
+
+-- El viaje ha fallado: se vuelve a guardar con normalidad.
+function DataService.cancelTeleport(player)
+	teleporting[player] = nil
+end
+
+function DataService.isTeleporting(player)
+	return teleporting[player] == true
 end
 
 function DataService.get(player)
@@ -114,9 +190,10 @@ function DataService.get(player)
 end
 
 function DataService.release(player)
-	DataService.save(player)
+	DataService.save(player) -- no hace nada si se va a otro place: ya se guardó al salir
 	cache[player] = nil
 	noSave[player] = nil
+	teleporting[player] = nil
 end
 
 function DataService.start()

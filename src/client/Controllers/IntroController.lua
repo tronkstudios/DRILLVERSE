@@ -102,36 +102,104 @@ end
 
 -- ------------------------------------------------------------------ Logos (imagen subida o versión de texto)
 
+-- Imagen original del logo (la del usuario, 648 x 112), dibujada píxel a píxel con EditableImage
+-- desde TronkLogoData: paleta RGBA + píxeles en RLE (pares índice de paleta, repeticiones) en base64.
+-- Se decodifica una vez; "full" es el logo tal cual y "white" la misma silueta en blanco (para el
+-- metal al rojo y el destello, que se tiñen con ImageColor3).
+local logoImages = nil -- { full = Content, white = Content } o false si no se pudo
+local function tronkImages()
+	if logoImages ~= nil then
+		return logoImages or nil
+	end
+	logoImages = false
+	local ok, result = pcall(function()
+		local data = require(script.Parent:WaitForChild("TronkLogoData"))
+		local w, h = data.width, data.height
+		local palette = {}
+		for i = 0, #data.palette // 8 - 1 do
+			local hex = data.palette:sub(i * 8 + 1, i * 8 + 8)
+			palette[i] = { tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16), tonumber(hex:sub(7, 8), 16) }
+		end
+		-- base64 -> bytes
+		local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+		local value = {}
+		for i = 1, 64 do
+			value[alphabet:byte(i)] = i - 1
+		end
+		local text = data.runs
+		local bytes = buffer.create(#text * 3 // 4 + 3)
+		local count, bits, acc = 0, 0, 0
+		for i = 1, #text do
+			local v = value[text:byte(i)]
+			if v then
+				acc = bit32.band(bit32.bor(bit32.lshift(acc, 6), v), 0xFFFFFF)
+				bits += 6
+				if bits >= 8 then
+					bits -= 8
+					buffer.writeu8(bytes, count, bit32.band(bit32.rshift(acc, bits), 255))
+					count += 1
+				end
+			end
+		end
+		local total = w * h * 4
+		local full = buffer.create(total)
+		local white = buffer.create(total)
+		local at = 0
+		for i = 0, count - 2, 2 do
+			local color = palette[buffer.readu8(bytes, i)]
+			for _ = 1, buffer.readu8(bytes, i + 1) do
+				if at >= total then
+					break
+				end
+				buffer.writeu8(full, at, color[1])
+				buffer.writeu8(full, at + 1, color[2])
+				buffer.writeu8(full, at + 2, color[3])
+				buffer.writeu8(full, at + 3, color[4])
+				buffer.writeu8(white, at, 255)
+				buffer.writeu8(white, at + 1, 255)
+				buffer.writeu8(white, at + 2, 255)
+				buffer.writeu8(white, at + 3, color[4])
+				at += 4
+			end
+		end
+		assert(at == total, "faltan píxeles: " .. at .. " de " .. total)
+		local AssetService = game:GetService("AssetService")
+		local size = Vector2.new(w, h)
+		local fullImage = AssetService:CreateEditableImage({ Size = size })
+		fullImage:WritePixelsBuffer(Vector2.zero, size, full)
+		local whiteImage = AssetService:CreateEditableImage({ Size = size })
+		whiteImage:WritePixelsBuffer(Vector2.zero, size, white)
+		return { full = Content.fromObject(fullImage), white = Content.fromObject(whiteImage), keep = { fullImage, whiteImage } }
+	end)
+	if ok and result then
+		logoImages = result
+	else
+		warn("[Intro] No se pudo dibujar el logo con EditableImage:", result)
+	end
+	return logoImages or nil
+end
+
 -- Logo de Tronkstudios llenando parent. tint = nil: colores originales; Color3: silueta de ese color.
 local function buildTronk(parent, tint)
+	local drawn = tronkImages()
+	if drawn then
+		return make("ImageLabel", parent, {
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			ImageContent = if tint then drawn.white else drawn.full,
+			ImageColor3 = tint or Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Stretch,
+		})
+	end
+	-- Si EditableImage no está disponible: la imagen subida (Config/Intro, Images.tronk).
 	local full = imageId(Config.Images.tronk)
 	local silhouette = imageId(Config.Images.tronkSilhouette)
-	if full then
-		local image = (tint and silhouette) or full
+	local image = (tint and silhouette) or full
+	if image then
 		return make("ImageLabel", parent, {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = image,
 			ImageColor3 = tint or Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Stretch,
 		})
 	end
-	local holder = make("Frame", parent, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
-	local tronkColor = tint or RGB(226, 232, 242)
-	local studiosColor = tint or RGB(40, 140, 255)
-	-- Emblema «T» y las dos palabras, como en el PNG.
-	make("TextLabel", holder, {
-		Size = UDim2.fromScale(0.18, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, Text = "T",
-		TextScaled = true, TextColor3 = studiosColor,
-	})
-	make("TextLabel", holder, {
-		Size = UDim2.fromScale(0.36, 0.62), Position = UDim2.fromScale(0.2, 0.19), BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBlack, Text = "TRONK", TextScaled = true, TextColor3 = tronkColor,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	})
-	make("TextLabel", holder, {
-		Size = UDim2.fromScale(0.44, 0.62), Position = UDim2.fromScale(0.56, 0.19), BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBlack, Text = "STUDIOS", TextScaled = true, TextColor3 = studiosColor,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	})
-	return holder
+	return make("Frame", parent, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
 end
 
 local function buildLdf(parent)
@@ -365,9 +433,14 @@ local TOTAL = INICIO_TRONK + DURACION_TRONK + T.negroFinal
 
 -- ------------------------------------------------------------------ La intro
 
+-- Al acabar se devuelve lo que la intro apagó, salvo la mochila de Roblox: el juego usa su
+-- propia barra (HotbarController) y la estándar no debe volver a salir.
 local function setCoreGui(enabled)
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, enabled)
+		if enabled then
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end
 	end)
 end
 
@@ -448,6 +521,8 @@ local function run()
 	local S = Config.Sounds
 	local sounds = {
 		ldf = makeSound(gui, S.ldf),
+		whoosh = makeSound(gui, S.whoosh),
+		bite = makeSound(gui, S.bite),
 		drill = makeSound(gui, S.drill, true),
 		grind = makeSound(gui, S.grind, true),
 		sharpen = makeSound(gui, S.sharpen),
@@ -616,6 +691,10 @@ local function run()
 			return
 		end
 		tronkBox.Visible = true
+		playOnce("whoosh")
+		if tt >= T.taladroEntra then
+			playOnce("bite")
+		end
 
 		local logoW = math.min(H * Config.Layout.anchoTronk, W * 0.86)
 		local logoH = logoW / Config.ImageAspect.tronk

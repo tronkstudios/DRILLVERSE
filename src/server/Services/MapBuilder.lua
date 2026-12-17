@@ -16,11 +16,17 @@ local NumberFormat = require(Shared.NumberFormat)
 local Quests = require(Shared.Config.Quests)
 local Settle = require(Shared.Settle)
 local CartService = require(script.Parent.CartService)
+local GachaMachines = require(script.Parent.GachaMachines)
+local LegacyAltar = require(script.Parent.LegacyAltar)
 local MapNatural = require(script.Parent.MapNatural)
+local MapCaves = require(script.Parent.MapCaves)
+local MapRails = require(script.Parent.MapRails)
 local MapMines = require(script.Parent.MapMines)
+local MapBorder = require(script.Parent.MapBorder)
 local Relief = require(script.Parent.MapRelief)
 local MapGates = require(script.Parent.MapGates)
 local ZoneGates = require(script.Parent.ZoneGates)
+local WorldGate = require(script.Parent.WorldGate)
 local MapThemes = require(script.Parent.MapThemes)
 local Props = require(script.Parent.MapProps)
 local QuestNpcs = require(script.Parent.QuestNpcs)
@@ -32,6 +38,9 @@ local NEON = { Material = Enum.Material.Neon, CastShadow = false }
 local HUB = 140       -- media anchura de la plaza
 local HALF = 70       -- media anchura de cada zona
 local SEA = -8
+-- Vagonetas: el trazado (Config/Rails) se sacó del mapa v17. Si el relieve cambia mucho, hay que
+-- volver a sacarlo; con false no se construyen.
+local RAILS = true
 local ROAD = 8        -- media anchura de la avenida
 local WOOD, FENCE = RGB(186, 124, 70), RGB(252, 252, 255)
 local GRASS, SAND = RGB(98, 206, 70), RGB(240, 208, 146)
@@ -236,16 +245,38 @@ end
 local function buildUnderground()
 	local model = newModel("Subsuelo")
 	local top, floor, rock = -40, RGB(120, 98, 150), RGB(112, 92, 132)
-	ground(model, { -270, -1500, 270, -720 }, top, floor, light(floor, 0.07))
+	MapCaves.build(model) -- suelo con relieve (antes una losa plana)
 	local tones = { RGB(92, 74, 112), RGB(104, 84, 122), RGB(128, 100, 116), RGB(150, 112, 96), RGB(168, 122, 80) }
+	-- Paredes en terrazas, en tramos de 20 que entran y salen un poco: un cortado de roca, no
+	-- una caja. Cada terraza sale menos que la de debajo (el salto entre ellas es de 5 y el
+	-- vaivén de ±2), así que nunca hay voladizos. Algunos tramos llevan una veta que brilla.
+	local VEINS = { RGB(176, 72, 255), RGB(90, 220, 255), RGB(255, 120, 200) }
+	local function jag(a, b, layer) -- la de abajo solo sale: si entrase, dejaría un hueco junto al suelo
+		local d = math.round(math.noise(a / 37, b / 37, layer * 1.7 + 0.3) * 2.4)
+		return layer == 0 and math.max(0, d) or d
+	end
 	for layer = 0, 4 do
 		local h = layer == 4 and 12 or 10
 		local y = -48 + layer * 10 + h / 2
-		local inset = 30 + (4 - layer) * 5 -- abajo salen más
+		local tone = tones[layer + 1]
 		for _, s in { -1, 1 } do
-			box(model, inset, h, 780, C(s * (300 - inset / 2), y, -1110), tones[layer + 1], { CanCollide = true })
-			-- Fondo, con hueco para la gran escalera.
-			box(model, 287, h, inset, C(s * 156.5, y, -1530 + inset / 2), tones[layer + 1], { CanCollide = true })
+			for i = 0, 38 do -- laterales: de z -1500 a -720
+				local z = -1490 + i * 20
+				local inset = 30 + (4 - layer) * 5 + jag(s * 300, z, layer)
+				box(model, inset, h, 20, C(s * (300 - inset / 2), y, z), i % 3 == 0 and dark(tone, 0.05) or tone, { CanCollide = true })
+				if layer < 4 and (i + layer) % 7 == 3 then
+					box(model, 0.6, 1.4, 12, C(s * (300 - inset - 0.25), y + 1, z), VEINS[(i + layer) % 3 + 1], { Material = Enum.Material.Neon, CastShadow = false })
+				end
+			end
+			-- Fondo, con hueco para la gran escalera: de x ±13 a ±300.
+			for i = 0, 13 do
+				local x = s * (23.5 + i * 20.5)
+				local inset = 30 + (4 - layer) * 5 + jag(x, -1530, layer)
+				box(model, 20.5, h, inset, C(x, y, -1530 + inset / 2), (i + layer) % 3 == 0 and dark(tone, 0.05) or tone, { CanCollide = true })
+				if layer < 4 and (i + layer) % 5 == 2 then
+					box(model, 12, 1.4, 0.6, C(x, y + 1, -1530 + inset + 0.25), VEINS[(i + layer) % 3 + 1], { Material = Enum.Material.Neon, CastShadow = false })
+				end
+			end
 		end
 	end
 	for _, s in { -1, 1 } do -- borde con hierba
@@ -255,23 +286,19 @@ local function buildUnderground()
 			Models.pine(model, V(s * (280 + i % 2 * 8), 6, -770 - i * 96), RGB(60, 165, 90))
 			-- Vigas, vetas y cristales en las paredes.
 			local z = -800 - i * 92
-			box(model, 4, 30, 4, C(s * 248, -25, z), WOOD, { CanCollide = true })
-			box(model, 8, 3, 8, C(s * 248, -9, z), dark(WOOD, 0.2))
-			Models.crystal(model, V(s * 240, top, z - 40), ({ RGB(176, 72, 255), RGB(90, 220, 255), RGB(255, 120, 200) })[i % 3 + 1], rng, true)
+			local foot = math.max(MapCaves.heightAt(s * 247, z - 2), MapCaves.heightAt(s * 247, z + 2)) -- el suelo ya no es llano
+			if foot < -16 then
+				box(model, 4, -10.5 - foot, 4, C(s * 248, (foot - 10.5) / 2, z), WOOD, { CanCollide = true })
+				box(model, 8, 3, 8, C(s * 248, -9, z), dark(WOOD, 0.2))
+			end
+			local cz = math.max(z - 40, -1466) -- dentro del relieve del Subsuelo
+			Models.crystal(model, V(s * 238, MapCaves.heightAt(s * 238, cz), cz), ({ RGB(176, 72, 255), RGB(90, 220, 255), RGB(255, 120, 200) })[i % 3 + 1], rng, true)
 		end
 	end
 	stairs(model, V(0, 0, -720), 40, 4, -1, 12, top - 2, RGB(176, 132, 92))
 	road(model, V(0, top, -880), V(0, top, -1390), ROAD, RGB(196, 170, 210))
 	connect(model, 2, RGB(196, 170, 210))
 	lampRow(model, top, -900, -1380, RGB(190, 150, 255))
-	groves(model, top, {
-		{ -60, -850 }, { 50, -850 }, { -150, -830 }, { 140, -835 }, { -60, -1000 }, { 46, -1090 }, { -150, -1150 }, { 150, -1150 }, { -56, -1230 }, { 50, -1330 }, { -130, -1400 }, { 130, -1400 }, { -210, -1420 }, { 205, -1420 },
-	}, {
-		function(m, p) Models.crystal(m, p, RGB(176, 100, 255), rng) end,
-		function(m, p) Models.mushroom(m, p, RGB(90, 220, 255)) end,
-		function(m, p) Models.crate(m, p, 4) end,
-		function(m, p) Models.crystal(m, p, RGB(90, 220, 255), rng) end,
-	})
 	return model
 end
 
@@ -289,16 +316,7 @@ local function buildHeights()
 	road(model, V(0, top, -1600), V(0, top, -2040), ROAD, path)
 	connect(model, 3, path)
 	lampRow(model, top, -1620, -2030, RGB(170, 226, 255))
-	local blue = REGIONS[3].color
-	for _, s in { -1, 1 } do
-		fenceLine(model, V(s * 16, top, -1601), V(s < 0 and -269 or 59, top, -1601), blue, 20)
-		fenceLine(model, V(s * 26, top, -2039), V(s * 269, top, -2039), blue, 20)
-	end
-	fenceLine(model, V(-269, top, -2039), V(-269, top, -1601), blue, 22)
-	fenceLine(model, V(269, top, -2039), V(269, top, -1823), blue, 22)
-	fenceLine(model, V(59, top, -1601), V(59, top, -1679), blue, 20)
-	fenceLine(model, V(59, top, -1701), V(59, top, -1821), blue, 20)
-	fenceLine(model, V(61, top, -1823), V(269, top, -1823), blue, 20)
+	-- El borde lo cierran las montañas y la empalizada de las islas (MapBorder).
 	groves(model, top, {
 		{ -60, -1650 }, { 34, -1630 }, { -56, -1760 }, { 36, -1760 }, { -150, -1800 }, { -230, -1796 }, { -60, -1880 }, { 50, -1960 }, { -56, -2000 }, { 150, -2016 }, { -150, -2016 },
 	}, {
@@ -379,6 +397,32 @@ local function placeRocks(model, field, service, P, reach, spots)
 	end
 end
 
+-- Barrera con el requisito en el hueco de la puerta, y la placa colgada delante.
+local function gateBarrier(model, gate, field, high)
+	if field.id <= 1 then -- la primera zona está siempre abierta
+		return
+	end
+	local barrier = box(model, 22, high - 0.2, 0.8, gate * C(0, high / 2, 0), field.accent, {
+		Name = "Barrier", Material = Enum.Material.Neon, Transparency = 0.4, CanCollide = true, CastShadow = false,
+	})
+	-- Placa de madera colgada de dos cadenas delante de la barrera, con lo que pide la zona.
+	-- Va dentro de la barrera: se esconde con ella cuando la zona se abre (BarrierController).
+	local plaque = Instance.new("Model")
+	plaque.Name = "PlacaRequisito"
+	plaque:SetAttribute("AllowFloating", true) -- cuelga de la barrera, que es invisible al abrirse
+	local wood = RGB(150, 104, 62)
+	local at = gate * C(0, high - 3.4, -1.1)
+	box(plaque, 13, 5, 0.4, at, dark(wood, 0.5), { CanCollide = false })
+	local board = box(plaque, 12.2, 4.2, 0.6, at * C(0, 0, -0.05), wood, { Name = "Sign", CanCollide = false })
+	Models.writeOn(board, "CERRADO\nNecesitas " .. NumberFormat(field.requiredPower) .. " de potencia\ny los encargos de " .. Fields[field.id - 1].name, RGB(255, 246, 222))
+	for _, s in { -1, 1 } do
+		box(plaque, 0.3, 0.9, 0.3, at * C(s * 5, 2.95, 0), RGB(70, 70, 78), { CanCollide = false }) -- cadena
+	end
+	plaque.Parent = barrier
+	barrier:SetAttribute("FieldId", field.id)
+	CollectionService:AddTag(barrier, "FieldBarrier")
+end
+
 local function buildField(field, service)
 	local model = newModel(field.name)
 	local c, f = field.center, field.entry == "E" and 1 or -1
@@ -422,14 +466,7 @@ local function buildField(field, service)
 	if not title then
 		ZoneGates.build(model, gate, field)
 	end
-	if field.id > 1 then -- la primera zona está siempre abierta
-		local barrier = box(model, 22, high - 0.2, 0.8, gate * C(0, high / 2, 0), accent, {
-			Name = "Barrier", Material = Enum.Material.Neon, Transparency = 0.4, CanCollide = true, CastShadow = false,
-		})
-		Models.writeOn(barrier, (title and "\n" or "") .. NumberFormat(field.requiredPower) .. " de potencia\ny los encargos de\n" .. Fields[field.id - 1].name)
-		barrier:SetAttribute("FieldId", field.id)
-		CollectionService:AddTag(barrier, "FieldBarrier")
-	end
+	gateBarrier(model, gate, field, high)
 
 	if field.theme ~= "islands" then -- allí la puerta cuelga sobre el vacío
 		CartService.stand(model, gate * C(19, -2, -16))
@@ -462,6 +499,10 @@ local function buildField(field, service)
 		return nil
 	end
 	reserve(56, 32, 22) -- tablón de encargos
+	if field.id == #Fields then -- Altar de la Estirpe al fondo de la cumbre, mirando a la puerta; 35 de llano a cada lado
+		reserve(-58, 0, 72)
+		LegacyAltar.build(model, CFrame.lookAt(P(-58, 0, 0), P(0, 0, 0)))
+	end
 	spots = MapThemes.build(field, { m = model, c = c, f = f, P = P, rng = rng, edge = edge, reserve = reserve })
 
 	missionBoard(field, function(lines)
@@ -477,9 +518,21 @@ end
 -- Zona con el estilo natural: el campo lo hace MapNatural; aquí, los encargos y las rocas.
 local function buildNaturalField(field, service)
 	local f = field.entry == "E" and 1 or -1
-	local model, P = MapNatural.buildField(field, function(m, at)
+	local model, P, gate, title = MapNatural.buildField(field, function(m, at)
 		MapThemes.chest(m, at, field.id)
 	end)
+	if not title then
+		ZoneGates.build(model, gate, field)
+	end
+	gateBarrier(model, gate, field, title and MapGates.BARRIER or ZoneGates.OPENING.height)
+	if field.id > 1 then -- muros invisibles por fuera del bordillo: a la zona se entra por la puerta
+		local e = 72.8
+		for _, s in { -1, 1 } do
+			wall(model, P(-e, -2, s * e), P(e, -2, s * e), 34)
+			wall(model, P(e, -2, s * 11), P(e, -2, s * e), 34)
+		end
+		wall(model, P(-e, -2, -e), P(-e, -2, e), 34)
+	end
 	missionBoard(field, function(lines)
 		local at = P(56, 0.3, 40)
 		return Props.board(model, CFrame.lookAt(at, at - V(f, 0, 0)), 16, 10, "ENCARGOS", lines)
@@ -500,36 +553,12 @@ local function buildScenery()
 	sea(-1000, -722, 1000, 1200) -- el hueco de la mina a cielo abierto queda seco
 	sea(-1000, -1528, -298, -722)
 	sea(298, -1528, 1000, -722)
-	sea(-1000, -3500, 1000, -1528)
+	sea(-1000, -3800, 1000, -1528)
 	for _, s in { -1, 1 } do
 		for i = 0, 2 do
 			local z1 = 1200 - i * 1566
-			sea(math.min(s * 1000, s * 3000), z1 - 1566, math.max(s * 1000, s * 3000), z1)
+			sea(math.min(s * 1000, s * 3000), z1 - 1566 - (i == 2 and 300 or 0), math.max(s * 1000, s * 3000), z1)
 		end
-	end
-	for i = 0, 70 do -- olas en filas ordenadas, a los lados
-		local s = i % 2 == 0 and 1 or -1
-		box(scenery, 12 + i % 3 * 6, 0.4, 2.4, C(s * (330 + i * 37 % 300), SEA + 0.1, 400 - i * 37), RGB(142, 188, 200), { Name = "Wave", CastShadow = false })
-	end
-	for i, r in { { -270, -722, 270, HUB }, MapMines.BOUNDS } do -- playa y espuma
-		local cx, cz, w, d = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2, r[3] - r[1], r[4] - r[2]
-		box(scenery, w + 44, 1, d + 44, C(cx, SEA + 0.1 + i * 0.13, cz), RGB(224, 246, 255), { Name = "Foam", CastShadow = false })
-		box(scenery, w + 30, 2, d + 30, C(cx, SEA + 0.5 + i * 0.13, cz), RGB(222, 204, 160), { Name = "Beach", CanCollide = true, CastShadow = false })
-	end
-	for i, p in { V(-400, SEA, 60), V(420, SEA, -120), V(-430, SEA, -420), V(400, SEA, -560), V(-290, SEA, 350), V(290, SEA, 400) } do -- islotes
-		local w = 28 + i % 3 * 8
-		box(scenery, w + 10, 2, w + 10, C(p + V(0, 0.6, 0)), Relief.GROUND.sand)
-		box(scenery, w * 0.8, 1.2, w + 16, C(p + V(0, 0.4, 0)), Relief.GROUND.sand2)
-		box(scenery, w, 4, w * 0.86, C(p + V(0, 3, 0)), Relief.ROCK)
-		box(scenery, w * 0.84, 4.4, w, C(p + V(0, 3, 0)), dark(Relief.ROCK, 0.06))
-		box(scenery, w + 0.8, 1.4, w * 0.86 + 0.8, C(p + V(0, 5.5, 0)), Relief.GROUND.grass)
-		box(scenery, w * 0.84 + 0.8, 1.6, w + 0.8, C(p + V(0, 5.6, 0)), Relief.GROUND.meadow)
-		box(scenery, w * 0.5, 4, w * 0.44, C(p + V(-w * 0.16, 8, w * 0.16)), Relief.SOIL)
-		box(scenery, w * 0.5 + 0.8, 1.4, w * 0.44 + 0.8, C(p + V(-w * 0.16, 10, w * 0.16)), Relief.GROUND.grass2)
-		Props.oak(scenery, p + V(-w * 0.18, 10.7, w * 0.16), rng, 1.1)
-		Props.pine(scenery, p + V(w * 0.28, 6.4, -w * 0.26), rng, 1.1)
-		Props.bush(scenery, p + V(w * 0.26, 6.4, w * 0.2), rng)
-		Props.boulder(scenery, p + V(-w * 0.28, 6.4, -w * 0.28), rng, 4)
 	end
 	local clouds = Instance.new("Model")
 	clouds.Name = "Nubes"
@@ -591,11 +620,16 @@ function MapBuilder.build(service)
 	MapNatural.buildSurface(prompt) -- el relieve primero: la plaza se apoya en él
 	task.wait()
 	MapMines.build(service)
+	WorldGate.build(map) -- puerta del mundo abierto, antes de plantar
 	task.wait()
 	local hub = MapNatural.buildHub(prompt)
 	CartService.stand(hub, CFrame.lookAt(V(24, 2, -58), V(0, 2, -58)))
 	QuestNpcs.build(hub, CFrame.lookAt(V(-13, 2, 46), V(-4, 2, 62)), "Bujia")
 	QuestNpcs.build(hub, CFrame.lookAt(V(13, 2, 46), V(4, 2, 62)), "Chispa")
+	for i = 1, 3 do -- máquinas de cápsulas, en fila al este de la plaza, mirando al camino de la tienda
+		local at = V(28 + i * 10, 2, 34)
+		GachaMachines.build(hub, CFrame.lookAt(at, at - V(0, 0, 1)), i)
+	end
 	for _, build in { buildUnderground, buildHeights, buildLand, buildScenery } do
 		build(service).Parent = map
 		task.wait()
@@ -605,8 +639,32 @@ function MapBuilder.build(service)
 		build(field, service).Parent = map
 		task.wait()
 	end
+	-- Vagonetas: la vía se apoya en el relieve (sin plantas aún: luego no crecen encima).
+	local ground = RaycastParams.new()
+	ground.FilterType = Enum.RaycastFilterType.Include
+	local relief = {}
+	for _, name in { "Superficie", "ValleDeLasMinas", "Subsuelo", "Alturas", "ParcelaMechas", "Entorno" } do
+		table.insert(relief, map:FindFirstChild(name))
+	end
+	ground.FilterDescendantsInstances = relief
+	if RAILS then
+		MapRails.build(function(x, z)
+			local hit = workspace:Raycast(V(x, 400, z), V(0, -600, 0), ground)
+			return hit and hit.Position.Y or SEA
+		end)
+	end
+	task.wait()
+	MapBorder.build()
+	if RAILS then
+		MapRails.carve() -- túneles: hueco dentro del monte
+	end
+	task.wait()
 	MapNatural.plant()
 	MapMines.plant()
+	local gap = workspace:FindFirstChild("HuecoVia") -- pasillo sin árboles de las vagonetas
+	if gap then
+		gap:Destroy()
+	end
 	local left = Settle.fix(map)
 	if left > 0 then
 		warn("[MapBuilder] quedan", left, "caras que pueden parpadear")

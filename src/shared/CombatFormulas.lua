@@ -42,6 +42,15 @@ function CombatFormulas.enemyReward(fieldId: number, level: number): number
 	return math.ceil(base * Combat.REWARD_ROCKS * Combat.REWARD_LEVEL_GROWTH ^ extra)
 end
 
+-- Parte de sus monedas que pierde la víctima en PvP (y gana quien la mata).
+-- Mismo nivel: dropFraction. Víctima más fuerte que el asesino: más (hasta
+-- dropMaxFactor veces). Víctima más débil: cada vez menos (hasta dropMinFactor).
+function CombatFormulas.pvpDropFraction(killerLevel: number, victimLevel: number): number
+	local pvp = Combat.PVP
+	local factor = math.clamp(pvp.dropLevelGrowth ^ (victimLevel - killerLevel), pvp.dropMinFactor, pvp.dropMaxFactor)
+	return math.clamp(pvp.dropFraction * factor, 0, 0.9)
+end
+
 -- Monedas por matar a un jugador en PvP. La base depende del nivel de la
 -- víctima y se multiplica según la diferencia: un rival más fuerte da hasta
 -- x3, uno más débil da cada vez menos (un principiante, casi nada).

@@ -18,16 +18,22 @@ local VFX = require(CombatFolder.VFX)
 local Clash = require(CombatFolder.Clash)
 local Finisher = require(CombatFolder.Finisher)
 local EnemyView = require(CombatFolder.EnemyView)
+local Telegraphs = require(CombatFolder.Telegraphs)
+local Moves = require(CombatFolder.Moves)
 local Abilities = require(CombatFolder.Abilities)
+local Poses = require(CombatFolder.Poses)
 
 local player = Players.LocalPlayer
 local CombatController = {}
 
 local remotes
 local lastAttack = 0
-local lungeTime = -1
 local comboStep = 0
 local lastDodge = 0
+local blocking = false
+local stunnedUntil = 0
+local guardBrokenUntil = 0
+local savedWalkSpeed = 16
 local ui = {}
 local PURPLE = Combat.PLAYER_ENERGY
 
@@ -90,38 +96,25 @@ local function swing(who: Player, step: number?)
 		local offset = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2.2
 		VFX.streak(tip.Position + offset - forward * 2.5, forward, math.random() < 0.5 and PURPLE or Color3.new(1, 1, 1), 5, 0.18)
 	end
-	lungeTime = os.clock() -- el personaje se inclina con la estocada (lunge)
+	-- Animación propia según el paso del combo.
+	Poses.play(character, step == 3 and "Heavy" or step == 2 and "Slash" or "Thrust")
 end
 
--- Inclinación de la estocada, sumada a la pose del personaje tras sus animaciones. Vale para
--- los avatares actuales (AnimationConstraint) y los de antes (Motor6D).
-local function lunge()
-	local k = 1 - (os.clock() - lungeTime) / 0.25
-	local character = player.Character
-	local upper = k > 0 and character and character:FindFirstChild("UpperTorso")
-	local waist = upper and upper:FindFirstChild("Waist")
-	if not waist then
-		return
-	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
-	if not (animator and animator.EvaluationThrottled) then
-		waist.Transform = CFrame.Angles(math.rad(-22) * k, math.rad(-12) * k, 0) * waist.Transform
-	end
-end
-
-local function attack()
+local function attack(): boolean
 	local now = os.clock()
 	if now - lastAttack < Combat.ATTACK_COOLDOWN or Clash.isLocalActive() or Clash.cameraBusy then
-		return
+		return false
+	end
+	if blocking or now < stunnedUntil then
+		return false
 	end
 	if player:GetAttribute("CombatDisabled") then
-		return
+		return false
 	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 or not equippedDrill(character) then
-		return
+		return false
 	end
 	comboStep = (now - lastAttack <= Combat.COMBO_RESET) and comboStep % 3 + 1 or 1
 	lastAttack = now
@@ -132,6 +125,73 @@ local function attack()
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") and humanoid.FloorMaterial ~= Enum.Material.Air then
 		root.AssemblyLinearVelocity += root.CFrame.LookVector * impulse
+	end
+	return true
+end
+
+-- Botón de ataque: según la situación sale un movimiento distinto.
+--   en guardia -> Barrido · en el aire -> Caída en barrena · recién esquivado ->
+--   Contraestocada · si no, golpe del combo. Mantenerlo tras el 1.er golpe carga
+--   la Perforación; tras el 2.º, lanza el Sacacorchos.
+local hold = nil -- { at, step } mientras el botón de ataque sigue pulsado
+local perfectUntil = 0
+
+local function attackDown()
+	local now = os.clock()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 or not equippedDrill(character) or Clash.isLocalActive() or Clash.cameraBusy
+		or now < stunnedUntil or player:GetAttribute("CombatDisabled") or Moves.isBusy() then
+		return
+	end
+	if blocking then
+		if Moves.sweep() then
+			lastAttack, comboStep = now, 0
+		end
+		return
+	end
+	if now - lastAttack < Combat.ATTACK_COOLDOWN * 0.5 then
+		return
+	end
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		if Moves.plunge() then
+			lastAttack, comboStep = now, 0
+		end
+		return
+	end
+	if now - lastDodge <= Combat.Moves.Dash.window then
+		if Moves.dash(now < perfectUntil) then
+			lastAttack, comboStep = now, 0
+			perfectUntil = 0
+		end
+		return
+	end
+	if attack() then
+		hold = { at = now, step = comboStep }
+	end
+end
+
+local function attackUp()
+	hold = nil
+	if Moves.isCharging() and Moves.releaseCharge() then
+		lastAttack, comboStep = os.clock(), 0
+	end
+end
+
+-- Se llama cada fotograma: ¿lleva el botón pulsado lo bastante?
+local function updateHold()
+	local state = hold
+	if not state or os.clock() - state.at < Combat.HOLD_TIME then
+		return
+	end
+	hold = nil
+	if blocking or os.clock() < stunnedUntil or Clash.isLocalActive() then
+		return
+	end
+	if state.step == 1 then
+		Moves.beginCharge()
+	elseif state.step == 2 and Moves.launcher() then
+		lastAttack, comboStep = os.clock(), 0
 	end
 end
 
@@ -152,6 +212,7 @@ local function dodgeFx(who: Player)
 	if not character or not root or not root:IsA("BasePart") then
 		return
 	end
+	Poses.play(character, "Dodge")
 	VFX.dust(root.Position - Vector3.new(0, 2.5, 0), Color3.fromRGB(200, 190, 220), 12)
 	for i = 0, 3 do
 		task.delay(i * 0.05, afterimage, character)
@@ -161,6 +222,9 @@ end
 local function dodge()
 	local now = os.clock()
 	if now - lastDodge < Combat.DODGE_COOLDOWN or Clash.isLocalActive() or Clash.cameraBusy or player:GetAttribute("CombatDisabled") then
+		return
+	end
+	if blocking or now < stunnedUntil then
 		return
 	end
 	local character = player.Character
@@ -182,6 +246,105 @@ local function dodge()
 	VFX.fovPunch(6, 0.3)
 end
 
+-- Guardia: se mantiene pulsada. Levantarla justo antes del golpe es una parada.
+local function setBlocking(on: boolean)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local now = os.clock()
+	if on and (not humanoid or humanoid.Health <= 0 or not equippedDrill(character) or Clash.isLocalActive() or Clash.cameraBusy
+		or now < stunnedUntil or now < guardBrokenUntil or player:GetAttribute("CombatDisabled")) then
+		on = false
+	end
+	if on == blocking then
+		return
+	end
+	blocking = on
+	remotes.Block:FireServer(on)
+	if humanoid then
+		if on then
+			savedWalkSpeed = humanoid.WalkSpeed
+			humanoid.WalkSpeed = Combat.BLOCK_WALKSPEED
+		else
+			humanoid.WalkSpeed = savedWalkSpeed
+		end
+	end
+end
+
+-- Escudo de energía que aparece delante de quien para o bloquea.
+local function shieldFx(character: Model, color: Color3, size: number)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local front = root.CFrame * CFrame.new(0, 0.3, -2.2)
+	for i = 1, 2 do
+		local disc = VFX.part({
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.12, size * (0.6 + i * 0.2), size * (0.6 + i * 0.2)),
+			CFrame = front * CFrame.Angles(0, math.rad(90), 0),
+			Color = i == 1 and Color3.new(1, 1, 1) or color,
+			Transparency = 0.35,
+		})
+		VFX.tween(disc, 0.3, { Size = Vector3.new(0.05, size * (1 + i * 0.5), size * (1 + i * 0.5)), Transparency = 1 })
+		task.delay(0.35, disc.Destroy, disc)
+	end
+	VFX.sparks(front.Position, color, 16, 28)
+end
+
+local function onGuard(who: Player, kind: string, _attackerModel: Model?, attacker: Player?)
+	if typeof(who) ~= "Instance" or not who:IsA("Player") or not who.Character then
+		return
+	end
+	local character = who.Character
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local position = root and root:IsA("BasePart") and (root.CFrame * CFrame.new(0, 0.3, -2.2)).Position or character:GetPivot().Position
+	local energy = VFX.energyOf(character)
+	if kind == "parry" then
+		Poses.play(character, "Parry")
+		shieldFx(character, energy, 7)
+		VFX.flash(position, Color3.new(1, 1, 1), 9, 0.3)
+		VFX.star(position, Color3.new(1, 1, 1), 22, 0.35)
+		VFX.ring(CFrame.lookAt(position, position + Vector3.yAxis), energy, 1, 14, 0.35)
+		for _ = 1, 4 do
+			VFX.lightning(position, position + Vector3.new(math.random(-6, 6), math.random(-1, 6), math.random(-6, 6)), energy, 4, 0.9, 0.14)
+		end
+		if typeof(attacker) == "Instance" and attacker:IsA("Player") then
+			Poses.play(attacker.Character, "Stun")
+		end
+		if who == player then
+			VFX.slam("¡PARADA!", Color3.fromRGB(255, 240, 200), 0.7, 0.36)
+			VFX.fovPunch(-7, 0.3)
+			VFX.shake(0.5, 0.2)
+		elseif attacker == player then
+			stunnedUntil = os.clock() + Combat.PARRY_STUN
+			comboStep = 0
+			VFX.slam("¡TE HAN PARADO!", Color3.fromRGB(255, 90, 90), 0.8, 0.36)
+			VFX.shake(0.8, 0.3)
+		end
+	elseif kind == "block" then
+		shieldFx(character, energy, 4.5)
+		if who == player then
+			VFX.shake(0.3, 0.12)
+		end
+	elseif kind == "break" then
+		Poses.play(character, "Stun")
+		VFX.flash(position, Color3.fromRGB(255, 80, 80), 8, 0.3)
+		VFX.sparks(position, Color3.fromRGB(255, 120, 90), 40, 45)
+		VFX.ring(CFrame.lookAt(position, position + Vector3.yAxis), Color3.fromRGB(255, 80, 80), 1, 16, 0.4)
+		VFX.cubeBurst(position, { energy, Color3.new(1, 1, 1) }, 10, 26, position.Y - 3)
+		if who == player then
+			guardBrokenUntil = os.clock() + Combat.GUARD_BREAK_TIME
+			setBlocking(false)
+			VFX.slam("¡GUARDIA ROTA!", Color3.fromRGB(255, 90, 90), 0.9, 0.36)
+			VFX.shake(1, 0.35)
+		elseif attacker == player then
+			VFX.slam("¡GUARDIA ROTA!", Color3.fromRGB(255, 205, 60), 0.7, 0.36)
+		end
+	end
+end
+
+local CLICK_RANGE = 14 -- studs: más cerca que esto, el clic ataca aunque no apuntes al enemigo
+
 local function enemyUnderPointer(position: Vector3): boolean
 	local folder = workspace:FindFirstChild("CombatEnemies")
 	if not folder then
@@ -192,7 +355,17 @@ local function enemyUnderPointer(position: Vector3): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { folder }
-	return workspace:Raycast(ray.Origin, ray.Direction * 200, params) ~= nil
+	if workspace:Raycast(ray.Origin, ray.Direction * 200, params) ~= nil then
+		return true
+	end
+	-- Con un enemigo encima, cualquier clic ataca (no hace falta apuntarle).
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		local _, distance = EnemyView.nearest(root.Position)
+		return distance <= CLICK_RANGE
+	end
+	return false
 end
 
 ------------------------------------------------------------------ INTERFAZ
@@ -233,7 +406,7 @@ local function buildUi()
 	label.TextScaled = true
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextStrokeTransparency = 0
-	label.Text = "🌋 Temblor"
+	label.Text = "Temblor"
 	label.ZIndex = 2
 	label.Parent = tremor
 	ui.tremor, ui.tremorFill, ui.tremorLabel = tremor, fill, label
@@ -247,7 +420,7 @@ local function buildUi()
 	button.Font = Enum.Font.FredokaOne
 	button.TextScaled = true
 	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Text = "⚔"
+	button.Text = "ATQ"
 	button.Visible = false
 	button.Parent = gui
 	local buttonCorner = Instance.new("UICorner")
@@ -258,7 +431,9 @@ local function buildUi()
 	buttonStroke.Color = Color3.fromRGB(60, 40, 30)
 	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	buttonStroke.Parent = button
-	button.MouseButton1Down:Connect(attack)
+	button.MouseButton1Down:Connect(attackDown)
+	button.MouseButton1Up:Connect(attackUp)
+	button.MouseLeave:Connect(attackUp)
 	ui.attack = button
 
 	-- Botón de esquiva para pantallas táctiles.
@@ -266,15 +441,33 @@ local function buildUi()
 	dash.Position = UDim2.new(1, -205, 1, -110)
 	dash.Size = UDim2.fromOffset(68, 68)
 	dash.BackgroundColor3 = Color3.fromRGB(70, 160, 255)
-	dash.Text = "💨"
+	dash.Text = "ESQ"
 	dash.Parent = gui
 	dash.MouseButton1Down:Connect(dodge)
 	ui.dodge = dash
 
+	-- Botón de guardia para pantallas táctiles (mantener).
+	local shield = button:Clone()
+	shield.Position = UDim2.new(1, -110, 1, -245)
+	shield.Size = UDim2.fromOffset(68, 68)
+	shield.BackgroundColor3 = Color3.fromRGB(90, 200, 140)
+	shield.Text = "DEF"
+	shield.Parent = gui
+	shield.MouseButton1Down:Connect(function()
+		setBlocking(true)
+	end)
+	shield.MouseButton1Up:Connect(function()
+		setBlocking(false)
+	end)
+	shield.MouseLeave:Connect(function()
+		setBlocking(false)
+	end)
+	ui.block = shield
+
 	-- Interruptor de PvP (voluntario; solo cuenta dentro de los campos).
 	local pvp = Instance.new("TextButton")
 	pvp.AnchorPoint = Vector2.new(1, 0.5)
-	pvp.Position = UDim2.new(1, -126, 0.5, 128)
+	pvp.Position = UDim2.new(1, -14, 0, 30)
 	pvp.Size = UDim2.fromOffset(120, 44)
 	pvp.Font = Enum.Font.FredokaOne
 	pvp.TextScaled = true
@@ -313,36 +506,41 @@ end
 local function updateHud()
 	local fieldId = player:GetAttribute("CombatField") or 0
 	local tremorOn = Fields[fieldId] ~= nil and not Combat.TREMOR.disabledFields[fieldId]
-	ui.tremor.Visible = tremorOn and not Clash.cameraBusy
+	local cinematic = player:GetAttribute("Cinematic") == true -- escenas: sin interfaz de combate
+	ui.tremor.Visible = tremorOn and not Clash.cameraBusy and not cinematic
 	if tremorOn then
 		local value = remotes.Parent:GetAttribute("Tremor" .. fieldId) or 0
 		VFX.tween(ui.tremorFill, 0.3, { Size = UDim2.fromScale(value / 100, 1) })
 		ui.tremorFill.BackgroundColor3 = Color3.fromRGB(255, 150, 40):Lerp(Color3.fromRGB(255, 50, 50), value / 100)
-		ui.tremorLabel.Text = string.format("🌋 Temblor %d%% · ⚔ Nv. %d", value, player:GetAttribute("CombatLevel") or 1)
+		ui.tremorLabel.Text = string.format("Temblor %d%% · Nv. %d", value, player:GetAttribute("CombatLevel") or 1)
 		if value >= 85 then
 			VFX.shake(0.12, 0.3)
 		end
 	end
 	local pvpOn = player:GetAttribute("PvP") == true
-	ui.pvp.Visible = Combat.PVP.enabled and (fieldId ~= 0 or pvpOn) and not Clash.cameraBusy
-	ui.pvp.Text = pvpOn and "⚔ PvP: SÍ" or "🕊 PvP: NO"
+	-- El botón de PvP solo sale en el mundo abierto (o si lo llevas activado).
+	ui.pvp.Visible = Combat.PVP.enabled and (player:GetAttribute("OpenWorld") == true or pvpOn) and not Clash.cameraBusy and not cinematic
+	ui.pvp.Text = pvpOn and "PvP: SÍ" or "PvP: NO"
 	ui.pvp.BackgroundColor3 = pvpOn and Color3.fromRGB(230, 60, 60) or Color3.fromRGB(170, 165, 160)
 	-- Botón táctil: solo si hay un enemigo cerca.
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local near = false
 	if root and root:IsA("BasePart") then
-		local _, distance = EnemyView.nearest(root.Position)
-		near = distance < 60 or (pvpOn and fieldId ~= 0)
+		local nearest, distance = EnemyView.nearest(root.Position)
+		-- Con pelea cerca, el personaje adopta la postura de combate y mira al rival.
+		local fighting = distance < 45 and equippedDrill(player.Character) ~= nil and not Clash.cameraBusy
+		Poses.setCombat(player.Character, fighting, fighting and nearest and nearest:GetPivot().Position + Vector3.new(0, 3, 0) or nil)
+		near = distance < 60 or (pvpOn and player:GetAttribute("OpenWorld") == true)
 	end
-	ui.attack.Visible = UserInputService.TouchEnabled and near and not Clash.cameraBusy
+	ui.attack.Visible = UserInputService.TouchEnabled and near and not Clash.cameraBusy and not cinematic
 	ui.dodge.Visible = ui.attack.Visible
+	ui.block.Visible = ui.attack.Visible
 end
 
 function CombatController.start()
-	RunService.PreSimulation:Connect(lunge)
 	remotes = ReplicatedStorage:WaitForChild("CombatRemotes")
 	local map = {}
-	for _, name in { "Attack", "Mash", "TogglePvP", "Dodge", "Ability", "Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake" } do
+	for _, name in { "Attack", "Mash", "TogglePvP", "Dodge", "Ability", "Block", "Guard", "Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake", "Telegraph", "Projectile", "Boss", "Move" } do
 		map[name] = remotes:WaitForChild(name)
 	end
 	map.Parent = remotes
@@ -351,25 +549,51 @@ function CombatController.start()
 	VFX.start()
 	buildUi()
 	EnemyView.start(remotes)
+	Telegraphs.start(remotes)
+	Moves.start(remotes)
 	Clash.start(remotes)
 	Finisher.start(remotes)
 	Abilities.start(remotes)
+	Poses.start()
+	remotes.Guard.OnClientEvent:Connect(onGuard)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonX then
-			attack()
+			attackDown()
 		elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonB then
 			dodge()
 		elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonY then
 			Abilities.use()
+		elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonL2 then
+			setBlocking(true)
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			if enemyUnderPointer(input.Position) then
-				attack()
+				attackDown()
 			end
 		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonL2 then
+			setBlocking(false)
+		elseif input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonX
+			or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			attackUp()
+		end
+	end)
+	RunService.RenderStepped:Connect(updateHold)
+	-- Esquiva perfecta: la Contraestocada siguiente sale reforzada.
+	remotes.Move.OnClientEvent:Connect(function(who, move)
+		if who == player and move == "Perfect" then
+			perfectUntil = os.clock() + Combat.COUNTER_WINDOW
+		end
+	end)
+	player.CharacterAdded:Connect(function()
+		blocking = false
+		hold = nil
 	end)
 
 	-- Estocadas de los demás jugadores.
@@ -392,9 +616,12 @@ function CombatController.start()
 	end)
 
 	-- Un enemigo golpea a un jugador.
-	remotes.PlayerHit.OnClientEvent:Connect(function(who, _enemyModel, damage)
+	remotes.PlayerHit.OnClientEvent:Connect(function(who, _enemyModel, damage, guard)
 		if typeof(who) ~= "Instance" or not who:IsA("Player") then
 			return
+		end
+		if guard ~= "block" then
+			Poses.play(who.Character, "Hit")
 		end
 		local root = who.Character and who.Character:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
@@ -479,7 +706,7 @@ function CombatController.start()
 		local label = tag:FindFirstChild("Label")
 		if label and label:IsA("TextLabel") then
 			local level = other:GetAttribute("CombatLevel") or 1
-			label.Text = "⚔ PvP · Nv. " .. level
+			label.Text = "PvP · Nv. " .. level
 			label.TextColor3 = other == player and Color3.fromRGB(255, 120, 120)
 				or CombatFormulas.threatColor(player:GetAttribute("CombatLevel") or 1, level)
 		end

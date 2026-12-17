@@ -11,9 +11,11 @@ local function refresh(barrier)
 	local open = zones >= (barrier:GetAttribute("FieldId") or math.huge)
 	barrier.CanCollide = not open
 	barrier.Transparency = open and 1 or CLOSED_TRANSPARENCY
-	for _, child in barrier:GetChildren() do
+	for _, child in barrier:GetDescendants() do
 		if child:IsA("SurfaceGui") then
 			child.Enabled = not open
+		elseif child:IsA("BasePart") then
+			child.LocalTransparencyModifier = open and 1 or 0 -- la placa con el requisito
 		end
 	end
 end

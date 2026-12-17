@@ -1,0 +1,21 @@
+Verificador de workspace.Mechas (preview de MechaWorld con los ficheros de las 13:06)
+Pasado el 15/12/2026 con MapCheck.run(workspace.Mechas, {workspace.Map.Entorno, workspace.Map.Montanas.MarConVida}):
+el mar de workspace.Map cuenta ya como apoyo, así que los colosos que salen del agua no son flotantes.
+La cara superior del agua está en Y = -8 (Map.Entorno.Water: centro -12, alto 8).
+
+Solapes: 0 · Flotantes: 10 · Hundidas: 0 · Excepciones: 914
+(antes de los arreglos: 322 flotantes)
+
+Formato: zona · nº de piezas del grupo suelto [tamaño] · separación respecto a la pieza más cercana · pieza (posición)
+
+TerrenoMechas
+  2 piezas [2x28x2]  a 2 de Ground (-470, 176.3, -2938)    Part (-465, 191, -2910)
+  2 piezas [2x12x2]  a 1 de Ground (-470, 168.3, -2808)    Part (-466, 175, -2805)
+  1 pieza  [6x4x6]   a 1 de Ground (-104, 72.3, -2314)     Part (-138, 75, -2320)
+  2 piezas [4x32x4]  a 1 de Ground (-140, 168.3, -3254)    Part (-110, 185, -3249)
+  (son postes/pinos sobre terreno escalonado: la base queda a 1-2 studs por encima del escalón)
+
+TiendaDeRobots
+  1 pieza [40x2x2]   a 1 de Part (-182, 71, -2288)         Part (-182, 100, -2292)   viga de techo separada 1 stud
+  1 pieza lejos de todo                                     Part (-378, 97, -2268)
+  1 pieza lejos de todo                                     Part (-597, 119, -2254)

@@ -65,39 +65,65 @@ local ICONS = {
 
 local Icons = {}
 
--- Dibuja un icono cuadrado que llena su marco. props: Size, Position, AnchorPoint, ZIndex...
-function Icons.new(parent, name, props)
-	local holder = Instance.new("Frame")
+Icons.IMAGES = {
+	coin = 0, nut = 0, gem = 0, bag = 0, drill = 0, robot = 0, mine = 0, shop = 0,
+	home = 0, lock = 0, up = 0, power = 0, star = 0, clock = 0, sword = 0, check = 0,
+}
+
+-- Nombres antiguos que ya no tienen dibujo propio.
+local ALIAS = { rebirth = "star" }
+
+function Icons.has(name: string): boolean
+	return Sprites[ALIAS[name] or name] ~= nil
+end
+
+function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): GuiObject
+	name = ALIAS[name] or name
+	local image = Icons.IMAGES[name]
+	local holder: GuiObject
+	if image and image ~= 0 then
+		local label = Instance.new("ImageLabel")
+		label.Image = "rbxassetid://" .. image
+		label.ScaleType = Enum.ScaleType.Fit
+		holder = label
+	else
+		holder = Instance.new("Frame")
+	end
 	holder.Name = "Icon"
 	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
 	for key, value in props or {} do
-		holder[key] = value
+		(holder :: any)[key] = value
 	end
 	local square = Instance.new("UIAspectRatioConstraint")
 	square.Parent = holder
-	local rows = ICONS[name]
-	local n = #rows
-	for y, row in rows do
-		local x = 1
-		while x <= n do
-			local ch = row:sub(x, x)
-			local color = PALETTE[ch]
-			if color then
-				-- Une los píxeles iguales seguidos para usar menos Frames.
-				local run = 1
-				while x + run <= n and row:sub(x + run, x + run) == ch do
-					run += 1
+
+	local sprite = Sprites[name] or Sprites.star
+	if holder:IsA("Frame") then
+		local rows = sprite.rows
+		local n = #rows
+		for y, row in rows do
+			local x = 1
+			while x <= n do
+				local ch = string.sub(row, x, x)
+				local color = sprite.palette[ch]
+				if color then
+					-- Une los píxeles iguales seguidos para usar menos Frames.
+					local run = 1
+					while x + run <= n and string.sub(row, x + run, x + run) == ch do
+						run += 1
+					end
+					local pixel = Instance.new("Frame")
+					pixel.BorderSizePixel = 0
+					pixel.BackgroundColor3 = color
+					pixel.Position = UDim2.fromScale((x - 1) / n, (y - 1) / n)
+					pixel.Size = UDim2.new(run / n, 1, 1 / n, 1)
+					pixel.ZIndex = holder.ZIndex
+					pixel.Parent = holder
+					x += run
+				else
+					x += 1
 				end
-				local pixel = Instance.new("Frame")
-				pixel.BorderSizePixel = 0
-				pixel.BackgroundColor3 = color
-				pixel.Position = UDim2.fromScale((x - 1) / n, (y - 1) / n)
-				pixel.Size = UDim2.new(run / n, 1, 1 / n, 1)
-				pixel.ZIndex = holder.ZIndex
-				pixel.Parent = holder
-				x += run
-			else
-				x += 1
 			end
 		end
 	end

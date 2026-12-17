@@ -142,15 +142,54 @@ function Models.sign(parent, cf, width, height, text, color, name)
 	return board
 end
 
--- Cartel flotante con el tamaño en studs.
+-- Letrero de madera clavado en el suelo: dos postes, tablón con marco oscuro y texto grueso.
+-- cf = punto del suelo bajo el centro del letrero, mirando hacia quien lo lee (-Z).
+-- Sustituye a los textos flotantes del mapa.
+function Models.postSign(parent, cf, width, height, text, color)
+	local model = Instance.new("Model")
+	model.Name = "Letrero"
+	model:SetAttribute("Objeto", true)
+	local wood = color or RGB(196, 150, 96)
+	local post = dark(wood, 0.45)
+	local lift = 1.6 -- hueco entre el suelo y el tablón
+	for _, side in { -1, 1 } do
+		box(model, 0.5, lift + height + 0.4, 0.5, cf * C(side * (width / 2 - 0.6), (lift + height + 0.4) / 2, 0.55), post)
+	end
+	box(model, width + 0.6, height + 0.6, 0.5, cf * C(0, lift + height / 2, 0), dark(wood, 0.55))
+	local board = box(model, width, height, 0.7, cf * C(0, lift + height / 2, -0.05), wood, { Name = "Sign" })
+	Models.writeOn(board, text, RGB(255, 248, 228))
+	box(model, width + 0.9, 0.3, 0.9, cf * C(0, lift + height + 0.45, 0), dark(wood, 0.3)) -- tejadillo
+	model.Parent = parent
+	return model, board
+end
+
+-- Antes era un texto flotante (BillboardGui). Ahora es siempre un cartel físico:
+--   sin desplazamiento: el texto va escrito en las dos caras de la propia pieza;
+--   con desplazamiento: placa con marco y patas apoyada en el borde delantero de la
+--   cara de arriba de la pieza, del tamaño pedido (recortado al ancho de la pieza).
+-- Devuelve la etiqueta (su Parent es un SurfaceGui: admite .AlwaysOnTop = false).
 function Models.billboard(part, text, size, offset, color)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = size
-	gui.StudsOffset = offset or Vector3.new(0, 4, 0)
-	gui.LightInfluence = 0
-	gui.MaxDistance = 300
-	gui.Parent = part
-	return label(gui, text, color)
+	local width = size.X.Scale > 0 and size.X.Scale or size.X.Offset / 40
+	local height = size.Y.Scale > 0 and size.Y.Scale or size.Y.Offset / 40
+	if not offset or offset.Magnitude < 0.01 then
+		Models.writeOn(part, text, color)
+		return part:FindFirstChildOfClass("SurfaceGui").Label
+	end
+	width = math.min(width, part.Size.X)
+	height = math.min(height, math.max(width * 0.3, 1.5), 8)
+	local plate = Instance.new("Model")
+	plate.Name = "Placa"
+	plate:SetAttribute("Objeto", true)
+	local base = part.CFrame * C(0, part.Size.Y / 2, -part.Size.Z / 2 + 0.6)
+	local lift = 0.8
+	for _, side in { -1, 1 } do
+		box(plate, 0.4, lift + 0.2, 0.4, base * C(side * (width / 2 - 0.5), (lift + 0.2) / 2, 0), RGB(60, 56, 66))
+	end
+	box(plate, width + 0.5, height + 0.5, 0.4, base * C(0, lift + height / 2, 0.05), RGB(40, 36, 50))
+	local board = box(plate, width, height, 0.5, base * C(0, lift + height / 2, -0.15), RGB(70, 66, 86), { Name = "Sign" })
+	Models.writeOn(board, text, color)
+	plate.Parent = part.Parent
+	return board:FindFirstChildOfClass("SurfaceGui").Label
 end
 
 ------------------------------------------------------------------ TALADROS
@@ -172,17 +211,6 @@ Models.bit = bit
 
 -- La empuñadura (Handle) es vertical; el cuerpo y la broca miran hacia -Z.
 local DRILL_BUILDERS = {}
-
-DRILL_BUILDERS[1] = function(tool, h) -- Pico de madera
-	h.Size = Vector3.new(0.4, 3.2, 0.4)
-	h.Color = RGB(160, 105, 60)
-	local grey = RGB(165, 170, 180)
-	box(tool, 0.6, 0.6, 1.6, C(0, 1.5, 0), grey)
-	for _, side in { -1, 1 } do
-		box(tool, 0.5, 0.5, 0.6, C(0, 1.3, side * 1.05), dark(grey, 0.15))
-		box(tool, 0.4, 0.5, 0.4, C(0, 0.95, side * 1.45), dark(grey, 0.3))
-	end
-end
 
 local function genericDrill(tool, h, o)
 	h.Size = Vector3.new(0.5, 1.3, 0.6)
@@ -333,7 +361,7 @@ DRILL_BUILDERS[14] = function(tool, h) -- Barrena Infinita
 end
 
 -- Los taladros con diseño de brazo (guantelete sin mango) salen de DrillModels;
--- el resto (el pico) usa los constructores de arriba.
+-- el resto usa los constructores de arriba.
 local function buildDrill(into, handle, drill)
 	local design = DrillModels.designOf(drill)
 	if design then
@@ -353,8 +381,8 @@ function Models.drillTool(drill)
 	buildDrill(tool, handle, drill)
 	weldAll(tool, handle)
 	handle.Anchored = false
-	-- Empuñadura vertical en la mano, broca hacia delante (-Z). El pico se agarra más abajo.
-	tool.Grip = C(0, drill.id == 1 and -0.9 or 0, 0)
+	-- Empuñadura vertical en la mano, broca hacia delante (-Z).
+	tool.Grip = C(0, 0, 0)
 	return tool
 end
 
@@ -381,6 +409,7 @@ MINER_BUILDERS.Minibot = function(m, root)
 	root.Size = Vector3.new(1.7, 1.2, 1.4)
 	root.Color = blue
 	box(m, 1.5, 1.2, 1.3, C(0, 1.25, 0), RGB(240, 243, 255))
+	box(m, 1, 0.2, 0.9, C(0, 0.62, 0), dark(blue, 0.3)) -- cuello
 	box(m, 1.2, 0.7, 0.1, C(0, 1.3, -0.7), EYE) -- pantalla
 	box(m, 0.25, 0.3, 0.1, C(-0.3, 1.3, -0.76), RGB(90, 255, 220), NEON)
 	box(m, 0.25, 0.3, 0.1, C(0.3, 1.3, -0.76), RGB(90, 255, 220), NEON)
@@ -418,6 +447,7 @@ MINER_BUILDERS.Dron = function(m, root)
 	for _, x in { -1, 1 } do
 		for _, z in { -1, 1 } do
 			box(m, 0.5, 0.25, 0.5, C(x, 0.1, z), RGB(50, 55, 70))
+			box(m, 0.12, 0.2, 0.12, C(x * 1.2, 0.25, z * 1.2), RGB(50, 55, 70)) -- eje de la hélice
 			box(m, 1.3, 0.1, 0.25, C(x * 1.2, 0.35, z * 1.2), WHITE)
 			box(m, 0.25, 0.1, 1.3, C(x * 1.2, 0.35, z * 1.2), WHITE)
 		end
@@ -446,6 +476,7 @@ MINER_BUILDERS.MechaDorado = function(m, root)
 	root.Size = Vector3.new(2, 1.8, 1.4)
 	root.Color = gold
 	box(m, 1.2, 1, 1.1, C(0, 1.45, 0), light(gold, 0.2))
+	box(m, 0.8, 0.2, 0.8, C(0, 0.92, 0), RGB(65, 65, 85)) -- cuello
 	box(m, 0.9, 0.3, 0.1, C(0, 1.5, -0.57), RGB(0, 240, 255), NEON)
 	box(m, 0.3, 0.5, 0.3, C(0, 2.15, 0), RGB(255, 80, 90))
 	box(m, 0.8, 0.8, 0.1, C(0, 0.1, -0.72), RGB(0, 240, 255), NEON)
@@ -453,6 +484,7 @@ MINER_BUILDERS.MechaDorado = function(m, root)
 		box(m, 0.7, 1.6, 0.8, C(s * 0.55, -1.6, 0), RGB(65, 65, 85))
 		box(m, 0.9, 0.4, 1.2, C(s * 0.55, -2.2, -0.1), gold)
 		box(m, 0.9, 0.9, 1.1, C(s * 1.4, 0.6, 0), light(gold, 0.15))
+		box(m, 0.75, 0.8, 0.7, C(s * 1.4, -0.15, 0.15), RGB(65, 65, 85)) -- codo
 		bit(m, C(s * 1.4, -0.1, -0.2), 2, 0.95, RGB(230, 240, 255), RGB(0, 240, 255))
 	end
 	local sparkle = Instance.new("Sparkles")
@@ -462,30 +494,75 @@ end
 
 -- Altura del centro de cada robot sobre el suelo, para que pisen y no floten.
 -- Los robots nuevos están en RobotModels (se carga al usarlo: RobotModels usa Models).
-Models.MINER_HEIGHT = setmetatable({ Minibot = 1.1, Topo = 1.2, Dron = 5, Excavadora = 1, MechaDorado = 2.5 }, {
+-- "Robot+G" (dorado) y "Robot+A" (arcoíris) usan el modelo del robot normal, repintado.
+local function splitMutation(minerId)
+	local base, mutation = string.match(minerId, "^(.-)%+([GA])$")
+	if base then
+		return base, mutation
+	end
+	return minerId, nil
+end
+
+local BASE_HEIGHT = { Minibot = 1.1, Topo = 1.2, Dron = 5, Excavadora = 1, MechaDorado = 2.5 }
+Models.MINER_HEIGHT = setmetatable({}, {
 	__index = function(_, id)
-		return require(script.Parent.RobotModels).HEIGHT[id] or 2
+		local base = splitMutation(id)
+		return BASE_HEIGHT[base] or require(script.Parent.RobotModels).HEIGHT[base] or 2
 	end,
 })
 
 -- Los que vuelan taladran desde arriba.
 function Models.isFlyer(minerId)
-	if minerId == "Dron" then
+	local base = splitMutation(minerId)
+	if base == "Dron" then
 		return true
 	end
-	local spec = require(script.Parent.RobotModels).SPECS[minerId]
+	local spec = require(script.Parent.RobotModels).SPECS[base]
 	return spec ~= nil and spec.kind == "flyer"
+end
+
+local GOLD_TINT = RGB(255, 196, 40)
+local function paintMutation(m, mutation)
+	for _, part in m:GetDescendants() do
+		if part:IsA("BasePart") and part.Name ~= "Root" and part.Transparency < 1 then
+			if mutation == "G" then
+				if part.Material == Enum.Material.Neon then
+					part.Color = RGB(255, 244, 170)
+				else
+					part.Color = part.Color:Lerp(GOLD_TINT, 0.78)
+					part.Material = Enum.Material.Metal
+					part.Reflectance = 0.25
+				end
+			else
+				-- Arcoíris: el color recorre el robot de abajo arriba y de lado a lado.
+				local p = part.Position
+				local hue = ((p.X + p.Y * 1.5 + p.Z) * 0.14) % 1
+				if part.Material == Enum.Material.Neon then
+					part.Color = Color3.fromHSV(hue, 0.35, 1)
+				else
+					part.Color = Color3.fromHSV(hue, 0.7, 1)
+					part.Material = Enum.Material.Glass
+					part.Reflectance = 0.15
+				end
+			end
+		end
+	end
+	m:SetAttribute("Mutation", mutation)
 end
 
 -- El Root queda anclado: para mover el robot basta con mover esa pieza.
 function Models.miner(minerId)
+	local base, mutation = splitMutation(minerId)
 	local m = Instance.new("Model")
 	m.Name = minerId
 	local root = P(m, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
-	if MINER_BUILDERS[minerId] then
-		MINER_BUILDERS[minerId](m, root)
+	if MINER_BUILDERS[base] then
+		MINER_BUILDERS[base](m, root)
 	else
-		require(script.Parent.RobotModels).build(m, root, minerId)
+		require(script.Parent.RobotModels).build(m, root, base)
+	end
+	if mutation then
+		paintMutation(m, mutation)
 	end
 	m.PrimaryPart = root
 	weldAll(m, root)
@@ -1184,7 +1261,7 @@ function Models.sellShop(parent, cf)
 	-- Plataforma de venta automática.
 	local pad = box(model, 16, 0.5, 8, cf * C(0, 0.3, -15), RGB(80, 240, 120), { Name = "SellPad", Material = Enum.Material.Neon, CanCollide = true, CastShadow = false })
 	box(model, 18, 0.5, 10, cf * C(0, 0.15, -15), RGB(26, 120, 60), { CanCollide = true, CastShadow = false })
-	Models.billboard(pad, "Písame para vender", UDim2.fromScale(13, 2.2), V(0, 3, 0))
+	Models.postSign(model, cf * C(10.6, 0, -15) * A(0, RAD(90), 0), 6, 1.8, "Písame para\nvender")
 	return model, counter, pad
 end
 

@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Quests = require(Shared.Config.Quests)
+local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -23,9 +24,17 @@ local GOLD, GREEN = RGB(255, 214, 90), RGB(120, 255, 140)
 
 local QuestController = {}
 local state = nil
-local panel, list, tuercasLabel, dialog, dialogName, dialogText, crateGui
+
+-- En otra Era, quien te atiende es el descendiente: mismo nombre con número.
+local function npcName(npc)
+	if npc.repeatable then
+		return npc.name -- Chispa es un robot: sigue siendo él
+	end
+	return Legacy.descendant(npc.name, state and state.era or 0)
+end
+local panel, list, tuercasLabel, dialog, dialogText, crateGui
+local levelLabel, levelBar, levelNote
 local rows = {}
-local dialogToken = 0
 
 ------------------------------------------------------------------ TEXTO DE UN PREMIO
 local function rewardText(reward)
@@ -122,14 +131,14 @@ local function refreshList()
 		row.frame.LayoutOrder = i
 		row.frame.Visible = true
 		if info.status == "new" then
-			row.name.Text = npc.name .. "  ·  ¡tiene algo para ti!"
-			row.text.Text = "Ve a hablar con " .. npc.name
+			row.name.Text = npcName(npc) .. "  ·  ¡tiene algo para ti!"
+			row.text.Text = "Ve a hablar con " .. npcName(npc)
 			row.bar.Size = UDim2.fromScale(0, 1)
 			row.count.Text = ""
 			row.reward.Text = ""
 		else
 			local step = info.total and string.format("  ·  %d de %d", info.step, info.total) or ""
-			row.name.Text = npc.name .. step .. (info.status == "ready" and "  ·  ¡ve a cobrar!" or "")
+			row.name.Text = npcName(npc) .. step .. (info.status == "ready" and "  ·  ¡ve a cobrar!" or "")
 			row.text.Text = info.text or ""
 			local goal = info.goal or 1
 			row.bar.Size = UDim2.fromScale(math.clamp((info.progress or 0) / goal, 0, 1), 1)
@@ -143,18 +152,221 @@ local function refreshList()
 end
 
 ------------------------------------------------------------------ DIÁLOGO
+-- Caja abajo de la pantalla: retrato 3D de quien habla, su nombre en una pestaña de
+-- su color y el texto saliendo letra a letra con su voz (balbuceo, ver Babble del hilo
+-- de audio). Clic, toque o Enter: si está escribiendo, termina la frase; si no, pasa a
+-- la siguiente. Se cierra sola si te alejas.
+local VOICES = {
+	Bujia = "medio", Azadon = "anciano", Trufa = "agudo", Percebe = "grave", Barreno = "grave",
+	Lumi = "agudo", Candil = "anciano", Nilo = "medio", Fragua = "grave", Duna = "medio",
+	Brisa = "nina", Chatarron = "robot", Voltio = "agudo", Chispa = "robot",
+}
+local CHARS_PER_SECOND = 42
+local okBabble, Babble = pcall(function()
+	return require(script.Parent:FindFirstChild("Babble") or error("sin Babble"))
+end)
+if not okBabble then
+	Babble = nil
+end
+local NpcAnimator = require(script.Parent.NpcAnimator)
+
+local talk = { npcId = nil, pages = {}, page = 0, typing = false, token = 0 }
+local portraitBase = CFrame.new()
+local portraitView, portraitCamera, portraitModel, nameTab, nameLabel, pageLabel, nextHint, accent
+
+local function babble(char)
+	if Babble and talk.npcId then
+		pcall(Babble.char, VOICES[talk.npcId] or "medio", char)
+	end
+end
+
+local function babbleStop()
+	if Babble then
+		pcall(Babble.stop)
+	end
+end
+
+local function setPortrait(npcId)
+	if portraitModel then
+		portraitModel:Destroy()
+		portraitModel = nil
+	end
+	local model = NpcAnimator.find(npcId)
+	local headGroup = model and model:FindFirstChild("Head")
+	if not headGroup then
+		return
+	end
+	local clone = headGroup:Clone()
+	for _, part in clone:GetDescendants() do
+		if part:IsA("BasePart") and part.Name == "Lid" then
+			part.Transparency = 1
+		end
+	end
+	clone.Parent = portraitView
+	portraitModel = clone
+	local head = clone:FindFirstChild("Head", true)
+	local center, size = clone:GetBoundingBox()
+	local look = head and head.CFrame.LookVector or Vector3.new(0, 0, -1)
+	local distance = size.Magnitude * 0.95 + 1
+	local target = center.Position - Vector3.new(0, size.Y * 0.08, 0)
+	portraitBase = CFrame.lookAt(target + look * distance + Vector3.new(0, size.Y * 0.1, 0), target)
+	portraitCamera.CFrame = portraitBase
+end
+
+local function closeDialog()
+	talk.token += 1
+	if talk.npcId then
+		NpcAnimator.stopTalking(talk.npcId)
+	end
+	babbleStop()
+	dialog.Visible = false
+	talk.npcId = nil
+end
+
+local function showPage(index)
+	talk.page = index
+	talk.token += 1
+	local token = talk.token
+	local text = talk.pages[index]
+	dialogText.Text = text
+	dialogText.MaxVisibleGraphemes = 0
+	pageLabel.Text = #talk.pages > 1 and (index .. "/" .. #talk.pages) or ""
+	nextHint.Visible = false
+	talk.typing = true
+	local length = utf8.len(text) or #text
+	NpcAnimator.talk(talk.npcId, length / CHARS_PER_SECOND + 0.4)
+	task.spawn(function()
+		local shown = 0
+		local chars = {}
+		for _, code in utf8.codes(text) do
+			table.insert(chars, utf8.char(code))
+		end
+		while shown < #chars do
+			if talk.token ~= token then
+				return
+			end
+			shown += 1
+			dialogText.MaxVisibleGraphemes = shown
+			local c = chars[shown]
+			babble(c)
+			local pause = 1 / CHARS_PER_SECOND
+			if c == "." or c == "!" or c == "?" then
+				pause *= 6
+			elseif c == "," then
+				pause *= 3
+			end
+			task.wait(pause)
+		end
+		if talk.token == token then
+			dialogText.MaxVisibleGraphemes = -1
+			talk.typing = false
+			nextHint.Text = index < #talk.pages and "Siguiente ▶" or "Cerrar ✕"
+			nextHint.Visible = true
+		end
+	end)
+end
+
+local function advance()
+	if not dialog.Visible then
+		return
+	end
+	if talk.typing then
+		talk.token += 1
+		talk.typing = false
+		babbleStop()
+		dialogText.MaxVisibleGraphemes = -1
+		NpcAnimator.stopTalking(talk.npcId)
+		nextHint.Text = talk.page < #talk.pages and "Siguiente ▶" or "Cerrar ✕"
+		nextHint.Visible = true
+	elseif talk.page < #talk.pages then
+		babbleStop()
+		showPage(talk.page + 1)
+	else
+		closeDialog()
+	end
+end
+
 local function showDialog(npcId, lines)
 	local npc = Quests.byId[npcId]
-	dialogName.Text = npc and npc.name or ""
-	dialogName.TextColor3 = npc and npc.color or GOLD
-	dialogText.Text = table.concat(lines, "\n")
+	local color = npc and npc.color or GOLD
+	talk.npcId = npcId
+	talk.pages = {}
+	for _, line in lines do
+		if line ~= "" then
+			table.insert(talk.pages, line)
+		end
+	end
+	if #talk.pages == 0 then
+		return
+	end
+	nameLabel.Text = npc and npcName(npc) or ""
+	nameTab.BackgroundColor3 = color
+	accent.BackgroundColor3 = color
+	portraitView.BackgroundColor3 = color:Lerp(COLORS.ink, 0.55)
+	setPortrait(npcId)
 	dialog.Visible = true
 	panel.Visible = false
-	dialogToken += 1
-	local token = dialogToken
-	task.delay(9, function()
-		if dialogToken == token then
-			dialog.Visible = false
+	dialog.Position = UDim2.new(0.5, 0, 1, 40)
+	TweenService:Create(dialog, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 1, -18) }):Play()
+	showPage(1)
+end
+
+local function buildDialog(gui)
+	dialog = Ui.frame(gui, {
+		Size = UDim2.fromOffset(760, 176), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18),
+		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
+	})
+	Ui.scaled(dialog)
+	accent = Ui.make("Frame", dialog, { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
+	-- Retrato
+	local frame = Ui.frame(dialog, { Size = UDim2.fromOffset(150, 150), Position = UDim2.fromOffset(14, 16), BackgroundColor3 = COLORS.ink })
+	portraitView = Ui.make("ViewportFrame", frame, {
+		Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0,
+		Ambient = RGB(190, 190, 200), LightColor = Color3.new(1, 1, 1), LightDirection = Vector3.new(-0.5, -1, 0.6),
+	})
+	portraitCamera = Ui.make("Camera", portraitView, { FieldOfView = 40 })
+	portraitView.CurrentCamera = portraitCamera
+	Ui.make("UIGradient", portraitView, { Rotation = 90, Transparency = NumberSequence.new(0, 0.15) })
+	-- Pestaña con el nombre, encima de la caja
+	nameTab = Ui.frame(dialog, { Size = UDim2.fromOffset(260, 40), Position = UDim2.fromOffset(176, -26), BackgroundColor3 = GOLD })
+	nameLabel = Ui.text(nameTab, { Size = UDim2.new(1, -20, 1, -8), Position = UDim2.fromOffset(10, 4), TextStrokeTransparency = 0 })
+	-- Texto
+	dialogText = Ui.text(dialog, {
+		Size = UDim2.new(1, -210, 1, -64), Position = UDim2.fromOffset(182, 26), TextScaled = false, TextSize = 24,
+		TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 1, LineHeight = 1.1,
+	})
+	pageLabel = Ui.text(dialog, { Size = UDim2.fromOffset(60, 20), Position = UDim2.new(0, 182, 1, -32), TextColor3 = RGB(190, 185, 210), TextStrokeTransparency = 1 })
+	nextHint = Ui.text(dialog, {
+		Size = UDim2.fromOffset(160, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 1, -36),
+		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = GOLD, Text = "Siguiente ▶", Visible = false,
+	})
+	-- Toda la caja es un botón
+	local hit = Ui.make("TextButton", dialog, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 })
+	hit.Activated:Connect(advance)
+	game:GetService("UserInputService").InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.ButtonA then
+			advance()
+		end
+	end)
+	-- La flecha bota un poco y la caja se cierra si te alejas del personaje.
+	game:GetService("RunService").Heartbeat:Connect(function()
+		if not dialog.Visible then
+			return
+		end
+		nextHint.Position = UDim2.new(1, -16 + math.sin(os.clock() * 6) * 3, 1, -36)
+		if portraitModel then -- el retrato "habla" moviéndose un poco
+			local t = os.clock()
+			local bob = talk.typing and math.sin(t * 14) * 0.04 or math.sin(t * 1.6) * 0.05
+			portraitCamera.CFrame = portraitBase * CFrame.new(0, bob, 0)
+		end
+		local model = talk.npcId and NpcAnimator.find(talk.npcId)
+		local character = player.Character
+		local hrp = character and character:FindFirstChild("HumanoidRootPart")
+		if model and hrp and (model:GetPivot().Position - hrp.Position).Magnitude > 24 then
+			closeDialog()
 		end
 	end)
 end
@@ -171,7 +383,9 @@ local function openNext()
 	local crate, def = Quests.CRATES[crateId] or { name = "¡Nuevo robot!", color = GOLD }, Miners.byId[robotId]
 	local rarity = Miners.RARITY[def.rarity]
 	local frame = Ui.frame(crateGui, {
-		Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48),
+		-- A la derecha, donde salen las ventanas, nunca en medio de la pantalla. Se va sola
+		-- a los 3 segundos, así que no lleva X ni capa para cerrar tocando fuera.
+		Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0),
 		BackgroundColor3 = COLORS.panel,
 	})
 	Ui.scaled(frame)
@@ -223,10 +437,18 @@ function QuestController.start()
 	Ui.scaled(corner)
 	local _, label = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.green }, "star", function()
 		panel.Visible = not panel.Visible
-		dialog.Visible = false
+		closeDialog()
 		player:SetAttribute("OpenPanel", panel.Visible and "Misiones" or nil)
 	end)
 	label.Text = "Misiones"
+
+	-- Nivel de jugador: encima del botón, con su barra de experiencia.
+	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 20), BackgroundColor3 = COLORS.panel })
+	Ui.scaled(levelBox)
+	levelLabel = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 3), TextColor3 = GOLD })
+	local levelBack = Ui.make("Frame", levelBox, { Size = UDim2.new(1, -12, 0, 8), Position = UDim2.fromOffset(6, 23), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })
+	levelBar = Ui.make("Frame", levelBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = RGB(120, 200, 255), BorderSizePixel = 0 })
+	levelNote = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 11), Position = UDim2.fromOffset(6, 33), TextStrokeTransparency = 1, TextColor3 = RGB(190, 185, 210) })
 
 	panel = Ui.frame(gui, {
 		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
@@ -251,22 +473,12 @@ function QuestController.start()
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		if player:GetAttribute("OpenPanel") == "Robots" then
 			panel.Visible = false
-			dialog.Visible = false
+			closeDialog()
 		end
 	end)
 
 	-- Diálogo abajo, en el centro.
-	dialog = Ui.frame(gui, {
-		Size = UDim2.fromOffset(560, 130), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -150),
-		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
-	})
-	Ui.scaled(dialog)
-	dialogName = Ui.text(dialog, { Size = UDim2.new(1, -60, 0, 28), Position = UDim2.fromOffset(14, 8) })
-	dialogText = Ui.text(dialog, { Size = UDim2.new(1, -28, 1, -46), Position = UDim2.fromOffset(14, 38), TextScaled = false, TextSize = 20, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 1 })
-	local _, closeDialog = Ui.button(dialog, { Size = UDim2.fromOffset(32, 32), Position = UDim2.new(1, -40, 0, 8), BackgroundColor3 = COLORS.red }, nil, function()
-		dialog.Visible = false
-	end)
-	closeDialog.Text = "X"
+	buildDialog(gui)
 
 	crateGui = Ui.make("ScreenGui", nil, { Name = "DrillverseCajas", ResetOnSpawn = false, DisplayOrder = 10 })
 	crateGui.Parent = player:WaitForChild("PlayerGui")
@@ -276,8 +488,17 @@ function QuestController.start()
 		state = newState
 		refreshList()
 		paintAll()
+		if state.level then
+			levelLabel.Text = string.format("Nivel %d · +%d %%", state.level, (state.level - 1) * 2)
+			levelBar.Size = UDim2.fromScale(math.clamp(state.xp / math.max(state.xpNeed, 1), 0, 1), 1)
+			levelNote.Text = string.format("%d / %d XP%s", state.xp, state.xpNeed, state.friendBonus and " · +10 % con amigos" or "")
+		end
 	end)
 	remotes:WaitForChild("QuestDialog").OnClientEvent:Connect(showDialog)
+	remotes:WaitForChild("LevelUp").OnClientEvent:Connect(function()
+		levelBar.BackgroundColor3 = GOLD
+		TweenService:Create(levelBar, TweenInfo.new(1.2), { BackgroundColor3 = RGB(120, 200, 255) }):Play()
+	end)
 	remotes:WaitForChild("CrateOpened").OnClientEvent:Connect(function(crateId, robotId)
 		table.insert(queue, { crateId, robotId })
 		task.spawn(openNext)

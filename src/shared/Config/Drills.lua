@@ -1,7 +1,9 @@
 -- Taladros a pie: uno nuevo por zona. Potencia ~x2,6 y precio ~x3 a x6 cada vez.
 -- style = aspecto (ver DRILL_STYLES en Models). El penúltimo desbloquea los mechas.
+-- Se empieza con el Taladrito (id 1): pequeño y de poco daño. Sustituye al antiguo pico, así que las
+-- partidas guardadas con el pico pasan a tenerlo sin perder nada.
 return {
-	{ id = 1,  name = "Pico de madera",      power = 1,      price = 0 },
+	{ id = 1,  name = "Taladrito",           power = 1,      price = 0 },
 	{ id = 2,  name = "Taladro de mano",     power = 3,      price = 60 },
 	{ id = 3,  name = "Taladro eléctrico",   power = 8,      price = 500 },
 	{ id = 4,  name = "Taladro marino",      power = 20,     price = 3000 },

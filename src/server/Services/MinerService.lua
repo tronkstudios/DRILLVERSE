@@ -74,7 +74,7 @@ local function rebuildSquad(player)
 	local root = rootOf(player)
 	local squad = { list = {}, groundY = root and root.Position.Y - 3 or 0, target = old and old.target, onHit = old and old.onHit, focus = old and old.focus }
 	local atMine, escorts = 0, 0
-	for _, def in Miners.list do
+	for _, def in Formulas.ownedDefs(data) do
 		for n = 1, data.miners[def.id] or 0 do
 			local escort = n <= (data.followers[def.id] or 0)
 			-- Sitio de descanso: filas junto a la entrada de la mina.
@@ -287,8 +287,16 @@ local function step(dt)
 				taken[miner.target] = true
 			end
 		end
+		-- En mecha los robots no te siguen: se quedan en la mina hasta que bajes.
+		local parked = player:GetAttribute("CombatDisabled") == true
 		for _, miner in squad.list do
-			if not miner.escort then
+			if miner.escort and parked and not miner.parked then
+				miner.parked = true
+				miner.position, miner.target = miner.home.Position, nil
+			elseif miner.escort and not parked then
+				miner.parked = nil
+			end
+			if not miner.escort or parked then
 				workAtMine(player, squad, miner, data, mine, taken, now, delta)
 			elseif root then
 				escort(player, squad, miner, data, root, rocks, taken, now, delta)

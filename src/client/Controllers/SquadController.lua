@@ -68,9 +68,9 @@ local function render()
 	end
 	-- Primero los de la mina (los que acompañan arriba), luego el almacén.
 	local entries = {}
-	for _, def in Miners.list do
-		local info = questState.robots[def.id]
-		if info then
+	for id, info in questState.robots do
+		local def = Miners.byId[id]
+		if def then
 			for i = 1, info.active do
 				table.insert(entries, { def = def, info = info, follow = i <= info.followers, n = i, total = info.active })
 			end
@@ -89,7 +89,10 @@ local function render()
 		if ra ~= rb then
 			return ra > rb
 		end
-		return a.def.order < b.def.order
+		if a.def.order ~= b.def.order then
+			return a.def.order < b.def.order
+		end
+		return a.def.id < b.def.id
 	end)
 	for i, entry in entries do
 		local row = rows[i] or newRow(i)
@@ -105,7 +108,8 @@ local function render()
 		if entry.stored then
 			row.mainLabel.Text = "Sacar"
 			row.main.BackgroundColor3 = COLORS.blue
-			row.sideLabel.Text = "Desguazar +" .. rarity.scrap
+			local mutation = def.mutation and Miners.MUTATIONS[def.mutation]
+			row.sideLabel.Text = "Desguazar +" .. rarity.scrap * (mutation and mutation.scrap or 1)
 			row.side.BackgroundColor3 = COLORS.red
 		else
 			row.mainLabel.Text = entry.follow and "Te acompaña" or "En la mina"
@@ -134,11 +138,23 @@ function SquadController.render(state)
 	render()
 end
 
+-- Los menús nuevos (HudController) se enganchan aquí: onQuest recibe cada estado de misiones
+-- y onOpen sustituye al panel viejo de "Mis robots".
+SquadController.onQuest = nil
+SquadController.onOpen = nil
+function SquadController.quest()
+	return questState
+end
+
 function SquadController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseRobots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), BackgroundTransparency = 1 })
 	Ui.scaled(corner)
 	local _, title = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.orange }, "robot", function()
+		if SquadController.onOpen then
+			SquadController.onOpen() -- el inventario nuevo, en la pestaña de robots
+			return
+		end
 		panel.Visible = not panel.Visible
 		Players.LocalPlayer:SetAttribute("OpenPanel", panel.Visible and "Robots" or nil)
 	end)
@@ -172,11 +188,14 @@ function SquadController.start()
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
 		questState = state
 		render()
+		if SquadController.onQuest then
+			SquadController.onQuest(state)
+		end
 	end)
 	-- En la tienda de robots y en el puesto de la mina, se abre junto al panel de compra.
 	remotes.OpenShop.OnClientEvent:Connect(function(key)
 		local wide = workspace.CurrentCamera.ViewportSize.X > 1150 -- en móvil taparía la tienda
-		panel.Visible = wide and (key == "Miners" or key == "Mine")
+		panel.Visible = wide and SquadController.onOpen == nil and (key == "Miners" or key == "Mine")
 	end)
 end
 

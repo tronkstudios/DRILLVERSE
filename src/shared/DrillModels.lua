@@ -49,6 +49,8 @@ type Cone = {
 	groove: Color3?, -- ranuras oscuras entre tramos
 	ridge: Color3?, -- nervio en espiral sobre los tramos
 	ridgeNeon: boolean?,
+	ridges: number?, -- nervios en espiral (1 por defecto; 2 o 3 = hélice doble o triple)
+	helix: number?, -- grados que avanza el nervio en cada tramo (50 por defecto)
 	tipColor: Color3?,
 	tipNeon: boolean?,
 	collar: Color3?, -- aro en la base del cono
@@ -101,7 +103,16 @@ local function cone(tool: Instance, o: Cone): number
 			end
 			if o.ridge then
 				local r = d * 0.24
-				block(tool, V(r, r, len), cf * A(0, 0, RAD(i * 50)) * C(d / 2, 0, 0), o.ridge, if o.ridgeNeon then NEON else nil)
+				local count = o.ridges or 1
+				for k = 0, count - 1 do
+					-- Ángulo respecto al tramo (que ya va girado por twist): así el nervio sigue una
+					-- hélice continua, y se coloca justo en la superficie para que siempre se vea.
+					local angle = i * (o.helix or 50) + k * 360 / count - twist * (i - 1)
+					local period = if o.shape == "star" then 45 else 90
+					local a = angle % period
+					local reach = (d / 2) / math.cos(RAD(math.min(a, period - a)))
+					block(tool, V(r, r, len * 1.04), cf * A(0, 0, RAD(angle)) * C(reach, 0, 0), o.ridge, if o.ridgeNeon then NEON else nil)
+				end
 			end
 		end
 		local t = math.max(o.tip * 0.72, 0.18)
@@ -294,21 +305,6 @@ end
 -- Para añadir uno: guantelete (sleeve) + adornos + cone, y añade su nombre a la lista del final.
 local DESIGNS: { [string]: (tool: Instance) -> number } = {}
 
-DESIGNS.madera = function(tool)
-	local wood, bark = rgb(176, 124, 76), rgb(120, 80, 48)
-	local s = sleeve(tool, { width = 1.4, length = 1.5, color = wood, trim = bark, style = "bands" })
-	rivets(tool, s, STEEL_DARK)
-	return cone(tool, { length = 1.7, base = 1.5, tip = 0.4, segments = 3, twist = 20, colors = { rgb(150, 152, 160), rgb(120, 122, 132) }, tipColor = rgb(95, 97, 108) })
-end
-
-DESIGNS.taller = function(tool)
-	local yellow = rgb(255, 205, 60)
-	local s = sleeve(tool, { width = 1.45, length = 1.6, color = yellow, trim = DARK })
-	rivets(tool, s, STEEL_DARK)
-	block(tool, V(0.7, 0.16, 0.9), s.cf * C(0, s.h / 2 + 0.04, 0), DARK)
-	return cone(tool, { length = 2.1, base = 1.6, tip = 0.4, segments = 4, twist = 18, colors = { STEEL, STEEL_DARK }, ridge = DARK, tipColor = STEEL_DARK })
-end
-
 DESIGNS.zanahoria = function(tool)
 	local orange, green = rgb(255, 140, 40), rgb(70, 190, 80)
 	local s = sleeve(tool, { width = 1.5, length = 1.5, color = rgb(235, 115, 30), trim = green, style = "bands" })
@@ -316,14 +312,6 @@ DESIGNS.zanahoria = function(tool)
 		block(tool, V(0.3, 1.1 - math.abs(tilt) * 0.012, 0.3), s.cf * C((i - 2) * 0.32, s.h / 2 + 0.4, s.l * 0.3) * A(RAD(18), 0, RAD(-tilt)), if i == 2 then green else rgb(50, 160, 70))
 	end
 	return cone(tool, { length = 2.8, base = 1.6, tip = 0.3, segments = 6, twist = 12, curve = 0.85, colors = { orange, rgb(255, 160, 60) }, groove = rgb(210, 95, 20), tipColor = rgb(255, 190, 90) })
-end
-
-DESIGNS.bateria = function(tool)
-	local orange, cyan = rgb(255, 125, 35), rgb(90, 235, 255)
-	local s = sleeve(tool, { width = 1.5, length = 1.7, color = orange, trim = DARK })
-	pack(tool, s, DARK, { rgb(90, 255, 120), rgb(90, 255, 120), rgb(255, 80, 80) })
-	sidePanels(tool, s, cyan, NEON)
-	return cone(tool, { length = 2.7, base = 1.8, tip = 0.35, segments = 5, twist = 15, colors = { STEEL, STEEL_LIGHT }, glow = cyan })
 end
 
 DESIGNS.lapiz = function(tool)
@@ -340,14 +328,6 @@ DESIGNS.coral = function(tool)
 	spikes(tool, s, 3, 0.55, pink)
 	gems(tool, s, 0.5, rgb(250, 250, 255))
 	return cone(tool, { length = 2.6, base = 1.75, tip = 0.35, segments = 5, twist = 22, colors = { pink, rgb(255, 160, 175) }, ridge = rgb(255, 235, 240), tipColor = rgb(250, 250, 255) })
-end
-
-DESIGNS.obra = function(tool)
-	local red, hazard = rgb(225, 45, 50), rgb(255, 215, 50)
-	local s = sleeve(tool, { width = 1.7, length = 1.9, color = red, trim = hazard })
-	stripes(tool, s, 3, DARK)
-	pipes(tool, s, 2, 1, STEEL_DARK, DARK)
-	return cone(tool, { length = 3.2, base = 2.1, tip = 0.45, segments = 6, twist = 18, colors = { STEEL_DARK, STEEL }, tipColor = hazard, collar = hazard, teeth = DARK })
 end
 
 DESIGNS.cactus = function(tool)
@@ -374,25 +354,6 @@ DESIGNS.helado = function(tool)
 	return cone(tool, { length = 2.9, base = 1.85, tip = 0.3, segments = 6, twist = 45, colors = { wafer, rgb(205, 148, 80) }, tipColor = rgb(150, 100, 50) })
 end
 
-DESIGNS.tiburon = function(tool)
-	local blue, belly = rgb(90, 130, 180), rgb(235, 240, 248)
-	local s = sleeve(tool, { width = 1.6, length = 2, color = blue, trim = rgb(60, 95, 140) })
-	block(tool, V(1.64, 0.5, 1.6), s.cf * C(0, -s.h / 2 + 0.2, 0), belly) -- barriga
-	dorsal(tool, s, 0.6, rgb(60, 95, 140))
-	wings(tool, s, 0.45, rgb(60, 95, 140), nil, nil, -0.3)
-	eyes(tool, s, WHITE, DARK)
-	return cone(tool, { length = 2.9, base = 1.9, tip = 0.35, segments = 5, twist = 16, curve = 1.25, colors = { belly, rgb(205, 214, 230) }, collar = rgb(205, 60, 70), teeth = WHITE, tipColor = STEEL })
-end
-
-DESIGNS.laser = function(tool)
-	local white, cyan = rgb(245, 246, 255), rgb(0, 230, 255)
-	local s = sleeve(tool, { width = 1.5, length = 1.9, color = white, trim = cyan, trimExtra = NEON })
-	dorsal(tool, s, 0.4, white, cyan, NEON)
-	sidePanels(tool, s, rgb(205, 210, 230))
-	light(cyan, 10)
-	return cone(tool, { length = 3.8, base = 1.55, tip = 0.2, segments = 8, twist = 10, curve = 0.75, colors = { white, rgb(215, 222, 240) }, glow = cyan })
-end
-
 DESIGNS.abeja = function(tool)
 	local yellow, black = rgb(255, 205, 40), rgb(35, 32, 30)
 	local s = sleeve(tool, { width = 1.6, length = 1.8, color = yellow, trim = black })
@@ -401,14 +362,6 @@ DESIGNS.abeja = function(tool)
 	antenna(tool, s, 0.6, black, yellow, -0.35)
 	antenna(tool, s, 0.6, black, yellow, 0.35)
 	return cone(tool, { length = 2.6, base = 1.8, tip = 0.3, segments = 6, twist = 15, curve = 1.2, colors = { black, yellow }, tipColor = STEEL_LIGHT })
-end
-
-DESIGNS.piramide = function(tool)
-	local sand, gold, lapis = rgb(225, 190, 120), rgb(255, 205, 60), rgb(50, 90, 200)
-	local s = sleeve(tool, { width = 1.7, length = 1.8, color = sand, trim = gold })
-	stripes(tool, s, 2, lapis)
-	gems(tool, s, 0.6, rgb(60, 220, 230), NEON)
-	return cone(tool, { length = 3, base = 2.3, tip = 0.5, segments = 6, colors = { sand, rgb(208, 170, 100) }, groove = lapis, tipColor = gold, collar = gold })
 end
 
 DESIGNS.caramelo = function(tool)
@@ -450,52 +403,6 @@ DESIGNS.cohete = function(tool)
 	return cone(tool, { length = 3.2, base = 1.8, tip = 0.3, segments = 6, twist = 15, curve = 1.35, colors = { red, rgb(200, 40, 48), white }, tipColor = STEEL_LIGHT })
 end
 
-DESIGNS.mecha = function(tool)
-	local magenta, gun = rgb(255, 60, 200), rgb(92, 98, 125)
-	local s = sleeve(tool, { width = 1.9, length = 2.2, color = rgb(60, 64, 84), trim = rgb(255, 200, 60), style = "armor" })
-	pipes(tool, s, 3, 0.8, gun, magenta, NEON)
-	sidePanels(tool, s, magenta, NEON)
-	light(magenta, 12)
-	return cone(tool, { length = 4.2, base = 2.7, tip = 0.4, segments = 7, twist = 20, curve = 0.9, colors = { gun, rgb(120, 126, 155) }, glow = magenta, collar = rgb(60, 64, 84), teeth = rgb(255, 200, 60) })
-end
-
-DESIGNS.vapor = function(tool)
-	local copper, brass = rgb(200, 120, 70), rgb(215, 170, 70)
-	local s = sleeve(tool, { width = 1.7, length = 1.9, color = copper, trim = brass })
-	pipes(tool, s, 1, 1.3, rgb(120, 90, 60), brass)
-	tanks(tool, s, 0.45, brass, rgb(120, 90, 60))
-	rivets(tool, s, brass)
-	return cone(tool, { length = 2.9, base = 2.2, tip = 0.5, segments = 5, shape = "star", twist = 12, curve = 1.2, colors = { brass, copper }, groove = rgb(90, 60, 40), tipColor = STEEL, collar = rgb(120, 90, 60), teeth = brass })
-end
-
-DESIGNS.magma = function(tool)
-	local rock, lava = rgb(52, 34, 38), rgb(255, 120, 20)
-	local s = sleeve(tool, { width = 1.8, length = 2, color = rock, trim = rgb(90, 50, 44), style = "armor" })
-	spikes(tool, s, 3, 0.6, rgb(90, 50, 44))
-	sidePanels(tool, s, lava, NEON)
-	light(lava, 12)
-	return cone(tool, { length = 3.5, base = 2.4, tip = 0.4, segments = 6, twist = 24, colors = { rock, rgb(84, 46, 42) }, glow = lava, tipColor = rgb(255, 220, 90), tipNeon = true })
-end
-
-DESIGNS.tormenta = function(tool)
-	local cloud, bolt = rgb(120, 128, 160), rgb(255, 240, 80)
-	local s = sleeve(tool, { width = 1.8, length = 2, color = cloud, trim = rgb(86, 92, 124), style = "bands" })
-	block(tool, V(1.3, 0.6, 1.3), s.cf * C(0, s.h / 2 + 0.2, 0.1), rgb(160, 168, 196)) -- nube
-	block(tool, V(0.8, 0.5, 0.9), s.cf * C(0.2, s.h / 2 + 0.6, 0.2), rgb(190, 196, 220))
-	sidePanels(tool, s, bolt, NEON)
-	light(bolt, 12)
-	return cone(tool, { length = 3.7, base = 2.2, tip = 0.3, segments = 7, twist = 30, curve = 0.85, colors = { rgb(86, 92, 124), cloud }, ridge = bolt, ridgeNeon = true, tipColor = bolt, tipNeon = true })
-end
-
-DESIGNS.amatista = function(tool)
-	local purple, lilac = rgb(160, 90, 235), rgb(226, 200, 255)
-	local crystal = { Material = Enum.Material.Glass, Transparency = 0.15 }
-	local s = sleeve(tool, { width = 1.65, length = 1.8, color = rgb(232, 226, 245), trim = purple })
-	spikes(tool, s, 3, 0.7, purple, crystal)
-	gems(tool, s, 0.6, rgb(255, 170, 250), NEON)
-	return cone(tool, { length = 3.3, base = 2.1, tip = 0.35, segments = 5, twist = 30, colors = { purple, lilac }, extra = crystal, tipColor = rgb(255, 170, 250), tipNeon = true })
-end
-
 DESIGNS.dragon = function(tool)
 	local red, gold = rgb(190, 30, 40), rgb(255, 190, 50)
 	local s = sleeve(tool, { width = 1.85, length = 2.1, color = red, trim = rgb(130, 20, 30), style = "armor" })
@@ -514,15 +421,6 @@ DESIGNS.dorado = function(tool)
 	block(tool, V(1.4, 0.24, 0.4), s.cf * C(0, s.h / 2 + 0.05, 0.2), gold)
 	gems(tool, s, 0.5, rgb(230, 50, 70), NEON)
 	return cone(tool, { length = 3.6, base = 2.2, tip = 0.35, segments = 6, shape = "star", twist = 15, colors = { gold, pale }, groove = rgb(200, 140, 20), tipColor = rgb(230, 50, 70), tipNeon = true, collar = gold, teeth = pale })
-end
-
-DESIGNS.glaciar = function(tool)
-	local ice, deep = rgb(170, 225, 255), rgb(60, 130, 210)
-	local frost = { Material = Enum.Material.Glass, Transparency = 0.1 }
-	local s = sleeve(tool, { width = 1.7, length = 2, color = rgb(240, 248, 255), trim = deep, style = "bands" })
-	spikes(tool, s, 4, 0.55, ice, frost)
-	wings(tool, s, 0.4, ice, nil, nil, 0)
-	return cone(tool, { length = 4, base = 2.1, tip = 0.25, segments = 8, twist = 12, curve = 0.8, colors = { ice, rgb(235, 245, 255) }, groove = deep, tipColor = WHITE, tipNeon = true })
 end
 
 DESIGNS.toxico = function(tool)
@@ -562,14 +460,249 @@ DESIGNS.militar = function(tool)
 	return cone(tool, { length = 3.8, base = 2.5, tip = 0.45, segments = 6, shape = "star", twist = 14, curve = 1.25, colors = { rgb(70, 76, 95), STEEL_DARK }, groove = DARK, tipColor = STEEL_LIGHT, collar = camo, teeth = rgb(50, 56, 48) })
 end
 
+------------------------------------------------------------------ PIEZAS DE MÁQUINA
+-- Los 14 taladros de la tienda comparten la misma anatomía, para que se lean como una
+-- familia que mejora: guantelete + motor encima (con rejillas y escape) + asa delantera
+-- para la otra mano + portabrocas + broca en espiral. Lo que sube con el nivel es el
+-- material: madera y hierro → acero → oro → cristal → energía.
+
+local WOOD = { Material = Enum.Material.Wood }
+local METAL = { Material = Enum.Material.Metal }
+local PLATE = { Material = Enum.Material.DiamondPlate }
+local RUBBER = { Material = Enum.Material.Fabric }
+local function glass(transparency: number?): { [string]: any }
+	return { Material = Enum.Material.Glass, Transparency = transparency or 0.15 }
+end
+
+type Motor = {
+	color: Color3,
+	extra: { [string]: any }?,
+	trim: Color3,
+	trimExtra: { [string]: any }?,
+	vent: Color3, -- rejillas de los lados
+	ventExtra: { [string]: any }?,
+	height: number?,
+	exhaust: number?, -- tubos de escape encima (0 = ninguno)
+	exhaustColor: Color3?,
+	capColor: Color3?,
+	capExtra: { [string]: any }?,
+	lights: { Color3 }?, -- pilotos en la tapa
+}
+
+-- Motor: caja encima del guantelete, en la mitad de atrás, con rejillas a los lados,
+-- tapa con pilotos o escapes. Devuelve su centro y medidas.
+local function motor(tool: Instance, s: Sleeve, o: Motor): (CFrame, number, number, number)
+	local mw, mh, ml = s.w * 0.72, o.height or 0.55, s.l * 0.46
+	local cf = s.cf * C(0, s.h / 2 + mh / 2 - 0.06, s.l * 0.24)
+	block(tool, V(mw, mh, ml), cf, o.color, o.extra)
+	-- Faja inferior y tapa: dos franjas más anchas que la caja.
+	block(tool, V(mw + 0.12, 0.14, ml + 0.12), cf * C(0, -mh / 2 + 0.13, 0), o.trim, o.trimExtra)
+	block(tool, V(mw * 0.84, 0.12, ml * 0.84), cf * C(0, mh / 2 + 0.04, 0), o.trim, o.trimExtra)
+	-- Rejillas: tres lamas en cada costado.
+	for _, x in { -1, 1 } do
+		for k = -1, 1 do
+			block(tool, V(0.08, mh * 0.42, ml * 0.13), cf * C(x * (mw / 2 + 0.02), 0.04, k * ml * 0.26), o.vent, o.ventExtra)
+		end
+	end
+	for i, lightColor in o.lights or {} do
+		local x = (i - (#(o.lights :: { Color3 }) + 1) / 2) * 0.26
+		block(tool, V(0.18, 0.1, 0.18), cf * C(x, mh / 2 + 0.12, -ml * 0.2), lightColor, NEON)
+	end
+	for i = 1, o.exhaust or 0 do
+		local count = o.exhaust :: number
+		local x = if count == 1 then mw * 0.22 else (i - (count + 1) / 2) * (mw * 0.5 / (count - 1))
+		local tall = 0.5 + 0.08 * (count - math.abs(i - (count + 1) / 2))
+		block(tool, V(0.24, tall, 0.24), cf * C(x, mh / 2 + tall / 2 - 0.02, ml * 0.25), o.exhaustColor or o.trim, METAL)
+		block(tool, V(0.34, 0.14, 0.34), cf * C(x, mh / 2 + tall, ml * 0.25), o.capColor or DARK, o.capExtra)
+	end
+	return cf, mw, mh, ml
+end
+
+-- Asa delantera: dos patas y una barra con funda, donde apoya la otra mano al taladrar.
+local function grip(tool: Instance, s: Sleeve, color: Color3, wrap: Color3, extra: { [string]: any }?)
+	local top = s.h / 2
+	for _, z in { -s.l * 0.42, -s.l * 0.06 } do
+		block(tool, V(0.2, 0.5, 0.2), s.cf * C(0, top + 0.2, z), color, extra or METAL)
+	end
+	block(tool, V(0.26, 0.22, s.l * 0.44), s.cf * C(0, top + 0.5, -s.l * 0.24), color, extra or METAL)
+	block(tool, V(0.32, 0.28, s.l * 0.26), s.cf * C(0, top + 0.5, -s.l * 0.24), wrap, RUBBER)
+end
+
+-- Manivela a un lado (solo el taladro de madera, que va a mano).
+local function crank(tool: Instance, s: Sleeve, color: Color3, knob: Color3)
+	local x = s.w / 2
+	block(tool, V(0.42, 0.24, 0.24), s.cf * C(x + 0.14, 0, s.l * 0.1), color, METAL)
+	block(tool, V(0.18, 0.8, 0.24), s.cf * C(x + 0.39, -0.3, s.l * 0.1), color, METAL)
+	block(tool, V(0.32, 0.24, 0.24), s.cf * C(x + 0.58, -0.6, s.l * 0.1), knob, WOOD)
+end
+
+-- Manómetro: esfera redonda (en bloques) en el costado del motor.
+local function gauge(tool: Instance, at: CFrame, face: Color3, rim: Color3)
+	block(tool, V(0.1, 0.36, 0.36), at, rim, METAL)
+	block(tool, V(0.1, 0.36, 0.36), at * A(RAD(45), 0, 0), rim, METAL)
+	block(tool, V(0.12, 0.26, 0.26), at * C(0.02, 0, 0), face)
+	block(tool, V(0.14, 0.16, 0.04), at * C(0.04, 0.04, 0) * A(RAD(30), 0, 0), DARK)
+end
+
+------------------------------------------------------------------ LOS 14 DE LA TIENDA
+-- De más humilde a más espectacular. Cada uno tiene su silueta además de su color.
+
+-- 1 · Taladrito: madera y hierro, a manivela.
+DESIGNS.madera = function(tool)
+	local wood, iron = rgb(168, 116, 70), rgb(96, 98, 108)
+	local s = sleeve(tool, { width = 1.4, length = 1.5, color = wood, extra = WOOD, trim = iron, trimExtra = METAL })
+	grip(tool, s, iron, rgb(120, 80, 48))
+	crank(tool, s, iron, rgb(200, 150, 90))
+	return cone(tool, { length = 1.8, base = 1.45, tip = 0.4, segments = 3, twist = 20, colors = { rgb(140, 142, 150), rgb(112, 114, 124) }, extra = METAL, ridge = rgb(72, 74, 84), helix = 70, tipColor = rgb(90, 92, 102), collar = iron })
+end
+
+-- 2 · Taladro de mano: el primer motor, de taller.
+DESIGNS.taller = function(tool)
+	local yellow = rgb(255, 200, 55)
+	local s = sleeve(tool, { width = 1.45, length = 1.7, color = yellow, trim = DARK })
+	motor(tool, s, { color = yellow, trim = DARK, vent = DARK, height = 0.45, lights = { rgb(120, 255, 120) } })
+	grip(tool, s, STEEL_DARK, DARK)
+	rivets(tool, s, STEEL_DARK)
+	return cone(tool, { length = 2.2, base = 1.6, tip = 0.38, segments = 4, twist = 18, colors = { STEEL, STEEL_DARK }, extra = METAL, ridge = DARK, helix = 60, tipColor = STEEL_DARK, collar = DARK })
+end
+
+-- 3 · Taladro eléctrico: batería con pilotos y luz cian entre tramos.
+DESIGNS.bateria = function(tool)
+	local orange, cyan = rgb(255, 125, 35), rgb(90, 235, 255)
+	local s = sleeve(tool, { width = 1.5, length = 1.8, color = orange, trim = DARK })
+	motor(tool, s, { color = DARK, trim = orange, vent = cyan, ventExtra = NEON, height = 0.55, lights = { rgb(90, 255, 120), rgb(90, 255, 120), rgb(255, 80, 80) } })
+	grip(tool, s, STEEL_DARK, DARK)
+	sidePanels(tool, s, cyan, NEON)
+	light(cyan, 8)
+	return cone(tool, { length = 2.7, base = 1.75, tip = 0.35, segments = 5, twist = 15, colors = { STEEL, STEEL_LIGHT }, extra = METAL, glow = cyan, ridge = STEEL_DARK, ridges = 2, helix = 45, collar = DARK })
+end
+
+-- 4 · Taladro marino: casco de submarino con aletas y ojo de buey.
+DESIGNS.tiburon = function(tool)
+	local blue, belly, navy = rgb(80, 125, 180), rgb(235, 240, 248), rgb(50, 80, 125)
+	local s = sleeve(tool, { width = 1.6, length = 2, color = blue, extra = METAL, trim = navy, trimExtra = METAL })
+	block(tool, V(s.w + 0.04, 0.5, s.l * 0.62), s.cf * C(0, -s.h / 2 + 0.2, 0), belly) -- barriga, entre los aros
+	local cf, _, _, ml = motor(tool, s, { color = navy, extra = METAL, trim = belly, vent = rgb(120, 200, 255), height = 0.55 })
+	block(tool, V(0.36, 0.36, 0.12), cf * C(0, 0.02, -ml / 2 - 0.04), rgb(120, 200, 255), glass(0.2)) -- ojo de buey
+	wings(tool, s, 0.45, navy, nil, nil, -0.2)
+	grip(tool, s, STEEL_DARK, navy)
+	return cone(tool, { length = 2.9, base = 1.9, tip = 0.35, segments = 5, twist = 16, curve = 1.25, colors = { belly, rgb(205, 214, 230) }, ridge = navy, ridges = 2, helix = 45, collar = rgb(205, 60, 70), teeth = WHITE, tipColor = STEEL })
+end
+
+-- 5 · Perforadora: maquinaria de obra, chapa estriada, franjas de peligro y escapes.
+DESIGNS.obra = function(tool)
+	local red, hazard = rgb(220, 45, 50), rgb(255, 210, 50)
+	local s = sleeve(tool, { width = 1.7, length = 2, color = red, extra = PLATE, trim = hazard })
+	stripes(tool, s, 2, DARK)
+	motor(tool, s, { color = rgb(70, 72, 84), extra = PLATE, trim = hazard, vent = DARK, height = 0.6, exhaust = 2, exhaustColor = STEEL_DARK })
+	grip(tool, s, STEEL_DARK, DARK)
+	tanks(tool, s, 0.45, hazard, DARK)
+	return cone(tool, { length = 3.1, base = 2.1, tip = 0.45, segments = 6, twist = 18, colors = { STEEL_DARK, STEEL }, extra = METAL, ridge = hazard, ridges = 2, helix = 45, tipColor = hazard, collar = hazard, teeth = DARK })
+end
+
+-- 6 · Taladro de cuarzo: la broca ya es de cristal.
+DESIGNS.amatista = function(tool)
+	local purple, lilac = rgb(160, 90, 235), rgb(226, 200, 255)
+	local s = sleeve(tool, { width = 1.65, length = 1.9, color = rgb(232, 226, 245), extra = METAL, trim = purple })
+	motor(tool, s, { color = rgb(232, 226, 245), extra = METAL, trim = purple, vent = rgb(255, 170, 250), ventExtra = NEON, height = 0.55 })
+	grip(tool, s, purple, rgb(90, 60, 130))
+	gems(tool, s, 0.55, rgb(255, 170, 250), NEON)
+	light(rgb(255, 170, 250), 8)
+	return cone(tool, { length = 3.3, base = 2.1, tip = 0.35, segments = 5, twist = 30, colors = { purple, lilac }, extra = glass(), ridge = WHITE, ridges = 2, helix = 40, tipColor = rgb(255, 170, 250), tipNeon = true, collar = purple })
+end
+
+-- 7 · Taladro de vapor: caldera de cobre con chimeneas, manómetro y bombonas.
+DESIGNS.vapor = function(tool)
+	local copper, brass, brown = rgb(200, 120, 70), rgb(215, 170, 70), rgb(110, 80, 55)
+	local s = sleeve(tool, { width = 1.7, length = 2, color = copper, extra = METAL, trim = brass, trimExtra = METAL })
+	local cf, mw = motor(tool, s, { color = copper, extra = METAL, trim = brass, trimExtra = METAL, vent = brown, height = 0.65, exhaust = 2, exhaustColor = brown, capColor = brass })
+	gauge(tool, cf * C(mw / 2 + 0.085, 0.1, -0.05), rgb(250, 245, 225), brass)
+	tanks(tool, s, 0.45, brass, brown, METAL)
+	grip(tool, s, brass, brown)
+	return cone(tool, { length = 3, base = 2.2, tip = 0.5, segments = 5, shape = "star", twist = 12, curve = 1.2, colors = { brass, copper }, extra = METAL, groove = brown, ridge = brown, ridges = 2, helix = 40, tipColor = STEEL, collar = brown, teeth = brass })
+end
+
+-- 8 · Rompehielos: hielo macizo, aletas de escarcha y triple hélice.
+DESIGNS.glaciar = function(tool)
+	local ice, deep = rgb(170, 225, 255), rgb(60, 130, 210)
+	local s = sleeve(tool, { width = 1.7, length = 2, color = rgb(235, 245, 255), extra = METAL, trim = deep, style = "bands" })
+	motor(tool, s, { color = deep, extra = METAL, trim = rgb(235, 245, 255), vent = ice, ventExtra = NEON, height = 0.55, lights = { ice, WHITE, ice } })
+	wings(tool, s, 0.4, ice, WHITE, NEON, 0)
+	grip(tool, s, deep, rgb(40, 70, 120))
+	light(ice, 8)
+	return cone(tool, { length = 3.9, base = 2.1, tip = 0.25, segments = 7, twist = 12, curve = 0.8, colors = { ice, rgb(225, 240, 255) }, extra = glass(0.1), groove = deep, ridge = WHITE, ridges = 3, helix = 35, tipColor = WHITE, tipNeon = true, collar = deep })
+end
+
+-- 9 · Taladro de magma: roca negra con lava por dentro.
+DESIGNS.magma = function(tool)
+	local rock, lava = rgb(52, 34, 38), rgb(255, 120, 20)
+	local s = sleeve(tool, { width = 1.8, length = 2, color = rock, extra = { Material = Enum.Material.Basalt }, trim = rgb(90, 50, 44), style = "armor" })
+	motor(tool, s, { color = rock, extra = { Material = Enum.Material.Basalt }, trim = rgb(90, 50, 44), vent = lava, ventExtra = NEON, height = 0.6, exhaust = 3, exhaustColor = rgb(90, 50, 44), capColor = lava, capExtra = NEON })
+	grip(tool, s, rgb(90, 50, 44), DARK)
+	light(lava, 10)
+	return cone(tool, { length = 3.5, base = 2.4, tip = 0.4, segments = 6, twist = 24, colors = { rock, rgb(84, 46, 42) }, glow = lava, ridge = lava, ridgeNeon = true, ridges = 2, helix = 45, tipColor = rgb(255, 220, 90), tipNeon = true, collar = rgb(90, 50, 44), teeth = lava })
+end
+
+-- 10 · Barrena del faraón: el primer taladro de oro, con lapislázuli y gema.
+DESIGNS.piramide = function(tool)
+	local gold, sand, lapis = rgb(255, 200, 55), rgb(225, 190, 120), rgb(50, 90, 200)
+	local goldExtra = { Material = Enum.Material.Foil }
+	local s = sleeve(tool, { width = 1.75, length = 2, color = sand, extra = { Material = Enum.Material.Sandstone }, trim = gold, trimExtra = goldExtra })
+	stripes(tool, s, 2, lapis)
+	local cf, mw = motor(tool, s, { color = gold, extra = goldExtra, trim = lapis, vent = lapis, height = 0.6 })
+	block(tool, V(0.4, 0.4, 0.4), cf * C(0, 0.38, -0.05) * A(RAD(45), 0, RAD(45)), rgb(60, 220, 230), NEON) -- gema
+	grip(tool, s, gold, lapis, goldExtra)
+	gems(tool, s, 0.5, rgb(60, 220, 230), NEON)
+	light(rgb(255, 210, 120), 9)
+	return cone(tool, { length = 3.3, base = 2.3, tip = 0.45, segments = 6, colors = { gold, rgb(235, 175, 40) }, extra = goldExtra, groove = lapis, ridge = lapis, ridges = 3, helix = 40, tipColor = rgb(60, 220, 230), tipNeon = true, collar = gold, teeth = lapis })
+end
+
+-- 11 · Taladro láser: energía. Carcasa blanca y núcleo cian que se ve por las rejillas.
+DESIGNS.laser = function(tool)
+	local white, cyan = rgb(245, 246, 255), rgb(0, 230, 255)
+	local s = sleeve(tool, { width = 1.55, length = 2, color = white, trim = cyan, trimExtra = NEON })
+	local cf, mw, mh = motor(tool, s, { color = white, trim = rgb(205, 210, 230), vent = cyan, ventExtra = NEON, height = 0.55, lights = { cyan, cyan } })
+	block(tool, V(mw * 0.5, 0.1, 0.5), cf * C(0, mh / 2 + 0.12, 0.2), cyan, NEON) -- núcleo
+	sidePanels(tool, s, cyan, NEON)
+	grip(tool, s, rgb(205, 210, 230), rgb(60, 64, 84))
+	light(cyan, 12)
+	return cone(tool, { length = 3.8, base = 1.6, tip = 0.2, segments = 8, twist = 10, curve = 0.75, colors = { white, rgb(215, 222, 240) }, glow = cyan, ridge = cyan, ridgeNeon = true, ridges = 2, helix = 40, collar = rgb(205, 210, 230) })
+end
+
+-- 12 · Barrena Titán: armadura de mecha, enorme, con tres escapes de energía.
+DESIGNS.mecha = function(tool)
+	local magenta, gun, gold = rgb(255, 60, 200), rgb(70, 74, 98), rgb(255, 200, 60)
+	local s = sleeve(tool, { width = 1.9, length = 2.2, color = gun, extra = METAL, trim = gold, style = "armor" })
+	motor(tool, s, { color = gun, extra = PLATE, trim = gold, vent = magenta, ventExtra = NEON, height = 0.7, exhaust = 3, exhaustColor = rgb(110, 116, 140), capColor = magenta, capExtra = NEON })
+	sidePanels(tool, s, magenta, NEON)
+	grip(tool, s, rgb(110, 116, 140), DARK)
+	light(magenta, 12)
+	return cone(tool, { length = 4.2, base = 2.7, tip = 0.4, segments = 7, twist = 20, curve = 0.9, colors = { rgb(92, 98, 125), rgb(120, 126, 155) }, extra = METAL, glow = magenta, ridge = gold, ridges = 3, helix = 40, collar = gun, teeth = gold })
+end
+
+-- 13 · Taladro de tormenta: nube cargada y hélices de rayo.
+DESIGNS.tormenta = function(tool)
+	local cloud, bolt = rgb(120, 128, 160), rgb(255, 240, 80)
+	local s = sleeve(tool, { width = 1.8, length = 2.1, color = cloud, extra = METAL, trim = rgb(86, 92, 124), style = "bands" })
+	local cf, mw, mh = motor(tool, s, { color = rgb(160, 168, 196), trim = rgb(86, 92, 124), vent = bolt, ventExtra = NEON, height = 0.6 })
+	block(tool, V(mw * 0.7, 0.4, 0.7), cf * C(0.1, mh / 2 + 0.2, 0.1), rgb(190, 196, 220)) -- nube encima
+	block(tool, V(0.14, 0.6, 0.14), cf * C(-0.25, mh / 2 + 0.35, -0.2) * A(0, 0, RAD(20)), bolt, NEON) -- pararrayos
+	sidePanels(tool, s, bolt, NEON)
+	grip(tool, s, rgb(86, 92, 124), DARK)
+	light(bolt, 12)
+	return cone(tool, { length = 3.8, base = 2.2, tip = 0.3, segments = 7, twist = 30, curve = 0.85, colors = { rgb(86, 92, 124), cloud }, extra = METAL, groove = DARK, ridge = bolt, ridgeNeon = true, ridges = 3, helix = 40, tipColor = bolt, tipNeon = true, collar = rgb(86, 92, 124) })
+end
+
+-- 14 · Barrena Infinita: el espacio en el brazo. Alas, estrellas y triple hélice de luz.
 DESIGNS.cosmico = function(tool)
 	local space, pink, violet = rgb(28, 20, 60), rgb(255, 90, 220), rgb(130, 90, 255)
 	local s = sleeve(tool, { width = 1.9, length = 2.2, color = space, trim = pink, style = "cage", rim = violet, trimExtra = NEON })
-	gems(tool, s, 0.7, rgb(255, 240, 150), NEON) -- estrellas
-	dorsal(tool, s, 0.5, violet, pink, NEON)
+	local cf, mw, mh = motor(tool, s, { color = space, trim = violet, vent = pink, ventExtra = NEON, height = 0.65, lights = { rgb(255, 240, 150), WHITE, rgb(255, 240, 150) } })
+	block(tool, V(0.42, 0.42, 0.42), cf * C(0, mh / 2 + 0.3, 0.25) * A(RAD(45), RAD(45), 0), rgb(255, 240, 150), NEON) -- estrella
 	wings(tool, s, 0.6, violet, pink, NEON, 0)
+	grip(tool, s, violet, space)
 	light(pink, 14)
-	return cone(tool, { length = 4.6, base = 2.7, tip = 0.3, segments = 9, twist = 18, curve = 0.95, colors = { space, rgb(60, 40, 120), violet }, glow = pink, ridge = rgb(255, 240, 150), ridgeNeon = true, tipColor = WHITE, tipNeon = true, collar = violet, teeth = pink })
+	return cone(tool, { length = 4.6, base = 2.7, tip = 0.3, segments = 9, twist = 18, curve = 0.95, colors = { space, rgb(60, 40, 120), violet }, glow = pink, ridge = rgb(255, 240, 150), ridgeNeon = true, ridges = 3, helix = 40, tipColor = WHITE, tipNeon = true, collar = violet, teeth = pink })
 end
 
 -- Todos los diseños disponibles (31), de más sencillo a más espectacular.
@@ -580,14 +713,14 @@ DrillModels.designs = {
 	"cosmico",
 }
 
--- Diseño de cada taladro actual de Config/Drills.lua (por id). El 1 sigue siendo el pico.
+-- Diseño de cada taladro actual de Config/Drills.lua (por id). El 1 es el Taladrito inicial.
 -- Si un taladro trae el campo `design` en Config/Drills.lua, manda ese.
 DrillModels.BY_ID = {
-	[2] = "taller", [3] = "bateria", [4] = "tiburon", [5] = "obra", [6] = "amatista", [7] = "vapor", [8] = "glaciar",
+	[1] = "madera", [2] = "taller", [3] = "bateria", [4] = "tiburon", [5] = "obra", [6] = "amatista", [7] = "vapor", [8] = "glaciar",
 	[9] = "magma", [10] = "piramide", [11] = "laser", [12] = "mecha", [13] = "tormenta", [14] = "cosmico",
 }
 
--- Devuelve la clave del diseño de brazo de un taladro, o nil si no tiene (pico).
+-- Devuelve la clave del diseño de brazo de un taladro, o nil si no tiene.
 function DrillModels.designOf(drill: { id: number, design: string? }): string?
 	if drill.design and DESIGNS[drill.design] then
 		return drill.design
