@@ -1,0 +1,20 @@
+{
+  "name": "DrillverseStudio",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "$path": "src/server",
+      "$className": "ServerScriptService"
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$path": "src/client",
+        "$className": "StarterPlayerScripts"
+      }
+    }
+  },
+  "syncbackRules": { "syncCurrentCamera": false }
+}

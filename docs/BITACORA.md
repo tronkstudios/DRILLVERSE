@@ -18,6 +18,10 @@ Para evitar que un colaborador dependa de la instalación de otro, README, AGENT
 
 Se probaron la detección de copias, el diagnóstico con y sin Rojo en PATH y la compilación local con Rojo 7.7.1. Falta validar la conexión desde cada equipo y comparar la exportación actual. Esta entrada solo afecta al arranque del entorno y se puede revertir sin tocar los scripts del juego.
 
+## 17 de diciembre de 2026 · Comparación de copias binarias
+
+La vista previa anterior cubría solo los contenedores principales y omitía scripts vecinos. El nuevo comando tools/extraer.py amplía la extracción a los servicios de scripts y admite .rbxl directamente. Genera un proyecto independiente bajo snapshots/ para que Syncback nunca modifique la configuración de trabajo. Se probaron dos extracciones locales y se compararon rutas y contenidos. Mantener el archivo fuente intacto ante advertencias de compatibilidad del terreno. El resultado contiene código y modelos compartidos, sin sustituir el mapa original.
+
 ## Para futuras entradas
 
 Indica fecha, motivo, decisión, rutas afectadas, pruebas ejecutadas, pendientes y cómo revertir. Para recuperar la estructura previa consulta el commit 812e72f en una carpeta separada.

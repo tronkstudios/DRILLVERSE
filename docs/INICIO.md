@@ -37,10 +37,16 @@ Para el mundo abierto usa `rojo serve world.project.json --port 34872` después 
 
 ## 4. Conservar lo que ya hay en Studio
 
-La compilación sustituye los archivos generados de builds/. Guarda las ediciones de Studio por separado. Si el diagnóstico detecta una copia, valida con su autor qué lugar y fecha representa. Conserva el original en privado. Para comparar, guarda una copia XML en snapshots/principal.rbxlx y sigue la [guía de comparación](../places/README.md). Si es .rbxl, ábrela en Studio y guarda otra en formato XML. No cambies solo la extensión.
+La compilación sustituye los archivos generados de builds/. Guarda las ediciones de Studio por separado. Si el diagnóstico detecta una copia, valida con su autor qué lugar y fecha representa. Conserva el original en privado. Para comparar, guarda una copia XML en snapshots/principal.rbxlx y sigue la [guía de comparación](../places/README.md). Para un .rbxl del lugar principal usa directamente el procedimiento binario de esta guía.
 
 No conectes Rojo al lugar original durante la migración. No subas el mundo completo a un repositorio público sin revisarlo. Los cambios hechos en Studio requieren exportación y revisión para llegar a Git.
 
 ## 5. Trabajar entre dos
 
 Con main limpio y actualizado crea una rama por tarea, por ejemplo `git switch -c mejora/hud-movil`. Acordad quién integra el lugar si ambos tocáis la misma zona. Antes de subir revisa `git status`, añade solo los archivos de tu tarea con `git add` y comprueba `git diff --cached`. Registra motivo y pruebas en la [bitácora](BITACORA.md). Tras el commit sube la rama y revisad los cambios antes de integrarlos.
+
+## Copia binaria del lugar principal
+
+Conserva una copia privada intacta. Desde la raíz ejecuta `py tools/extraer.py "snapshots/drillverse.rbxl"` o sustituye la ruta entre comillas por la de tu archivo. En macOS usa python3. El script compila la referencia, crea una carpeta local nueva en snapshots/ y muestra una previsualización. Acepta en Rojo solo si los destinos pertenecen a la nueva carpeta. El comando usa extraccion.project.json en una copia de trabajo aislada.
+
+En snapshots/revision-… encontrarás comparacion.json, los scripts y codigo.rbxlx. Las raíces son ReplicatedStorage/Shared, ServerScriptService y StarterPlayer/StarterPlayerScripts. Incluyen los scripts de arranque independientes. Workspace, Terrain y ServerStorage quedan fuera. Este archivo de código no permite recuperar por sí solo el mundo. Si hay diferencias, revisa los dos lados antes de pasar módulos a src/. Mantén el archivo original y los informes fuera del repositorio público.

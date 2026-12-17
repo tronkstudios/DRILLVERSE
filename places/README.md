@@ -20,3 +20,9 @@ La opción --preview ejecuta Rojo Syncback con --dry-run --list en un directorio
 Para integrar, utiliza una rama aislada. Revisa cada diferencia antes de trasladar scripts a src/. Exporta modelos seleccionados como .rbxm o .rbxmx y conserva el terreno completo en la copia del lugar. Comprueba derechos de distribución antes de versionar recursos. Mapea en el proyecto Rojo solo los modelos necesarios y evita duplicar objetos creados durante la partida. Reconstruye y abre el resultado local en Studio. Verifica permisos, enlaces, aspecto, recorrido y guardado aislado antes de considerar equivalente la copia. No uses rojo serve sobre el original durante la migración.
 
 [Archivos de lugar](https://create.roblox.com/docs/es-es/projects/place-files) · [Syncback](https://create.roblox.com/docs/projects/rojo/syncback)
+
+## Copia binaria del lugar principal
+
+Conserva una copia privada intacta. Desde la raíz ejecuta `py tools/extraer.py "snapshots/drillverse.rbxl"` o sustituye la ruta entre comillas por la de tu archivo. En macOS usa python3. El script compila la referencia, crea una carpeta local nueva en snapshots/ y muestra una previsualización. Acepta en Rojo solo si los destinos pertenecen a la nueva carpeta. El comando usa extraccion.project.json en una copia de trabajo aislada.
+
+En snapshots/revision-… encontrarás comparacion.json, los scripts y codigo.rbxlx. Las raíces son ReplicatedStorage/Shared, ServerScriptService y StarterPlayer/StarterPlayerScripts. Incluyen los scripts de arranque independientes. Workspace, Terrain y ServerStorage quedan fuera. Este archivo de código no permite recuperar por sí solo el mundo. Si hay diferencias, revisa los dos lados antes de pasar módulos a src/. Mantén el archivo original y los informes fuera del repositorio público.

@@ -48,6 +48,8 @@ def main():
         print("Posibles copias locales. Confirma su origen antes de comparar.")
         for path in files:
             print(path.name, "-", path.stat().st_size, "bytes")
+            if path.suffix.lower() == ".rbxl":
+                print(f'Si es el principal: py tools/extraer.py "{path}"')
     else:
         print("Sin exportaciones en las carpetas de entrada comprobadas.")
     print("Comprueba en Studio si aparece Plugins > Rojo. Usa una copia local.")
