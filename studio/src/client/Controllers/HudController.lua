@@ -20,6 +20,7 @@ local SoundController = require(script.Parent.SoundController)
 local Juice = require(script.Parent.Juice)
 local Toasts = require(script.Parent.Toasts)
 local Ui = require(script.Parent.Ui)
+local Theme = require(script.Parent.Theme)
 local HudLayout = require(script.Parent.HudLayout)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -196,11 +197,11 @@ end
 local function chip(parent, order, icon, width)
 	local c = make("Frame", parent, { Name = icon, LayoutOrder = order, Size = UDim2.fromOffset(width, 40), BackgroundTransparency = 1 })
 	Icons.new(c, icon, { Name = "Icon", Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), ZIndex = 2 })
-	local value = text(c, {
-		Name = "Valor", Size = UDim2.new(1, -40, 0, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 38, 0.5, 0),
-		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, TextStrokeTransparency = 0.6,
+	-- Cifra del HUD: papel «heading» del sistema común (tamaño fijo). Antes era TextScaled y
+	-- la cifra cambiaba de tamaño al pasar de 999 a 1.2K; además se medía en cada cambio.
+	local value = Theme.text(c, "heading", {
+		Name = "Valor", Size = UDim2.new(1, -40, 0, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 38, 0.5, 0), ZIndex = 2,
 	})
-	make("UITextSizeConstraint", value, { MaxTextSize = 24, MinTextSize = 12 })
 	return c, value
 end
 
@@ -251,8 +252,27 @@ local function buildTop(gui)
 		seps[2].Visible = not small
 		band.Size = UDim2.fromOffset(small and 290 or 392, small and 46 or 52)
 	end
+	-- Meta siguiente, justo debajo de la banda: qué taladro toca y cuánto te falta. Es el dato
+	-- que más se consulta («¿cuánto me queda?») y antes había que abrir la tienda para verlo.
+	local goal = Theme.card(gui, {
+		Name = "Meta", Size = UDim2.fromOffset(300, 26), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Visible = false,
+	}, COLORS.panel, COLORS.ink, 13)
+	goal:FindFirstChild("Borde").Thickness = 2
+	scaled(goal)
+	Icons.new(goal, "drill", { Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
+	ui.goalName = Theme.text(goal, "caption", { Size = UDim2.new(0.5, -34, 1, 0), Position = UDim2.fromOffset(30, 0), ZIndex = 2 })
+	ui.goalText = Theme.text(goal, "caption", { Size = UDim2.new(0.25, -8, 1, 0), Position = UDim2.new(0.75, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.COLORS.coins, ZIndex = 2 })
+	local _, setGoal = Theme.bar(goal, { Size = UDim2.new(0.25, -8, 0, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), ZIndex = 2 }, Theme.COLORS.coins)
+	ui.goal, ui.setGoal = goal, setGoal
+	local function placeGoal()
+		goal.Position = UDim2.new(0.5, 0, 0, band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5)
+		goal.Size = UDim2.fromOffset(HudLayout.compact() and 250 or 300, 26)
+	end
+	band:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGoal)
+	band:GetPropertyChangedSignal("AbsolutePosition"):Connect(placeGoal)
 	HudLayout.Changed:Connect(fit)
 	fit()
+	placeGoal()
 	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
 end
@@ -448,6 +468,17 @@ local function build()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.DPadLeft)
+	-- La ventana de la mina se pone al día al abrirse (cerrada no se repinta).
+	ui.panels.Mine:GetPropertyChangedSignal("Visible"):Connect(function()
+		if ui.panels.Mine.Visible and state then
+			renderMine()
+		end
+	end)
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+		if ui.goal then
+			ui.goal.Visible = state ~= nil and state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and not HudLayout.windowOpen()
+		end
+	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	updateScale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -462,32 +493,18 @@ local function setPrice(item, cost, color, enabled)
 	item.frame.BackgroundColor3 = affordable(cost) and enabled ~= false and color or COLORS.grey
 end
 
-local function render()
-	-- Efectos de recompensa (Juice): protegidos para que un fallo nunca deje el HUD a medias.
-	if not pcall(Juice.coins, ui.coins, ui.coinBox, state.coins) then -- sube rodando al ganar
-		ui.coins.Text = NumberFormat(state.coins)
+-- Lo que ya está pintado: cada dato solo se vuelve a escribir (y a animar) cuando cambia.
+-- El estado llega hasta 5 veces por segundo mientras picas y casi nunca cambia todo.
+local shown = {}
+local function changed(key, value)
+	if shown[key] == value then
+		return false
 	end
-	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- «¡YA!» si ya te llega
-	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
-	ui.menuDot.Visible = state.nextDrillPrice ~= nil and state.coins >= state.nextDrillPrice
-	local full = state.backpackCount >= state.backpackCapacity
-	ui.bag.Text = if full then "LLENA" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
-	ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE
-	FloatingNumbers.backpack(state.backpackCount)
-	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
-	ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif state.backpackCount / state.backpackCapacity >= 0.8 then COLORS.gold else COLORS.blue
-	-- Potencia: cifra corta en la banda; con multiplicador, «x1.5» al lado.
-	ui.power.Text = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
+	shown[key] = value
+	return true
+end
 
-	ui.shop.render(state)
-	ui.robotShop.render(state)
-	ui.inventory.render(state)
-
-	ui.robuxShop.render(state)
-	if ui.sideButtons.Tienda then -- no estorba en los primeros minutos: sale con el segundo taladro
-		ui.sideButtons.Tienda.Visible = state.drill >= 2
-	end
-
+local function renderMine()
 	ui.mine.Level.name.Text = "Nivel de mina " .. state.mine.Level + 1
 	ui.mine.Level.detail.Text = string.format("%d rocas de %s", state.mineRocks, state.mineOres)
 	ui.mine.Slots.detail.Text = string.format("%d robots a la vez", state.minerSlots)
@@ -496,7 +513,54 @@ local function render()
 	for kind, item in ui.mine do
 		setPrice(item.button, state.mineCosts[kind], COLORS.green)
 	end
+end
 
+local function render()
+	-- Efectos de recompensa (Juice): protegidos para que un fallo nunca deje el HUD a medias.
+	if changed("coins", state.coins) then
+		if not pcall(Juice.coins, ui.coins, ui.coinBox, state.coins) then -- sube rodando al ganar
+			ui.coins.Text = NumberFormat(state.coins)
+		end
+	end
+	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- «¡YA!» si ya te llega
+	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
+	local canBuy = state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and state.coins >= state.nextDrillPrice
+	ui.menuDot.Visible = canBuy
+	local ratio = state.backpackCount / math.max(state.backpackCapacity, 1)
+	local full = ratio >= 1
+	if changed("bag", state.backpackCount * 100000 + state.backpackCapacity) then
+		ui.bag.Text = if full then "LLENA" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
+		ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE
+		TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(ratio, 1), 1) }):Play()
+		ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif ratio >= 0.8 then COLORS.gold else COLORS.blue
+	end
+	FloatingNumbers.backpack(state.backpackCount)
+	-- Potencia: cifra corta en la banda; con multiplicador, «x1.5» al lado.
+	local powerText = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
+	if changed("power", powerText) then
+		ui.power.Text = powerText
+	end
+	-- Meta siguiente: nombre del taladro, barra y lo que falta.
+	local price = state.nextDrillPrice
+	ui.goal.Visible = price ~= nil and price ~= false and not HudLayout.windowOpen()
+	if price and changed("goal", state.coins .. "/" .. price) then
+		ui.goalName.Text = tostring(state.nextDrillName)
+		ui.setGoal(state.coins / price, if canBuy then Theme.COLORS.ok else Theme.COLORS.coins, true)
+		ui.goalText.Text = if canBuy then "¡Cómpralo!" else "Faltan " .. NumberFormat(price - state.coins)
+		ui.goalText.TextColor3 = if canBuy then Theme.COLORS.ok else Theme.COLORS.coins
+	end
+
+	-- Cada ventana decide si se repinta: cerradas, solo guardan el estado (ver cada módulo).
+	ui.shop.render(state)
+	ui.robotShop.render(state)
+	ui.inventory.render(state)
+	ui.robuxShop.render(state)
+	if ui.sideButtons.Tienda then -- no estorba en los primeros minutos: sale con el segundo taladro
+		ui.sideButtons.Tienda.Visible = state.drill >= 2
+	end
+	if ui.panels.Mine.Visible then
+		renderMine()
+	end
 end
 
 -- Estado de misiones y robots (remote QuestState): lo reenvía SquadController.
