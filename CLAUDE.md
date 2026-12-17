@@ -1,5 +1,7 @@
 # DRILLVERSE · instrucciones para Claude
 
+**Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`. En la primera respuesta de cada sesión de desarrollo explica en español cómo comprobar Git, Python, Rojo y el complemento de Studio, compilar y conectar la copia correcta. Aplica esto a cualquier colaborador. Ejecuta el diagnóstico si tienes acceso al equipo e indica solo los pasos pendientes. Si estás en la nube, distingue sus resultados de los del PC del colaborador. No bloquees las tareas independientes. Si aparece una exportación, conserva el original y consulta places/README.md.
+
 Juego de Roblox (Luau). Simulador de minería: picar, vender, mejorar, abrir zonas, robots, mechas.
 Contesta en español. Las rutas son relativas a `C:\Users\josem\Desktop\`. La bóveda está dentro de `DRILLVERSE/` desde el 17-12-2026.
 

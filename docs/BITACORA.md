@@ -12,6 +12,12 @@
 
 **Siguiente comprobación.** Exportar los lugares actuales y seguir la [guía de recuperación](../places/README.md). Validar el recorrido en Studio antes de cambiar la referencia del juego. No se modificó ni publicó ninguna experiencia de Roblox.
 
+## 17 de diciembre de 2026 · Inicio en cada equipo
+
+Para evitar que un colaborador dependa de la instalación de otro, README, AGENTS y CLAUDE enlazan una [guía común](INICIO.md). El diagnóstico consulta las versiones locales y busca copias en la raíz, snapshots/ y, si se llama DRILLVERSE, la carpeta superior. No abre los mundos ni instala herramientas. El complemento y la conexión se comprueban en Studio.
+
+Se probaron la detección de copias, el diagnóstico con y sin Rojo en PATH y la compilación local con Rojo 7.7.1. Falta validar la conexión desde cada equipo y comparar la exportación actual. Esta entrada solo afecta al arranque del entorno y se puede revertir sin tocar los scripts del juego.
+
 ## Para futuras entradas
 
 Indica fecha, motivo, decisión, rutas afectadas, pruebas ejecutadas, pendientes y cómo revertir. Para recuperar la estructura previa consulta el commit 812e72f en una carpeta separada.

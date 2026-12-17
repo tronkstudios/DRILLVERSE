@@ -1,5 +1,7 @@
 # DRILLVERSE
 
+**Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`.
+
 Simulador de minería de Roblox. El código de Git se compila en dos lugares. Para recuperar la edición que está en Studio hace falta comparar sus exportaciones actuales. **Evita conectar Rojo al original hasta completar esa comparación.**
 
 [Bitácora de decisiones](docs/BITACORA.md) · [Exportar y comparar con Studio](places/README.md) · [Instrucciones para colaboradores](AGENTS.md)
