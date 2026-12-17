@@ -13,7 +13,7 @@ local MapBuilder = require(script.Parent.MapBuilder)
 local V, RGB = Vector3.new, Color3.fromRGB
 
 local MapService = {}
-MapService.VERSION = 14 -- súbela al cambiar el mapa para que se reconstruya solo
+MapService.VERSION = 20 -- súbela al cambiar el mapa para que se reconstruya solo
 MapService.PLOT_SIZE = 48
 MapService.PLOT_FLOOR = 0.6
 MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
@@ -220,10 +220,16 @@ local function link(map)
 	end
 end
 
+-- El mapa se hornea en modo edición (MapService.build desde la barra de comandos) y se guarda en el place.
+-- En el arranque del juego se reutiliza tal cual aunque su versión sea otra: construirlo entero
+-- tarda minutos. Solo se construye aquí si no hay ningún mapa guardado.
 function MapService.start()
 	local map = workspace:FindFirstChild("Map")
-	if not map or map:GetAttribute("Version") ~= MapService.VERSION then
+	if not map then
+		warn("[MapService] no hay mapa guardado en el place: se construye ahora (tarda varios minutos)")
 		map = MapService.build()
+	elseif map:GetAttribute("Version") ~= MapService.VERSION then
+		warn(string.format("[MapService] el mapa guardado es la versión %s y el código la %d: hay que hornearlo de nuevo en modo edición", tostring(map:GetAttribute("Version")), MapService.VERSION))
 	end
 	link(map)
 end

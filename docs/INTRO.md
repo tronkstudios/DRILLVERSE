@@ -15,7 +15,7 @@ Se puede saltar en cualquier momento: cualquier tecla, clic, toque, botón del m
 | `src/client/Controllers/IntroController.lua` | La intro (todo el dibujo, el taladro, las chispas y los sonidos) |
 | `src/shared/Config/Intro.lua` | IDs de imágenes y sonidos, tiempos y tamaños |
 | `assets/intro/*.png` | Los logos para subir: `tronkstudios.png`, `tronkstudios_silueta.png` y `ldf.png` |
-| `assets/sounds/intro_*.ogg` | Los 5 sonidos de la intro |
+| `assets/sounds/intro_*.ogg` | Los 7 sonidos de la intro |
 | `tools/make_intro_sounds.py` | Regenera los sonidos (`python tools/make_intro_sounds.py`, necesita numpy y ffmpeg) |
 
 ## Cómo se engancha
@@ -35,7 +35,7 @@ Para no verla cada vez que pruebas en Studio: `PlayInStudio = false` en `Config/
 
 Roblox no deja usar archivos sueltos: hay que subirlos y pegar su ID.
 
-1. En Studio: **View > Asset Manager**, botón **Bulk Import**, y elige los 3 PNG de `assets/intro` y los 5 OGG
+1. En Studio: **View > Asset Manager**, botón **Bulk Import**, y elige los 3 PNG de `assets/intro` y los 7 OGG
    de `assets/sounds/intro_*.ogg`.
 2. Cuando terminen de revisarse, en el Asset Manager: clic derecho sobre cada uno > **Copy Asset ID**.
 3. Pega cada número en `src/shared/Config/Intro.lua` (`Intro.Images` y `Intro.Sounds`).

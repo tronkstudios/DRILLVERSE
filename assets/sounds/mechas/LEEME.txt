@@ -1,0 +1,6 @@
+Efectos de sonido de la fase de mechas (subida al mecha, fusión).
+Origen: Kenney (www.kenney.nl), packs "Impact Sounds" e "Interface Sounds", licencia CC0
+(dominio público, sin obligación de créditos). Sacados del pack "Adam Does Roblox Vault".
+Van en assets/sounds/mechas/ del repo. Para usarlos: Studio > Asset Manager > Bulk Import,
+y pega el número de cada audio en el campo id de Config.Sounds (MechaConfig.lua), en la
+entrada cuyo "file" coincide con el nombre del archivo.

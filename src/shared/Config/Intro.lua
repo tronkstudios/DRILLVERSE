@@ -5,7 +5,7 @@
 --
 -- IMÁGENES: sube los PNG de assets/intro en Studio (Asset Manager > Import) y pega aquí el ID de cada imagen
 -- (clic derecho > Copy Asset ID). Mientras un ID sea 0 se dibuja una versión de texto del logo.
--- SONIDOS: sube los OGG de assets/sounds/intro_*.ogg igual y pega los IDs. Con 0 suena un sonido de Roblox
+-- SONIDOS: sube los 7 OGG de assets/sounds/intro_*.ogg igual y pega los IDs. Con 0 suena un sonido de Roblox
 -- parecido (o nada, si no hay uno que encaje).
 local Intro = {}
 
@@ -53,10 +53,13 @@ Intro.Layout = {
 local SWOOSH = "rbxasset://sounds/swoosh.wav"
 local PING = "rbxasset://sounds/electronicpingshort.wav"
 local BOOM = "rbxasset://sounds/impact_explosion_03.mp3"
+local LAND = "rbxasset://sounds/action_jump_land.mp3"
 
 -- id = ID del audio subido. fallback = sonido incorporado mientras id sea 0.
 Intro.Sounds = {
 	ldf = { id = 0, volume = 0.6, fallback = BOOM, fallbackSpeed = 0.45, fallbackVolume = 0.25 }, -- intro_ldf.ogg
+	whoosh = { id = 0, volume = 0.6, fallback = SWOOSH, fallbackSpeed = 0.8, fallbackVolume = 0.5 }, -- intro_whoosh.ogg (entra el taladro)
+	bite = { id = 0, volume = 0.65, fallback = LAND, fallbackSpeed = 1.7, fallbackVolume = 0.6 }, -- intro_bite.ogg (la broca muerde el logo)
 	drill = { id = 0, volume = 0.45 }, -- intro_drill.ogg (bucle; el tono sube al acercarse y baja al irse)
 	grind = { id = 0, volume = 0.4 }, -- intro_grind.ogg (bucle mientras corta el logo)
 	sharpen = { id = 0, volume = 0.75, fallback = SWOOSH, fallbackSpeed = 1.6, fallbackVolume = 0.6 }, -- intro_sharpen.ogg

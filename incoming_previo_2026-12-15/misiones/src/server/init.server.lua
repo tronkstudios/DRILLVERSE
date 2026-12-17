@@ -1,0 +1,20 @@
+-- Arranque del servidor de Drillverse.
+local Services = script:WaitForChild("Services")
+
+local DataService = require(Services.DataService)
+local MapService = require(Services.MapService)
+local GameService = require(Services.GameService)
+local MinerService = require(Services.MinerService)
+local MonetizationService = require(Services.MonetizationService)
+local LeaderboardService = require(Services.LeaderboardService)
+local QuestNpcs = require(Services.QuestNpcs)
+
+DataService.start()
+MapService.start()
+MinerService.start() -- antes que GameService, para oír la carga de cada jugador
+GameService.start()
+MonetizationService.start()
+LeaderboardService.start()
+QuestNpcs.start() -- después de MapService y GameService: conecta los personajes del mapa
+
+print("[Drillverse] servidor listo")

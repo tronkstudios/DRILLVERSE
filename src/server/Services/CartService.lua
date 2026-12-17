@@ -12,10 +12,11 @@ local Props = require(script.Parent.MapProps)
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, RGB = CFrame.new, Color3.fromRGB
 
-local SPEED = 2.2 -- cuántas veces más rápido que andando
+local SPEED = 2.6 -- cuántas veces más rápido que andando
+local PARKED = 25 -- s que se queda donde la sueltas antes de volver sola a su aparcamiento
 
 local CartService = {}
-local riders = {} -- [personaje] = { cart, home, speed, connections }
+local riders = {} -- [personaje] = { cart, humanoid, speed, weld, pointer, connections }
 
 ------------------------------------------------------------------ MODELO
 -- Origen: el suelo entre las varas, donde va quien la lleva; la rueda queda hacia -Z.
@@ -75,6 +76,40 @@ function CartService.stand(parent, cf)
 end
 
 ------------------------------------------------------------------ MONTAR Y BAJAR
+-- Al soltarla se queda en el suelo, derecha, donde estaba (y se puede volver a coger); si nadie
+-- la coge en PARKED segundos, vuelve sola a su aparcamiento.
+local function drop(cart, character)
+	local base = cart.PrimaryPart
+	base.Anchored = true
+	local origin = base.CFrame * cart:GetAttribute("Grip"):Inverse()
+	local look = Vector3.new(origin.LookVector.X, 0, origin.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		look = Vector3.zAxis
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { cart, character }
+	-- Altura: la más alta bajo las patas y la rueda, para que no quede metida en un escalón.
+	local y
+	for _, ahead in { 0, 2, 6.8 } do
+		local from = (CFrame.lookAt(origin.Position, origin.Position + look) * C(0, 3, -ahead)).Position
+		local hit = workspace:Raycast(from, Vector3.new(0, -12, 0), params)
+		if hit and (not y or hit.Position.Y > y) then
+			y = hit.Position.Y
+		end
+	end
+	local at = Vector3.new(origin.X, y or origin.Y, origin.Z)
+	cart:PivotTo(CFrame.lookAt(at, at + look) * cart:GetAttribute("Grip"))
+	base.Prompt.Enabled = true
+	local id = (cart:GetAttribute("Drop") or 0) + 1
+	cart:SetAttribute("Drop", id)
+	task.delay(PARKED, function()
+		if cart.Parent and cart:GetAttribute("Drop") == id and base.Prompt.Enabled then
+			cart:PivotTo(cart:GetAttribute("Parking"))
+		end
+	end)
+end
+
 function CartService.leave(character)
 	local ride = riders[character]
 	if not ride then
@@ -90,9 +125,7 @@ function CartService.leave(character)
 	end
 	ride.weld:Destroy()
 	if ride.cart.Parent then
-		ride.cart.PrimaryPart.Anchored = true
-		ride.cart:PivotTo(ride.home)
-		ride.cart.PrimaryPart.Prompt.Enabled = true
+		drop(ride.cart, character)
 	end
 	if ride.humanoid.Parent and ride.humanoid.Health > 0 then
 		ride.humanoid.WalkSpeed = ride.speed
@@ -120,10 +153,15 @@ local function mount(player, cart)
 	if humanoid.RigType == Enum.HumanoidRigType.R6 then
 		ground = 3
 	end
-	local ride = { cart = cart, home = cart:GetAttribute("Parking"), humanoid = humanoid, speed = humanoid.WalkSpeed, connections = {} }
-	cart:PivotTo(root.CFrame * C(0, -ground, -0.9) * cart:GetAttribute("Grip"))
-	local weld = Instance.new("WeldConstraint")
+	local ride = { cart = cart, humanoid = humanoid, speed = humanoid.WalkSpeed, connections = {} }
+	cart:SetAttribute("Drop", nil)
+	-- Weld (no WeldConstraint): CartController le cambia C0 para que la rueda pise el suelo en las cuestas.
+	cart:SetAttribute("Ground", ground)
+	local weld = Instance.new("Weld")
+	weld.Name = "Agarre"
+	weld.C0 = C(0, -ground, -0.9) * cart:GetAttribute("Grip")
 	weld.Part0, weld.Part1 = root, cart.PrimaryPart
+	cart:PivotTo(root.CFrame * weld.C0)
 	weld.Parent = cart.PrimaryPart
 	cart.PrimaryPart.Anchored = false
 	ride.weld = weld
@@ -137,6 +175,14 @@ local function mount(player, cart)
 	humanoid.WalkSpeed = ride.speed * SPEED
 	table.insert(ride.connections, humanoid.Died:Connect(function()
 		CartService.leave(character)
+	end))
+	-- Si te dan, sueltas la carretilla: en combate se va a pie.
+	local health = humanoid.Health
+	table.insert(ride.connections, humanoid.HealthChanged:Connect(function(now)
+		if now < health - 0.5 then
+			task.defer(CartService.leave, character)
+		end
+		health = now
 	end))
 	table.insert(ride.connections, character.ChildAdded:Connect(function(child)
 		if child:IsA("Tool") then

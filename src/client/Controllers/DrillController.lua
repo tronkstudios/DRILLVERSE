@@ -1,5 +1,6 @@
--- Con un taladro en la mano, mantén pulsado (ratón o dedo) sobre una roca.
--- Con el pico hay que pulsar una vez por cada golpe.
+-- Con un taladro en la mano, mantén pulsado en cualquier punto de la pantalla (ratón, dedo o
+-- gatillo del mando): la broca gira mientras pulses. Si el cursor está sobre una roca, va a por
+-- ella; si no, taladra la roca que tengas delante al alcance del brazo.
 -- El cliente solo pide golpes; el servidor decide el daño.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -13,6 +14,8 @@ local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local RockWearController = require(script.Parent.RockWearController)
 
 local APPROACH_RANGE = 45 -- studs: si pulsas una roca más lejana, el personaje no va solo hasta ella
+local FRONT_COS = math.cos(math.rad(30)) -- cono de 60° delante del personaje: solo se taladra lo que tiene delante
+local TURN_COS = math.cos(math.rad(60)) -- más de lado que esto, ni se gira ni se taladra
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -67,6 +70,28 @@ local function equippedDrill()
 	return tool and tool:GetAttribute("DrillId") and tool
 end
 
+-- Roca más cercana delante del personaje, al alcance de la herramienta (sin apuntar).
+local function rockInFront(root, reach)
+	local best, bestDistance = nil, math.huge
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	for _, rock in CollectionService:GetTagged("Rock") do
+		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) then
+			local flat = (rock.Position - root.Position) * Vector3.new(1, 0, 1)
+			local gap = flat.Magnitude - math.max(rock.Size.X, rock.Size.Z) / 2
+			if gap <= reach + 1.5 and gap < bestDistance and math.abs(rock.Position.Y - root.Position.Y) < 14 then
+				if flat.Magnitude < 0.1 or look.Magnitude < 0.1 or flat.Unit:Dot(look.Unit) > TURN_COS then
+					best, bestDistance = rock, gap
+				end
+			end
+		end
+	end
+	if not best then
+		return nil
+	end
+	local y = math.min(root.Position.Y, RockWearController.topY(best) - 0.4)
+	return best, false, Vector3.new(best.Position.X, math.max(y, best.Position.Y - best.Size.Y / 2 + 0.6), best.Position.Z)
+end
+
 local function rockUnderPointer()
 	local camera = workspace.CurrentCamera
 	-- input.Position no cuenta la barra superior de Roblox: hay que usar ScreenPointToRay.
@@ -115,7 +140,10 @@ function DrillController.start()
 		if processed then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.KeyCode == Enum.KeyCode.ButtonR2 then
+			holding = true
+			pointer = workspace.CurrentCamera.ViewportSize / 2
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			holding = true
 			clickQueued = true
 			clickTime = os.clock()
@@ -128,7 +156,7 @@ function DrillController.start()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.KeyCode == Enum.KeyCode.ButtonR2 or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			holding = false
 		end
 	end)
@@ -140,13 +168,14 @@ function DrillController.start()
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
 		-- "Perforando" = se mantiene pulsado y el último golpe es reciente (giro de la broca y motor).
-		local drilling = holding and now - lastHit < 1 / hitsPerSecond + 0.2
+		-- Con el taladro en la mano, pulsar siempre hace girar la broca, haya roca o no.
+		local drilling = holding and equippedDrill() ~= nil
 		DrillAnimator.setDrilling(drilling, hitsPerSecond)
 		SoundController.setDrilling(drilling, hitsPerSecond)
 		local tool = equippedDrill()
-		-- El pico (taladro 1) da un golpe por clic; los taladros pican mientras mantienes pulsado.
-		local isPick = tool ~= nil and tool:GetAttribute("DrillId") == 1
-		local wants = if isPick then clickQueued and now - clickTime < CLICK_MEMORY else holding
+		-- Todos los taladros, también el Taladrito inicial, pican mientras mantienes pulsado.
+		local isPick = false
+		local wants = holding
 		if not tool or not wants then
 			clickQueued = clickQueued and isPick and wants
 			stopApproach()
@@ -154,6 +183,18 @@ function DrillController.start()
 		end
 		local rock, weak, position = rockUnderPointer()
 		local humanoid, root = humanoidAndRoot()
+		-- Una roca pulsada de lado o detrás no cuenta: entonces vale la que haya delante.
+		local aside = false
+		if root and rock then
+			local away = (rock.Position - root.Position) * Vector3.new(1, 0, 1)
+			local ahead = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+			local size = math.max(rock.Size.X, rock.Size.Z) / 2
+			-- (una lejana sí: el personaje anda hasta ella y llega mirándola)
+			aside = away.Magnitude > size + 1 and away.Magnitude < size + DrillAnimator.reach() + 4 and ahead.Magnitude > 0.1 and away.Unit:Dot(ahead.Unit) < TURN_COS
+		end
+		if root and (not rock or aside or (rock.Position - root.Position).Magnitude > APPROACH_RANGE) then
+			rock, weak, position = rockInFront(root, DrillAnimator.reach())
+		end
 		if not rock or not position or not humanoid or not root then
 			stopApproach()
 			return
@@ -179,6 +220,15 @@ function DrillController.start()
 			return
 		end
 		approaching = false
+		-- Solo se taladra lo que queda delante. Parado, el personaje se gira hacia la roca y empieza
+		-- cuando ya la encara; andando no se gira: la broca da vueltas en vacío hacia delante.
+		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+		local facing = if flat.Magnitude > 0.5 and look.Magnitude > 0.1 then flat.Unit:Dot(look.Unit) else 1
+		if facing < FRONT_COS then
+			local turn = facing > TURN_COS and humanoid.MoveDirection.Magnitude < 0.1
+			DrillAnimator.aim(if turn then position else nil)
+			return
+		end
 		if now - lastHit < 1 / hitsPerSecond then
 			return
 		end

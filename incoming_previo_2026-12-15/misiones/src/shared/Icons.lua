@@ -1,0 +1,96 @@
+-- Iconos propios en píxel art, dibujados con Frames (sin emojis ni imágenes).
+-- Cada letra es un color de la paleta; "." es transparente.
+local RGB = Color3.fromRGB
+local PALETTE = {
+	k = RGB(45, 32, 48), w = RGB(255, 255, 255), y = RGB(255, 208, 60), o = RGB(232, 145, 30),
+	l = RGB(255, 238, 150), r = RGB(235, 65, 75), d = RGB(165, 35, 60), b = RGB(70, 155, 255),
+	n = RGB(35, 90, 190), c = RGB(110, 225, 255), g = RGB(90, 210, 100), e = RGB(40, 140, 70),
+	s = RGB(200, 207, 222), t = RGB(130, 138, 162), p = RGB(185, 100, 255), v = RGB(115, 55, 190),
+	m = RGB(160, 100, 58),
+}
+
+local ICONS = {
+	coin = {
+		"..kkkk..", ".kyyyyk.", "kylyyyok", "klyooyok", "kyyooyok", "kyyyyook", ".kooook.", "..kkkk..",
+	},
+	bag = {
+		"..kkkk..", ".kk..kk.", ".krrrrk.", "krrrrrrk", "kryyyyrk", "kdyooydk", "kddddddk", ".kkkkkk.",
+	},
+	drill = {
+		"kkkkk...", "kyyyykk.", "kyooyksk", "kyyyyktk", "kkkkkkk.", ".ktk....", ".ktk....", ".kkk....",
+	},
+	robot = {
+		"...kr...", ".kkkkkk.", "kbbbbbbk", "kkckkckk", "kbbbbbbk", ".kssssk.", "kbkbbkbk", ".kk..kk.",
+	},
+	lock = {
+		"..kkkk..", ".kskksk.", ".ksk.ksk", "kkkkkkkk", "kyyyyyyk", "kyokkoyk", "kooooook", ".kkkkkk.",
+	},
+	up = {
+		"...kk...", "..kggk..", ".kggggk.", "kggggggk", "kkkggkkk", "..kggk..", "..keek..", "..kkkk..",
+	},
+	home = {
+		"...kk...", "..krrk..", ".krrrrk.", "krrrrrrk", "kkllllkk", ".klmmlk.", ".klmmlk.", ".kkkkkk.",
+	},
+	shop = {
+		"kkkkkkkk", "krwrwrwk", "krwrwrwk", "kkkkkkkk", ".kcclmk.", ".kcclmk.", ".kllomk.", ".kkkkkk.",
+	},
+	mine = {
+		".kkkkk..", "ksssssk.", "kkkkmsk.", "...kmksk", "..kmk.kk", ".kmk....", "kmk.....", "kk......",
+	},
+	gem = {
+		"........", ".kkkkkk.", "kcwcbbbk", "kkkkkkkk", ".kcbbnk.", "..kbnk..", "...kk...", "........",
+	},
+	sword = { -- dos taladros cruzados (combate)
+		"ks....sk", "stk..kts", ".ktkktk.", "..kttk..", "..kttk..", ".kykkyk.", "kyk..kyk", "kk....kk",
+	},
+	star = { -- misiones
+		"...kk...", "..kyyk..", "kkkyykkk", "kyyyyyyk", ".kyyyyk.", "..kyyk..", ".kyykyk.", ".kk..kk.",
+	},
+	clock = {
+		"..kkkk..", ".kwwwwk.", "kwwkwwwk", "kwwkwwwk", "kwwkkkwk", "kwwwwwwk", ".kwwwwk.", "..kkkk..",
+	},
+}
+
+local Icons = {}
+
+-- Dibuja un icono cuadrado que llena su marco. props: Size, Position, AnchorPoint, ZIndex...
+function Icons.new(parent, name, props)
+	local holder = Instance.new("Frame")
+	holder.Name = "Icon"
+	holder.BackgroundTransparency = 1
+	for key, value in props or {} do
+		holder[key] = value
+	end
+	local square = Instance.new("UIAspectRatioConstraint")
+	square.Parent = holder
+	local rows = ICONS[name]
+	local n = #rows
+	for y, row in rows do
+		local x = 1
+		while x <= n do
+			local ch = row:sub(x, x)
+			local color = PALETTE[ch]
+			if color then
+				-- Une los píxeles iguales seguidos para usar menos Frames.
+				local run = 1
+				while x + run <= n and row:sub(x + run, x + run) == ch do
+					run += 1
+				end
+				local pixel = Instance.new("Frame")
+				pixel.BorderSizePixel = 0
+				pixel.BackgroundColor3 = color
+				pixel.Position = UDim2.fromScale((x - 1) / n, (y - 1) / n)
+				pixel.Size = UDim2.new(run / n, 1, 1 / n, 1)
+				pixel.ZIndex = holder.ZIndex
+				pixel.Parent = holder
+				x += run
+			else
+				x += 1
+			end
+		end
+	end
+	holder.Parent = parent
+	return holder
+end
+
+return Icons

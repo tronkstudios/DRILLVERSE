@@ -10,6 +10,8 @@ local Models = require(Shared.Models)
 local Props = require(script.Parent.MapProps)
 local MapGates = require(script.Parent.MapGates)
 local Relief = require(script.Parent.MapRelief)
+local Zones = require(script.Parent.MapZonesSurface)
+local Wild = require(script.Parent.MapWild)
 
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
@@ -19,7 +21,7 @@ local WATER = 0.2        -- nivel del arroyo
 local FIELD = 76         -- media anchura reservada a cada campo
 
 local MapNatural = {}
-MapNatural.STYLED = { [1] = true } -- zonas que ya usan buildField de aquí
+MapNatural.STYLED = { [1] = true, [3] = true } -- zonas que ya usan buildField de aquí
 MapNatural.SPAWN = V(0, 2, 62)
 
 local GROUND, ROCK = Relief.GROUND, Relief.ROCK
@@ -32,16 +34,21 @@ local FLATS = {
 	{ 0, 146, 92, 6, 0 },             -- enlace con la calle de las minas
 	{ -160, -350, FIELD, FIELD, 8 },  -- Pradera, en alto
 	{ 160, -350, FIELD, FIELD, 0 },   -- Bosque de Setas
-	{ -160, -610, FIELD, FIELD, 0 }, { 160, -610, FIELD, FIELD, 0 },
-	{ -54, -308, 14, 12, 6 },         -- puesto de venta de la Pradera
+	{ -160, -610, FIELD, FIELD, 2 },  -- Playa de Coral, sobre la arena
+	{ 160, -610, FIELD, FIELD, 0 },
+	{ -46, -296, 12, 8, 6 },          -- puesto de venta de la Pradera, al este de la vía
 	{ 60, -456, 25, 25, 1, true },    -- laguna
+	{ -228, -494, 22, 20, 1, true },  -- charca de marea entre las dunas de la Playa
+	{ -168, -482, 9, 8, 6 },          -- mirador en lo alto de la duna
 }
 -- Caminos: media anchura y puntos { x, z, altura }.
 local PATHS = {
 	{ 7, { { 0, -40, 2 }, { 0, -92, 2 }, { -16, -134, 3 }, { -42, -184, 4 }, { -46, -240, 5 }, { -26, -300, 4 }, { -12, -350, 4 }, { 4, -420, 3 }, { -8, -500, 1 }, { 0, -560, 0 }, { 0, -724, 0 } } },
 	{ 7, { { -12, -350, 4 }, { -52, -350, 6 }, { -84, -350, 8 } } },
 	{ 6, { { -12, -350, 4 }, { 22, -350, 2 }, { 54, -350, 2 }, { 84, -350, 0 } } },
-	{ 6, { { 0, -610, 0 }, { -84, -610, 0 } } },
+	{ 6, { { 0, -610, 0 }, { -44, -610, 1 }, { -84, -610, 2 } } },
+	-- Sendero de la duna: de la Playa sube al mirador y baja a la Pradera.
+	{ 4, { { -174, -534, 2 }, { -170, -512, 4 }, { -168, -488, 6 }, { -162, -458, 7 }, { -160, -430, 8 } } },
 	{ 6, { { 0, -610, 0 }, { 84, -610, 0 } } },
 	{ 7, { { 0, 40, 2 }, { 0, 96, 2 }, { 0, 144, 0 } } },
 	{ 5, { { -20, -20, 2 }, { -56, -46, 2 } } },
@@ -52,6 +59,11 @@ local PATHS = {
 -- Arroyo: baja de la cascada, pasa bajo el puente y acaba en la laguna.
 local STREAM = { 6, { { 44, -234, 2 }, { 34, -286, 2 }, { 38, -350, 2 }, { 42, -402, 2 }, { 58, -440, 1 } } }
 local POND = { 60, -456, 21 }
+local PONDS = { POND, { -228, -494, 17 } }
+-- La costa: alrededor de la Playa de Coral el suelo es arena y las peñas, roca clara.
+local function coast(x, z)
+	return x < -66 and z < -462 + math.noise(x / 30, z / 30, 3.3) * 10
+end
 -- Peñas con forma fija (la cascada): { x, z, medio ancho, medio fondo, altura }.
 local CRAGS = { { 46, -198, 38, 24, 10 }, { 46, -206, 24, 18, 17 } }
 
@@ -81,7 +93,10 @@ local function sample(x, z)
 		end
 	end
 	local ds, hs = Relief.along(STREAM[2], x, z)
-	local pond = math.sqrt((x - POND[1]) ^ 2 + (z - POND[2]) ^ 2) - POND[3]
+	local pond = math.huge
+	for _, p in PONDS do
+		pond = math.min(pond, math.sqrt((x - p[1]) ^ 2 + (z - p[2]) ^ 2) - p[3])
+	end
 	add(math.max(0, ds - STREAM[1] - 3), hs)
 	if ds < STREAM[1] + wobble * 2 or pond < wobble * 5 then
 		return -2, "bed", 0
@@ -95,6 +110,9 @@ local function sample(x, z)
 			end
 		end
 		local tone = math.noise(x / 46, z / 46, 2.1) > 0.12 and "meadow" or "grass"
+		if coast(x, z) then
+			tone = math.noise(x / 46, z / 46, 2.1) > 0.12 and "sand" or "sand2"
+		end
 		return pathHeight and inside[2] == 1 and math.round(pathHeight) or inside[1], kind or tone, 0
 	elseif kind then
 		return math.round(pathHeight), kind, 0
@@ -113,11 +131,18 @@ local function sample(x, z)
 		end
 	end
 	local patch = math.noise(x / 40, z / 40, 2.1)
+	if coast(x, z) then -- dunas en escalones; lo más alto, peña
+		if height >= 12 then
+			return height, patch > 0 and "crag" or "crag2", near
+		end
+		return height, patch > 0.1 and "sand" or "sand2", near
+	end
 	return height, patch > 0.16 and "meadow" or patch < -0.2 and "grass2" or "grass", near
 end
 
 -- Altura del suelo bajo un punto de la superficie.
 function MapNatural.heightAt(x, z)
+	grid = grid or Relief.new({ x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = -4, water = WATER, sample = Relief.railBed(sample) })
 	return grid:heightAt(x, z)
 end
 
@@ -132,6 +157,16 @@ local function plants(model, rng)
 			return
 		end
 		local x, z = p.X, p.Z
+		if kind == "sand" or kind == "sand2" or kind == "crag" or kind == "crag2" then
+			if roll < 0.16 and near > 8 then
+				Wild.palm(nature, p, rng, rng:NextNumber(0.85, 1.2))
+			elseif roll < 0.3 and grid:isFlat(x, z, 4) then
+				Props.plant("boulder", nature, p, rng, rng:NextInteger(3, 7))
+			elseif roll < 0.62 then
+				Wild.dune(nature, p, rng)
+			end
+			return
+		end
 		if roll < 0.34 + math.noise(x / 70, z / 70, 12.9) * 0.9 and near > 8 then
 			if math.noise(x / 60, z / 60, 21.5) > 0 then
 				Props.plant("oak", nature, p, rng, rng:NextNumber(0.85, 1.25))
@@ -199,7 +234,7 @@ local function waterfall(model)
 end
 
 -- Piedras dentro del agua, juncos y nenúfares en la laguna.
-local function pond(model, rng)
+local function pond(model, rng, POND)
 	for _ = 1, 12 do
 		local angle = rng:NextNumber(0, math.pi * 2)
 		local r = POND[3] - rng:NextNumber(2, 9)
@@ -225,7 +260,7 @@ end
 -- tiendas ni zonas. prompt(parte, acción, objeto, distancia) lo pone MapBuilder.
 function MapNatural.buildSurface(prompt)
 	local rng = Random.new(1987)
-	grid = Relief.new({ x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = -4, water = WATER, sample = sample })
+	grid = Relief.new({ x0 = X0, x1 = X1, z0 = Z0, z1 = Z1, base = -4, water = WATER, sample = Relief.railBed(sample) })
 	local model = Instance.new("Model")
 	model.Name = "Superficie"
 	model.Parent = workspace.Map -- se ve crecer y no entra todo de golpe
@@ -235,7 +270,9 @@ function MapNatural.buildSurface(prompt)
 	detail.Name = "Detalles"
 	detail.Parent = model
 	waterfall(detail)
-	pond(detail, rng)
+	for _, p in PONDS do
+		pond(detail, rng, p)
+	end
 	Props.bridge(detail, V(24, 2.2, -350), V(52, 2.2, -350), 12)
 
 	-- Señales en los cruces, con los nombres de verdad.
@@ -245,15 +282,18 @@ function MapNatural.buildSurface(prompt)
 	Props.signpost(detail, V(18, 0, -594), { { "Subsuelo", "N" }, { Fields[4].name, "E" }, { Fields[3].name, "W" }, { "Plaza", "S" } })
 
 	-- Puesto de venta junto a la Pradera, mirando al camino.
-	local _, counter = Props.sellStand(detail, C(-54, 6, -308))
+	local _, counter = Props.sellStand(detail, C(-46, 6, -296)) -- entre la vía de las vagonetas y el camino
 	counter:SetAttribute("Shop", "Sell")
 	prompt(counter, "Vender mochila", "Vender", 16)
 
 	-- Faroles en las curvas y vallas donde el camino roza el monte.
-	for _, p in { { -10, -108, 90 }, { -28, -176, 90 }, { -60, -236, -90 }, { -40, -292, 90 }, { -60, -338, 180 }, { 14, -338, 180 }, { 60, -340, 180 }, { 16, -430, 90 }, { -18, -520, -90 }, { 12, -650, 90 } } do
+	for _, p in { { -10, -108, 90 }, { -28, -176, 90 }, { -57, -236, -90 }, { -56, -282, 90 }, { -52, -341, 180 }, { 14, -338, 180 }, { 60, -340, 180 }, { 16, -430, 90 }, { -18, -520, -90 }, { 12, -650, 90 } } do
 		Props.lamp(detail, C(p[1], MapNatural.heightAt(p[1], p[2]), p[2]) * A(0, math.rad(p[3]), 0))
 	end
-	for i, f in { { -34, -214, -34, -246 }, { -60, -364, -32, -364 }, { 20, -372, 20, -400 }, { 14, -672, 14, -704 } } do
+	local look = V(-168, MapNatural.heightAt(-168, -482), -482) -- mirador de la duna
+	Props.bench(detail, CFrame.lookAt(look + V(4, 0, -2), look + V(4, 0, -12)))
+	Props.lamp(detail, C(look + V(-6, 0, 4)) * A(0, math.rad(90), 0))
+	for i, f in { { -34, -214, -34, -246 }, { -56, -364, -50, -364 }, { 20, -372, 20, -400 }, { 14, -672, 14, -704 } } do
 		local h = math.max(MapNatural.heightAt(f[1], f[2]), MapNatural.heightAt(f[3], f[4]))
 		Props.fence(detail, V(f[1], h, f[2]), V(f[3], h, f[4]), i % 2 == 0)
 	end
@@ -327,7 +367,7 @@ function MapNatural.buildHub(prompt)
 		local angle, r = rng:NextNumber(0, math.pi * 2), rng:NextNumber(40, 94)
 		local x, z = math.cos(angle) * r, math.sin(angle) * r
 		local _, kind = grid:at(x, z)
-		local busy = (math.abs(math.abs(x) - 54) < 18 and math.abs(z + 60) < 26) or (x > 58 and math.abs(z - 8) < 16)
+		local busy = (math.abs(math.abs(x) - 54) < 18 and math.abs(z + 60) < 26) or (x > 58 and math.abs(z - 8) < 16) or (x > 30 and x < 66 and z > 26 and z < 42)
 		if not busy and (kind == "grass" or kind == "meadow") then
 			Props.plant("tuft", hub, V(x, Y, z), rng, rng:NextNumber() < 0.45 and RGB(228, 214, 190) or nil)
 		end
@@ -355,6 +395,7 @@ end
 -- Paleta de cada campo: suelo en dos tonos cercanos y piedra del bordillo.
 local FIELD_STYLE = {
 	[1] = { RGB(152, 176, 92), RGB(143, 167, 86), { RGB(150, 144, 132), RGB(162, 156, 143), RGB(140, 134, 123) } },
+	[3] = { Zones.coral.ground[1], Zones.coral.ground[2], Zones.coral.stones },
 }
 
 -- Campo llano con bordillo bajo. Devuelve el modelo y P(x, y, z), con +X hacia la puerta.
@@ -397,7 +438,17 @@ function MapNatural.buildField(field, chest)
 		end
 	end
 	local out = CFrame.lookAt(P(71, 0.2, 0), P(90, 0.2, 0))
-	MapGates.build(field.theme, model, out, field.name)
+	local title = MapGates.build(field.theme, model, out, field.name)
+	local function W(x, z)
+		return V(x, MapNatural.heightAt(x, z), z)
+	end
+
+	local theme = field.id ~= 1 and Zones[field.theme]
+	if theme then -- decorado propio del tema (Playa: faro, pecio, palmeras, corales...)
+		theme.decor({ m = model, rng = rng, P = P, W = W })
+		chest(model, W(theme.hide[1], theme.hide[2]))
+		return model, P, out, title
+	end
 
 	-- Decorado: todo fuera del bordillo, para que el campo quede limpio.
 	for _, p in { { -52, -84 }, { 30, -86 }, { -20, 84 }, { 46, 86 } } do
@@ -421,7 +472,7 @@ function MapNatural.buildField(field, chest)
 	end
 	local hide = P(-80, 0, -106) -- fuera del campo, detrás de los árboles
 	chest(model, V(hide.X, MapNatural.heightAt(hide.X, hide.Z), hide.Z))
-	return model, P
+	return model, P, out, title
 end
 
 return MapNatural

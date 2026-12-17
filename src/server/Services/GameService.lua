@@ -1,5 +1,6 @@
 -- Bucle principal (todo se decide en el servidor; el cliente solo pide):
 -- taladrar -> mochila -> vender -> comprar taladros, robots y mejoras -> abrir otra zona.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,6 +10,7 @@ local Fields = require(Shared.Config.Fields)
 local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
+local Legacy = require(Shared.Config.Legacy)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -42,7 +44,13 @@ local function snapshot(data)
 		upgradeCosts[kind] = Formulas.upgradeCost(data, kind) or false
 	end
 	local minerInfo = {}
-	for _, def in Miners.list do
+	local defs = table.clone(Miners.list)
+	for _, def in Formulas.ownedDefs(data) do
+		if def.mutation then -- los mutados no están en la lista
+			table.insert(defs, def)
+		end
+	end
+	for _, def in defs do
 		minerInfo[def.id] = {
 			count = data.miners[def.id] or 0,
 			followers = data.followers[def.id] or 0,
@@ -69,6 +77,7 @@ local function snapshot(data)
 		hitsPerSecond = Formulas.hitsPerSecond(data),
 		backpackCount = data.backpackCount,
 		backpackCapacity = Formulas.backpackCapacity(data),
+		backpack = data.backpack, -- contenido, para el menú de la mochila
 		miners = minerInfo,
 		minerCount = Formulas.minerCount(data),
 		minerSlots = Formulas.mineSlots(data),
@@ -85,6 +94,11 @@ local function snapshot(data)
 		multiplier = Formulas.coinMultiplier(data),
 		doubleCoins = data.doubleCoins,
 		tuercas = data.tuercas,
+		level = data.level,
+		xp = data.xp,
+		xpNeed = Formulas.xpNeed(data.level),
+		levelBonus = Formulas.levelBonus(data),
+		tickets = data.tickets,
 	}
 end
 
@@ -161,11 +175,20 @@ function GameService.collect(player, data, rock, def, value)
 		return -- el premio ya se ha dado aparte
 	end
 	-- El valor cambia según la mina y la mecánica: cada valor se apunta por separado.
+	local legacy = Legacy.effects(data)
+	if legacy.giants and math.random() < 1 / 25 then -- mutador de Era "Menas gigantes"
+		multiplier *= 12
+		GameService.notify(player, "¡Mena gigante! Paga x12")
+	end
+	if legacy.era > 0 and math.random() < Legacy.ECHO_CHANCE then -- solo desde la Era 1
+		data.legacy.echoes = (data.legacy.echoes or 0) + 1
+		GameService.notify(player, "¡Eco de la Era! Tienes " .. data.legacy.echoes .. ". Úsalos en el altar para mejorar una pieza")
+	end
 	value = math.floor(value * multiplier * 100) / 100
 	local key = def.id .. "@" .. value
 	local capacity = Formulas.backpackCapacity(data)
 	local shinies, gained = 0, 0
-	for _ = 1, math.random(3, 5) do
+	for _ = 1, math.random(3, 5) + legacy.extraOres do
 		if data.backpackCount >= capacity then
 			break
 		end
@@ -259,9 +282,56 @@ local function onDrill(player, rock, weakHit)
 	end
 
 	local power = Formulas.power(data) * MechanicsService.hitMultiplier(player, data, rock, weakHit)
+	-- Piezas del taladro reliquia (Config/Legacy): golpe doble, crítico, onda y cadena.
+	local legacy = Legacy.effects(data)
+	local roll = math.random()
+	if roll < legacy.crit then
+		power *= 3
+	elseif roll < legacy.crit + legacy.double then
+		power *= 2
+	end
+	local position = rock.Position
 	local def, value = GameService.damageRock(rock, power, player)
 	if def then
 		GameService.collect(player, data, rock, def, value)
+	end
+	local splash, radius = 0, 0
+	if legacy.wave > 0 then
+		data.legacy.hits += 1
+		if data.legacy.hits >= 12 then
+			data.legacy.hits = 0
+			splash, radius = power * legacy.wave, 16
+			remotes.LegacyFx:FireClient(player, "wave", position)
+		end
+	end
+	if def and legacy.chain > 0 and splash == 0 then
+		splash, radius = power * legacy.chain, -18 -- negativo = solo la más cercana
+	end
+	if splash > 0 then
+		local nearest, best = nil, math.abs(radius)
+		for _, other in CollectionService:GetTagged("Rock") do
+			if other ~= rock and other:GetAttribute("FieldId") == fieldId and other:GetAttribute("OwnerId") == ownerId then
+				local distance = (other.Position - position).Magnitude
+				if radius > 0 and distance <= radius then
+					local d2, v2 = GameService.damageRock(other, splash, player)
+					if d2 then
+						GameService.collect(player, data, other, d2, v2)
+						def = def or d2
+					end
+				elseif radius < 0 and distance < best then
+					nearest, best = other, distance
+				end
+			end
+		end
+		if nearest then
+			remotes.LegacyFx:FireClient(player, "chain", position, nearest.Position)
+			local d2, v2 = GameService.damageRock(nearest, splash, player)
+			if d2 then
+				GameService.collect(player, data, nearest, d2, v2)
+			end
+		end
+	end
+	if def then
 		GameService.sync(player)
 	end
 end
@@ -471,7 +541,7 @@ end
 function GameService.start()
 	local folder = Instance.new("Folder")
 	folder.Name = "Remotes"
-	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop" } do
+	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop", "LegacyFx" } do
 		local remote = Instance.new("RemoteEvent")
 		remote.Name = name
 		remote.Parent = folder

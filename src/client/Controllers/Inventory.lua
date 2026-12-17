@@ -1,0 +1,546 @@
+-- Inventario con el estilo nuevo (UiKit). Una sola ventana con tres pestañas grandes a la
+-- izquierda, para saltar de una a otra sin cerrar nada:
+--   1 · TALADROS: todos los taladros en 3D. El que llevas sale como EQUIPADO, los anteriores
+--       como CONSEGUIDO y los que faltan con candado y su precio. El siguiente se compra aquí.
+--   2 · ROBOTS: tus robots (los que te siguen, los de la mina y los guardados), ordenados de
+--       mejor a peor. Ficha con barra de nivel, potencia y lo que gana al mejorar.
+--   3 · MOCHILA: lo que llevas minado, de más valioso a menos, con su icono 3D, rareza,
+--       descripción y valor. Abajo, lo que vale la mochila entera.
+-- Cada tarjeta brilla con el color de su rareza y lo nuevo lleva un punto rojo hasta que lo tocas.
+--
+--   local inventory = Inventory.create(gui, { request = request })
+--   inventory.render(state)            -- con cada estado del juego (remote State)
+--   inventory.renderQuest(questState)  -- con cada estado de misiones (remote QuestState)
+--   inventory.open(1, 2 o 3)           -- abre la ventana en esa pestaña
+--
+-- La mochila necesita que el servidor mande su contenido: state.backpack, tal cual lo guarda
+-- GameService ({ ["Oro@22"] = { normal = 1, shiny = 0, value = 22 } }). Sin eso sale vacía.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Miners = require(Shared.Config.Miners)
+local Drills = require(Shared.Config.Drills)
+local Minerals = require(Shared.Config.Minerals)
+local MineralModels = require(Shared.MineralModels)
+local Models = require(Shared.Models)
+local Formulas = require(Shared.Formulas)
+local NumberFormat = require(Shared.NumberFormat)
+local UiKit = require(script.Parent.UiKit)
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local COLORS = UiKit.COLORS
+local WHITE = Color3.new(1, 1, 1)
+local COIN_TEXT = Color3.fromRGB(255, 210, 80)
+local GAIN_TEXT = Color3.fromRGB(120, 235, 130)
+
+local Inventory = {}
+
+local SIZE = Vector2.new(UiKit.PANEL_WIDTH, 640) -- estrecha: va pegada a la derecha
+local CARD = Vector2.new(136, 150)
+local DETAIL_HEIGHT = 258 -- ficha arriba, cuadrícula debajo
+local SPIN_SPEED = 0.9 -- rad/s del objeto de la ficha de detalle
+local FULL_WARNING = 0.9 -- a partir de aquí la barra de la mochila avisa en naranja
+
+-- Rareza de los taladros según lo avanzados que son (solo para el color de la tarjeta).
+local function drillRarity(id: number)
+	local order = { "C", "C", "C", "R", "R", "R", "E", "E", "E", "L", "L", "L", "M", "M" }
+	return Miners.RARITY[order[math.clamp(id, 1, #order)]]
+end
+
+local function roleText(def): string
+	local role = Miners.ROLES[def.role]
+	local text = role.text
+	if role.bonus then
+		text = string.format(text, role.bonus[def.rarity])
+	end
+	return text
+end
+
+function Inventory.create(gui: Instance, callbacks: { request: (string, any?) -> () })
+	local window = UiKit.window(gui, "Inventory", "INVENTARIO", "bag", COLORS.orange, SIZE, {})
+	local state: any = nil
+	local quest: any = nil
+	local tab = 1
+	local renders: { () -> () } = {}
+	local title = window.header:FindFirstChildWhichIsA("TextLabel") :: TextLabel
+
+	local function robots(action: string, id: string)
+		task.spawn(function()
+			remotes.Robots:InvokeServer(action, id)
+		end)
+	end
+
+	------------------------------------------------------------------ PIEZAS COMUNES
+	-- Cada pestaña: filtros arriba, cuadrícula a la izquierda y ficha a la derecha.
+	local function page(bottom: number)
+		local frame = UiKit.new("Frame", {
+			Size = UDim2.new(1, -28, 1, -78), Position = UDim2.fromOffset(14, 66), BackgroundTransparency = 1, Visible = false,
+		}, window.frame)
+		local top = 38 + DETAIL_HEIGHT + 10
+		local grid = UiKit.grid(frame, { Size = UDim2.new(1, 0, 1, -top - bottom), Position = UDim2.fromOffset(0, top) }, CARD)
+		local empty = UiKit.label(frame, {
+			Size = UDim2.new(1, -48, 0, 50), Position = UDim2.fromOffset(24, top + 30), TextColor3 = COLORS.soft, TextWrapped = true, Visible = false,
+		}, true)
+		local box = UiKit.box(frame, { Size = UDim2.new(1, 0, 0, DETAIL_HEIGHT), Position = UDim2.fromOffset(0, 38) }, COLORS.row, 16)
+		local stage = UiKit.box(box, { Size = UDim2.fromOffset(132, 132), Position = UDim2.fromOffset(10, 10) }, COLORS.well, 12)
+		local glow = UiKit.glow(stage, WHITE, { Size = UDim2.fromScale(1, 1) })
+		local detail = {
+			box = box, stage = stage, glow = glow, view = nil :: ViewportFrame?, spin = nil :: ((number) -> ())?, shown = nil :: string?,
+			name = UiKit.label(box, { Size = UDim2.new(1, -162, 0, 30), Position = UDim2.fromOffset(152, 10), TextXAlignment = Enum.TextXAlignment.Left }),
+			tag1 = UiKit.tag(box, { Position = UDim2.fromOffset(152, 46) }, "", COLORS.grey, true),
+			tag2 = UiKit.tag(box, { Position = UDim2.fromOffset(252, 46) }, "", WHITE, true),
+			text = UiKit.label(box, {
+				Size = UDim2.new(1, -162, 0, 64), Position = UDim2.fromOffset(152, 76), TextColor3 = COLORS.soft,
+				TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
+			}, true),
+		}
+		box.Visible = false
+		return { frame = frame, grid = grid, empty = empty, detail = detail, cards = {} :: { [string]: any } }
+	end
+
+	-- Rellena la cabecera de una ficha. build() crea el modelo 3D solo cuando cambia el objeto.
+	local function show(detail, key: string, name: string, color: Color3, tag1: string, tag2: string, text: string, build: () -> Model, facing: number?)
+		detail.box.Visible = true
+		detail.name.Text = name
+		detail.tag1.Text = string.upper(tag1)
+		detail.tag1.BackgroundColor3 = color
+		detail.tag2.Text = string.upper(tag2)
+		detail.tag2.Visible = tag2 ~= ""
+		detail.text.Text = text
+		detail.stage.BackgroundColor3 = UiKit.tint(color, 0.75)
+		detail.glow:SetAttribute("Color", color)
+		if detail.shown ~= key then
+			detail.shown = key
+			if detail.view then
+				detail.view:Destroy()
+			end
+			detail.view, detail.spin = UiKit.viewport(detail.stage, build(), { Size = UDim2.fromScale(1, 1), ZIndex = 2 }, facing)
+		end
+		detail.tag2.Position = UDim2.fromOffset(152 + detail.tag1.TextBounds.X + 16 + 8, 46)
+	end
+
+	-- Tarjeta de un objeto, reutilizada entre repintados (el modelo 3D se crea una sola vez).
+	local function cardFor(tabPage, key: string, build: () -> Model, facing: number?, onClick: () -> ())
+		local item = tabPage.cards[key]
+		if not item then
+			item = { card = UiKit.card(tabPage.grid, {}, onClick) }
+			UiKit.viewport(item.card.holder, build(), { Size = UDim2.fromScale(1, 1) }, facing)
+			tabPage.cards[key] = item
+		end
+		item.used = true
+		item.card.frame.Visible = true
+		return item.card
+	end
+	local function sweep(tabPage)
+		for _, item in tabPage.cards do
+			if not item.used then
+				item.card.frame.Visible = false
+			end
+			item.used = false
+		end
+	end
+
+	-- Lo nuevo lleva punto rojo hasta que lo tocas. La primera vez que se pinta no cuenta nada como nuevo.
+	local function tracker()
+		local known: { [string]: boolean }? = nil
+		local fresh: { [string]: boolean } = {}
+		return {
+			update = function(keys: { string })
+				if known then
+					for _, key in keys do
+						if not known[key] then
+							fresh[key] = true
+						end
+					end
+				end
+				known = {}
+				for _, key in keys do
+					(known :: any)[key] = true
+				end
+				for key in fresh do
+					if not (known :: any)[key] then
+						fresh[key] = nil
+					end
+				end
+			end,
+			isNew = function(key: string): boolean
+				return fresh[key] == true
+			end,
+			seen = function(key: string)
+				fresh[key] = nil
+			end,
+			any = function(): boolean
+				return next(fresh) ~= nil
+			end,
+		}
+	end
+
+	local selectRail, railDots
+
+	------------------------------------------------------------------ 1 · TALADROS
+	local drillPage = page(0)
+	local drillSelected: number? = nil
+	local drillPower = UiKit.stat(drillPage.detail.box, { Size = UDim2.new(0.5, -15, 0, 36), Position = UDim2.fromOffset(10, 150) }, "power", "Potencia")
+	local drillPrice = UiKit.stat(drillPage.detail.box, { Size = UDim2.new(0.5, -15, 0, 36), Position = UDim2.new(0.5, 5, 0, 150) }, "coin", "Precio")
+	drillPrice.TextColor3 = COIN_TEXT
+	local drillButton = UiKit.button(drillPage.detail.box, { Size = UDim2.new(1, -20, 0, 56), Position = UDim2.new(0, 10, 1, -64) }, "", COLORS.green, nil, function()
+		if state and drillSelected == state.drill + 1 then
+			callbacks.request("Drill")
+		end
+	end)
+	UiKit.label(drillPage.frame, {
+		Size = UDim2.new(1, -8, 0, 26), Position = UDim2.fromOffset(4, 4), Text = "Tus taladros, del mejor al peor",
+		TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left,
+	}, true)
+
+	renders[1] = function()
+		if not state then
+			return
+		end
+		local owned: number = state.drill
+		if not drillSelected then
+			drillSelected = owned
+		end
+		for _, drill in Drills do
+			local id = drill.id
+			local rarity = drillRarity(id)
+			local card = cardFor(drillPage, tostring(id), function()
+				return Models.drillDisplay(nil, id, CFrame.new(), 1)
+			end, math.rad(-120), function()
+				drillSelected = id
+				renders[1]()
+			end)
+			-- Primero los tuyos de mejor a peor; después los que faltan, del más cercano al más lejano.
+			card.frame.LayoutOrder = if id <= owned then owned - id else id
+			card.setRarity(rarity.color)
+			card.setSelected(id == drillSelected)
+			card.setLocked(id > owned)
+			card.name.Text = drill.name
+			card.badge.Visible = id <= owned
+			card.badge.Text = if id == owned then "EQUIPADO" else "CONSEGUIDO"
+			card.badge.BackgroundColor3 = if id == owned then COLORS.green else COLORS.grey
+			card.corner.Visible = id > owned
+			card.corner.Text = NumberFormat(drill.price)
+		end
+		sweep(drillPage)
+		local drill = Drills[drillSelected :: number]
+		local rarity = drillRarity(drill.id)
+		local status = if drill.id == owned then "Es el que llevas puesto." elseif drill.id < owned then "Ya lo cambiaste por uno mejor." elseif drill.id == owned + 1 then "Es tu siguiente taladro." else "Antes tienes que conseguir los anteriores."
+		show(drillPage.detail, tostring(drill.id), drill.name, rarity.color, rarity.name, "", status, function()
+			return Models.drillDisplay(nil, drill.id, CFrame.new(), 1)
+		end, math.rad(-120))
+		drillPower.Text = NumberFormat(drill.power)
+		drillPrice.Text = if drill.price > 0 then NumberFormat(drill.price) else "Gratis"
+		if drill.id == owned then
+			drillButton.setText("EQUIPADO")
+			drillButton.setColor(COLORS.grey)
+		elseif drill.id < owned then
+			drillButton.setText("CONSEGUIDO")
+			drillButton.setColor(COLORS.grey)
+		elseif drill.id == owned + 1 then
+			drillButton.setText("COMPRAR  " .. NumberFormat(drill.price))
+			drillButton.setColor(if state.coins >= drill.price then COLORS.green else COLORS.grey)
+			drillButton.setTextColor(if state.coins >= drill.price then WHITE else COLORS.cantAfford)
+			return
+		else
+			drillButton.setText("BLOQUEADO")
+			drillButton.setColor(COLORS.grey)
+		end
+		drillButton.setTextColor(WHITE)
+	end
+
+	------------------------------------------------------------------ 2 · ROBOTS
+	local robotPage = page(0)
+	local robotFilter = 1
+	local robotSelected: { id: string, kind: string }? = nil
+	local robotNew = tracker()
+	local KIND_FILTER = { "follow", "mine", "stored" }
+	local KIND_BADGE = { follow = { "TE SIGUE", COLORS.green }, mine = { "EN LA MINA", COLORS.blue }, stored = { "GUARDADO", COLORS.grey } }
+	local detail = robotPage.detail
+	local levelBox = UiKit.box(detail.box, { Size = UDim2.new(0.5, -15, 0, 40), Position = UDim2.fromOffset(10, 148) }, COLORS.well, 10, true)
+	local levelText = UiKit.label(levelBox, { Size = UDim2.new(0.6, -8, 0, 18), Position = UDim2.fromOffset(8, 3), TextXAlignment = Enum.TextXAlignment.Left })
+	-- A la derecha del nivel: lo que gana al mejorar (en verde), o MÁX.
+	local robotGain = UiKit.label(levelBox, {
+		Size = UDim2.new(0.4, -8, 0, 18), Position = UDim2.new(0.6, 0, 0, 3), TextColor3 = GAIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right,
+	})
+	local levelBar = UiKit.bar(levelBox, { Size = UDim2.new(1, -16, 0, 12), Position = UDim2.fromOffset(8, 24) }, COLORS.green)
+	local robotPower = UiKit.stat(detail.box, { Size = UDim2.new(0.5, -15, 0, 40), Position = UDim2.new(0.5, 5, 0, 148) }, "power", "Potencia")
+	local bigButton = UiKit.button(detail.box, { Size = UDim2.new(0.5, -15, 0, 56), Position = UDim2.new(0, 10, 1, -64) }, "", COLORS.orange, "nut", function()
+		local sel = robotSelected
+		if sel then
+			robots(if sel.kind == "stored" then "Deploy" else "Upgrade", sel.id)
+		end
+	end)
+	local smallButton = UiKit.button(detail.box, { Size = UDim2.new(0.5, -15, 0, 56), Position = UDim2.new(0.5, 5, 1, -64) }, "", COLORS.blue, nil, function()
+		local sel = robotSelected
+		if not sel then
+			return
+		end
+		if sel.kind == "stored" then
+			robots("Scrap", sel.id)
+		else
+			callbacks.request("SetFollower", { id = sel.id, follow = sel.kind ~= "follow" })
+		end
+	end)
+	UiKit.chips(robotPage.frame, { Size = UDim2.new(1, -8, 0, 30), Position = UDim2.fromOffset(4, 2) }, { "Todos", "Te siguen", "En la mina", "Guardados" }, function(index)
+		robotFilter = index
+		renders[2]()
+	end)
+
+	renders[2] = function()
+		if not quest then
+			return
+		end
+		local groups, keys = {}, {}
+		for _, def in Miners.list do
+			local info = quest.robots[def.id]
+			if info then
+				local counts = { follow = info.followers, mine = info.active - info.followers, stored = info.stored }
+				for kind, count in counts do
+					if count > 0 then
+						local key = def.id .. "/" .. kind
+						table.insert(keys, key)
+						if robotFilter == 1 or KIND_FILTER[robotFilter - 1] == kind then
+							table.insert(groups, { def = def, info = info, kind = kind, count = count, key = key })
+						end
+					end
+				end
+			end
+		end
+		robotNew.update(keys)
+		-- De mejor a peor: primero la rareza, luego la potencia.
+		table.sort(groups, function(a, b)
+			local ra, rb = Miners.RARITY[a.def.rarity].order, Miners.RARITY[b.def.rarity].order
+			if ra ~= rb then
+				return ra > rb
+			end
+			if a.info.power ~= b.info.power then
+				return a.info.power > b.info.power
+			end
+			return a.key < b.key
+		end)
+		local found = false
+		for _, group in groups do
+			if robotSelected and robotSelected.id == group.def.id and robotSelected.kind == group.kind then
+				found = true
+			end
+		end
+		if not found then
+			robotSelected = if groups[1] then { id = groups[1].def.id, kind = groups[1].kind } else nil
+		end
+		for i, group in groups do
+			local def, rarity = group.def, Miners.RARITY[group.def.rarity]
+			local card = cardFor(robotPage, group.key, function()
+				return Models.miner(def.id)
+			end, math.pi, function()
+				robotSelected = { id = def.id, kind = group.kind }
+				robotNew.seen(group.key)
+				renders[2]()
+			end)
+			card.frame.LayoutOrder = i
+			card.setRarity(rarity.color)
+			card.setSelected(robotSelected ~= nil and robotSelected.id == def.id and robotSelected.kind == group.kind)
+			card.name.Text = def.name
+			card.badge.Text = KIND_BADGE[group.kind][1]
+			card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
+			card.badge.Visible = true
+			card.corner.Text = "Nv. " .. group.info.level
+			card.corner.Visible = true
+			card.count.Text = "x" .. group.count
+			card.count.Visible = group.count > 1
+			card.dot.Visible = robotNew.isNew(group.key)
+		end
+		sweep(robotPage)
+		robotPage.empty.Visible = #groups == 0
+		robotPage.empty.Text = if robotFilter == 1 then "Todavía no tienes robots. Cómpralos en la tienda de robots." else "No tienes ninguno aquí."
+		railDots[2].Visible = robotNew.any()
+		local sel = robotSelected
+		detail.box.Visible = sel ~= nil
+		if not sel then
+			return
+		end
+		local def, info = Miners.byId[sel.id], quest.robots[sel.id]
+		local rarity = Miners.RARITY[def.rarity]
+		show(detail, def.id, def.name, rarity.color, rarity.name, Miners.ROLES[def.role].name, roleText(def), function()
+			return Models.miner(def.id)
+		end, math.pi)
+		levelText.Text = "Nivel " .. info.level
+		levelBar(info.level / Miners.MAX_LEVEL)
+		robotPower.Text = NumberFormat(info.power, true)
+		local cost = info.upgradeCost
+		robotGain.Text = if cost then "+" .. NumberFormat(info.power * Miners.LEVEL_BONUS / (1 + Miners.LEVEL_BONUS * info.level), true) else "MÁX"
+		if sel.kind == "stored" then
+			bigButton.setText("SACAR A LA MINA")
+			bigButton.setColor(COLORS.blue)
+			smallButton.setText("DESGUAZAR  +" .. rarity.scrap .. " tuercas")
+			smallButton.setColor(COLORS.red)
+		else
+			bigButton.setText(if cost then "MEJORAR  " .. NumberFormat(cost) else "NIVEL MÁXIMO")
+			bigButton.setColor(if cost and quest.tuercas >= cost then COLORS.orange else COLORS.grey)
+			smallButton.setText(if sel.kind == "follow" then "DEJAR EN LA MINA" else "QUE ME SIGA")
+			smallButton.setColor(if sel.kind == "follow" then COLORS.blue else COLORS.green)
+		end
+	end
+
+	------------------------------------------------------------------ 3 · MOCHILA
+	local bagPage = page(52)
+	local bagSort = 1
+	local bagSelected: string? = nil
+	local bagNew = tracker()
+	local bagEach = UiKit.stat(bagPage.detail.box, { Size = UDim2.new(0.5, -15, 0, 36), Position = UDim2.fromOffset(10, 150) }, "coin", "Cada uno")
+	local bagHave = UiKit.stat(bagPage.detail.box, { Size = UDim2.new(0.5, -15, 0, 36), Position = UDim2.fromOffset(10, 194) }, "bag", "Llevas")
+	local bagTotal = UiKit.stat(bagPage.detail.box, { Size = UDim2.new(0.5, -15, 0, 36), Position = UDim2.new(0.5, 5, 0, 150) }, "coin", "Todos")
+	bagEach.TextColor3 = COIN_TEXT
+	bagTotal.TextColor3 = COIN_TEXT
+	UiKit.label(bagPage.detail.box, {
+		Size = UDim2.new(0.5, -15, 0, 40), Position = UDim2.new(0.5, 5, 0, 192), Text = "Véndelo en los puestos de VENDER",
+		TextColor3 = COLORS.soft, TextWrapped = true,
+	}, true)
+	-- Barra de capacidad en la cabecera y valor total abajo.
+	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(170, 34), Position = UDim2.new(1, -236, 0, 10), Visible = false }, COLORS.green)
+	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, 0, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
+	UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
+	local worth = UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -12), Position = UDim2.new(0.5, 0, 0, 6), TextColor3 = COIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right })
+	UiKit.chips(bagPage.frame, { Size = UDim2.new(1, -8, 0, 30), Position = UDim2.fromOffset(4, 2) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
+		bagSort = index
+		renders[3]()
+	end)
+
+	renders[3] = function()
+		if not state then
+			return
+		end
+		local multiplier = state.multiplier or 1
+		-- El servidor guarda una entrada por mineral y valor; aquí se juntan por mineral.
+		local byId: { [string]: any } = {}
+		local list, keys = {}, {}
+		for key, entry in state.backpack or {} do
+			local id = string.match(key, "^(.-)@") or key
+			local def, field, tier = MineralModels.find(id)
+			if def then
+				local item = byId[id]
+				if not item then
+					item = { id = id, def = def, field = field, tier = tier, count = 0, total = 0 }
+					byId[id] = item
+					table.insert(list, item)
+					table.insert(keys, id)
+				end
+				item.count += entry.normal + entry.shiny
+				item.total += entry.value * (entry.normal + entry.shiny * Formulas.SHINY_MULTIPLIER) * multiplier
+			end
+		end
+		bagNew.update(keys)
+		local total = 0
+		for _, item in list do
+			item.each = item.total / math.max(item.count, 1)
+			total += item.total
+		end
+		local fieldOrder: { [any]: number } = {}
+		for _, item in list do
+			fieldOrder[item.field] = fieldOrder[item.field] or (item.field.requiredPower or 0)
+		end
+		-- Siempre de mejor a peor.
+		table.sort(list, function(a, b)
+			if bagSort == 2 and a.tier ~= b.tier then
+				return a.tier > b.tier
+			elseif bagSort == 3 and a.field ~= b.field then
+				return fieldOrder[a.field] > fieldOrder[b.field]
+			end
+			if a.each ~= b.each then
+				return a.each > b.each
+			end
+			return a.id < b.id
+		end)
+		if not (bagSelected and byId[bagSelected]) then
+			bagSelected = if list[1] then list[1].id else nil
+		end
+		for i, item in list do
+			local rarity = Minerals.RARITY[item.tier]
+			local card = cardFor(bagPage, item.id, function()
+				return MineralModels.build(item.def)
+			end, math.rad(35), function()
+				bagSelected = item.id
+				bagNew.seen(item.id)
+				renders[3]()
+			end)
+			card.frame.LayoutOrder = i
+			card.setRarity(rarity.color)
+			card.setSelected(item.id == bagSelected)
+			card.name.Text = item.id
+			card.corner.Text = "x" .. NumberFormat(item.count)
+			card.corner.Visible = true
+			card.dot.Visible = bagNew.isNew(item.id)
+		end
+		sweep(bagPage)
+		bagPage.empty.Visible = #list == 0
+		bagPage.empty.Text = "Tu mochila está vacía. ¡Sal a picar!"
+		railDots[3].Visible = bagNew.any()
+		worth.Text = NumberFormat(total, true)
+		local used, max = state.backpackCount or 0, math.max(state.backpackCapacity or 1, 1)
+		capacity(used / max, string.format("%d / %d", used, max), if used >= max then COLORS.red elseif used / max >= FULL_WARNING then COLORS.orange else COLORS.green)
+		local item = bagSelected and byId[bagSelected]
+		bagPage.detail.box.Visible = item ~= nil
+		if item then
+			local rarity = Minerals.RARITY[item.tier]
+			show(bagPage.detail, item.id, item.id, rarity.color, rarity.name, item.field.name, Minerals.DESCRIPTION[item.id] or "", function()
+				return MineralModels.build(item.def)
+			end, math.rad(35))
+			bagEach.Text = NumberFormat(item.each, true)
+			bagHave.Text = "x" .. NumberFormat(item.count)
+			bagTotal.Text = NumberFormat(item.total, true)
+		end
+	end
+
+	------------------------------------------------------------------ COMÚN
+	local pages = { drillPage, robotPage, bagPage }
+	local TITLES = { "TALADROS", "MIS ROBOTS", "MOCHILA" }
+	local function setTab(index: number)
+		tab = index
+		for i, p in pages do
+			p.frame.Visible = i == index
+		end
+		capacityBar.Visible = index == 3
+		title.Text = TITLES[index]
+		selectRail(index)
+		renders[index]()
+	end
+	selectRail, railDots = UiKit.rail(window.frame, {
+		{ "drill", "Taladros", COLORS.blue }, { "robot", "Robots", COLORS.purple }, { "bag", "Mochila", COLORS.orange },
+	}, setTab)
+
+	-- El objeto de la ficha gira despacio mientras la ventana está abierta.
+	local angle = 0
+	RunService.RenderStepped:Connect(function(dt)
+		if not window.frame.Visible then
+			return
+		end
+		angle += dt * SPIN_SPEED
+		local spin = pages[tab].detail.spin
+		if spin then
+			spin(angle)
+		end
+	end)
+
+	return {
+		frame = window.frame,
+		open = function(index: number?)
+			window.open()
+			setTab(index or tab)
+		end,
+		render = function(newState)
+			state = newState
+			if window.frame.Visible and tab ~= 2 then
+				renders[tab]()
+			end
+		end,
+		renderQuest = function(newQuest)
+			quest = newQuest
+			if window.frame.Visible and tab == 2 then
+				renders[2]()
+			end
+		end,
+	}
+end
+
+return Inventory

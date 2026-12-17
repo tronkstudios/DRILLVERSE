@@ -1,0 +1,103 @@
+{
+  "name": "DrillverseMundoAbierto",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/world/server",
+        "Services": {
+          "$className": "Folder",
+          "DataService": {
+            "$path": "src/server/Services/DataService.lua"
+          },
+          "GameService": {
+            "$path": "src/server/Services/GameService.lua"
+          },
+          "CartService": {
+            "$path": "src/server/Services/CartService.lua"
+          },
+          "MechanicsService": {
+            "$path": "src/server/Services/MechanicsService.lua"
+          },
+          "MissionService": {
+            "$path": "src/server/Services/MissionService.lua"
+          },
+          "MinerService": {
+            "$path": "src/server/Services/MinerService.lua"
+          },
+          "CombatService": {
+            "$path": "src/server/Services/CombatService.lua"
+          },
+          "MonetizationService": {
+            "$path": "src/server/Services/MonetizationService.lua"
+          },
+          "MechaService": {
+            "$path": "src/server/Services/MechaService.lua"
+          },
+          "MechaWorld": {
+            "$path": "src/server/Services/MechaWorld.lua"
+          },
+          "MapRelief": {
+            "$path": "src/server/Services/MapRelief.lua"
+          },
+          "MapProps": {
+            "$path": "src/server/Services/MapProps.lua"
+          },
+          "PortalService": {
+            "$path": "src/server/Services/PortalService.lua"
+          },
+          "MapService": {
+            "$path": "src/world/services/MapService.lua"
+          },
+          "PlotService": {
+            "$path": "src/world/services/PlotService.lua"
+          },
+          "SpaceService": {
+            "$path": "src/world/services/SpaceService.lua"
+          },
+          "WorldBuilder": {
+            "$path": "src/world/services/WorldBuilder.lua"
+          },
+          "WorldService": {
+            "$path": "src/world/services/WorldService.lua"
+          },
+          "RobotYardService": {
+            "$path": "src/world/services/RobotYardService.lua"
+          },
+          "GachaService": {
+            "$path": "src/server/Services/GachaService.lua"
+          }
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/world/client",
+          "Controllers": {
+            "$path": "src/client/Controllers",
+            "WorldController": {
+              "$path": "src/world/controllers/WorldController.lua"
+            },
+            "CloudController": {
+              "$path": "src/world/controllers/CloudController.lua"
+            }
+          },
+          "Combat": {
+            "$path": "src/client/Combat"
+          }
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": true
+      }
+    }
+  }
+}

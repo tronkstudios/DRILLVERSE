@@ -6,6 +6,8 @@ local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Quests = require(Shared.Config.Quests)
+local Gacha = require(Shared.Config.Gacha)
+local Legacy = require(Shared.Config.Legacy)
 
 local Formulas = {}
 
@@ -23,19 +25,48 @@ end
 
 -- Potencia con la que golpeas: la del taladro más lo que suman tus robots mecánicos.
 function Formulas.power(data)
-	return Formulas.basePower(data) * (1 + Formulas.roleBonus(data, "mecanico", true) / 100)
+	local legacy = Legacy.effects(data)
+	return Formulas.basePower(data) * (1 + Formulas.roleBonus(data, "mecanico", true) / 100) * Formulas.levelBonus(data) * legacy.power / legacy.hardness
+end
+
+------------------------------------------------------------------ NIVEL DE JUGADOR
+-- Sin tope. Cada nivel da +2 % de potencia y pide 100 x nivel de experiencia.
+-- La experiencia sale de las misiones, los encargos y las cápsulas.
+Formulas.LEVEL_BONUS = 0.02
+Formulas.XP_PER_LEVEL = 100
+Formulas.FRIEND_XP = 0.10 -- +10 % de experiencia si hay un amigo tuyo en el servidor
+
+function Formulas.xpNeed(level)
+	return Formulas.XP_PER_LEVEL * level
+end
+
+function Formulas.levelBonus(data)
+	return 1 + Formulas.LEVEL_BONUS * ((data.level or 1) - 1)
+end
+
+-- Suma experiencia y devuelve cuántos niveles se han subido.
+function Formulas.addXp(data, amount)
+	data.xp = (data.xp or 0) + math.max(0, math.floor(amount))
+	data.level = data.level or 1
+	local gained = 0
+	while data.xp >= Formulas.xpNeed(data.level) do
+		data.xp -= Formulas.xpNeed(data.level)
+		data.level += 1
+		gained += 1
+	end
+	return gained
 end
 
 function Formulas.hitsPerSecond(data)
-	return Formulas.BASE_HITS_PER_SECOND + Upgrades.Speed.perLevel * data.upgrades.Speed
+	return (Formulas.BASE_HITS_PER_SECOND + Upgrades.Speed.perLevel * data.upgrades.Speed) * Legacy.effects(data).speed
 end
 
 function Formulas.backpackCapacity(data)
-	return Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack
+	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack) * Legacy.effects(data).backpack)
 end
 
 function Formulas.shinyChance(data)
-	return Formulas.BASE_SHINY_CHANCE + Upgrades.Luck.perLevel * data.upgrades.Luck + Formulas.roleBonus(data, "buscador", true) / 100
+	return (Formulas.BASE_SHINY_CHANCE + Upgrades.Luck.perLevel * data.upgrades.Luck + Formulas.roleBonus(data, "buscador", true) / 100) * Legacy.effects(data).shiny
 end
 
 function Formulas.coinMultiplier(data)
@@ -43,7 +74,9 @@ function Formulas.coinMultiplier(data)
 	for _ in data.album do
 		found += 1
 	end
-	return (1 + Formulas.ALBUM_BONUS * found) * (data.doubleCoins and 2 or 1)
+	local legacy = Legacy.effects(data)
+	local rain = legacy.rain and (data.legacy.rainUntil or 0) > os.time() and 2 or 1
+	return (1 + Formulas.ALBUM_BONUS * found) * (data.doubleCoins and 2 or 1) * legacy.coins * legacy.value * rain
 end
 
 function Formulas.upgradeCost(data, kind)
@@ -106,6 +139,58 @@ function Formulas.fieldUnlocked(data, fieldId)
 	return data.zones >= fieldId or (data.zones == fieldId - 1 and Formulas.basePower(data) >= field.requiredPower and Formulas.missionsDone(data, fieldId - 1))
 end
 
+------------------------------------------------------------------ CÁPSULAS
+function Formulas.dexCount(data)
+	local total = 0
+	for _ in data.dex or {} do
+		total += 1
+	end
+	return total
+end
+
+-- Suerte de las cápsulas y su desglose (para enseñarlo en la máquina). now = os.time().
+function Formulas.gachaLuck(data, now)
+	local parts = {}
+	local luck = 1
+	if (data.luckUntil or 0) > now then
+		luck *= Gacha.LUCK.potion
+		table.insert(parts, { name = "Poción de suerte", mult = Gacha.LUCK.potion, left = data.luckUntil - now })
+	end
+	local passes = data.passes or {}
+	if passes.Luck then
+		luck *= Gacha.LUCK.pass
+		table.insert(parts, { name = "Pase de suerte", mult = Gacha.LUCK.pass })
+	end
+	if passes.Club then
+		luck *= Gacha.LUCK.club
+		table.insert(parts, { name = "Club del Taladro", mult = Gacha.LUCK.club })
+	end
+	local estirpe = Legacy.effects(data).luck
+	if estirpe > 1 then
+		luck *= estirpe
+		table.insert(parts, { name = "Estirpe", mult = estirpe })
+	end
+	local steps = math.floor(Formulas.dexCount(data) / Gacha.DEX_STEP)
+	if steps > 0 then
+		local mult = 1 + Gacha.LUCK.dexStep * steps
+		luck *= mult
+		table.insert(parts, { name = "Robodéx", mult = mult })
+	end
+	return math.min(luck, Gacha.LUCK_CAP), parts
+end
+
+-- Precio en monedas de una tirada: según tu zona más alta dentro de la región de la cápsula.
+function Formulas.capsulePrice(data, capsuleId)
+	local capsule = Gacha.CAPSULES[capsuleId]
+	local zone = math.clamp(data.zones, capsule.firstZone, capsule.lastZone)
+	return math.floor((Drills[zone].price * Gacha.PRICE + Gacha.PRICE_BASE) * Legacy.effects(data).capsulePrice)
+end
+
+function Formulas.capsuleUnlocked(data, capsuleId)
+	local capsule = Gacha.CAPSULES[capsuleId]
+	return capsule ~= nil and data.zones >= capsule.firstZone
+end
+
 ------------------------------------------------------------------ ROBOTS
 function Formulas.minerDef(minerId)
 	return Miners.byId[minerId]
@@ -141,6 +226,28 @@ function Formulas.minerForSale(data, def)
 	return def.currency == "coins" and def.zone <= data.zones
 end
 
+-- Fichas de todos los robots que tiene el jugador (mina y almacén), mutados incluidos,
+-- ordenadas como en Miners.list. Úsalo en vez de recorrer Miners.list.
+function Formulas.ownedDefs(data)
+	local seen, defs = {}, {}
+	for _, list in { data.miners, data.stored or {} } do
+		for id, count in list do
+			local def = Miners.byId[id]
+			if def and count > 0 and not seen[id] then
+				seen[id] = true
+				table.insert(defs, def)
+			end
+		end
+	end
+	table.sort(defs, function(a, b)
+		if a.order ~= b.order then
+			return a.order < b.order
+		end
+		return a.id < b.id
+	end)
+	return defs
+end
+
 function Formulas.minerCount(data)
 	local total = 0
 	for _, count in data.miners do
@@ -152,7 +259,8 @@ end
 function Formulas.minerPower(data, minerId)
 	local def = Formulas.minerDef(minerId)
 	local level = data.minerLevels[minerId] or 0
-	return Formulas.robotBase(data) * Miners.RARITY[def.rarity].mult * Miners.ROLES[def.role].power * (1 + Miners.LEVEL_BONUS * level)
+	local mutation = def.mutation and Miners.MUTATIONS[def.mutation].mult or 1
+	return Formulas.robotBase(data) * Miners.RARITY[def.rarity].mult * Miners.ROLES[def.role].power * mutation * (1 + Miners.LEVEL_BONUS * level) / Legacy.effects(data).hardness
 end
 
 -- Daño en combate: los guardianes pegan el doble.
@@ -162,12 +270,17 @@ function Formulas.minerCombatPower(data, minerId)
 end
 
 -- Coste en tuercas del siguiente nivel (todos los robots de ese tipo suben juntos).
+-- Sin tope: el nivel n cuesta 20 x n^1,6 (nivel 10: unas 800; nivel 50: unas 10.000).
 function Formulas.minerUpgradeCost(data, minerId)
 	local level = data.minerLevels[minerId] or 0
-	if level >= Miners.MAX_LEVEL then
-		return nil
-	end
-	return math.floor(Miners.UPGRADE_BASE * Miners.UPGRADE_GROWTH ^ level)
+	return math.floor(Miners.UPGRADE_BASE * (level + 1) ^ Miners.UPGRADE_POWER)
+end
+
+-- Tuercas que da desguazar un robot.
+function Formulas.minerScrap(minerId)
+	local def = Formulas.minerDef(minerId)
+	local mutation = def.mutation and Miners.MUTATIONS[def.mutation].scrap or 1
+	return Miners.RARITY[def.rarity].scrap * mutation
 end
 
 ------------------------------------------------------------------ MINA PRIVADA
@@ -180,7 +293,7 @@ function Formulas.mineTier(data)
 end
 
 function Formulas.mineSlots(data)
-	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots + (data.questSlots or 0)
+	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots + (data.questSlots or 0) + Legacy.effects(data).slots
 end
 
 -- Robots guardados en el almacén (los que no caben en la mina).
@@ -194,7 +307,7 @@ end
 
 -- Cuántos robots pueden acompañar al jugador a la vez.
 function Formulas.maxEscorts(data)
-	return Mine.BASE_ESCORTS + data.mine.Escort
+	return Mine.BASE_ESCORTS + data.mine.Escort + Legacy.effects(data).escorts
 end
 
 function Formulas.escortCount(data)
