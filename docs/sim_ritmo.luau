@@ -42,7 +42,7 @@ local function run(profile, seed, limit)
 	enter(1)
 	t = 10
 	local bujia, sold, broken = 1, 0, 0
-	local pity = 0
+	local pity = { sinceR = 0, sinceL = 0 }
 	local travelled = false
 	local function progress(z, i, n)
 		local key = tostring(z)
@@ -123,8 +123,7 @@ local function run(profile, seed, limit)
 		if chosen.def.id == field.missions[2].ore then progress(zone, 2, 1) end
 		if marked then progress(zone, 3, 1) end
 		if Veins and chosen.vein then
-			local prize
-			prize, pity = Veins.roll(rng, pity)
+			local prize = Veins.roll(rng, pity)
 			if prize.coins then d.coins += math.floor(prize.coins * field.requiredPower * Formulas.coinMultiplier(d)) end
 			if prize.tuercas then d.tuercas += prize.tuercas end
 			mark("veta") times["veta r" .. prize.rarity] = times["veta r" .. prize.rarity] or t
