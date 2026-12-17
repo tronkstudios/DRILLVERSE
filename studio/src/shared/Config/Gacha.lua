@@ -2,10 +2,8 @@
 -- Cada región tiene su máquina. Una tirada cuesta monedas (o un vale de cápsula) y da
 -- un robotillo de esa cápsula: primero se sortea la rareza y luego uno de esa rareza.
 --
--- NORMAS DE ROBLOX (objetos aleatorios de pago): los vales se pueden comprar con Robux,
--- así que la máquina SIEMPRE enseña todas las rarezas con su % exacto antes de tirar,
--- y esos % cambian en vivo con tu suerte. A los jugadores de países con restricción
--- (PolicyService.ArePaidRandomItemsRestricted) no se les venden vales ni pociones.
+-- SOLO JUGANDO: ni los vales ni la suerte se venden, así que las cápsulas no son azar de pago.
+-- La máquina enseña igualmente todas las rarezas con su % exacto antes de tirar.
 -- No vender nunca monedas por Robux: las tiradas con monedas pasarían a ser de pago.
 local Gacha = {}
 
@@ -19,9 +17,12 @@ Gacha.LUCKY = { E = true, L = true, M = true }
 Gacha.PITY = { E = 50, L = 400 }
 
 -- Precio = precio del taladro de tu zona más alta dentro de la región x PRICE + PRICE_BASE.
-Gacha.PRICE = 0.3
-Gacha.PRICE_BASE = 30
-Gacha.MULTI = { 1, 3, 10 } -- tiradas de golpe (x3 pide el pase "Abrir x3")
+-- Reequilibrado del 17-12-2026: una tirada cuesta más o menos lo que ganas en 2 o 3 minutos
+-- en esa zona (antes 30 monedas en la primera: se podían encadenar tiradas sin parar).
+-- Las probabilidades (ODDS, PITY) NO se han tocado.
+Gacha.PRICE = 0.35
+Gacha.PRICE_BASE = 150
+Gacha.MULTI = { 1, 10 } -- tiradas de golpe
 
 Gacha.CAPSULES = {
 	{ id = 1, name = "Cápsula Superficie", firstZone = 1, lastZone = 4, color = Color3.fromRGB(110, 200, 90) },
@@ -31,9 +32,6 @@ Gacha.CAPSULES = {
 
 -- Suerte: se multiplican entre sí. La máquina enseña el desglose.
 Gacha.LUCK = {
-	potion = 2,        -- poción de suerte activa
-	pass = 1.5,        -- pase "Suerte permanente"
-	club = 1.1,        -- suscripción Club del Taladro
 	dexStep = 0.01,    -- +1 % por cada 10 entradas del Robodéx
 }
 Gacha.LUCK_CAP = 8 -- por si se juntan todas

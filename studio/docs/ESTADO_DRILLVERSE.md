@@ -1,5 +1,7 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> **Actualización general (17-12, hilo de rendimiento, HUD y economía):** NO instalada en el place todavía. Código en la rama `claude/project-thread-sp2trn`; detalle, pruebas y lo que falta por probar en `docs/BITACORA.md`. Notas de la bóveda: no se abrió ninguna en esta tanda (se trabajó desde el código y la simulación), así que los criterios de HUD y de ritmo están sin contrastar con ella.
+
 > **Studio en uso:** desde 12:21 (hilo de enganche: guarda tres scripts en Edit y prueba en Play, unos 20 min). Después: 1) interfaz. 2) onboarding y fallos. **Interfaz:** el botón y la pastilla estarán en `DrillversePremios.Boton` y `DrillversePremios.Megaveta`.
 
 

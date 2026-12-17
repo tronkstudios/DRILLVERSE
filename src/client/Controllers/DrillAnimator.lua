@@ -50,7 +50,17 @@ local POSE_IN = 14 -- rapidez con la que el personaje adopta la postura de minar
 local POSE_OUT = 6 -- rapidez con la que vuelve a su postura normal
 local POSE_HOLD = 0.35 -- s que mantiene la postura después del último golpe
 local TURN_SPEED = 12 -- rapidez con la que se gira hacia la roca
+local ARM_YAW = math.rad(35) -- el brazo no se tuerce más que esto a los lados del pecho
 local EXTRA_REACH = 0.6 -- studs de margen que se ganan inclinando el cuerpo
+-- Esfuerzo al taladrar una roca (no con la broca en vacío): se nota más cuanto más dura es la
+-- roca y más grande el taladro.
+local EFFORT_IN = 8 -- rapidez con la que se mete en el esfuerzo
+local EFFORT_OUT = 4 -- rapidez con la que lo suelta
+local EFFORT_HOLD = 0.6 -- s que dura el esfuerzo después del último golpe
+local EFFORT_SHAKE = 0.045 -- rad de temblor del tronco, el brazo y la cabeza
+local EFFORT_CROUCH = 0.3 -- rad que se doblan las dos rodillas (piernas flexionadas)
+local EFFORT_PUSH = 0.16 -- rad del empujón hacia delante después de cada golpe
+local BREAK_KICK = 0.45 -- rad del tirón hacia atrás al romper la roca
 
 type Rig = {
 	tool: Tool,
@@ -76,6 +86,10 @@ local target: Vector3? = nil -- punto de la roca al que apunta el brazo
 local lastWork = -10 -- último momento en que se estaba minando
 local pose = 0 -- 0 = postura normal, 1 = postura de minar
 local turned = false -- true mientras este script controla hacia dónde mira el personaje
+local effort = 0 -- 0 = nada, 1 = apretando el taladro contra la roca
+local lastImpact = -10 -- último golpe a una roca
+local hardness = 0.5 -- 0-1: lo dura que es la roca que se taladra
+local kick = 0 -- tirón hacia atrás al romper la roca (se apaga solo)
 
 -- Mueve la herramienta respecto a la mano. Se hace sobre la soldadura "RightGrip" que crea
 -- Roblox al equipar (así no se vuelve a equipar en cada fotograma); si no está, sobre Tool.Grip.
@@ -217,6 +231,7 @@ type Body = {
 	waist: Joint?, -- R15: cintura. R6: articulación del tronco
 	neck: Joint?,
 	leftShoulder: Joint?,
+	leftElbow: Joint?,
 	leftHip: Joint?,
 	rightHip: Joint?,
 	leftKnee: Joint?,
@@ -272,6 +287,7 @@ local function findBody(): Body?
 			waist = motor(upperTorso, "Waist"),
 			neck = motor(part(character, "Head"), "Neck"),
 			leftShoulder = motor(part(character, "LeftUpperArm"), "LeftShoulder"),
+			leftElbow = motor(part(character, "LeftLowerArm"), "LeftElbow"),
 			leftHip = motor(part(character, "LeftUpperLeg"), "LeftHip"),
 			rightHip = motor(part(character, "RightUpperLeg"), "RightHip"),
 			leftKnee = motor(part(character, "LeftLowerLeg"), "LeftKnee"),
@@ -357,6 +373,11 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 	target = point
 	lastWork = os.clock()
 	Effects.setTarget(RockWearController.visual(rock))
+	if not isPick then
+		lastImpact = os.clock()
+		local hp = rock:GetAttribute("MaxHP")
+		hardness = if typeof(hp) == "number" and hp > 1 then math.clamp(math.log10(hp) / 4, 0.15, 1) else 0.5
+	end
 
 	local function impact()
 		if not rock.Parent then
@@ -391,6 +412,10 @@ end
 function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?)
 	local root = rootPart()
 	Effects.rockBreak(position, color, if mine then root else nil)
+	if mine and lastImpact > os.clock() - 1.5 then
+		kick = 1 -- tirón hacia atrás y el esfuerzo se suelta
+		lastImpact = -10
+	end
 	if root and (root.Position - position).Magnitude < 35 then
 		shake = 1
 	end
@@ -423,6 +448,9 @@ local function update(dt: number)
 	spinSpeed += (targetSpin - spinSpeed) * math.min(dt * 6, 1)
 	angle += spinSpeed * dt
 	recoil *= math.exp(-dt * RECOIL_RECOVERY)
+	kick *= math.exp(-dt * 5)
+	local pressing = active and now - lastImpact < EFFORT_HOLD
+	effort += ((if pressing then 1 else 0) - effort) * math.min(dt * (if pressing then EFFORT_IN else EFFORT_OUT), 1)
 	shake *= math.exp(-dt * 9)
 	local swingT = (now - swingStart) / swingTime
 	raise = if swingT < 1 then swingCurve(swingT) else SWING_READY
@@ -445,7 +473,7 @@ local function update(dt: number)
 				end
 			end
 			if current.sparks then
-				current.sparks.Enabled = active
+				current.sparks.Enabled = active and effort > 0.3 -- en vacío no saca chispas
 			end
 		end
 
@@ -453,7 +481,9 @@ local function update(dt: number)
 		if moving then
 			local offset: CFrame
 			if pivot then
-				local v = if active then VIBRATION else 0
+				-- En vacío tiembla poco; contra la roca, según su dureza y el tamaño del taladro.
+				local size = math.clamp(current.length / 2.5, 0.7, 1.8)
+				local v = if active then VIBRATION * (0.5 + effort * (0.6 + hardness * 1.6) * size) else 0
 				offset = CFrame.new(random:NextNumber(-v, v), random:NextNumber(-v, v), recoil * RECOIL_DISTANCE)
 			else
 				-- Pico: la muñeca vuelca el pico hacia delante en el golpe y lo echa atrás al subir.
@@ -524,7 +554,22 @@ local function updateBody()
 		return
 	end
 	local direction = toRock.Unit
+	-- El brazo apunta siempre hacia delante: si la roca queda de lado o detrás (mientras el
+	-- personaje se gira o camina), se queda en el borde del cono y no se retuerce.
+	local inBody = b.root.CFrame:VectorToObjectSpace(direction)
+	local yaw = math.atan2(inBody.X, -inBody.Z)
+	if math.abs(yaw) > ARM_YAW then
+		local across = math.sqrt(inBody.X * inBody.X + inBody.Z * inBody.Z)
+		local side = math.clamp(yaw, -ARM_YAW, ARM_YAW)
+		direction = b.root.CFrame:VectorToWorldSpace(Vector3.new(math.sin(side) * across, inBody.Y, -math.cos(side) * across))
+	end
 	local right = b.root.CFrame.RightVector
+	-- Temblor del cuerpo mientras aprieta (senos rápidos: no salta de un fotograma a otro).
+	local t = os.clock()
+	local size = math.clamp(current.length / 2.5, 0.7, 1.8)
+	local tremble = if isPick then 0 else effort * EFFORT_SHAKE * (0.4 + hardness) * size
+	local jx = (math.sin(t * 53) + math.sin(t * 37.3) * 0.6) * tremble
+	local jy = (math.sin(t * 47.7 + 1.3) + math.sin(t * 29.1) * 0.5) * tremble
 
 	local lean, twist, lift, elbowBend
 	if isPick then
@@ -537,13 +582,18 @@ local function updateBody()
 		-- Cuanto más lejos queda la roca, más se estira e inclina el cuerpo.
 		local gap = math.max(distance - (b.armLength + current.length), 0)
 		lean = -math.min(DRILL_LEAN + gap * 0.25, DRILL_LEAN_MAX) - recoil * 0.03
+		-- Esfuerzo: empuja hacia delante justo después de cada golpe y se echa atrás al romper.
+		local since = os.clock() - lastImpact
+		local push = if since > 0.05 and since < 0.4 then math.sin((since - 0.05) / 0.35 * math.pi) else 0
+		lean -= effort * (0.12 + EFFORT_PUSH * push)
+		lean += kick * BREAK_KICK
 		twist = DRILL_TWIST
-		lift = recoil * 0.05
-		elbowBend = recoil * DRILL_ELBOW_KICK
+		lift = recoil * 0.05 + kick * 0.3
+		elbowBend = recoil * DRILL_ELBOW_KICK + effort * 0.25
 	end
 
 	-- Brazo derecho: apunta a la roca (el eje "hacia abajo" del brazo mira a la roca).
-	local aimed = CFrame.fromAxisAngle(right, lift) * direction
+	local aimed = CFrame.fromAxisAngle(right, lift + jx * 0.6) * direction
 	local up = if math.abs(aimed.Y) > 0.98 then b.root.CFrame.LookVector else Vector3.yAxis
 	local armRotation = CFrame.lookAt(Vector3.zero, aimed, up) * CFrame.Angles(math.pi / 2, 0, 0)
 	local c1 = c1Of(b.shoulder).Rotation
@@ -554,23 +604,42 @@ local function updateBody()
 
 	-- Tronco: se inclina y gira; la cabeza lo compensa para seguir mirando a la roca.
 	local torsoWeight = if b.r15 then still else still * 0.5
-	turnJoint(b.waist, CFrame.Angles(lean, twist, 0), torsoWeight)
-	turnJoint(b.neck, CFrame.Angles(-lean * 0.7, -twist * 0.8, 0), torsoWeight)
+	turnJoint(b.waist, CFrame.Angles(lean + jx, twist + jy * 0.5, jy * 0.4), torsoWeight)
+	-- La cabeza sigue la roca pero, con esfuerzo, se agacha un poco.
+	turnJoint(b.neck, CFrame.Angles(-lean * 0.7 - effort * 0.18 + jy * 0.5, -twist * 0.8, 0), torsoWeight)
 
 	-- Brazo izquierdo: con el taladro se adelanta para sujetarlo; con el pico acompaña el golpe.
 	if isPick then
 		turnJoint(b.leftShoulder, CFrame.Angles(0.5 + raise * 0.7, 0, 0.25), still)
 	else
 		turnJoint(b.leftShoulder, CFrame.Angles(0.95 + recoil * 0.08, 0, 0.4), still)
+		-- Con esfuerzo, las dos manos en el taladro: el brazo izquierdo apunta a la mitad del
+		-- brazo derecho estirado (donde queda el cuerpo del taladro) y dobla un poco el codo.
+		local left = b.leftShoulder
+		if left and effort > 0.01 then
+			local from = b.shoulderBase.CFrame * c0Of(left)
+			local grip = shoulder.Position + aimed * (b.armLength * 0.95)
+			local toGrip = grip - from.Position
+			if toGrip.Magnitude > 0.2 then
+				local leftUp = if math.abs(toGrip.Unit.Y) > 0.98 then b.root.CFrame.LookVector else Vector3.yAxis
+				local leftRotation = CFrame.lookAt(Vector3.zero, toGrip.Unit, leftUp) * CFrame.Angles(math.pi / 2, 0, 0)
+				local leftWanted = from.Rotation:Inverse() * leftRotation * c1Of(left).Rotation
+				left.Transform = left.Transform:Lerp(leftWanted * CFrame.Angles(jy * 0.5, 0, 0), effort * still)
+				setJoint(b.leftElbow, CFrame.Angles(0.35, 0, 0), effort * still)
+			end
+		end
 	end
 
 	-- Piernas (solo parado): una delante y otra detrás, con las rodillas un poco dobladas.
 	if standing then
-		local stance = DRILL_STANCE * pose * (if isPick then 0.8 + (1 - raise) * 0.4 else 1)
-		turnJoint(b.leftHip, CFrame.Angles(stance, 0, 0), 1)
-		turnJoint(b.leftKnee, CFrame.Angles(-stance * 1.1, 0, 0), 1)
-		turnJoint(b.rightHip, CFrame.Angles(-stance * 0.8, 0, 0), 1)
-		turnJoint(b.rightKnee, CFrame.Angles(-stance * 0.4, 0, 0), 1)
+		local stance = DRILL_STANCE * pose * (if isPick then 0.8 + (1 - raise) * 0.4 else 1 + effort * 0.5)
+		-- Con esfuerzo, piernas más abiertas (también a los lados) y las dos rodillas dobladas.
+		local crouch = EFFORT_CROUCH * effort * pose
+		local spread = 0.14 * effort * pose
+		turnJoint(b.leftHip, CFrame.Angles(stance + crouch * 0.5, 0, -spread), 1)
+		turnJoint(b.leftKnee, CFrame.Angles(-stance * 1.1 - crouch, 0, 0), 1)
+		turnJoint(b.rightHip, CFrame.Angles(-stance * 0.8 + crouch * 0.5, 0, spread), 1)
+		turnJoint(b.rightKnee, CFrame.Angles(-stance * 0.4 - crouch, 0, 0), 1)
 	end
 end
 

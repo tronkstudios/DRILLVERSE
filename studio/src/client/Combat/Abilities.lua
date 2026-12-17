@@ -33,6 +33,16 @@ function Abilities.styleOf(character: Model?)
 	return CombatFormulas.drillStyle(1), false
 end
 
+-- Mayúsculas que también cambian las vocales con tilde y la ñ.
+local ACCENTS = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ñ"] = "Ñ" }
+local function upper(text: string): string
+	local out = string.upper(text)
+	for low, up in ACCENTS do
+		out = string.gsub(out, low, up)
+	end
+	return out
+end
+
 local function groundBelow(position: Vector3): Vector3
 	return Vector3.new(position.X, position.Y - 2.9, position.Z)
 end
@@ -532,7 +542,7 @@ function Abilities.use()
 	lastUse = now
 	ui.ready = false
 	remotes.Ability:FireServer()
-	VFX.slam(string.upper(def.name), style.energy, 0.7, 0.36)
+	VFX.slam(upper(def.name), style.energy, 0.7, 0.36)
 	if ui.scale then
 		ui.scale.Scale = 0.82
 		VFX.tween(ui.scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)

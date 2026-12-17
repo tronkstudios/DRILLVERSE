@@ -14,7 +14,10 @@ local RGB = Color3.fromRGB
 local V = Vector3.new
 
 local HP = { 4, 8, 14, 30, 80 }
-local WEIGHT = { 42, 24, 18, 12, 4 }
+-- Qué mineral sale en cada roca nueva (de 100): común, poco común, raro, épico y el legendario
+-- del álbum. Antes 42/24/18/12/4: el legendario de cada zona salía en 1 de cada 25 rocas y con
+-- 20 rocas por zona casi siempre había uno a la vista. Ahora es 1 de cada 50, y el épico 1 de 12.
+local WEIGHT = { 48, 27, 15, 8, 2 }
 
 local Fields = {
 	-------------------------------------------------------------- Región 1: Superficie

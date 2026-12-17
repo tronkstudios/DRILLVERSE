@@ -450,15 +450,11 @@ local function autoAdvance(player, data, npc)
 			entry.step += 1
 			entry.progress = 0
 			advanced = true
-			-- Durante el tutorial lo cuenta Bujía en pantalla: menos avisos a la vez.
-			local quiet = npc.id == Quests.GUIDE_NPC and data.tutorial and data.tutorial.status == "active"
-			if not quiet then
-				notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
-			end
+			notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
 			local zone = type(npc.place) == "number" and npc.place or data.zones
 			giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone)
 			local nextQuest = npc.chain[entry.step]
-			if nextQuest and not quiet and MissionService.npcStatus(data, npc) == "active" then
+			if nextQuest and MissionService.npcStatus(data, npc) == "active" then
 				notify(player, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(nextQuest, goalOf(data, nextQuest))))
 			end
 		end
@@ -743,15 +739,42 @@ function MissionService.snapshot(data)
 	}
 end
 
-function MissionService.sync(player)
+-- Igual que GameService.sync: las peticiones seguidas se juntan en un envío cada SYNC_INTERVAL.
+-- Romper una roca avisaba dos veces (encargo de romper y encargo de mineral) y cada aviso
+-- montaba y mandaba la foto completa de misiones y robots.
+local SYNC_INTERVAL = 0.2
+local syncDirty, lastSync = {}, {}
+
+function MissionService.syncNow(player)
 	local data = DataService.get(player)
+	syncDirty[player] = nil
 	if data and remotes.QuestState then
+		lastSync[player] = os.clock()
 		local snap = MissionService.snapshot(data)
 		snap.era = data.legacy and data.legacy.era or 0
 		snap.friendBonus = withFriend[player] == true
 		remotes.QuestState:FireClient(player, snap)
 	end
 end
+
+function MissionService.sync(player)
+	if os.clock() - (lastSync[player] or 0) >= SYNC_INTERVAL then
+		MissionService.syncNow(player)
+	else
+		syncDirty[player] = true
+	end
+end
+
+game:GetService("RunService").Heartbeat:Connect(function()
+	local now = os.clock()
+	for player in syncDirty do
+		if not player.Parent then
+			syncDirty[player], lastSync[player] = nil, nil
+		elseif now - (lastSync[player] or 0) >= SYNC_INTERVAL then
+			MissionService.syncNow(player)
+		end
+	end
+end)
 
 ------------------------------------------------------------------ DATOS VIEJOS
 -- Los encargos que ya tenías hechos cuentan como nivel 1.
@@ -824,6 +847,7 @@ function MissionService.start(game_)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		withFriend[player] = nil
+		syncDirty[player], lastSync[player] = nil, nil
 		task.delay(1, refreshFriends)
 	end)
 	task.delay(3, refreshFriends)

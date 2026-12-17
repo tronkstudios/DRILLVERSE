@@ -26,10 +26,10 @@ Quests.REGION_CRATE = { "Chatarra", "Engranajes", "Estelar" }
 ------------------------------------------------------------------ TABLONES
 -- Los 3 encargos de cada zona son siempre los de Fields[zona].missions. Nivel n:
 --   meta   = meta base x GOAL_GROWTH^(n-1)
---   premio = potencia de la zona x REWARD_BASE x REWARD_GROWTH^(n-1) monedas + TUERCAS x n
+--   premio = precio del taladro siguiente al de la zona x REWARD_PCT x REWARD_GROWTH^(n-1) monedas + TUERCAS x n
 -- Cada CRATE_EVERY niveles de un mismo encargo, una caja de su región.
 -- El nivel 1 de los tres abre la zona siguiente.
-Quests.BOARD = { GOAL_GROWTH = 1.5, REWARD_BASE = 120, REWARD_GROWTH = 1.3, TUERCAS = 5, CRATE_EVERY = 3 }
+Quests.BOARD = { GOAL_GROWTH = 1.5, REWARD_PCT = 0.06, REWARD_GROWTH = 1.3, TUERCAS = 5, CRATE_EVERY = 3 }
 
 ------------------------------------------------------------------ CHISPA (sin fin)
 -- Desde que abres la zona 3. Cada misión sale al azar de estas, con tu zona más alta.
@@ -64,7 +64,7 @@ table.insert(NPCS, {
 	hello = "¡Te doy la bienvenida a Drillverse! Aquí cada roca esconde algo. Ayúdame y te doy robots.",
 	chain = {
 		q("break", 5, "Rompe 5 rocas", { robot = "Minibot", tuercas = 10 }, { auto = true }),
-		q("sell", 15, "Gana %d monedas vendiendo en un puesto de VENDER", { coins = 60 }, { auto = true }),
+		q("sell", 40, "Gana %d monedas vendiendo en un puesto de VENDER", { coins = 60 }, { auto = true }),
 		q("drill", 2, "Compra el Taladro de mano", { crate = "Chatarra" }, { auto = true }),
 		q("zone", 2, "Abre el Bosque de Setas", { slot = 1 }),
 		q("robots", 3, "Ten 3 robots", { tuercas = 30 }),

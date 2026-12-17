@@ -22,15 +22,15 @@ local DrillShop = {}
 
 -- Misma paleta que el resto de la interfaz (HudController / Ui).
 local C = {
-	back = Color3.fromRGB(23, 35, 51),
-	card = Color3.fromRGB(36, 52, 74),
+	back = Color3.fromRGB(22, 36, 61),
+	card = Color3.fromRGB(36, 54, 86),
 	cardLight = Color3.fromRGB(52, 78, 108),
 	well = Color3.fromRGB(16, 26, 40),
-	stroke = Color3.fromRGB(10, 16, 26),
+	stroke = Color3.fromRGB(10, 16, 28),
 	orange = Color3.fromRGB(255, 138, 31),
 	green = Color3.fromRGB(60, 185, 85),
-	blue = Color3.fromRGB(40, 150, 235),
-	red = Color3.fromRGB(225, 65, 70),
+	blue = Color3.fromRGB(50, 140, 255),
+	red = Color3.fromRGB(239, 71, 88),
 	grey = Color3.fromRGB(88, 104, 124),
 	gold = Color3.fromRGB(235, 165, 30),
 	text = Color3.fromRGB(255, 255, 255),
@@ -345,6 +345,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 	function shop.render(newState)
 		state = newState
+		-- Cerrada no se repinta: el estado llega varias veces por segundo mientras picas y
+		-- aquí hay 14 tarjetas, 4 filas y sus animaciones. Se pone al día al abrirse.
+		if not frame.Visible then
+			return
+		end
 		walletText.Text = NumberFormat(state.coins)
 
 		-- Taladro actual (se reconstruye el modelo solo cuando cambia).
@@ -363,7 +368,10 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local level = state.upgrades[kind] or 0
 			local cost = state.upgradeCosts[kind]
 			row.title.Text = string.format("%s  ·  Nv. %d/%d", up.name, level, up.maxLevel)
-			TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
+			if row.shownLevel ~= level then -- la barra solo se anima cuando el nivel cambia
+				row.shownLevel = level
+				TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
+			end
 			if not cost then
 				setButton(row, if level < up.maxLevel then "Otro taladro" else "MÁXIMO", C.grey, nil)
 			else
@@ -412,9 +420,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
-			local tab = frame:GetAttribute("AbrirEn") -- lo pone el tutorial: primera compra, pestaña Comprar
-			if tab and pages[tab] then
-				selectTab(tab)
+			if state then
+				shop.render(state)
 			end
 			local goal = fitScale()
 			fit.Scale = goal * 0.8

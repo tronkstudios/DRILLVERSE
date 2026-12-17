@@ -21,6 +21,8 @@ DrillController.start()
 BarrierController.start()
 AmbienceController.start()
 CartController.start()
+local GuideController = require(Controllers:WaitForChild("GuideController"))
+GuideController.start() -- objetivo de los primeros minutos, con flecha y rastro de luces
 CombatController.start()
 SquadController.start()
 ZoneController.start()
@@ -33,3 +35,11 @@ HudController.start(function(state)
 	SquadController.render(state)
 	ZoneController.render(state)
 end)
+-- Menús nuevos: la tienda de robots y el inventario reciben también el estado de misiones.
+SquadController.onQuest = HudController.renderQuest
+SquadController.onOpen = function()
+	HudController.openInventory(2)
+end
+if SquadController.quest() then
+	HudController.renderQuest(SquadController.quest())
+end

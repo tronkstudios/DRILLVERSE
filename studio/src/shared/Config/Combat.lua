@@ -361,10 +361,10 @@ return {
 
 	-- Sonidos opcionales: pega aquí IDs de audio (rbxassetid://...) cuando los tengas.
 	Sounds = {
-		Hit = "",
-		Clash = "",
-		Finisher = "",
-		Shatter = "",
-		Quake = "",
+		Hit = "rbxassetid://9118628772", -- golpe en roca (Pro Sound Effects)
+		Clash = "rbxassetid://9125672726", -- choque de metal (Pro Sound Effects)
+		Finisher = "rbxassetid://9118612665", -- impacto con escombro (Pro Sound Effects)
+		Shatter = "rbxassetid://9114858583", -- hielo que se parte (Pro Sound Effects)
+		Quake = "rbxassetid://9118614718", -- derrumbe (Pro Sound Effects)
 	},
 }

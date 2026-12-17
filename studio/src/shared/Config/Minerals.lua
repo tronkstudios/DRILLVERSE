@@ -8,6 +8,7 @@ Minerals.RARITY = {
 	{ name = "Raro",       color = Color3.fromRGB(70, 150, 255) },
 	{ name = "Épico",      color = Color3.fromRGB(175, 95, 240) },
 	{ name = "Legendario", color = Color3.fromRGB(255, 190, 40) },
+	{ name = "Mítico",     color = Color3.fromRGB(255, 70, 120) }, -- solo tesoros (Config/Treasures)
 }
 
 Minerals.DESCRIPTION = {
@@ -84,5 +85,9 @@ Minerals.DESCRIPTION = {
 	["Cristal de rayo"] = "Un relámpago atrapado en un cristal.",
 	["Ojo del huracán"] = "Dentro hay una tormenta en miniatura.",
 }
+
+for _, item in require(script.Parent.Treasures).LIST do
+	Minerals.DESCRIPTION[item.id] = item.text
+end
 
 return Minerals

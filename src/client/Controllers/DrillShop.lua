@@ -16,6 +16,7 @@ local Icons = require(Shared.Icons)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local SoundController = require(script.Parent.SoundController)
+local UiKit = require(script.Parent.UiKit)
 
 local DrillShop = {}
 
@@ -160,12 +161,14 @@ local function showcase(parent: Instance, drill, props: { [string]: any })
 	return viewport, spin
 end
 
-local function statLine(parent: Instance, iconName: string, y: number): TextLabel
-	local row = new("Frame", { Size = UDim2.new(1, -20, 0, 30), Position = UDim2.fromOffset(10, y), BackgroundColor3 = C.well, BorderSizePixel = 0 }, parent)
+local function statLine(parent: Instance, iconName: string, x: number, y: number): TextLabel
+	local row = new("Frame", { Size = UDim2.new(1, -x - 10, 0, 30), Position = UDim2.fromOffset(x, y), BackgroundColor3 = C.well, BorderSizePixel = 0 }, parent)
 	corner(row, 8)
 	Icons.new(row, iconName, { Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(6, 4) })
 	return label(row, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), MaxTextSize = 17, Outline = false })
 end
+
+local SIZE = Vector2.new(UiKit.PANEL_WIDTH, 640)
 
 function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string, arg: any?) -> () })
 	local shop = {}
@@ -176,9 +179,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	---------------------------------------------------------------- marco
 	local frame = new("Frame", {
 		Name = "DrillShop",
-		Size = UDim2.fromOffset(680, 470),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.52),
+		Size = UDim2.fromOffset(SIZE.X, SIZE.Y), -- estrecha y pegada a la derecha (UiKit.dock)
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -18, 0.52, 0),
 		BackgroundColor3 = C.back,
 		BorderSizePixel = 0,
 		Visible = false,
@@ -193,18 +196,21 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	corner(header, 20)
 	new("Frame", { Size = UDim2.new(1, 0, 0, 5), Position = UDim2.new(0, 0, 1, -5), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.72, BorderSizePixel = 0 }, header)
 	Icons.new(header, "drill", { Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(14, 8) })
-	label(header, { Size = UDim2.new(1, -300, 1, -16), Position = UDim2.fromOffset(66, 8), Text = "TIENDA DE TALADROS", MaxTextSize = 30 })
+	label(header, { Size = UDim2.new(1, -300, 1, -16), Position = UDim2.fromOffset(66, 8), Text = "TALADROS", MaxTextSize = 30 })
 
-	local wallet = new("Frame", { Size = UDim2.fromOffset(150, 38), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -64, 0.5, 0), BackgroundColor3 = C.well, BorderSizePixel = 0 }, header)
+	local wallet = new("Frame", { Size = UDim2.fromOffset(150, 38), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -74, 0.5, 0), BackgroundColor3 = C.well, BorderSizePixel = 0 }, header)
 	corner(wallet, 19)
 	stroke(wallet, 2.5)
 	Icons.new(wallet, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 5) })
 	local walletText = label(wallet, { Size = UDim2.new(1, -46, 1, -10), Position = UDim2.fromOffset(40, 5), Text = "0", TextColor3 = C.gold, MaxTextSize = 22 })
 
-	local _, closeText = juicyButton(header, { Size = UDim2.fromOffset(42, 42), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), BackgroundColor3 = C.red }, nil, function()
+	local function close()
 		frame.Visible = false
-	end)
+	end
+	-- X grande para dedos, y también se cierra tocando fuera.
+	local _, closeText = juicyButton(header, { Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), BackgroundColor3 = C.red, ZIndex = 4 }, nil, close)
 	closeText.Text = "X"
+	UiKit.dock(frame, close)
 
 	---------------------------------------------------------------- pestañas
 	local pages: { [string]: Frame } = {}
@@ -224,19 +230,20 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		tabs[key] = b
 		pages[key] = new("Frame", { Size = UDim2.new(1, -32, 1, -138), Position = UDim2.fromOffset(16, 124), BackgroundTransparency = 1, Visible = false }, frame)
 	end
-	addTab("Upgrade", "MEJORAR TALADRO", "up", 0)
-	addTab("Buy", "COMPRAR TALADROS", "drill", 0.5)
+	addTab("Upgrade", "MEJORAR", "up", 0)
+	addTab("Buy", "COMPRAR", "drill", 0.5)
 
 	---------------------------------------------------------------- página: mejorar
 	local upgradePage = pages.Upgrade
-	local current = new("Frame", { Size = UDim2.new(0, 220, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
+	-- Arriba, tu taladro en una franja; debajo, las 4 mejoras a lo ancho.
+	local current = new("Frame", { Size = UDim2.new(1, 0, 0, 122), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
 	corner(current, 14)
 	stroke(current, 2.5)
-	label(current, { Size = UDim2.new(1, -20, 0, 18), Position = UDim2.fromOffset(10, 8), Text = "TU TALADRO", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
-	local currentHolder = new("Frame", { Size = UDim2.new(1, -20, 0, 150), Position = UDim2.fromOffset(10, 30), BackgroundTransparency = 1 }, current)
-	local currentName = label(current, { Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(10, 184), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 22 })
-	local powerStat = statLine(current, "up", 218)
-	local speedStat = statLine(current, "clock", 252)
+	local currentHolder = new("Frame", { Size = UDim2.fromOffset(102, 102), Position = UDim2.fromOffset(10, 10), BackgroundTransparency = 1 }, current)
+	label(current, { Size = UDim2.new(1, -132, 0, 16), Position = UDim2.fromOffset(122, 6), Text = "TU TALADRO", TextColor3 = C.dim, MaxTextSize = 14, Outline = false })
+	local currentName = label(current, { Size = UDim2.new(1, -132, 0, 26), Position = UDim2.fromOffset(122, 22), MaxTextSize = 22 })
+	local powerStat = statLine(current, "up", 122, 52)
+	local speedStat = statLine(current, "clock", 122, 86)
 	local currentSpin: ((number) -> ())? = nil
 
 	local upgradeRows = {}
@@ -250,7 +257,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local rowHeight = 70
 	for i, kind in kinds do
 		local info = UPGRADE_INFO[kind] or { icon = "up", effect = "", color = C.blue }
-		local row = new("Frame", { Size = UDim2.new(1, -232, 0, rowHeight), Position = UDim2.fromOffset(232, (i - 1) * (rowHeight + 8)), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
+		local row = new("Frame", { Size = UDim2.new(1, 0, 0, rowHeight), Position = UDim2.fromOffset(0, 132 + (i - 1) * (rowHeight + 8)), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
 		corner(row, 14)
 		stroke(row, 2.5)
 		local tile = new("Frame", { Size = UDim2.fromOffset(52, 52), Position = UDim2.fromOffset(9, 9), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
@@ -268,7 +275,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end)
 		upgradeRows[kind] = { title = title, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
 	end
-	label(upgradePage, { Size = UDim2.new(1, -232, 0, 16), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 232, 1, 0), Text = "Las mejoras se reinician al comprar un taladro nuevo.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
+	label(upgradePage, { Size = UDim2.new(1, 0, 0, 16), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Text = "Las mejoras se reinician al comprar un taladro nuevo.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
 
 	---------------------------------------------------------------- página: comprar
 	local list = new("ScrollingFrame", {
@@ -370,7 +377,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local function fitScale(): number
 		local camera = workspace.CurrentCamera
 		local view = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-		return math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+		local base = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+		return math.max(math.min(base, view.Y * 0.78 / SIZE.Y), 0.35)
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then

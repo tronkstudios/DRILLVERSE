@@ -8,7 +8,8 @@
 --
 -- Avisos que tiene que recibir (los llaman otros servicios):
 --   progress(player, data, zona, "break" | "ore" | "mechanic", mineral, cantidad)
---   event(player, data, "shiny" | "sell" | "mine" | "enemies", { zone, amount })
+--   event(player, data, "shiny" | "sell" | "mine" | "enemies" | "boss", { zone, amount })
+--     "boss" (lo llama CombatService al caer un jefe): da vales de cápsula, una caja y experiencia.
 --   playerLoaded(player, data)  al cargar sus datos (convierte datos viejos y envía el estado)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -16,6 +17,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Miners = require(Shared.Config.Miners)
 local Quests = require(Shared.Config.Quests)
+local Gacha = require(Shared.Config.Gacha)
+local Legacy = require(Shared.Config.Legacy)
 local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
 
@@ -33,14 +36,83 @@ local function notify(player, text)
 	GameService.notify(player, text)
 end
 
+------------------------------------------------------------------ EXPERIENCIA
+-- Con un amigo en el servidor se gana un 10 % más (Formulas.FRIEND_XP).
+local withFriend = {}
+
+local function refreshFriends()
+	local players = game:GetService("Players"):GetPlayers()
+	for _, player in players do
+		local found = false
+		for _, other in players do
+			if other ~= player then
+				local ok, isFriend = pcall(player.IsFriendsWith, player, other.UserId)
+				if ok and isFriend then
+					found = true
+					break
+				end
+			end
+		end
+		withFriend[player] = found or nil
+	end
+end
+
+function MissionService.hasFriend(player)
+	return withFriend[player] == true
+end
+
+function MissionService.addXp(player, data, amount)
+	if withFriend[player] then
+		amount *= 1 + Formulas.FRIEND_XP
+	end
+	amount *= Legacy.effects(data).xp
+	local gained = Formulas.addXp(data, amount)
+	if gained > 0 then
+		notify(player, string.format("¡Nivel %d! Tu taladro pega un %d %% más", data.level, math.floor((Formulas.levelBonus(data) - 1) * 100 + 0.5)))
+		if remotes.LevelUp then
+			remotes.LevelUp:FireClient(player, data.level)
+		end
+	end
+	return gained
+end
+
+------------------------------------------------------------------ ROBODÉX
+-- Apunta el robot y da el premio de cada 10 entradas nuevas.
+local function addToDex(player, data, robotId)
+	if data.dex[robotId] then
+		return
+	end
+	data.dex[robotId] = true
+	local milestones = math.floor(Formulas.dexCount(data) / Gacha.DEX_STEP)
+	while data.dexClaimed < milestones do
+		data.dexClaimed += 1
+		local reward = Gacha.dexReward(data.dexClaimed)
+		local parts = {}
+		if reward.tuercas then
+			data.tuercas += reward.tuercas
+			table.insert(parts, reward.tuercas .. " tuercas")
+		end
+		if reward.tickets then
+			data.tickets += reward.tickets
+			table.insert(parts, reward.tickets .. " vales de cápsula")
+		end
+		if reward.slot then
+			data.questSlots += reward.slot
+			table.insert(parts, "+1 hueco de robot")
+		end
+		notify(player, string.format("Robodéx: %d robots. Premio: %s y +1 %% de suerte", data.dexClaimed * Gacha.DEX_STEP, table.concat(parts, ", ")))
+	end
+end
+
 ------------------------------------------------------------------ ROBOTS Y CAJAS
--- Da un robot: a la mina si cabe, si no al almacén.
-function MissionService.grantRobot(player, data, robotId, from)
+-- Da un robot: a la mina si cabe, si no al almacén. quiet = sin avisos (tiradas múltiples).
+function MissionService.grantRobot(player, data, robotId, from, quiet)
 	local def = Miners.byId[robotId]
 	if not def then
 		warn("[MissionService] Robot desconocido:", robotId)
 		return
 	end
+	addToDex(player, data, robotId)
 	local where
 	if Formulas.minerCount(data) < Formulas.mineSlots(data) then
 		data.miners[robotId] = (data.miners[robotId] or 0) + 1
@@ -49,9 +121,12 @@ function MissionService.grantRobot(player, data, robotId, from)
 		data.stored[robotId] = (data.stored[robotId] or 0) + 1
 		where = "está en tu almacén (no caben más en la mina)"
 	end
-	remotes.RobotGot:FireClient(player, robotId, from)
-	notify(player, string.format("¡%s %s! %s", def.name, Miners.RARITY[def.rarity].name:lower(), where))
-	GameService.MinersChangedFire(player)
+	if not quiet then
+		remotes.RobotGot:FireClient(player, robotId, from)
+		notify(player, string.format("¡%s %s! %s", def.name, Miners.RARITY[def.rarity].name:lower(), where))
+		GameService.MinersChangedFire(player)
+	end
+	return where
 end
 
 -- Saca un robot de una caja: primero la rareza y luego uno de esa rareza de las zonas
@@ -63,7 +138,7 @@ function MissionService.rollCrate(data, crateId)
 		total += weight
 	end
 	local roll, rarity = rng:NextNumber(0, total), nil
-	for _, key in { "C", "R", "E", "L", "M" } do
+	for _, key in { "C", "PC", "R", "E", "L", "M" } do
 		local weight = crate.odds[key]
 		if weight then
 			roll -= weight
@@ -81,7 +156,7 @@ function MissionService.rollCrate(data, crateId)
 		for _, def in Miners.list do
 			local region = Fields[def.zone].region
 			local inRegion = region == crate.region or (def.rarity == "M")
-			if def.rarity == order[i] and def.currency ~= "robux" and inRegion and def.zone <= data.zones then
+			if def.rarity == order[i] and def.currency ~= "robux" and def.currency ~= "gacha" and inRegion and def.zone <= data.zones then
 				table.insert(pool, def.id)
 			end
 		end
@@ -99,15 +174,24 @@ function MissionService.openCrate(player, data, crateId)
 end
 
 -- Premio de una misión. power = potencia de la zona del personaje (para las monedas).
-local function giveReward(player, data, reward, power)
+local function giveReward(player, data, reward, power, xp)
 	local parts = {}
+	if xp then
+		MissionService.addXp(player, data, xp)
+	end
+	if reward.tickets then
+		data.tickets += reward.tickets
+		table.insert(parts, reward.tickets .. (reward.tickets == 1 and " vale de cápsula" or " vales de cápsula"))
+	end
 	if reward.coins then
 		local coins = GameService.addCoins(player, data, reward.coins * power)
 		table.insert(parts, NumberFormat(coins) .. " monedas")
 	end
 	if reward.tuercas then
-		data.tuercas += reward.tuercas
-		table.insert(parts, reward.tuercas .. " tuercas")
+		local era = data.legacy and data.legacy.era or 0 -- los descendientes pagan más
+		local tuercas = math.floor(reward.tuercas * Legacy.effects(data).tuercas * (1 + Legacy.QUEST_TUERCAS * era))
+		data.tuercas += tuercas
+		table.insert(parts, tuercas .. " tuercas")
 	end
 	if reward.slot then
 		data.questSlots += reward.slot
@@ -183,8 +267,19 @@ local function stateValue(data, kind)
 	return nil
 end
 
+-- Objetivo de una misión de personaje en la Era del jugador: lo que se cuenta sube con la
+-- Era; lo que se mira en los datos (llegar a una zona, tener un taladro) no.
+local function goalOf(data, quest)
+	local era = data.legacy and data.legacy.era or 0
+	if era <= 0 or stateValue(data, quest.kind) then
+		return quest.goal
+	end
+	return Legacy.questGoal(quest.goal, era)
+end
+MissionService.goalOf = goalOf
+
 local function questProgress(data, quest, counter)
-	return math.min(stateValue(data, quest.kind) or counter or 0, quest.goal)
+	return math.min(stateValue(data, quest.kind) or counter or 0, goalOf(data, quest))
 end
 
 -- ¿Cuenta este aviso para esta misión?
@@ -231,7 +326,7 @@ function MissionService.npcStatus(data, npc)
 	if quest.mastery and data.zones < npc.place + Quests.MASTERY_GAP then
 		return "locked"
 	end
-	return questProgress(data, quest, entry.progress) >= quest.goal and "ready" or "active"
+	return questProgress(data, quest, entry.progress) >= goalOf(data, quest) and "ready" or "active"
 end
 
 -- Nueva misión de Chispa al azar, con tu zona más alta.
@@ -285,7 +380,7 @@ function MissionService.talk(player, npcId)
 			table.insert(lines, "Vuelve cuando hayas abierto " .. Fields[Quests.CHISPA.unlockZone].name .. ".")
 		else
 			if status == "ready" then
-				giveReward(player, data, chispaReward(data), Fields[data.zones].requiredPower)
+				giveReward(player, data, chispaReward(data), Fields[data.zones].requiredPower, 40 + 10 * data.zones)
 				data.chispa.done = (data.chispa.done or 0) + 1
 				data.chispa.kind = nil
 				table.insert(lines, "¡Genial! Aquí tienes. ¿Otra?")
@@ -302,10 +397,18 @@ function MissionService.talk(player, npcId)
 		if status == "new" then
 			data.quests[npc.id] = { step = 1, progress = 0 }
 			entry = data.quests[npc.id]
-			table.insert(lines, npc.hello)
+			local era = data.legacy and data.legacy.era or 0
+			local mentor = data.legacy and data.legacy.lineage[#data.legacy.lineage]
+			if era > 0 and mentor then -- en otra Era te recibe un descendiente
+				local hello = Legacy.DESCENDANT_HELLO[(#npc.id + era) % #Legacy.DESCENDANT_HELLO + 1]
+				table.insert(lines, "Soy " .. Legacy.descendant(npc.name, era) .. ". " .. string.format(hello, mentor.name))
+			else
+				table.insert(lines, npc.hello)
+			end
 		elseif status == "ready" then
 			local quest = npc.chain[entry.step]
-			giveReward(player, data, quest.reward, npcPower(npc, data))
+			local zone = type(npc.place) == "number" and npc.place or data.zones
+			giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone)
 			entry.step += 1
 			entry.progress = 0
 			table.insert(lines, "¡Lo has conseguido! Toma tu premio.")
@@ -318,7 +421,7 @@ function MissionService.talk(player, npcId)
 		elseif status == "locked" then
 			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[npc.place + Quests.MASTERY_GAP].name .. ".")
 		else
-			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest)))
+			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest, goalOf(data, quest))))
 		end
 	end
 	MissionService.tryUnlock(player, data)
@@ -343,7 +446,9 @@ local function advanceBoard(player, data, fieldId, index, amount)
 		data.boardLevels[key][index] = level
 		local coins, tuercas = Formulas.boardReward(fieldId, level)
 		coins = GameService.addCoins(player, data, coins)
+		tuercas = math.floor(tuercas * Legacy.effects(data).tuercas)
 		data.tuercas += tuercas
+		MissionService.addXp(player, data, 30 + 10 * fieldId)
 		notify(player, string.format("¡Encargo nivel %d! +%s monedas y %d tuercas", level, NumberFormat(coins), tuercas))
 		if level % Quests.BOARD.CRATE_EVERY == 0 then
 			MissionService.openCrate(player, data, Quests.REGION_CRATE[Fields[fieldId].region])
@@ -366,6 +471,9 @@ end
 ------------------------------------------------------------------ AVISOS
 local function feed(player, data, kind, info)
 	local amount = info.amount or 1
+	if MissionService.onFeed then -- lo usa LegacyService (lecciones del mentor)
+		MissionService.onFeed(player, data, kind, amount)
+	end
 	local changed = false
 	for _, listener in MissionService.listeners do
 		task.spawn(listener, player, data, kind, info)
@@ -375,10 +483,11 @@ local function feed(player, data, kind, info)
 		local entry = data.quests[npc.id]
 		local quest = entry and npc.chain and npc.chain[entry.step]
 		if quest and not stateValue(data, quest.kind) and MissionService.npcStatus(data, npc) == "active" and matches(quest, kind, info) then
-			entry.progress = math.min((entry.progress or 0) + amount, quest.goal)
+			local goal = goalOf(data, quest)
+			entry.progress = math.min((entry.progress or 0) + amount, goal)
 			changed = true
-			if entry.progress >= quest.goal then
-				notify(player, npc.name .. ": ¡misión cumplida! Ven a por tu premio")
+			if entry.progress >= goal then
+				notify(player, Legacy.descendant(npc.name, data.legacy and data.legacy.era or 0) .. ": ¡misión cumplida! Ven a por tu premio")
 			end
 		end
 	end
@@ -416,7 +525,20 @@ end
 
 -- Avisos que no son de los tablones: shiny, sell, mine, enemies.
 function MissionService.event(player, data, kind, info)
-	if feed(player, data, kind, info or {}) then
+	info = info or {}
+	if kind == "boss" then
+		-- Jefe de región derrotado: 2 vales, la caja de su región y experiencia.
+		local zone = math.clamp(tonumber(info.zone) or data.zones, 1, #Fields)
+		data.tickets += 2
+		MissionService.addXp(player, data, 100 + 30 * zone)
+		notify(player, "¡Jefe derrotado! +2 vales de cápsula")
+		MissionService.openCrate(player, data, Quests.REGION_CRATE[Fields[zone].region])
+		feed(player, data, kind, info)
+		GameService.sync(player)
+		MissionService.sync(player)
+		return
+	end
+	if feed(player, data, kind, info) then
 		MissionService.sync(player)
 	end
 end
@@ -427,6 +549,9 @@ function MissionService.tryUnlock(player, data)
 	if Fields[nextId] and Formulas.fieldUnlocked(data, nextId) then
 		data.zones = nextId
 		notify(player, "¡Zona abierta: " .. Fields[nextId].name .. "!")
+		if MissionService.onZoneOpened then -- lo usa LegacyService (la sombra del mentor)
+			MissionService.onZoneOpened(player, data, nextId)
+		end
 		MissionService.sync(player)
 	end
 end
@@ -485,7 +610,7 @@ function actions.Scrap(player, data, id)
 		return false
 	end
 	data.stored[id] -= 1
-	local tuercas = Miners.RARITY[def.rarity].scrap
+	local tuercas = Formulas.minerScrap(id)
 	data.tuercas += tuercas
 	return true, string.format("%s desguazado: +%d tuercas", def.name, tuercas)
 end
@@ -520,15 +645,15 @@ function MissionService.snapshot(data)
 			local quest = entry and npc.chain[entry.step]
 			info.step, info.total = entry and entry.step or 0, #npc.chain
 			if quest then
-				info.text = MissionService.questText(quest)
-				info.progress, info.goal = questProgress(data, quest, entry.progress), quest.goal
+				info.text = MissionService.questText(quest, goalOf(data, quest))
+				info.progress, info.goal = questProgress(data, quest, entry.progress), goalOf(data, quest)
 				info.reward = quest.reward
 			end
 		end
 		npcs[npc.id] = info
 	end
 	local robots = {}
-	for _, def in Miners.list do
+	for _, def in Formulas.ownedDefs(data) do
 		local active, stored = data.miners[def.id] or 0, data.stored[def.id] or 0
 		if active + stored > 0 then
 			robots[def.id] = {
@@ -541,6 +666,12 @@ function MissionService.snapshot(data)
 	end
 	return {
 		tuercas = data.tuercas,
+		tickets = data.tickets,
+		level = data.level,
+		xp = data.xp,
+		xpNeed = Formulas.xpNeed(data.level),
+		friendBonus = false,
+		dex = data.dex,
 		boardLevels = data.boardLevels,
 		missions = data.missions,
 		zones = data.zones,
@@ -554,7 +685,10 @@ end
 function MissionService.sync(player)
 	local data = DataService.get(player)
 	if data and remotes.QuestState then
-		remotes.QuestState:FireClient(player, MissionService.snapshot(data))
+		local snap = MissionService.snapshot(data)
+		snap.era = data.legacy and data.legacy.era or 0
+		snap.friendBonus = withFriend[player] == true
+		remotes.QuestState:FireClient(player, snap)
 	end
 end
 
@@ -583,6 +717,15 @@ function MissionService.migrate(data)
 			data.boardLevels[key][i] = math.max(data.boardLevels[key][i], 1)
 		end
 	end
+	-- Robodéx de quien ya tenía robots: se apuntan sin dar premios dos veces.
+	for _, list in { data.miners, data.stored } do
+		for id, count in list do
+			if count > 0 and Miners.byId[id] then
+				data.dex[id] = true
+			end
+		end
+	end
+	data.dexClaimed = math.max(data.dexClaimed, 0)
 	-- Robots que ya no existen: se quitan.
 	for _, list in { data.miners, data.stored, data.followers } do
 		for id in list do
@@ -603,7 +746,16 @@ end
 function MissionService.start(game_)
 	GameService = game_
 	local folder = ReplicatedStorage:WaitForChild("Remotes")
-	for _, name in { "QuestState", "QuestDialog", "CrateOpened", "RobotGot" } do
+	local Players = game:GetService("Players")
+	Players.PlayerAdded:Connect(function()
+		task.delay(3, refreshFriends)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		withFriend[player] = nil
+		task.delay(1, refreshFriends)
+	end)
+	task.delay(3, refreshFriends)
+	for _, name in { "QuestState", "QuestDialog", "CrateOpened", "RobotGot", "LevelUp" } do
 		local remote = Instance.new("RemoteEvent")
 		remote.Name = name
 		remote.Parent = folder

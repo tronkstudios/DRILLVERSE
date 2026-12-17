@@ -2,15 +2,16 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Icons = require(ReplicatedStorage:WaitForChild("Shared").Icons)
+local Theme = require(script.Parent.Theme)
 
 local RGB = Color3.fromRGB
 local Ui = {}
 local scales = {}
 
 Ui.COLORS = {
-	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
-	blue = RGB(40, 150, 235), green = RGB(60, 185, 85), orange = RGB(255, 138, 31),
-	grey = RGB(88, 104, 124), red = RGB(225, 65, 70), gold = RGB(235, 165, 30),
+	panel = RGB(22, 36, 61), row = RGB(36, 54, 86), ink = RGB(10, 16, 28),
+	blue = RGB(50, 140, 255), green = RGB(60, 185, 85), orange = RGB(255, 138, 31),
+	grey = RGB(88, 104, 124), red = RGB(239, 71, 88), gold = RGB(235, 165, 30),
 }
 
 function Ui.make(class, parent, props)
@@ -54,6 +55,7 @@ function Ui.text(parent, props)
 	for key, value in props do
 		label[key] = value
 	end
+	Theme.fit(label) -- tamaño según el papel (Theme.TEXT), no según lo que mida la caja
 	label.Parent = parent
 	return label
 end
@@ -83,7 +85,7 @@ local function pressable(button)
 		end
 		tweens:Create(scale, TweenInfo.new(0.09, style or Enum.EasingStyle.Quad), { Scale = value }):Play()
 	end
-	button.MouseButton1Down:Connect(function() to(0.92) end)
+	button.MouseButton1Down:Connect(function() to(0.96) end) -- 96 % durante ~90 ms (informe de HUD)
 	button.MouseButton1Up:Connect(function() to(1, Enum.EasingStyle.Back) end)
 	button.MouseLeave:Connect(function() to(1) end)
 	button.SelectionGained:Connect(function() to(1.06, Enum.EasingStyle.Back) end)

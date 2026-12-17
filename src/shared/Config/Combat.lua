@@ -13,13 +13,16 @@ return {
 	-- un "no te acerques" para los jugadores que acaban de entrar).
 	LEVEL_SPREAD = { -1, 3 },
 	ELITE_CHANCE = 0.08,
-	ELITE_BONUS = 9,
+	ELITE_BONUS = 3,           -- los élites se pueden pelear: son más listos (modificador), no imposibles
+	ELITE_REWARD = 3,          -- x monedas de un élite
 
 	ENEMY_HITS_TO_KILL = 8,    -- golpes normales para matar a uno de tu mismo nivel
 	ENEMY_BASE_DAMAGE = 14,    -- daño por golpe a un jugador de su mismo nivel (vida 100)
 	DAMAGE_GROWTH = 1.25,      -- x daño por cada nivel de diferencia
 	ENEMY_SPEED = 11,          -- studs/s (el jugador anda a 28)
 	AGGRO_RANGE = 70,
+	MAX_STEP_UP = 6,           -- en terreno con relieve no suben escalones más altos que esto (los rodean)
+	MAX_STEP_DOWN = 14,        -- ni se tiran por caídas mayores que esto
 	FIELD_HALF_SIZE = 62,      -- los enemigos no salen de su zona (media anchura 70, con margen)
 	ENGAGED_SECONDS = 45,      -- solo persiguen a quien ha taladrado o atacado hace poco (los AFK con mineros están a salvo)
 	ATTACK_RANGE = 7.5,
@@ -39,6 +42,15 @@ return {
 	COMBO_FINISHER_MULT = 2.2,
 	COMBO_KNOCKBACK = 5,
 	COMBO_STAGGER = 0.6,
+	-- Guardia (mantener C, gatillo izquierdo del mando o botón 🛡 en móvil).
+	BLOCK_REDUCTION = 0.7,      -- parte del daño que quita la guardia (solo de frente)
+	BLOCK_WALKSPEED = 7,        -- en guardia andas despacio
+	BLOCK_REARM = 0.45,         -- tras soltar la guardia, tiempo hasta poder volver a parar
+	PARRY_WINDOW = 0.22,        -- levantar la guardia como mucho esto antes del golpe = parada
+	PARRY_STUN = 0.9,           -- segundos que el jugador parado no puede atacar ni cubrirse
+	PARRY_STAGGER = 1.4,        -- segundos de aturdimiento de un enemigo parado
+	COUNTER_WINDOW = 1.6,       -- tras una parada, tu siguiente golpe es fuerte
+	GUARD_BREAK_TIME = 1.6,     -- con la guardia rota no puedes cubrirte
 	-- Esquiva (Q, botón B del mando o botón 💨 en móvil).
 	DODGE_COOLDOWN = 1.2,
 	DODGE_INVULN = 0.4,         -- segundos sin poder recibir golpes
@@ -48,6 +60,39 @@ return {
 	STREAK_WINDOW = 12,
 	STREAK_BONUS = 0.1,
 	STREAK_MAX = 5,
+
+	-------------------------------------------------------------- MOVIMIENTOS
+	-- El combate no es un solo botón: según cómo y cuándo ataques sale un
+	-- movimiento distinto.
+	--   Toque, toque, toque        combo: estocada, barrido y golpe fuerte
+	--   Mantener el 1.er golpe     Perforación: carga y sal disparado atravesando en línea
+	--   Mantener el 2.º golpe      Sacacorchos: levanta al enemigo por los aires
+	--   Atacar en el aire          Caída en barrena: golpe de área al aterrizar
+	--   Atacar tras esquivar       Contraestocada (fuerte si la esquiva fue perfecta)
+	--   Atacar en guardia          Barrido: aparta a todos los que te rodean
+	HOLD_TIME = 0.28,           -- mantener el botón de ataque este tiempo = movimiento especial
+	JUGGLE_BONUS = 1.3,         -- x daño a un enemigo que está por los aires
+	Moves = {
+		Pierce   = { name = "Perforación", chargeTime = 0.9, minCharge = 0.28, length = { 10, 24 }, width = 5, mult = { 1.3, 3 }, dash = { 16, 34 }, stagger = 0.7, cooldown = 0.6 },
+		Launcher = { name = "Sacacorchos", mult = 1.3, launchTime = 1.2, launchHeight = 9, cooldown = 3 },
+		Sweep    = { name = "Barrido", radius = 8, mult = 0.9, knockback = 6, stagger = 0.5, cooldown = 2.5 },
+		Plunge   = { name = "Caída en barrena", radius = 9, mult = 1.6, launchedBonus = 2, stagger = 0.8, cooldown = 1.5 },
+		Dash     = { name = "Contraestocada", window = 0.6, mult = 1.5, range = 4, cooldown = 0.4 },
+	},
+	-- Giro: medidor 0-100. Lleno, la siguiente Perforación es una Giga Perforación.
+	SPIN = {
+		perHit = 6, perHeavy = 12, perParry = 25, perPerfect = 25, perKill = 15,
+		lostOnHit = 25,
+		decayDelay = 4, decayPerSecond = 6,
+		damageBonus = 0.5,       -- +50 % de daño con el Giro lleno (proporcional)
+		overdriveMult = 2,       -- x daño (y doble de ancho) de la Giga Perforación
+	},
+	-- Estilos de choque de taladros (uno al azar en cada choque contra enemigos).
+	--   mash: machacar. rhythm: pulsar justo cuando el anillo se cierra.
+	--   rev: mantener para revolucionar y soltar en la zona verde.
+	CLASH_STYLES = { "mash", "rhythm", "rev" },
+	RHYTHM = { interval = 0.6, window = 0.14, push = 5.5, miss = 2 },   -- push/miss en veces una pulsación
+	REV = { time = 0.9, zone = { 0.68, 0.9 }, push = 9, miss = 3 },
 
 	-------------------------------------------------------------- ROBOTS ACOMPAÑANTES
 	-- Los robots que te siguen pegan al enemigo que te ha fijado (daño por
@@ -80,24 +125,33 @@ return {
 
 	-------------------------------------------------------------- PVP
 	-- Jugador contra jugador con las mismas reglas de nivel y choque.
-	-- Es voluntario (botón PvP) y solo vale dentro de los campos: en la plaza
-	-- y en la mina privada nadie puede atacarte.
+	-- Solo en el MUNDO ABIERTO (atributo "OpenWorld" del jugador o
+	-- CombatService.pvpZoneCheck) y solo entre jugadores con el PvP activado.
+	-- En la plaza, las minas privadas y las zonas de farmeo no hay PvP.
 	PVP = {
 		enabled = true,
+		inFields = false,  -- true = también en las zonas de farmeo (no recomendado)
+		safeFields = {},   -- con inFields: zonas que siguen sin PvP, p. ej. { [1] = true }
 		baseDamage = 18,   -- daño por golpe a un jugador de tu mismo nivel (vida 100)
+		heavyMult = 1.6,   -- el golpe fuerte del combo en PvP (además rompe la guardia)
 		lockSeconds = 10,  -- tras pegar o recibir, no puedes quitar el PvP en este tiempo
-		safeFields = {},   -- campos sin PvP (por id), p. ej. { [1] = true }
-		-- Recompensa = valor de la roca común del mejor campo al que puede entrar
-		--   la VÍCTIMA * rewardRocks
-		--   * rewardLevelGrowth ^ (nivel víctima - tu nivel), entre min y max.
-		-- Mismo nivel: x1. Víctima 5 niveles por encima: x2,5. 5 por debajo: x0,4.
-		-- 15 o más por debajo: x0,05 de una base que ya es pequeña.
-		rewardRocks = 15,
+		-- Botín: al morir pierdes parte de tus monedas y se las lleva quien te mata.
+		--   fracción = dropFraction * dropLevelGrowth ^ (nivel víctima - nivel asesino)
+		-- Mismo nivel: 10 %. Un novato que mata a un veterano se lleva hasta el 30 %.
+		-- Un veterano que mata a un novato solo le quita el 0,5 %.
+		dropFraction = 0.10,
+		dropLevelGrowth = 1.15,
+		dropMinFactor = 0.05,
+		dropMaxFactor = 3,
+		repeatSeconds = 90, -- matar al mismo jugador otra vez en este tiempo no le quita nada
+		-- Premio extra que no sale de la víctima (0 = desactivado): valor de la roca
+		-- común de la mejor zona de la víctima * rewardRocks, con el mismo ajuste de nivel.
+		rewardRocks = 0,
 		rewardLevelGrowth = 1.2,
 		rewardMinFactor = 0.05,
 		rewardMaxFactor = 3,
-		repeatSeconds = 90, -- matar al mismo jugador otra vez en este tiempo no da nada
 	},
+
 
 	-------------------------------------------------------------- TEMBLOR
 	-- Cada campo tiene un medidor de temblor (0-100). Sube al taladrar rocas de
@@ -109,30 +163,165 @@ return {
 		perRockBroken = 3,
 		perSecondWithPlayers = 0.35,
 		decayPerSecond = 1.5,       -- sin jugadores dentro
-		wave = { 2, 4 },            -- enemigos por terremoto (+1 por cada jugador extra)
+		wave = { 2, 4 },            -- tope de enemigos por terremoto = wave[2] (+1 por cada jugador extra); salen en grupos (Squads)
 		maxEnemiesPerField = 8,
 		despawnAfter = 30,          -- s sin jugadores en el campo
 		-- Campos sin temblor (por id). Pon aquí la zona inicial si no quieres
 		-- combate en ella: p. ej. { [1] = true }.
-		disabledFields = { [1] = true, [10] = true }, -- Pradera: zona tranquila para empezar. Islas Flotantes: el suelo no es plano; actívalo cuando se pruebe en Studio
+		disabledFields = { [1] = true, [10] = true }, -- Pradera (zona inicial, sin enemigos) e -- Islas Flotantes: el suelo no es plano; actívalo cuando se pruebe en Studio
+	},
+
+	-------------------------------------------------------------- ATAQUES DE LOS ENEMIGOS
+	-- Cada ataque avisa antes de pegar ("windup"): el enemigo brilla en ROJO si se
+	-- puede parar con la guardia y en NARANJA si no (hay que apartarse o esquivar),
+	-- y los ataques de área o de línea pintan su zona en el suelo.
+	--   range/minRange  distancia a la que lo usa      windup/strike/recover  tiempos (s)
+	--   damage          en veces el golpe normal       cooldown               s entre usos
+	--   clash           true = se puede chocar taladros contra él
+	Attacks = {
+		Thrust = { range = 7.5, windup = 0.75, strike = 0.3, recover = 0.9, damage = 1, clash = true },
+		Jab    = { range = 6, windup = 0.45, strike = 0.22, recover = 0.6, damage = 0.45, clash = true },
+		-- Embestida en línea recta: si falla se queda vendido un buen rato.
+		Charge = { minRange = 12, range = 36, windup = 1.1, strike = 0.75, recover = 1.7, damage = 1.6, distance = 40, width = 6, cooldown = 6 },
+		-- Pisotón: círculo en el suelo, no se puede parar.
+		Slam   = { range = 11, windup = 1.15, strike = 0.3, recover = 1.3, damage = 1.5, radius = 9, unblockable = true, cooldown = 5 },
+		-- Pisotón doble: tras el primero, una segunda onda más grande.
+		Nova   = { range = 14, windup = 1.3, strike = 0.3, recover = 1.6, damage = 1.5, radius = 9, unblockable = true, cooldown = 11, afterDelay = 1.0, afterRadius = 20 },
+		-- Giro de taladro alrededor.
+		Spin   = { range = 9, windup = 0.8, strike = 0.7, recover = 1.1, damage = 1.1, radius = 7, cooldown = 6 },
+		-- Disparo de broca: se esquiva, se bloquea... o se devuelve con una parada.
+		Shot   = { minRange = 9, range = 40, windup = 0.85, strike = 0.25, recover = 1.1, damage = 0.8, speed = 60, cooldown = 2.2, count = 1 },
+		Volley = { minRange = 9, range = 46, windup = 1.1, strike = 0.25, recover = 1.3, damage = 0.7, speed = 55, cooldown = 8, count = 5, spread = 14 },
+		-- Se entierra y sale justo debajo de ti.
+		Burrow = { minRange = 10, range = 45, windup = 1.7, dig = 0.6, strike = 0.35, recover = 1.2, damage = 1.4, radius = 5, unblockable = true, cooldown = 7 },
+	},
+	REFLECT_DAMAGE = 0.3,      -- una broca devuelta con una parada quita esta parte de la vida (y aturde)
+	REFLECT_DAMAGE_BOSS = 0.02,
+
+	-------------------------------------------------------------- TIPOS DE ENEMIGO
+	-- hp/speed/size/reward multiplican los valores normales. attacks: por orden de
+	-- preferencia. keepAway: distancia que intenta mantener. poise: el golpe fuerte
+	-- no lo empuja. frontArmor: parte del daño que quita su escudo si le pegas de
+	-- frente (el golpe fuerte, una parada o rodearlo lo evitan).
+	Archetypes = {
+		Grunt    = { attacks = { "Thrust" } },
+		Swarm    = { title = "Broquilla", hp = 0.3, speed = 1.45, size = 0.55, reward = 0.35, attacks = { "Jab" } },
+		Charger  = { title = "Embestidor", hp = 0.9, speed = 1.1, reward = 1.2, attacks = { "Charge", "Thrust" } },
+		Shooter  = { title = "Lanzabrocas", hp = 0.6, speed = 0.95, size = 0.85, reward = 1.1, keepAway = 22, attacks = { "Shot" } },
+		Brute    = { title = "Pisón", hp = 2.4, speed = 0.7, size = 1.45, reward = 2.2, poise = true, attacks = { "Slam", "Thrust" } },
+		Burrower = { title = "Topo", hp = 0.8, reward = 1.3, attacks = { "Burrow", "Thrust" } },
+		Shield   = { title = "Blindado", hp = 1.3, speed = 0.9, reward = 1.6, frontArmor = 0.8, attacks = { "Spin", "Thrust" } },
+	},
+	-- Tipos de enemigo que viven en cada zona: todas tienen varios desde el
+	-- principio y cada una su mezcla propia. El primero es el más habitual.
+	Rosters = {
+		[1]  = { "Grunt", "Swarm", "Charger" },                       -- Pradera Pedrusca
+		[2]  = { "Swarm", "Grunt", "Shooter", "Burrower" },           -- Bosque de Setas
+		[3]  = { "Charger", "Shield", "Swarm", "Grunt" },             -- Playa de Coral
+		[4]  = { "Brute", "Grunt", "Burrower", "Shooter" },           -- Cantera Vieja
+		[5]  = { "Shooter", "Shield", "Swarm", "Charger" },           -- Cueva de Cristal
+		[6]  = { "Burrower", "Brute", "Grunt", "Swarm" },             -- Mina Abandonada
+		[7]  = { "Shield", "Charger", "Shooter", "Brute" },           -- Gruta Helada
+		[8]  = { "Brute", "Charger", "Burrower", "Shooter", "Swarm" }, -- Volcán Burbujeante
+		[9]  = { "Shield", "Burrower", "Shooter", "Swarm", "Brute" }, -- Desierto de Ruinas
+		[10] = { "Charger", "Shooter", "Swarm", "Shield", "Grunt" },  -- Islas Flotantes
+		[11] = { "Grunt", "Swarm", "Charger", "Shooter", "Brute", "Burrower", "Shield" }, -- Chatarrería de Robots
+		[12] = { "Shield", "Brute", "Charger", "Shooter", "Burrower", "Swarm", "Grunt" }, -- Cumbre de la Tormenta
+	},
+	-- Grupos que salen en cada terremoto. En una zona solo salen los grupos
+	-- cuyos tipos están todos en su Roster; los que llevan su tipo habitual
+	-- salen más a menudo y no se repite el grupo anterior.
+	Squads = {
+		{ units = { "Grunt" } },
+		{ units = { "Grunt", "Grunt" } },
+		{ units = { "Swarm", "Swarm", "Swarm" } },
+		{ units = { "Swarm", "Swarm", "Swarm", "Swarm" } },
+		{ units = { "Grunt", "Swarm", "Swarm" } },
+		{ units = { "Charger" } },
+		{ units = { "Charger", "Grunt" } },
+		{ units = { "Charger", "Swarm", "Swarm" } },
+		{ units = { "Shooter" } },
+		{ units = { "Shooter", "Grunt" } },
+		{ units = { "Shooter", "Swarm", "Swarm" } },
+		{ units = { "Shooter", "Shooter", "Swarm", "Swarm" } },
+		{ units = { "Burrower" } },
+		{ units = { "Burrower", "Burrower" } },
+		{ units = { "Burrower", "Grunt" } },
+		{ units = { "Burrower", "Shooter" } },
+		{ units = { "Burrower", "Charger" } },
+		{ units = { "Brute" } },
+		{ units = { "Brute", "Swarm", "Swarm" } },
+		{ units = { "Brute", "Shooter" } },
+		{ units = { "Brute", "Grunt" } },
+		{ units = { "Shield" } },
+		{ units = { "Shield", "Shooter" } },
+		{ units = { "Shield", "Charger" } },
+		{ units = { "Shield", "Swarm", "Swarm" } },
+		{ units = { "Shield", "Shield", "Swarm", "Swarm" } },
+		{ units = { "Brute", "Shield", "Shooter" } },
+		{ units = { "Charger", "Charger", "Burrower" } },
+	},
+	-- Los élites (★) llevan uno de estos modificadores.
+	EliteMods = {
+		Veloz   = { title = "Veloz", speed = 1.35, tempo = 0.75 },            -- corre más y avisa menos
+		Titan   = { title = "Titán", hp = 1.8, size = 1.2, poise = true },    -- enorme y no se le empuja
+		Furioso = { title = "Furioso", enrageAt = 0.5, enrageTempo = 0.65 },  -- a media vida se enfada y ataca mucho más rápido
+	},
+
+	-------------------------------------------------------------- JEFES DE REGIÓN
+	-- Un jefe por región (zonas 4, 8 y 12). Sale cuando entre todos se derrotan
+	-- killsToSummon enemigos en su zona. Se pelea en grupo, tiene 3 fases (a 2/3 y
+	-- 1/3 de vida ruge, llama refuerzos y estrena ataques) y está pensado para
+	-- durar 4-5 minutos. No se le puede atravesar de un choque: ganar el choque le
+	-- quita clashDamage de la vida y lo deja aturdido.
+	BOSS = {
+		killsToSummon = 20,
+		cooldown = 600,            -- s hasta que puede volver a salir tras caer
+		hits = 400,                -- vida = golpes normales de un jugador de su nivel (~4-5 min a solas)
+		hpPerExtraPlayer = 0.6,    -- +60 % de vida por cada jugador extra
+		levelBonus = 1,
+		size = 2.6,
+		rewardMult = 40,           -- x recompensa de un enemigo normal, para CADA participante
+		clashDamage = 0.1,
+		phaseAt = { 0.66, 0.33 },
+		phaseTempo = 0.88,         -- cada fase ataca un poco más rápido
+		roarTime = 2.5,            -- s inmune mientras ruge al cambiar de fase
+	},
+	Bosses = {
+		[4] = {
+			name = "Gran Cantero",
+			phases = { { "Slam", "Thrust" }, { "Slam", "Charge", "Volley", "Thrust" }, { "Nova", "Charge", "Volley", "Spin", "Thrust" } },
+			adds = { { "Swarm", "Swarm", "Swarm" }, { "Shooter", "Shooter", "Grunt" } },
+		},
+		[8] = {
+			name = "Rey Magma",
+			phases = { { "Slam", "Shot", "Thrust" }, { "Nova", "Burrow", "Volley", "Thrust" }, { "Nova", "Burrow", "Charge", "Volley", "Spin", "Thrust" } },
+			adds = { { "Charger", "Swarm", "Swarm" }, { "Brute", "Shooter" } },
+		},
+		[12] = {
+			name = "Señor de la Tormenta",
+			phases = { { "Volley", "Spin", "Thrust" }, { "Nova", "Charge", "Volley", "Spin", "Thrust" }, { "Nova", "Burrow", "Charge", "Volley", "Spin", "Thrust" } },
+			adds = { { "Shield", "Shooter", "Shooter" }, { "Brute", "Burrower", "Charger" } },
+		},
 	},
 
 	-------------------------------------------------------------- ASPECTO
 	-- Enemigos "cubo" con cara en el cuerpo y brazo-taladro. Uno por campo.
 	-- Si no se da body/accent, se usan los colores de la zona (stone y accent).
+	-- name = nombre del Peón; los demás tipos se llaman "<tipo> <zone>".
 	Enemies = {
-		[1]  = { name = "Cubito Gruñón",   size = 4.5 }, -- Pradera Pedrusca
-		[2]  = { name = "Cubo Seta",       size = 4.6 }, -- Bosque de Setas
-		[3]  = { name = "Cubo Coral",      size = 4.7 }, -- Playa de Coral
-		[4]  = { name = "Cubo Cantero",    size = 4.9 }, -- Cantera Vieja
-		[5]  = { name = "Cubo Amatista",   size = 5.0 }, -- Cueva de Cristal
-		[6]  = { name = "Cubo Minero",     size = 5.1 }, -- Mina Abandonada
-		[7]  = { name = "Cubo de Hielo",   size = 5.2 }, -- Gruta Helada
-		[8]  = { name = "Magmacubo",       size = 5.4 }, -- Volcán Burbujeante
-		[9]  = { name = "Cubo Momia",      size = 5.5 }, -- Desierto de Ruinas
-		[10] = { name = "Cubo Nube",       size = 5.6 }, -- Islas Flotantes
-		[11] = { name = "Chatarracubo",    size = 5.8 }, -- Chatarrería de Robots
-		[12] = { name = "Cubo Tormenta",   size = 6.0 }, -- Cumbre de la Tormenta
+		[1]  = { name = "Cubito Gruñón", zone = "de la Pradera",   size = 4.5 }, -- Pradera Pedrusca
+		[2]  = { name = "Cubo Seta", zone = "de las Setas",       size = 4.6 }, -- Bosque de Setas
+		[3]  = { name = "Cubo Coral", zone = "del Coral",      size = 4.7 }, -- Playa de Coral
+		[4]  = { name = "Cubo Cantero", zone = "de la Cantera",    size = 4.9 }, -- Cantera Vieja
+		[5]  = { name = "Cubo Amatista", zone = "de Cristal",   size = 5.0 }, -- Cueva de Cristal
+		[6]  = { name = "Cubo Minero", zone = "de la Mina",     size = 5.1 }, -- Mina Abandonada
+		[7]  = { name = "Cubo de Hielo", zone = "de Hielo",   size = 5.2 }, -- Gruta Helada
+		[8]  = { name = "Magmacubo", zone = "de Magma",       size = 5.4 }, -- Volcán Burbujeante
+		[9]  = { name = "Cubo Momia", zone = "de las Ruinas",      size = 5.5 }, -- Desierto de Ruinas
+		[10] = { name = "Cubo Nube", zone = "de las Nubes",       size = 5.6 }, -- Islas Flotantes
+		[11] = { name = "Chatarracubo", zone = "de Chatarra",    size = 5.8 }, -- Chatarrería de Robots
+		[12] = { name = "Cubo Tormenta", zone = "de la Tormenta",   size = 6.0 }, -- Cumbre de la Tormenta
 	},
 	PLAYER_ENERGY = Color3.fromRGB(190, 80, 255), -- energía del jugador por defecto (morada)
 
@@ -141,7 +330,7 @@ return {
 	-- (tecla R, botón Y del mando o el botón de la pantalla).
 	-- Si un taladro no está en la lista, usa el del id anterior más cercano.
 	DrillStyles = {
-		[1]  = { energy = Color3.fromRGB(255, 190, 90),  ability = "Quake" },  -- Pico de madera
+		[1]  = { energy = Color3.fromRGB(255, 190, 90),  ability = "Quake" },  -- Taladrito
 		[2]  = { energy = Color3.fromRGB(255, 220, 60),  ability = "Charge" }, -- Taladro de mano
 		[3]  = { energy = Color3.fromRGB(90, 210, 255),  ability = "Chain" },  -- Taladro eléctrico
 		[4]  = { energy = Color3.fromRGB(60, 150, 255),  ability = "Whirl" },  -- Taladro marino
@@ -160,15 +349,15 @@ return {
 	-- mult = daño en veces tu potencia. stagger = segundos de aturdimiento.
 	-- ticks/interval = golpes repetidos. dash = studs que avanza el jugador.
 	Abilities = {
-		Quake  = { name = "Golpe Sísmico",    icon = "🌋", cooldown = 7,  shape = "circle", radius = 11, mult = 1.6, stagger = 0.8 },
-		Charge = { name = "Embestida",        icon = "💥", cooldown = 7,  shape = "line", length = 20, width = 6, mult = 2.2, stagger = 0.5, dash = 20 },
-		Chain  = { name = "Cadena Eléctrica", icon = "⚡", cooldown = 8,  shape = "chain", range = 24, count = 4, mult = 1.6, stagger = 1.2 },
-		Whirl  = { name = "Torbellino",       icon = "🌀", cooldown = 9,  shape = "circle", radius = 12, mult = 1.1, stagger = 0.4, ticks = 3, interval = 0.3 },
-		Laser  = { name = "Rayo Perforador",  icon = "🔆", cooldown = 9,  shape = "line", length = 60, width = 4, mult = 3.2, stagger = 0.6 },
-		Giga   = { name = "Giga Taladro",     icon = "🌌", cooldown = 12, shape = "line", length = 34, width = 12, mult = 5, stagger = 1.2, dash = 26 },
+		Quake  = { name = "Golpe Sísmico",    icon = "SISMO", cooldown = 7,  shape = "circle", radius = 11, mult = 1.6, stagger = 0.8 },
+		Charge = { name = "Embestida",        icon = "CARGA", cooldown = 7,  shape = "line", length = 20, width = 6, mult = 2.2, stagger = 0.5, dash = 20 },
+		Chain  = { name = "Cadena Eléctrica", icon = "RAYO", cooldown = 8,  shape = "chain", range = 24, count = 4, mult = 1.6, stagger = 1.2 },
+		Whirl  = { name = "Torbellino",       icon = "GIRO", cooldown = 9,  shape = "circle", radius = 12, mult = 1.1, stagger = 0.4, ticks = 3, interval = 0.3 },
+		Laser  = { name = "Rayo Perforador",  icon = "LÁSER", cooldown = 9,  shape = "line", length = 60, width = 4, mult = 3.2, stagger = 0.6 },
+		Giga   = { name = "Giga Taladro",     icon = "GIGA", cooldown = 12, shape = "line", length = 34, width = 12, mult = 5, stagger = 1.2, dash = 26 },
 	},
 	ABILITY_PVP_MULT = 0.6, -- las habilidades pegan menos a otros jugadores
-	ENEMY_ENERGY = Color3.fromRGB(80, 255, 120),  -- energía verde del enemigo
+	ENEMY_ENERGY = Color3.fromRGB(255, 95, 45),   -- energía del enemigo si su broca no tiene color (naranja rojizo)
 
 	-- Sonidos opcionales: pega aquí IDs de audio (rbxassetid://...) cuando los tengas.
 	Sounds = {

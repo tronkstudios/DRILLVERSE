@@ -1,0 +1,23 @@
+-- Arranque del cliente de Drillverse.
+local Controllers = script:WaitForChild("Controllers")
+
+local DrillController = require(Controllers:WaitForChild("DrillController"))
+local BarrierController = require(Controllers:WaitForChild("BarrierController"))
+local AmbienceController = require(Controllers:WaitForChild("AmbienceController"))
+local HudController = require(Controllers:WaitForChild("HudController"))
+local SquadController = require(Controllers:WaitForChild("SquadController"))
+local ZoneController = require(Controllers:WaitForChild("ZoneController"))
+local QuestController = require(Controllers:WaitForChild("QuestController"))
+
+DrillController.start()
+BarrierController.start()
+AmbienceController.start()
+SquadController.start()
+ZoneController.start()
+QuestController.start()
+HudController.start(function(state)
+	DrillController.setHitsPerSecond(state.hitsPerSecond)
+	BarrierController.setZones(state.zones)
+	SquadController.render(state)
+	ZoneController.render(state)
+end)

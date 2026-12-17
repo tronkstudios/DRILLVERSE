@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Miners = require(Shared.Config.Miners)
+local Products = require(Shared.Config.Products)
 local Models = require(Shared.Models)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
@@ -118,7 +119,8 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	end)
 
 	for i, def in Miners.list do
-		if def.currency ~= "quest" then
+		-- Los de Robux solo salen si están a la venta (ID puesto en Config/Products).
+		if def.currency ~= "quest" and (def.currency ~= "robux" or Products.onSale(def.id)) then
 			local cell = UiKit.new("Frame", { BackgroundTransparency = 1, LayoutOrder = if def.currency == "robux" then 0 else i }, buyGrid)
 			local card = UiKit.card(cell, { Size = UDim2.new(1, 0, 0, 156) }, function()
 				selectedBuy = def.id

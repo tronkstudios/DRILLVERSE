@@ -1,36 +1,50 @@
--- Robots mineros. Se ganan con misiones y cajas; los comunes también se compran.
+-- Robots mineros. Hay dos familias:
+--   * Robots de misión: se ganan con misiones y cajas; los comunes también se compran.
+--   * Robotillos de cápsula (currency = "gacha"): salen de las máquinas de cápsulas
+--     (ver Config/Gacha). 15 por cápsula: 4 comunes, 4 poco comunes, 3 raros, 2 épicos,
+--     1 legendario y 1 mítico.
 -- Su potencia sigue a tu zona más alta, así nunca se quedan viejos:
---   potencia = potencia de tu zona más alta x rareza x función x (1 + 0,2 x nivel)
--- Los niveles se suben con tuercas (ver Formulas.minerUpgradeCost).
+--   potencia = potencia de tu zona más alta x rareza x función x mutación x (1 + 0,1 x nivel)
+-- Los niveles no tienen tope y se suben con tuercas (ver Formulas.minerUpgradeCost).
 --
 -- zone   = zona de la que es el robot (paleta, tienda y especialidad)
--- rarity = C común, R raro, E épico, L legendario, M mítico
+-- rarity = C común, PC poco común, R raro, E épico, L legendario, M mítico
 -- role   = picador, acarreador, buscador, mecanico, especialista, guardian
 -- currency: "coins" = la tienda lo vende cuando abres su zona; "quest" = solo misiones y
---           cajas; "robux" = producto de desarrollador.
--- interval = segundos entre golpes. look = cómo es su modelo (ver RobotModels).
+--           cajas; "gacha" = cápsulas; "robux" = producto de desarrollador.
+-- interval = segundos entre golpes. El modelo está en RobotModels.
+--
+-- Mutaciones: cualquier robot puede salir Dorado o Arcoíris. Se guardan como un robot
+-- aparte con el id "Robot+G" o "Robot+A"; Miners.byId los entiende solo.
 local Miners = {}
 
-Miners.MAX_LEVEL = 10
-Miners.LEVEL_BONUS = 0.2     -- +20 % de potencia por nivel
-Miners.UPGRADE_BASE = 20     -- tuercas del nivel 1
-Miners.UPGRADE_GROWTH = 1.35 -- cada nivel cuesta 1,35 veces más
+Miners.MAX_LEVEL = math.huge -- sin tope
+Miners.LEVEL_BONUS = 0.1     -- +10 % de potencia por nivel
+Miners.UPGRADE_BASE = 20     -- tuercas del nivel 1; el nivel n cuesta 20 x n^1,6
+Miners.UPGRADE_POWER = 1.6
 Miners.SHOP_PRICE = 0.4      -- precio en tienda = precio del taladro de su zona x 0,4 + 40
 
+Miners.RARITY_ORDER = { "C", "PC", "R", "E", "L", "M" }
 Miners.RARITY = {
-	C = { name = "Común",      mult = 0.15, color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10 },
-	R = { name = "Raro",       mult = 0.25, color = Color3.fromRGB(70, 160, 255),  order = 2, scrap = 20 },
-	E = { name = "Épico",      mult = 0.40, color = Color3.fromRGB(190, 90, 255),  order = 3, scrap = 30 },
-	L = { name = "Legendario", mult = 0.70, color = Color3.fromRGB(255, 180, 40),  order = 4, scrap = 40 },
-	M = { name = "Mítico",     mult = 1.20, color = Color3.fromRGB(255, 70, 120),  order = 5, scrap = 50 },
+	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10 },
+	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15 },
+	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20 },
+	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35 },
+	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80 },
+	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200 },
+}
+
+Miners.MUTATIONS = {
+	G = { name = "Dorado",   mult = 2, chance = 1 / 50,  color = Color3.fromRGB(255, 200, 50), scrap = 3 },
+	A = { name = "Arcoíris", mult = 5, chance = 1 / 500, color = Color3.fromRGB(255, 120, 220), scrap = 10 },
 }
 
 -- bonus = lo que hace aparte, de común a mítico.
 Miners.ROLES = {
 	picador      = { name = "Picador",      power = 1.0, text = "Pica más que nadie" },
-	acarreador   = { name = "Acarreador",   power = 0.7, text = "+%d %% de valor en tu mina", bonus = { C = 2, R = 4, E = 6, L = 10, M = 15 } },
-	buscador     = { name = "Buscador",     power = 0.7, text = "+%.1f de suerte de brillo si te acompaña", bonus = { C = 0.2, R = 0.4, E = 0.7, L = 1.0, M = 1.5 } },
-	mecanico     = { name = "Mecánico",     power = 0.6, text = "+%d %% a tu taladro si te acompaña", bonus = { C = 3, R = 5, E = 8, L = 12, M = 18 } },
+	acarreador   = { name = "Acarreador",   power = 0.7, text = "+%d %% de valor en tu mina", bonus = { C = 2, PC = 3, R = 4, E = 6, L = 10, M = 15 } },
+	buscador     = { name = "Buscador",     power = 0.7, text = "+%.1f de suerte de brillo si te acompaña", bonus = { C = 0.2, PC = 0.3, R = 0.4, E = 0.7, L = 1.0, M = 1.5 } },
+	mecanico     = { name = "Mecánico",     power = 0.6, text = "+%d %% a tu taladro si te acompaña", bonus = { C = 3, PC = 4, R = 5, E = 8, L = 12, M = 18 } },
 	especialista = { name = "Especialista", power = 0.8, text = "Triple daño en la mecánica de su zona" },
 	guardian     = { name = "Guardián",     power = 0.7, text = "Doble daño en combate" },
 }
@@ -91,15 +105,109 @@ local list = {
 	-- Míticos
 	{ id = "Nucleo",       name = "Núcleo Infinito",  zone = 12, rarity = "M", role = "picador",      currency = "quest", interval = 0.8 },
 	{ id = "Viviente",     name = "Taladro Viviente", zone = 12, rarity = "M", role = "mecanico",     currency = "quest", interval = 0.9 },
+	-- Cápsula Superficie
+	{ id = "Tornillin", name = "Tornillín", zone = 1, rarity = "C", role = "picador", currency = "gacha", capsule = 1, interval = 1.2 },
+	{ id = "Latabot", name = "Latabot", zone = 1, rarity = "C", role = "acarreador", currency = "gacha", capsule = 1, interval = 1.2 },
+	{ id = "Abejorro", name = "Abejorro", zone = 2, rarity = "C", role = "buscador", currency = "gacha", capsule = 1, interval = 1.1 },
+	{ id = "Cubito", name = "Cubito", zone = 3, rarity = "C", role = "picador", currency = "gacha", capsule = 1, interval = 1.2 },
+	{ id = "Regadera", name = "Regadera", zone = 1, rarity = "PC", role = "mecanico", currency = "gacha", capsule = 1, interval = 1.1 },
+	{ id = "Caracolix", name = "Caracolix", zone = 3, rarity = "PC", role = "acarreador", currency = "gacha", capsule = 1, interval = 1.2 },
+	{ id = "Girasolar", name = "Girasolar", zone = 1, rarity = "PC", role = "buscador", currency = "gacha", capsule = 1, interval = 1.1 },
+	{ id = "Ardillon", name = "Ardillón", zone = 2, rarity = "PC", role = "picador", currency = "gacha", capsule = 1, interval = 1.0 },
+	{ id = "Segadora", name = "Segadora", zone = 1, rarity = "R", role = "picador", currency = "gacha", capsule = 1, interval = 0.9 },
+	{ id = "Almejatron", name = "Almejatrón", zone = 3, rarity = "R", role = "acarreador", currency = "gacha", capsule = 1, interval = 1.0 },
+	{ id = "Setabomba", name = "Setabomba", zone = 2, rarity = "R", role = "especialista", currency = "gacha", capsule = 1, interval = 1.0 },
+	{ id = "Tractoron", name = "Tractorón", zone = 4, rarity = "E", role = "picador", currency = "gacha", capsule = 1, interval = 0.9 },
+	{ id = "Mareabot", name = "Mareabot", zone = 3, rarity = "E", role = "mecanico", currency = "gacha", capsule = 1, interval = 1.0 },
+	{ id = "ReyTopo", name = "Rey Topo", zone = 4, rarity = "L", role = "picador", currency = "gacha", capsule = 1, interval = 0.8 },
+	{ id = "Semilla", name = "Semilla Primigenia", zone = 1, rarity = "M", role = "mecanico", currency = "gacha", capsule = 1, interval = 0.8 },
+	-- Cápsula Subsuelo
+	{ id = "Pedrusco", name = "Pedrusco", zone = 5, rarity = "C", role = "picador", currency = "gacha", capsule = 2, interval = 1.2 },
+	{ id = "Linternin", name = "Linternín", zone = 6, rarity = "C", role = "buscador", currency = "gacha", capsule = 2, interval = 1.1 },
+	{ id = "Copito", name = "Copito", zone = 7, rarity = "C", role = "acarreador", currency = "gacha", capsule = 2, interval = 1.2 },
+	{ id = "Brasita", name = "Brasita", zone = 8, rarity = "C", role = "picador", currency = "gacha", capsule = 2, interval = 1.1 },
+	{ id = "Estalactin", name = "Estalactín", zone = 5, rarity = "PC", role = "buscador", currency = "gacha", capsule = 2, interval = 1.1 },
+	{ id = "Railbot", name = "Railbot", zone = 6, rarity = "PC", role = "acarreador", currency = "gacha", capsule = 2, interval = 1.1 },
+	{ id = "Morsabot", name = "Morsabot", zone = 7, rarity = "PC", role = "guardian", currency = "gacha", capsule = 2, interval = 1.2 },
+	{ id = "Fuelle", name = "Fuelle", zone = 8, rarity = "PC", role = "mecanico", currency = "gacha", capsule = 2, interval = 1.1 },
+	{ id = "Geoda", name = "Geoda Andante", zone = 5, rarity = "R", role = "especialista", currency = "gacha", capsule = 2, interval = 1.0 },
+	{ id = "Barrenador", name = "Barrenador", zone = 6, rarity = "R", role = "picador", currency = "gacha", capsule = 2, interval = 0.9 },
+	{ id = "Glaciar", name = "Glaciar", zone = 7, rarity = "R", role = "acarreador", currency = "gacha", capsule = 2, interval = 1.0 },
+	{ id = "Obsidiana", name = "Obsidiana", zone = 8, rarity = "E", role = "guardian", currency = "gacha", capsule = 2, interval = 1.0 },
+	{ id = "Luciernaga", name = "Luciérnaga Prisma", zone = 5, rarity = "E", role = "buscador", currency = "gacha", capsule = 2, interval = 0.8 },
+	{ id = "Magmadon", name = "Magmadón", zone = 8, rarity = "L", role = "picador", currency = "gacha", capsule = 2, interval = 0.8 },
+	{ id = "Corazon", name = "Corazón de la Tierra", zone = 6, rarity = "M", role = "picador", currency = "gacha", capsule = 2, interval = 0.7 },
+	-- Cápsula Alturas
+	{ id = "Arenito", name = "Arenito", zone = 9, rarity = "C", role = "picador", currency = "gacha", capsule = 3, interval = 1.2 },
+	{ id = "Cometin", name = "Cometín", zone = 10, rarity = "C", role = "buscador", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Tuerquita", name = "Tuerquita", zone = 11, rarity = "C", role = "mecanico", currency = "gacha", capsule = 3, interval = 1.2 },
+	{ id = "Chispin", name = "Chispín", zone = 12, rarity = "C", role = "picador", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Anubot", name = "Anubot", zone = 9, rarity = "PC", role = "guardian", currency = "gacha", capsule = 3, interval = 1.1 },
+	{ id = "Veleta", name = "Veleta", zone = 10, rarity = "PC", role = "buscador", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Prensa", name = "Prensa", zone = 11, rarity = "PC", role = "acarreador", currency = "gacha", capsule = 3, interval = 1.2 },
+	{ id = "Trueno", name = "Truenito", zone = 12, rarity = "PC", role = "picador", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Obelisco", name = "Obelisco", zone = 9, rarity = "R", role = "especialista", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Zepelin", name = "Zepelín", zone = 10, rarity = "R", role = "acarreador", currency = "gacha", capsule = 3, interval = 1.1 },
+	{ id = "Iman", name = "Imán Mayor", zone = 11, rarity = "R", role = "mecanico", currency = "gacha", capsule = 3, interval = 1.0 },
+	{ id = "Faraon", name = "Faraón de Latón", zone = 9, rarity = "E", role = "buscador", currency = "gacha", capsule = 3, interval = 0.9 },
+	{ id = "Ciclon", name = "Ciclón", zone = 12, rarity = "E", role = "picador", currency = "gacha", capsule = 3, interval = 0.8 },
+	{ id = "Leviatan", name = "Leviatán del Cielo", zone = 10, rarity = "L", role = "acarreador", currency = "gacha", capsule = 3, interval = 0.9 },
+	{ id = "Estrella", name = "Estrella Taladro", zone = 12, rarity = "M", role = "picador", currency = "gacha", capsule = 3, interval = 0.6 },
 	-- Robux
 	{ id = "MechaDorado",  name = "Robot Dorado",     zone = 1,  rarity = "E", role = "picador",      currency = "robux", interval = 0.7 },
 }
 
 Miners.list = list
-Miners.byId = {}
+
+-- Parte "Robot+G" en "Robot", "G". Sin mutación devuelve el id tal cual y nil.
+function Miners.split(id)
+	local base, mutation = string.match(id, "^(.-)%+([GA])$")
+	if base then
+		return base, mutation
+	end
+	return id, nil
+end
+
+function Miners.withMutation(id, mutation)
+	local base = Miners.split(id)
+	return mutation and (base .. "+" .. mutation) or base
+end
+
+-- byId["Robot+A"] crea (una vez) la ficha del robot mutado a partir de la normal.
+Miners.byId = setmetatable({}, {
+	__index = function(self, id)
+		if type(id) ~= "string" then
+			return nil
+		end
+		local base, mutation = Miners.split(id)
+		local def = mutation and rawget(self, base)
+		if not def then
+			return nil
+		end
+		local variant = table.clone(def)
+		variant.id = id
+		variant.base = base
+		variant.mutation = mutation
+		variant.name = def.name .. " " .. Miners.MUTATIONS[mutation].name
+		variant.currency = "mutation"
+		rawset(self, id, variant)
+		return variant
+	end,
+})
 for i, def in list do
 	def.order = i
-	Miners.byId[def.id] = def
+	rawset(Miners.byId, def.id, def)
+end
+
+-- Robotillos de cada cápsula por rareza: Miners.capsulePool[cápsula][rareza] = { ids }
+Miners.capsulePool = {}
+for _, def in list do
+	if def.capsule then
+		local pool = Miners.capsulePool[def.capsule] or {}
+		Miners.capsulePool[def.capsule] = pool
+		pool[def.rarity] = pool[def.rarity] or {}
+		table.insert(pool[def.rarity], def.id)
+	end
 end
 
 return Miners

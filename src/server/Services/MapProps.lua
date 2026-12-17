@@ -534,7 +534,7 @@ function Props.sellShop(parent, cf)
 		box(m, 0.5, 0.4, 6, pad * C(s * 4.9, 0.95, 0), light(WOOD[3], 0.15))
 		box(m, 1, 1.6, 1, pad * C(s * 6.1, 1.1, 3.5), IRON)
 	end
-	Models.billboard(plate, "Písame para vender", UDim2.fromScale(10, 1.7), V(0, 3, 0))
+	Models.postSign(m, pad * C(-8.2, 0, 0) * CFrame.Angles(0, math.rad(-90), 0), 5, 1.6, "Písame para\nvender")
 	return m, counter, plate
 end
 
@@ -665,6 +665,15 @@ function Props.gate(parent, cf, width, text)
 end
 
 ------------------------------------------------------------------ NATURALEZA
+-- Hojas que se mecen con el viento: las mueve el cliente (PlantSway) girándolas un poco
+-- alrededor de Pivot, el pie de la planta. Sway = cuántos grados como mucho.
+function Props.sway(part, pivot, degrees)
+	part:SetAttribute("Pivot", pivot)
+	part:SetAttribute("Sway", degrees)
+	part:AddTag("Sway")
+	return part
+end
+
 local OAK = { RGB(98, 134, 72), RGB(112, 148, 80), RGB(86, 122, 66), RGB(128, 150, 76) }
 local PINE = { RGB(70, 106, 78), RGB(62, 96, 72), RGB(80, 116, 82) }
 
@@ -676,7 +685,7 @@ function Props.oak(m, pos, rng, k)
 	local h = rng:NextInteger(8, 12) * k
 	local cf = C(pos) * A(0, math.rad(rng:NextInteger(0, 3) * 90), 0)
 	local function leaves(w, t, d, x, y, z, color)
-		box(m, w * k, t * k, d * k, cf * C(x * k, h + y * k, z * k), color)
+		Props.sway(box(m, w * k, t * k, d * k, cf * C(x * k, h + y * k, z * k), color), pos, 1.1)
 	end
 	box(m, 2.6 * k, h, 2.6 * k, cf * C(0, h / 2, 0), bark, SOLID)
 	box(m, 4 * k, 1.4 * k, 1.8 * k, cf * C(0, 0.7 * k, 0), dark(bark, 0.14), SOLID)
@@ -700,8 +709,8 @@ function Props.pine(m, pos, rng, k)
 	local y = 4 * k
 	for i = 0, 4 do
 		local w = (10 - i * 1.9) * k
-		box(m, w, 1.5 * k, w, C(pos + V(0, y + 0.75 * k, 0)), dark(leaf, 0.2 - i * 0.02))
-		box(m, w - 2 * k, 1.9 * k, w - 2 * k, C(pos + V(0, y + 2.4 * k, 0)), light(leaf, i * 0.03))
+		Props.sway(box(m, w, 1.5 * k, w, C(pos + V(0, y + 0.75 * k, 0)), dark(leaf, 0.2 - i * 0.02)), pos, 0.9)
+		Props.sway(box(m, w - 2 * k, 1.9 * k, w - 2 * k, C(pos + V(0, y + 2.4 * k, 0)), light(leaf, i * 0.03)), pos, 0.9)
 		y += 3.1 * k
 	end
 end
@@ -719,9 +728,9 @@ end
 function Props.bush(m, pos, rng)
 	local leaf = OAK[rng:NextInteger(1, #OAK)]
 	local cf = C(pos) * A(0, math.rad(rng:NextInteger(0, 3) * 90), 0)
-	box(m, 4.4, 1.8, 3.4, cf * C(0, 0.9, 0), dark(leaf, 0.16))
-	box(m, 3, 1.4, 2.6, cf * C(-0.4, 2.4, 0.1), leaf)
-	box(m, 2, 1.8, 2, cf * C(2.2, 0.9, 1), light(leaf, 0.06))
+	for _, b in { { 4.4, 1.8, 3.4, 0, 0.9, 0, dark(leaf, 0.16) }, { 3, 1.4, 2.6, -0.4, 2.4, 0.1, leaf }, { 2, 1.8, 2, 2.2, 0.9, 1, light(leaf, 0.06) } } do
+		Props.sway(box(m, b[1], b[2], b[3], cf * C(b[4], b[5], b[6]), b[7]), pos, 2.5)
+	end
 end
 
 -- Matas de hierba alta y grupos de flores: rompen el suelo liso sin estorbar.
@@ -729,14 +738,15 @@ function Props.tuft(m, pos, rng, flowers)
 	local grass = RGB(122, 156, 82)
 	for i = 0, 3 do
 		local h = 0.9 + rng:NextNumber() * 1.1
-		box(m, 0.4, h, 0.4, C(pos + V(rng:NextNumber(-1.5, 1.5), h / 2, rng:NextNumber(-1.5, 1.5))), i % 2 == 0 and grass or light(grass, 0.12), SOFT)
+		local foot = pos + V(rng:NextNumber(-1.5, 1.5), 0, rng:NextNumber(-1.5, 1.5))
+		Props.sway(box(m, 0.4, h, 0.4, C(foot + V(0, h / 2, 0)), i % 2 == 0 and grass or light(grass, 0.12), SOFT), foot, 7)
 	end
 	if flowers then
 		for _ = 1, 3 do
 			local at = pos + V(rng:NextNumber(-2, 2), 0, rng:NextNumber(-2, 2))
-			box(m, 0.25, 1.2, 0.25, C(at + V(0, 0.6, 0)), dark(grass, 0.15), SOFT)
-			box(m, 0.8, 0.5, 0.8, C(at + V(0, 1.4, 0)), flowers, SOFT)
-			box(m, 0.35, 0.3, 0.35, C(at + V(0, 1.75, 0)), RGB(226, 190, 104), SOFT)
+			Props.sway(box(m, 0.25, 1.2, 0.25, C(at + V(0, 0.6, 0)), dark(grass, 0.15), SOFT), at, 6)
+			Props.sway(box(m, 0.8, 0.5, 0.8, C(at + V(0, 1.4, 0)), flowers, SOFT), at, 6)
+			Props.sway(box(m, 0.35, 0.3, 0.35, C(at + V(0, 1.75, 0)), RGB(226, 190, 104), SOFT), at, 6)
 		end
 	end
 end

@@ -153,11 +153,25 @@ local function nearest(list, group)
 end
 
 -- Analiza root. Devuelve { [zona] = { solapes, flotantes, hundidas, excepciones, casos } }.
-function Check.run(root)
+-- grounds: carpetas de fuera de root cuyo suelo y agua valen de apoyo (p. ej. el mar de workspace.Map
+-- para la zona de mechas). Sus piezas no se cuentan ni se informan.
+function Check.run(root, grounds)
 	local list = collect(root)
+	for _, extra in grounds or {} do
+		for _, a in collect(extra) do
+			if a.base then
+				a.outside = true
+				table.insert(list, a)
+			end
+		end
+	end
 	local links, objects = {}, {}
 	local zones = {}
+	local outsideZone = { solapes = 0, flotantes = 0, hundidas = 0, excepciones = 0, casos = {} }
 	local function zone(part)
+		if not part:IsDescendantOf(root) then
+			return outsideZone
+		end
 		local at = part
 		while at.Parent ~= root do
 			at = at.Parent
@@ -306,6 +320,110 @@ function Check.model(model)
 		end
 	end
 	return groups, names
+end
+
+------------------------------------------------------------------ HUECOS EN EL SUELO
+-- Rendijas entre losas, terrazas, dunas, bordes de camino o uniones con paredes por las que
+-- se ve el vacío. Lanza rayos hacia abajo en una rejilla de STEP studs sobre todo `root` y
+-- marca el punto que no tiene suelo, o cuyo suelo queda más de DROP por debajo de sus cuatro
+-- vecinos, cuando los vecinos sí son suelo pisable (cara de arriba casi horizontal). Así no
+-- cuenta el borde del mapa (ahí faltan vecinos) ni las cuestas (ahí algún vecino está más bajo).
+--   local n, holes = Check.holes(workspace.Map)        -- holes = { { at = Vector3, top = altura } }
+--   Check.fillHoles(workspace.Map, holes)               -- tapa cada uno con un parche
+local STEP, DROP = 2, 1
+
+function Check.holes(root, area: { min: Vector3, max: Vector3 }?)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { root }
+	local min, max
+	if area then
+		min, max = area.min, area.max
+	else
+		local cf, size = root:GetBoundingBox()
+		min, max = cf.Position - size / 2, cf.Position + size / 2
+	end
+	local top = max.Y + 5
+	local reach = max.Y - min.Y + 20
+	-- Altura del suelo en cada punto de la rejilla (false = no hay suelo pisable).
+	local nx = math.floor((max.X - min.X) / STEP)
+	local nz = math.floor((max.Z - min.Z) / STEP)
+	local rows = {}
+	local function cast(i, k)
+		local x, z = min.X + i * STEP, min.Z + k * STEP
+		local hit = workspace:Raycast(Vector3.new(x, top, z), Vector3.new(0, -reach, 0), params)
+		if hit and hit.Normal.Y > 0.7 and hit.Instance.CanCollide then
+			return hit.Position.Y
+		end
+		return false
+	end
+	local holes = {}
+	local prev, row, nxt = nil, nil, nil
+	local function rowAt(k)
+		if k < 0 or k > nz then
+			return nil
+		end
+		if not rows[k] then
+			local r = {}
+			for i = 0, nx do
+				r[i] = cast(i, k)
+			end
+			rows[k] = r
+		end
+		return rows[k]
+	end
+	for k = 0, nz do
+		prev, row, nxt = rowAt(k - 1), rowAt(k), rowAt(k + 1)
+		rows[k - 2] = nil
+		if prev and nxt then
+			for i = 1, nx - 1 do
+				local here = row[i]
+				local a, b, c, d = row[i - 1], row[i + 1], prev[i], nxt[i]
+				if a and b and c and d then
+					local low = math.min(a, b, c, d)
+					if (not here) or here < low - DROP then
+						table.insert(holes, { at = Vector3.new(min.X + i * STEP, low, min.Z + k * STEP), top = low })
+					end
+				end
+			end
+		end
+		if k % 4 == 0 then
+			task.wait()
+		end
+	end
+	return #holes, holes
+end
+
+-- Tapa cada hueco con un bloque de 2,4 x 2,4 cuya cara de arriba queda 0,06 por debajo del suelo
+-- más bajo de alrededor: así se mete por debajo de las losas vecinas sin caras al mismo nivel
+-- (no parpadea) y solo se ve por la rendija. Toma el color y el material del suelo de al lado.
+function Check.fillHoles(root, holes)
+	local folder = root:FindFirstChild("Parches") or Instance.new("Folder")
+	folder.Name = "Parches"
+	folder.Parent = root
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { root }
+	for n, hole in holes do
+		local sample = workspace:Raycast(hole.at + Vector3.new(STEP, 3, 0), Vector3.new(0, -8, 0), params)
+			or workspace:Raycast(hole.at + Vector3.new(0, 3, STEP), Vector3.new(0, -8, 0), params)
+		local patch = Instance.new("Part")
+		patch.Name = "Ground"
+		patch.Anchored = true
+		patch.CastShadow = false
+		patch.TopSurface, patch.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		patch.Size = Vector3.new(STEP * 1.2, 1.2, STEP * 1.2)
+		patch.CFrame = CFrame.new(hole.at.X, hole.top - 0.06 - 0.6, hole.at.Z)
+		if sample then
+			patch.Color = sample.Instance.Color
+			patch.Material = sample.Instance.Material
+		end
+		patch.Parent = folder
+		if n % 200 == 0 then
+			task.wait()
+		end
+	end
+	return #holes
 end
 
 return Check

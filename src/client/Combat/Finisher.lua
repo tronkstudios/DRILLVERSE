@@ -12,6 +12,7 @@ local Combat = require(Shared.Config.Combat)
 local Fields = require(Shared.Config.Fields)
 local VFX = require(script.Parent.VFX)
 local Clash = require(script.Parent.Clash)
+local Poses = require(script.Parent.Poses)
 
 local player = Players.LocalPlayer
 local Finisher = {}
@@ -92,6 +93,7 @@ local function play(who: Player?, enemyModel: Model, from: Vector3, exit: Vector
 	end
 
 	local isLocal = who == player
+	Poses.holdFor(who.Character, "Lunge", CHARGE + THRUST + 0.2)
 	local character = who.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")

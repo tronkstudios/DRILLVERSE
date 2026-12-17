@@ -57,6 +57,27 @@ function Relief.flatDistance(f, x, z)
 	return math.sqrt(dx * dx + dz * dz)
 end
 
+-- Lecho de la vía de las vagonetas: envuelve el sample de una región para que el suelo, en
+-- una franja a cada lado de la vía, quede a una altura fija por debajo del raíl. Así el
+-- balasto (cara de arriba a raíl - 0,8; capa ancha a raíl - 1,4) siempre asoma por encima
+-- del suelo, sin quedar medio enterrado ni con caras al mismo nivel que la hierba. Donde la
+-- vía va alta (caballetes, bajadas) el suelo natural se queda como está.
+local RAIL_BED = 11.5 -- distancia al eje de la vía (centro de casilla) que se allana
+function Relief.railBed(sample)
+	local Rails = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Rails)
+	return function(x, z)
+		local height, kind, near = sample(x, z)
+		local d, rail = Rails.near(x, z)
+		if rail and d < RAIL_BED and kind ~= "bed" then
+			local bed = math.floor(rail - 1.6) -- entero: las casillas van en escalones de 1
+			if height > bed - 3 then -- por debajo de eso la vía va en caballete
+				return bed, kind, 0
+			end
+		end
+		return height, kind, near
+	end
+end
+
 ------------------------------------------------------------------ REJILLA
 function Relief.new(o)
 	local g = setmetatable(o, Relief)

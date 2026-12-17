@@ -120,7 +120,11 @@ local function push(player)
 	local data = DataService.get(player)
 	if data and ready[player] then
 		refreshDay(player, data)
-		player:SetAttribute("PremiosListo", Enganche.ready(data))
+		local open = Enganche.ready(data)
+		if open and player:GetAttribute("PremiosListo") == false then -- acaba de comprar el taladro de mano
+			task.delay(8, reveal, player, 3, "¡Premios del día!", "Pulsa Premios: ya tienes uno listo") -- después de la caja de Bujía
+		end
+		player:SetAttribute("PremiosListo", open)
 		stateRemote:FireClient(player, snapshot(data))
 	end
 end
@@ -308,7 +312,7 @@ function PremiosService.start(game_)
 	-- Marca de "visto" y cambio de día con gente dentro. Se guarda con el autoguardado.
 	task.spawn(function()
 		while true do
-			task.wait(10)
+			task.wait(5)
 			for player in ready do
 				local data = DataService.get(player)
 				if data then

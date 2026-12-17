@@ -11,6 +11,8 @@ local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Legacy = require(Shared.Config.Legacy)
+local Skins = require(Shared.Config.Skins)
+local Drops = require(Shared.Config.Drops)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -22,27 +24,44 @@ local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
 local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
+local VeinService = require(script.Parent.VeinService)
 
 local MAX_DRILL_DISTANCE = 20
 local HIT_TOLERANCE = 0.8
 local WALK_SPEED = 28 -- el mundo es grande y se recorre a pie
-local CHEST_REWARD = 150 -- monedas = potencia de la zona x 150
+local CHEST_REWARD = 0.15 -- monedas = 15 % del precio del taladro siguiente al de la zona
 
 local GameService = {}
 local remotes
 local lastHit = {}
 local lastRescue = {}
+local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
+local syncDirty = {}
+local lastSync = {}
 local minerChanged = Instance.new("BindableEvent")
 GameService.MinersChanged = minerChanged.Event
 function GameService.MinersChangedFire(player)
 	minerChanged:Fire(player)
 end
 
+local dropRng = Random.new()
+
+-- Rareza del mineral dentro de su zona: 1 común ... 5 legendario (su posición en Fields).
+local function rarityOf(fieldId, def)
+	for i, other in Fields[fieldId].rocks do
+		if other.id == def.id then
+			return i
+		end
+	end
+	return 1
+end
+
 local function snapshot(data)
 	local nextDrill = Drills[data.drill + 1]
-	local upgradeCosts = {}
+	local upgradeCosts, upgradeCaps = {}, {}
 	for kind in Upgrades do
 		upgradeCosts[kind] = Formulas.upgradeCost(data, kind) or false
+		upgradeCaps[kind] = Formulas.upgradeCap(data, kind)
 	end
 	local minerInfo = {}
 	local defs = table.clone(Miners.list)
@@ -100,19 +119,49 @@ local function snapshot(data)
 		xpNeed = Formulas.xpNeed(data.level),
 		levelBonus = Formulas.levelBonus(data),
 		tickets = data.tickets,
+		luck = VeinService.luckOf(data), -- tesoros encontrados y seguro (panel de Tesoros)
+		passes = data.passes,
+		bought = data.bought,
+		skin = data.skin,
+		dropLuck = Formulas.dropLuck(data), -- para enseñar las probabilidades reales de las tres tiradas
+		upgradeCaps = upgradeCaps,
 	}
 end
 
-function GameService.sync(player)
+-- Envía el estado ahora mismo. Úsalo solo cuando el cliente espera la respuesta (compras).
+function GameService.syncNow(player)
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
+	syncDirty[player] = nil
+	lastSync[player] = os.clock()
 	remotes.State:FireClient(player, snapshot(data))
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
 		stats.Monedas.Value = data.coins
 		stats.Potencia.Value = math.floor(Formulas.power(data))
+	end
+end
+
+-- Pide enviar el estado. Varias peticiones seguidas (una roca rota por el jugador, otra por un
+-- robot, una misión que avanza...) se juntan en un solo envío cada SYNC_INTERVAL: antes cada
+-- una montaba la foto entera (87 robots con sus fórmulas, mochila, misiones) y el cliente
+-- repintaba todos los menús, varias veces por segundo.
+function GameService.sync(player)
+	if os.clock() - (lastSync[player] or 0) >= SYNC_INTERVAL then
+		GameService.syncNow(player)
+	else
+		syncDirty[player] = true
+	end
+end
+
+local function flushSync()
+	local now = os.clock()
+	for player in syncDirty do
+		if now - (lastSync[player] or 0) >= SYNC_INTERVAL then
+			GameService.syncNow(player)
+		end
 	end
 end
 
@@ -151,6 +200,7 @@ function GameService.damageRock(rock, damage, player)
 		return nil
 	end
 	rock:RemoveTag("Rock")
+	VeinService.rockBroken(player, rock) -- premio sorpresa si era una veta misteriosa
 	local def = MapService.defOf(rock)
 	local value = rock:GetAttribute("Value") or def.value
 	local ownerId = rock:GetAttribute("OwnerId")
@@ -172,6 +222,7 @@ function GameService.collect(player, data, rock, def, value)
 	local fieldId = rock:GetAttribute("FieldId")
 	data.rocksBroken += 1
 	Onboarding.log(player, data, "first_rock")
+	VeinService.collected(player, data, rock) -- muchas rocas sin veta: esta esconde una
 	local multiplier = MechanicsService.broken(player, data, rock, def, value)
 	if not multiplier then
 		return -- el premio ya se ha dado aparte
@@ -189,29 +240,58 @@ function GameService.collect(player, data, rock, def, value)
 	value = math.floor(value * multiplier * 100) / 100
 	local key = def.id .. "@" .. value
 	local capacity = Formulas.backpackCapacity(data)
+	local inMine = rock:GetAttribute("OwnerId") ~= nil
 	local shinies, gained = 0, 0
-	for _ = 1, math.random(3, 5) + legacy.extraOres do
-		if data.backpackCount >= capacity then
-			break
+	-- TRES tiradas independientes por roca (Config/Drops). Cada una da algo y las tres se
+	-- enseñan al jugador (remoto "Drops" -> DropsController), quepan o no en la mochila.
+	local shown = table.create(Drops.ROLLS)
+	local rolls = Drops.roll(function()
+		return dropRng:NextNumber()
+	end, Formulas.dropLuck(data), inMine)
+	for i, entry in rolls do
+		local amount = entry.amount
+		if i == 1 and entry.kind == "ore" then
+			amount += legacy.extraOres -- pieza de La Estirpe: minerales de más en la primera tirada
 		end
-		local entry = data.backpack[key] or { normal = 0, shiny = 0, value = value }
-		data.backpack[key] = entry
-		if math.random() < Formulas.shinyChance(data) then
-			entry.shiny += 1
-			shinies += 1
-		else
-			entry.normal += 1
+		local result = { id = entry.id, kind = entry.kind, tier = entry.tier, amount = amount, stored = amount }
+		if entry.kind == "ore" or entry.kind == "shiny" then
+			local room = math.max(capacity - data.backpackCount, 0)
+			local stored = math.min(amount, room)
+			result.stored = stored
+			if stored > 0 then
+				local bag = data.backpack[key] or { normal = 0, shiny = 0, value = value }
+				data.backpack[key] = bag
+				if entry.kind == "shiny" then
+					bag.shiny += stored
+					shinies += stored
+				else
+					bag.normal += stored
+				end
+				data.backpackCount += stored
+				gained += stored
+			end
+		elseif entry.kind == "tuercas" then
+			amount = math.max(math.floor(amount * legacy.tuercas), 1)
+			result.amount, result.stored = amount, amount
+			data.tuercas += amount
+		elseif entry.kind == "ticket" then
+			data.tickets += amount
 		end
-		data.backpackCount += 1
-		gained += 1
+		shown[i] = result
 	end
+	local albumNew = false
+	if gained > 0 and def.rare and not data.album[def.id] then
+		data.album[def.id] = true
+		albumNew = true
+	end
+	remotes.Drops:FireClient(player, {
+		ore = def.id, color = def.color, value = value, position = rock:GetAttribute("SpawnPos") or rock.Position,
+		rarity = rarityOf(fieldId, def), album = albumNew, full = gained == 0, results = shown,
+	})
 	if gained == 0 then
 		GameService.notify(player, "¡Mochila llena! Ve a un puesto de VENDER")
-	elseif def.rare and not data.album[def.id] then
-		data.album[def.id] = true
-		GameService.notify(player, "¡" .. def.id .. " al álbum! +5 % de monedas para siempre")
-	elseif shinies > 0 then
-		GameService.notify(player, "¡" .. def.id .. " brillante! (x5 de valor)")
+	else -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
+		VeinService.discovered(player, data, rock, def, albumNew, shinies)
 	end
 	if shinies > 0 then
 		MissionService.event(player, data, "shiny", { zone = fieldId, amount = shinies })
@@ -237,6 +317,9 @@ local function giveDrill(player)
 		end
 	end
 	local tool = Models.drillTool(Drills[data.drill])
+	if Skins.owned(data, data.skin) then
+		Models.applySkin(tool, Skins.byId[data.skin])
+	end
 	tool.Parent = player:WaitForChild("Backpack")
 	-- Equiparlo directamente para que se pueda taladrar sin pulsar 1.
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -244,6 +327,8 @@ local function giveDrill(player)
 		humanoid:EquipTool(tool)
 	end
 end
+
+GameService.giveDrill = giveDrill -- MonetizationService: al conseguir o perder un aspecto
 
 -- Quien se cae vuelve al principio de la región en la que estaba.
 local function rescue(player)
@@ -371,7 +456,9 @@ function handlers.Drill(player, data)
 	data.coins -= nextDrill.price
 	data.drill = nextDrill.id
 	for kind in data.upgrades do
-		data.upgrades[kind] = 0
+		if not (Upgrades[kind] and Upgrades[kind].keep) then -- Mochila y Suerte se conservan
+			data.upgrades[kind] = 0
+		end
 	end
 	giveDrill(player)
 	if nextDrill.id == 2 then
@@ -388,7 +475,7 @@ function handlers.Upgrade(player, data, kind)
 	end
 	local cost = Formulas.upgradeCost(data, kind)
 	if not cost then
-		return false, "Nivel máximo"
+		return false, if data.upgrades[kind] < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo"
 	end
 	if data.coins < cost then
 		return false, "Te faltan monedas"
@@ -444,6 +531,16 @@ function handlers.SetFollower(player, data, arg)
 	return true
 end
 
+-- Pone un aspecto de broca comprado, o lo quita con "".
+function handlers.SetSkin(player, data, skinId)
+	if type(skinId) ~= "string" or skinId == data.skin or (skinId ~= "" and not Skins.owned(data, skinId)) then
+		return false
+	end
+	data.skin = skinId
+	giveDrill(player)
+	return true
+end
+
 function handlers.UpgradeMine(player, data, kind)
 	if type(kind) ~= "string" or not Mine.upgrades[kind] then
 		return false
@@ -492,7 +589,7 @@ local function openChest(player, chest)
 		return
 	end
 	data.chests[key] = true
-	local coins = GameService.addCoins(player, data, field.requiredPower * CHEST_REWARD)
+	local coins = GameService.addCoins(player, data, math.max(Drills[math.min(field.id + 1, #Drills)].price * CHEST_REWARD, 25))
 	GameService.notify(player, "¡Cofre escondido! +" .. NumberFormat(coins) .. " monedas")
 	GameService.sync(player)
 end
@@ -507,7 +604,7 @@ local function onRequest(player, action, arg)
 	if message then
 		GameService.notify(player, message)
 	end
-	GameService.sync(player)
+	GameService.syncNow(player) -- el cliente espera el resultado de su compra
 	MissionService.sync(player) -- robots que te siguen, taladro, nivel de mina...
 	return success
 end
@@ -549,7 +646,7 @@ end
 function GameService.start()
 	local folder = Instance.new("Folder")
 	folder.Name = "Remotes"
-	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop", "LegacyFx" } do
+	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop", "LegacyFx", "Drops" } do
 		local remote = Instance.new("RemoteEvent")
 		remote.Name = name
 		remote.Parent = folder
@@ -564,6 +661,7 @@ function GameService.start()
 	end
 	GameService.remotes = remotes
 
+	game:GetService("RunService").Heartbeat:Connect(flushSync)
 	remotes.Drill.OnServerEvent:Connect(onDrill)
 	remotes.Request.OnServerInvoke = onRequest
 
@@ -621,6 +719,8 @@ function GameService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		lastHit[player] = nil
 		lastRescue[player] = nil
+		syncDirty[player] = nil
+		lastSync[player] = nil
 		PlotService.release(player)
 		DataService.release(player)
 	end)

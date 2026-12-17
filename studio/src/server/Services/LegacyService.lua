@@ -89,9 +89,9 @@ function LegacyService.reset(data, relic)
 			keptLevels[id] = data.minerLevels[id]
 		end
 	end
-	-- El robot del lote de bienvenida (comprado con Robux) también se queda.
-	local starter = Products.GACHA and Products.GACHA.Starter and Products.GACHA.Starter.robot
-	if data.starterBought and starter and (data.miners[starter] or 0) + (data.stored[starter] or 0) > 0 then
+	-- El robot del pack de inicio (comprado con Robux) también se queda.
+	local starter = Products.STARTER.robot
+	if data.starterBought and (data.miners[starter] or 0) + (data.stored[starter] or 0) > 0 then
 		kept[starter] = 1
 		keptLevels[starter] = data.minerLevels[starter]
 	end
@@ -111,8 +111,8 @@ function LegacyService.reset(data, relic)
 	data.stored = {}
 	data.mine = { Level = 0, Slots = 0, Respawn = 0, ExtraSlots = data.mine.ExtraSlots, Escort = 0 }
 	data.zones = 1
-	-- Los huecos de misiones se vuelven a ganar; los del pase VIP se quedan.
-	data.questSlots = data.passes.Vip and Products.VIP_SLOTS or 0
+	-- Los huecos de misiones se vuelven a ganar (los del pase VIP los suma Formulas.mineSlots).
+	data.questSlots = 0
 	data.missions = {}
 	data.boardLevels = {}
 	data.quests = {}

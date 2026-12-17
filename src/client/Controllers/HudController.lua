@@ -6,13 +6,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Products = require(Shared.Config.Products)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local VERSION = require(Shared.Config.Version)
 local DrillShop = require(script.Parent.DrillShop)
+local RobotShop = require(script.Parent.RobotShop)
+local Inventory = require(script.Parent.Inventory)
+local UiKit = require(script.Parent.UiKit)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
 
@@ -20,7 +22,7 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
 
 local HudController = {}
-local ui = { scales = {}, panels = {} }
+local ui = { scales = {}, panels = {}, openers = {} }
 local state = nil
 
 local RGB = Color3.fromRGB
@@ -94,6 +96,9 @@ local function request(action, arg)
 	end)
 end
 
+-- Los avisos salen arriba, debajo de las monedas, y se van solos: nunca en medio de la pantalla.
+local TOAST_Y = 104
+
 local function toast(message)
 	if string.find(message, "Mochila llena", 1, true) then
 		SoundController.play("bag_full")
@@ -101,8 +106,8 @@ local function toast(message)
 	local t = ui.toast
 	t.Label.Text = message
 	t.Visible = true
-	t.Position = UDim2.new(0.5, 0, 0.82, 12)
-	TweenService:Create(t, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Position = UDim2.fromScale(0.5, 0.82) }):Play()
+	t.Position = UDim2.new(0.5, 0, 0, TOAST_Y - 12)
+	TweenService:Create(t, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Position = UDim2.new(0.5, 0, 0, TOAST_Y) }):Play()
 	local token = {}
 	ui.toastToken = token
 	task.delay(2.6, function()
@@ -123,7 +128,14 @@ end
 
 local function showPanel(key)
 	for name, p in ui.panels do
-		p.Visible = name == key
+		-- Las ventanas nuevas se abren con su propia función (eligen pestaña y se repintan).
+		if name == key and ui.openers[name] then
+			if not p.Visible then
+				ui.openers[name]()
+			end
+		else
+			p.Visible = name == key
+		end
 	end
 end
 
@@ -146,7 +158,7 @@ end
 
 local function panel(gui, key, title, icon, color)
 	local frame = make("Frame", gui, {
-		Name = key, Size = UDim2.fromOffset(520, 420), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54),
+		Name = key, Size = UDim2.fromOffset(UiKit.PANEL_WIDTH, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.52, 0),
 		BackgroundColor3 = COLORS.panel, BorderSizePixel = 0, Visible = false, Active = true,
 	})
 	outline(frame, COLORS.ink, 4)
@@ -154,10 +166,14 @@ local function panel(gui, key, title, icon, color)
 	local header = make("Frame", frame, { Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = color, BorderSizePixel = 0 })
 	Icons.new(header, icon, { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(10, 7) })
 	text(header, { Size = UDim2.new(1, -120, 1, -14), Position = UDim2.fromOffset(56, 7), Text = title, TextXAlignment = Enum.TextXAlignment.Left })
-	local close = button(header, { Size = UDim2.fromOffset(38, 38), Position = UDim2.new(1, -44, 0, 6), BackgroundColor3 = COLORS.red }, nil, false, function()
+	local function close()
 		frame.Visible = false
-	end)
-	close.label.Text = "X"
+	end
+	-- X grande para dedos, y también se cierra tocando fuera.
+	local x = button(header, { Size = UDim2.fromOffset(50, 50), Position = UDim2.new(1, -54, 0, -4), BackgroundColor3 = COLORS.red, ZIndex = 4 }, nil, false, close)
+	x.label.Text = "X"
+	x.label.ZIndex = 4
+	UiKit.dock(frame, close)
 	local list = make("ScrollingFrame", frame, {
 		Size = UDim2.new(1, -20, 1, -66), Position = UDim2.fromOffset(10, 58), BackgroundTransparency = 1, BorderSizePixel = 0,
 		ScrollBarThickness = 8, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -200,7 +216,10 @@ local function buildTop(gui)
 	ui.bagFill = make("Frame", bagBox, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0 })
 	Icons.new(bagBox, "bag", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
 	ui.bag = text(bagBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0 / 25", ZIndex = 2 })
-	ui.power = text(top, { Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 56) })
+	-- Fondo oscuro para que no se mezcle con los rótulos de los NPC que quedan detrás.
+	local powerBox = make("Frame", top, { Size = UDim2.fromOffset(260, 28), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 54), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0 })
+	make("UICorner", powerBox, { CornerRadius = UDim.new(1, 0) })
+	ui.power = text(powerBox, { Size = UDim2.new(1, -16, 1, -6), Position = UDim2.fromOffset(8, 3) })
 	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
 end
@@ -210,6 +229,10 @@ local function buildSide(gui)
 		{ name = "Taladros", icon = "drill", color = COLORS.orange, click = function() togglePanel("Drills") end },
 		{ name = "Robots", icon = "robot", color = COLORS.blue, click = function() togglePanel("Miners") end },
 		{ name = "Mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
+		{ name = "Mochila", icon = "bag", color = COLORS.red, click = function()
+			ui.inventoryTab = 3
+			togglePanel("Inventory")
+		end },
 	}
 	local side = make("Frame", gui, { Size = UDim2.fromOffset(92, #buttons * 86 - 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), BackgroundTransparency = 1 })
 	scaled(side)
@@ -226,41 +249,22 @@ local function buildDrillPanel(gui)
 	ui.panels.Drills = ui.shop.frame
 end
 
+-- Tienda de robots (comprar y mis robots) con el estilo nuevo: ver RobotShop.lua.
 local function buildMinerPanel(gui)
-	local list = panel(gui, "Miners", "Robots mineros", "robot", COLORS.blue)
-	ui.minerSlots = text(list, { Size = UDim2.new(1, -16, 0, 24), LayoutOrder = 0 })
-	-- La tienda vende el robot común de cada zona abierta y el Robot Dorado. Los demás
-	-- salen de misiones y cajas; se suben de nivel con tuercas en "Mis robots".
-	ui.miners = {}
-	for i, def in Miners.list do
-		if def.currency ~= "quest" then
-			local isRobux = def.currency == "robux"
-			local r, name, detail = row(list, i, "robot", 0.6, isRobux and COLORS.golden or nil)
-			ui.miners[def.id] = {
-				row = r,
-				name = name,
-				detail = detail,
-				buy = rowButton(r, isRobux and "gem" or "coin", isRobux and COLORS.robux or COLORS.green, function()
-					if isRobux then
-						buyProduct(def.id)
-					else
-						request("BuyMiner", def.id)
-					end
-				end),
-			}
-		end
+	ui.robotShop = RobotShop.create(gui, { request = request, buyProduct = buyProduct })
+	ui.panels.Miners = ui.robotShop.frame
+	ui.openers.Miners = function()
+		ui.robotShop.open(1)
 	end
-	local r, name, detail = row(list, 99, "gem", 0.62, COLORS.golden)
-	name.Text = "Pase x2 monedas"
-	detail.Text = "Para siempre"
-	ui.pass = rowButton(r, nil, COLORS.robux, function()
-		local id = Products.GamePasses.DoubleCoins
-		if id ~= 0 then
-			MarketplaceService:PromptGamePassPurchase(player, id)
-		else
-			toast("Configura el ID del pase en Products.lua")
-		end
-	end)
+end
+
+-- Inventario (taladros, robots y mochila) con el estilo nuevo: ver Inventory.lua.
+local function buildInventory(gui)
+	ui.inventory = Inventory.create(gui, { request = request })
+	ui.panels.Inventory = ui.inventory.frame
+	ui.openers.Inventory = function()
+		ui.inventory.open(ui.inventoryTab or 3)
+	end
 end
 
 local function mineMaxed(product)
@@ -285,6 +289,17 @@ local function buildMinePanel(gui)
 			end),
 		}
 	end
+	local passRow, passName, passDetail = row(list, 20, "gem", 0.62, COLORS.golden)
+	passName.Text = "Pase x2 monedas"
+	passDetail.Text = "Para siempre"
+	ui.pass = rowButton(passRow, nil, COLORS.robux, function()
+		local id = Products.GamePasses.DoubleCoins
+		if id ~= 0 then
+			MarketplaceService:PromptGamePassPurchase(player, id)
+		else
+			toast("Configura el ID del pase en Products.lua")
+		end
+	end)
 	ui.mineProducts = {}
 	for i, def in { { "MineLevel", "+1 nivel de mina", "Al momento", "mine" }, { "MineSlot", "+1 hueco extra", "Para un robot más", "robot" } } do
 		local r, name, detail = row(list, 10 + i, def[4], 0.62, COLORS.golden)
@@ -306,9 +321,11 @@ local function build()
 	buildDrillPanel(gui)
 	buildMinerPanel(gui)
 	buildMinePanel(gui)
-	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(560, 46), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
+	buildInventory(gui)
+	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(440, 40), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOAST_Y), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
 	scaled(ui.toast)
-	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -14), Position = UDim2.fromOffset(12, 7), ZIndex = 5 })
+	make("UICorner", ui.toast, { CornerRadius = UDim.new(0, 12) })
+	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -12), Position = UDim2.fromOffset(12, 6), ZIndex = 5 })
 	gui.Parent = player:WaitForChild("PlayerGui")
 	updateScale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -329,25 +346,14 @@ local function render()
 	FloatingNumbers.backpack(state.backpackCount)
 	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
 	ui.bagFill.BackgroundColor3 = state.backpackCount >= state.backpackCapacity and COLORS.red or COLORS.blue
-	ui.power.Text = string.format("Potencia %s   |   x%.1f monedas", NumberFormat(state.power, true), state.multiplier)
+	ui.power.Text = if state.multiplier > 1.001
+		then string.format("Potencia %s  ·  x%.1f monedas", NumberFormat(state.power, true), state.multiplier)
+		else "Potencia " .. NumberFormat(state.power, true)
 
 	ui.shop.render(state)
+	ui.robotShop.render(state)
+	ui.inventory.render(state)
 
-	local free = state.minerCount < state.minerSlots
-	ui.minerSlots.Text = string.format("Huecos %d / %d. Trabajan solos en tu mina.", state.minerCount, state.minerSlots)
-	for _, def in Miners.list do
-		local info, item = state.miners[def.id], ui.miners[def.id]
-		if item then
-			item.row.Visible = def.currency == "robux" or info.forSale
-			item.name.Text = string.format("%s x%d", def.name, info.count)
-			item.detail.Text = string.format("%s · potencia %s", Miners.ROLES[def.role].name, NumberFormat(info.power, true))
-			if def.currency == "robux" then
-				item.buy.label.Text = "Robux"
-			else
-				setPrice(item.buy, info.price, COLORS.green, free)
-			end
-		end
-	end
 	ui.pass.label.Text = state.doubleCoins and "Activo" or "Robux"
 
 	ui.mine.Level.name.Text = "Nivel de mina " .. state.mine.Level + 1
@@ -362,6 +368,21 @@ local function render()
 		item.label.Text = mineMaxed(product) and "MÁX" or "Robux"
 	end
 
+end
+
+-- Estado de misiones y robots (remote QuestState): lo reenvía SquadController.
+function HudController.renderQuest(questState)
+	if ui.robotShop then
+		ui.robotShop.renderQuest(questState)
+		ui.inventory.renderQuest(questState)
+	end
+end
+
+-- Abre el inventario en una pestaña: 1 taladros, 2 robots, 3 mochila.
+function HudController.openInventory(tab)
+	ui.inventoryTab = tab
+	showPanel("Inventory")
+	ui.inventory.open(tab)
 end
 
 function HudController.start(onState)

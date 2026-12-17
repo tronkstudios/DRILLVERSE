@@ -64,11 +64,29 @@ local function overlap(a, b)
 	return true
 end
 
+-- Con muchas piezas (el mapa entero) cede cada ~40 ms para no agotar el tiempo de
+-- un script del servidor; con pocas (un modelo) va de un tirón.
+local YIELD_FROM = 1500
+local function breather(count: number)
+	if count < YIELD_FROM then
+		return function() end
+	end
+	local last = os.clock()
+	return function()
+		if os.clock() - last > 0.04 then
+			task.wait()
+			last = os.clock()
+		end
+	end
+end
+
 local function findPairs(parts)
+	local breathe = breather(#parts)
 	local planes = {}
 	local faces = {}
 	for i, part in parts do
 		facesOf(part, i, faces)
+		breathe()
 	end
 	for _, f in faces do
 		local key = string.format("%.2f,%.2f,%.2f", f.n.X + 0.0001, f.n.Y + 0.0001, f.n.Z + 0.0001)
@@ -93,6 +111,7 @@ local function findPairs(parts)
 			local cells, big, seen = {}, {}, {}
 			local nextList = byDistance[slot + 1] or {}
 			local function insert(f, mine)
+				breathe()
 				if f.hu + f.hv > CELL * 3 then
 					table.insert(big, { f, mine })
 					return
@@ -115,6 +134,7 @@ local function findPairs(parts)
 				insert(f, false)
 			end
 			local function pair(a, b)
+				breathe()
 				if not (a[2] or b[2]) or a[1].part == b[1].part then
 					return
 				end

@@ -27,6 +27,7 @@ local Models = require(Shared.Models)
 local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
 local UiKit = require(script.Parent.UiKit)
+local LuckPanel = require(script.Parent.LuckPanel)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = UiKit.COLORS
@@ -401,7 +402,11 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	}, true)
 	-- Barra de capacidad en la cabecera y valor total abajo.
 	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(280, 34), Position = UDim2.new(0.5, -110, 0, 10), Visible = false }, COLORS.green)
-	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
+	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 172, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
+	UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 42), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -42) }, "Tesoros", COLORS.purple, "gem", function()
+		window.close()
+		LuckPanel.open()
+	end)
 	UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 	local worth = UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -12), Position = UDim2.new(0.5, 0, 0, 6), TextColor3 = COIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right })
 	UiKit.chips(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 28), Position = UDim2.fromOffset(4, 2) }, { "Más valioso", "Más raro", "Por zona" }, function(index)

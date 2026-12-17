@@ -2,13 +2,18 @@
 -- cliente solo enseña lo que ya se ha dado (remoto "Reveal" -> RevealController).
 --   * Vetas misteriosas: rocas con cristales cian. Las rompas tú o tu robot, el premio es tuyo.
 --   * Veta escondida: si llevas muchas rocas sin ninguna, la siguiente la trae.
+--   * Tesoros (Config/Treasures): cada roca tuya puede esconder uno, con probabilidad fija y seguro.
+--     data.luck = { rare, legend, rocks, found = { [tesoro] = cuántos } }
 --   * Descubrimientos: la primera vez que consigues cada mineral, los raros del álbum y los brillantes.
 -- data.veins = { opened, sinceR, sinceL, dry, seen = { [mineral] = true } } (se crea al usarlo).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Veins = require(Shared.Config.Veins)
+local Treasures = require(Shared.Config.Treasures)
+local Formulas = require(Shared.Formulas)
 local Legacy = require(Shared.Config.Legacy)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -48,16 +53,42 @@ end
 ------------------------------------------------------------------ VETAS
 -- Cristales cian pegados a la roca y un "?" encima. Nada flota por encima de ella: el desgaste
 -- (RockWear) corta las piezas por altura.
+-- Punto de la superficie de la roca mirando desde fuera en la dirección turn. Si a esa altura no
+-- hay roca (pilares, arcos), busca más abajo: así ningún cristal queda flotando.
+local function surface(solids, base, turn, y, radius)
+	while y > 0 do
+		for step = 0, 40 do
+			local far = radius * 1.6 * (1 - step / 40)
+			local point = (base * turn * CFrame.new(0, y, far)).Position
+			for _, part in solids do
+				local p, half = part.CFrame:PointToObjectSpace(point), part.Size / 2
+				if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
+					return far, y
+				end
+			end
+		end
+		y -= 0.5
+	end
+	return radius * 0.85, 0.5
+end
+
 function VeinService.dress(rock)
 	rock:SetAttribute("Vein", true)
 	local radius, height = rock:GetAttribute("Radius"), rock:GetAttribute("Height")
 	local base = CFrame.new(rock:GetAttribute("SpawnPos"))
+	local solids = { rock }
+	for _, part in rock:GetDescendants() do
+		if part:IsA("BasePart") and part.Transparency < 1 then
+			table.insert(solids, part)
+		end
+	end
 	local model = Instance.new("Model")
 	model.Name = "Veta"
 	for i = 0, 5 do
 		local size = i % 2 == 0 and 1.3 or 0.9
 		local turn = CFrame.Angles(0, math.rad(i * 60 + 15), 0)
-		local at = base * turn * CFrame.new(0, height * (0.2 + (i % 3) * 0.2), radius * 0.85) * CFrame.Angles(math.rad(35), 0, math.rad(45))
+		local far, y = surface(solids, base, turn, height * (0.2 + (i % 3) * 0.2), radius)
+		local at = base * turn * CFrame.new(0, y, far + size * 0.1) * CFrame.Angles(math.rad(35), 0, math.rad(45))
 		Models.box(model, size, size, size, at, Veins.COLOR, { Material = Enum.Material.Neon, CastShadow = false })
 	end
 	model.Parent = rock
@@ -128,10 +159,50 @@ function VeinService.rockBroken(player, rock)
 	end
 end
 
--- Lo llama GameService.collect: rocas que rompe el propio jugador (no las de su mina).
--- wasVein = esa roca ya ha dado su premio.
-function VeinService.collected(player, data, rock, wasVein)
-	if not Veins.ENABLED or rock:GetAttribute("OwnerId") or wasVein then
+------------------------------------------------------------------ TESOROS
+function VeinService.luckOf(data)
+	local luck = data.luck
+	if type(luck) ~= "table" then
+		luck = { rare = 0, legend = 0, rocks = 0, found = {} }
+		data.luck = luck
+	end
+	return luck
+end
+
+-- A la mochila, sin ocupar sitio: un hallazgo nunca se pierde por llevarla llena.
+function VeinService.giveTreasure(player, data, fieldId, item, position)
+	local luck = VeinService.luckOf(data)
+	luck.found[item.id] = (luck.found[item.id] or 0) + 1
+	local value = Fields[fieldId].requiredPower * item.value
+	local key = item.id .. "@" .. value
+	local entry = data.backpack[key] or { normal = 0, shiny = 0, value = value }
+	entry.normal += 1
+	data.backpack[key] = entry
+	reveal(player, {
+		kind = "treasure", rarity = item.rarity, ore = item.id, color = item.color, position = position, title = "¡" .. item.id .. "!",
+		text = string.format("1 de cada %s   Vale %s monedas", NumberFormat(item.oneIn), NumberFormat(math.floor(value * Formulas.coinMultiplier(data)))),
+	})
+	if item.rarity >= Treasures.ANNOUNCE then
+		for _, other in Players:GetPlayers() do
+			if other ~= player then
+				GameService.notify(other, string.format("¡%s ha encontrado %s! (1 de cada %s)", player.DisplayName, item.id, NumberFormat(item.oneIn)))
+			end
+		end
+	end
+end
+
+-- Lo llama GameService.collect con cada roca que rompe el propio jugador (no las de su mina).
+function VeinService.collected(player, data, rock)
+	if rock:GetAttribute("OwnerId") then
+		return
+	end
+	local luck = VeinService.luckOf(data)
+	luck.rocks += 1
+	local item = Treasures.roll(rng, luck)
+	if item then
+		VeinService.giveTreasure(player, data, rock:GetAttribute("FieldId"), item, rock.Position)
+	end
+	if not Veins.ENABLED then
 		return
 	end
 	local state = stateOf(data)

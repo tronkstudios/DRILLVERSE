@@ -1,167 +1,209 @@
--- Compras con Robux. Pon los IDs en src/shared/Config/Products.lua.
---   * Productos: Robot Dorado, nivel de mina, hueco extra, vales de cápsula, pociones
---     de suerte y pack de inicio.
---   * Pases: x2 monedas, suerte, abrir x3, auto-abrir y VIP.
---   * Suscripción: Club del Taladro.
--- Los vales y las pociones son "objetos aleatorios de pago": a los jugadores con
--- restricción (GachaService.isRestricted) no se les entregan y Roblox les devuelve los Robux.
+-- Compras con Robux. El catálogo y los IDs están en Shared/Config/Products.
+--   * Productos repetibles: ProcessReceipt. Una compra solo se confirma a Roblox cuando el
+--     premio y su recibo están GUARDADOS juntos. Si el guardado falla se responde
+--     NotProcessedYet y, al reintentar, el recibo ya apuntado evita entregarlo dos veces.
+--   * Pases: la propiedad la dice Roblox y se vuelve a mirar en cada sesión y cada minuto, así
+--     que una prueba gratuita o un reembolso no dejan el beneficio puesto para siempre.
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Products = require(Shared.Config.Products)
-local Mine = require(Shared.Config.Mine)
-local Formulas = require(Shared.Formulas)
+local Skins = require(Shared.Config.Skins)
 
 local DataService = require(script.Parent.DataService)
-local PlotService = require(script.Parent.PlotService)
 local GameService = require(script.Parent.GameService)
-local GachaService = require(script.Parent.GachaService)
 local MissionService = require(script.Parent.MissionService)
+
+local DATA_WAIT = 60 -- segundos que espera un recibo a que cargue la partida
+local RECHECK_SECONDS = 60
 
 local MonetizationService = {}
 
--- Cada función entrega el producto y devuelve true; si no puede, devuelve false y
--- Roblox devuelve el dinero al jugador pasado un tiempo.
+------------------------------------------------------------------ PRODUCTOS
+-- Cada función entrega el producto. NO puede negarse: el jugador ya ha pagado y Roblox no
+-- devuelve los Robux. Los topes (Products.CATALOG.max) se miran antes de ofrecer la compra.
 local deliver = {}
 
 function deliver.MechaDorado(player, data)
-	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
-		data.mine.ExtraSlots += 1 -- el Robot Dorado siempre trae su propio hueco
-	end
+	data.mine.ExtraSlots += 1 -- el Robot Dorado siempre trae su propio hueco
 	data.miners.MechaDorado = (data.miners.MechaDorado or 0) + 1
 	GameService.notify(player, "¡Robot Dorado conseguido!")
-	return true
-end
-
-function deliver.MineLevel(player, data)
-	if data.mine.Level >= Mine.upgrades.Level.maxLevel then
-		return false
-	end
-	data.mine.Level += 1
-	PlotService.refresh(player)
-	GameService.notify(player, "¡Tu mina sube al nivel " .. data.mine.Level + 1 .. "!")
-	return true
 end
 
 function deliver.MineSlot(player, data)
-	if data.mine.ExtraSlots >= Mine.MAX_EXTRA_SLOTS then
-		return false
-	end
 	data.mine.ExtraSlots += 1
 	GameService.notify(player, "¡Un hueco más para tus robots!")
+end
+
+-- Espera a que cargue la partida: Roblox puede mandar recibos pendientes nada más entrar.
+local function waitForData(player)
+	local deadline = os.clock() + DATA_WAIT
+	while player.Parent and os.clock() < deadline do
+		local data = DataService.get(player)
+		if data then
+			return data
+		end
+		task.wait(0.25)
+	end
+	return DataService.get(player)
+end
+
+local function productName(productId)
+	if productId ~= 0 then
+		for name, id in Products.DevProducts do
+			if id == productId then
+				return name
+			end
+		end
+	end
+	return nil
+end
+
+function MonetizationService.processReceipt(info)
+	local decision = Enum.ProductPurchaseDecision
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local data = player and waitForData(player)
+	if not data then
+		return decision.NotProcessedYet
+	end
+	local purchaseId = tostring(info.PurchaseId)
+	if not data.receipts[purchaseId] then
+		local name = productName(info.ProductId)
+		if not name or not deliver[name] then
+			warn("[Monetization] producto desconocido", info.ProductId)
+			return decision.NotProcessedYet
+		end
+		-- Recibo y premio se apuntan seguidos, sin esperas en medio: o están los dos o ninguno.
+		data.receipts[purchaseId] = true
+		data.bought[name] = (data.bought[name] or 0) + 1
+		local ok, err = pcall(deliver[name], player, data)
+		if not ok then
+			warn("[Monetization] error al entregar", name, err)
+		end
+		GameService.MinersChangedFire(player)
+		GameService.sync(player)
+	end
+	if DataService.save(player) or DataService.isTestSession(player) then
+		return decision.PurchaseGranted
+	end
+	return decision.NotProcessedYet -- el recibo sigue apuntado: al reintentar solo se guarda
+end
+
+------------------------------------------------------------------ PASES
+-- owned = { [pase] = true | false | nil (no se ha podido saber: se deja como estaba) }.
+-- Devuelve si ha cambiado algo.
+function MonetizationService.applyPasses(player, data, owned)
+	local changed = false
+	for name in data.passes do -- pases retirados del catálogo
+		if Products.GamePasses[name] == nil then
+			data.passes[name] = nil
+			changed = true
+		end
+	end
+	for name in Products.GamePasses do
+		local has = owned[name]
+		if has ~= nil and (data.passes[name] == true) ~= has then
+			data.passes[name] = has or nil
+			changed = true
+			local skin = Skins.byPass[name]
+			if has and skin then
+				data.skin = skin.id -- se estrena al momento
+			end
+		end
+	end
+	data.doubleCoins = data.passes.DoubleCoins == true
+	if data.skin ~= "" and not Skins.owned(data, data.skin) then
+		data.skin = ""
+		changed = true
+	end
+	return changed
+end
+
+-- El robot del pack es para siempre, así que exige compra de verdad (no prueba gratuita) y se
+-- da una sola vez por partida.
+function MonetizationService.grantStarter(player, data, bought)
+	if not bought or data.starterBought then
+		return false
+	end
+	data.starterBought = true
+	MissionService.grantRobot(player, data, Products.STARTER.robot, "robux")
 	return true
 end
 
--- Vales, pociones y pack de inicio (Products.GACHA).
-for name, pack in Products.GACHA do
-	deliver[name] = function(player, data)
-		if pack.random and GachaService.isRestricted(player) then
-			return false
-		end
-		if pack.once and data.starterBought then
-			return false
-		end
-		if pack.tickets then
-			GachaService.addTickets(player, data, pack.tickets)
-		end
-		if pack.luckMinutes then
-			GachaService.addLuck(player, data, pack.luckMinutes)
-		end
-		if pack.robot then
-			MissionService.grantRobot(player, data, pack.robot, "robux")
-		end
-		if pack.once then
-			data.starterBought = true
-		end
-		MissionService.sync(player)
-		return true
+local function ownsPass(player, passId)
+	if passId == 0 then
+		return false
 	end
-end
-
-local function processReceipt(info)
-	local player = Players:GetPlayerByUserId(info.PlayerId)
-	local data = player and DataService.get(player)
-	if not data then
-		return Enum.ProductPurchaseDecision.NotProcessedYet
+	local ok, owns = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, passId)
+	if ok then
+		return owns == true
 	end
-	if data.receipts[info.PurchaseId] then
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
-	local handler
-	for name, id in Products.DevProducts do
-		if id ~= 0 and id == info.ProductId then
-			handler = deliver[name]
-		end
-	end
-	if not handler then
-		warn("[Monetization] producto desconocido", info.ProductId)
-		return Enum.ProductPurchaseDecision.NotProcessedYet
-	end
-	if not handler(player, data) then
-		return Enum.ProductPurchaseDecision.NotProcessedYet
-	end
-	data.receipts[info.PurchaseId] = true
-	DataService.save(player)
-	GameService.MinersChangedFire(player)
-	GameService.sync(player)
-	return Enum.ProductPurchaseDecision.PurchaseGranted
+	return nil
 end
 
 local function checkPasses(player)
+	local owned = {}
+	for name, passId in Products.GamePasses do
+		owned[name] = ownsPass(player, passId)
+	end
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
-	local changed = false
-	for name, passId in Products.GamePasses do
-		if passId ~= 0 then
-			local ok, owns = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, passId)
-			if ok and owns then
-				if name == "DoubleCoins" then
-					changed = changed or not data.doubleCoins
-					data.doubleCoins = true
-				elseif not data.passes[name] then
-					data.passes[name] = true
-					changed = true
-					if name == "Vip" then
-						data.questSlots += Products.VIP_SLOTS
-					end
-				end
-			end
-		end
-	end
-	-- Suscripción: se comprueba cada vez, porque puede caducar.
-	local clubId = Products.Subscriptions.Club
-	if clubId ~= "" then
-		local ok, status = pcall(MarketplaceService.GetUserSubscriptionStatusAsync, MarketplaceService, player, clubId)
-		local active = ok and status.IsSubscribed == true
-		if (data.passes.Club == true) ~= active then
-			data.passes.Club = active or nil
+	local changed = MonetizationService.applyPasses(player, data, owned)
+	if data.passes.Starter and not data.starterBought then
+		local ok, ownership = pcall(function()
+			return MarketplaceService:GetPassOwnershipAsync(player, Products.GamePasses.Starter)
+		end)
+		if DataService.get(player) == data and MonetizationService.grantStarter(player, data, ok and ownership.Owned == true) then
 			changed = true
+			task.spawn(DataService.save, player)
 		end
 	end
 	if changed then
+		GameService.giveDrill(player)
+		GameService.MinersChangedFire(player)
 		GameService.sync(player)
 		MissionService.sync(player)
 	end
 end
 
 function MonetizationService.start()
-	MarketplaceService.ProcessReceipt = processReceipt
+	MarketplaceService.ProcessReceipt = MonetizationService.processReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
-		if purchased then
+		if not purchased then
+			return
+		end
+		-- Roblox puede tardar unos segundos en dar el pase por comprado.
+		for _, delay in { 0, 2, 5, 10 } do
+			task.wait(delay)
+			if not player.Parent then
+				return
+			end
 			checkPasses(player)
+			if ownsPass(player, passId) then
+				return
+			end
 		end
 	end)
 	local function onPlayer(player)
-		task.wait(2)
-		checkPasses(player)
+		if waitForData(player) then
+			checkPasses(player)
+		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
 	for _, player in Players:GetPlayers() do -- los que entraron antes de arrancar
 		task.spawn(onPlayer, player)
 	end
+	task.spawn(function()
+		while true do
+			task.wait(RECHECK_SECONDS)
+			for _, player in Players:GetPlayers() do
+				task.spawn(checkPasses, player)
+			end
+		end
+	end)
 end
 
 return MonetizationService
