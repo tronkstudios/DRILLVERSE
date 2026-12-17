@@ -62,18 +62,34 @@ local POINTS = {
 -- Tramos en túnel (z de entrada y de salida, por x = -44): boca de mina en cada extremo.
 Rails.TUNNELS = { { -1500, -1606 } }
 
--- Pasos a nivel (z por donde cruzan los caminos a los campos del oeste y al puesto de venta):
--- tablones entre los raíles y una señal de cruce a cada lado.
+-- VIADUCTO. Antes la vía iba a ras de suelo de punta a punta y los caminos a los campos del oeste
+-- y a los puestos de venta la cruzaban por seis pasos a nivel: las vagonetas pasaban a 92 studs
+-- por segundo a través de quien cruzaba, y el balasto (un escalón de 1 stud con traviesas) frenaba
+-- a quien iba andando o empujando la carretilla. Ahora, de la Plaza en adelante, la vía sube
+-- `height` studs sobre su perfil de siempre y va en caballetes: se pasa andando POR DEBAJO, por
+-- cualquier sitio, y arriba no hay peatones. Solo baja al suelo donde tiene que tocarlo:
+--   * en cada estación (`flat` studs a cada lado del andén, llanos, para subir y bajar),
+--   * en la boca del túnel y al final de la línea.
+-- Entre el llano y la altura completa hay una rampa de `ramp` studs. El tramo Minas-Plaza (dentro
+-- del pueblo, sin caminos que lo crucen) se queda como estaba.
+-- Altura libre bajo las vigas: height - 2,5 = 8,5 studs (un personaje mide unos 5,5).
+Rails.VIADUCT = { height = 11, flat = 24, ramp = 56, tunnelFlat = 12, from = "Plaza" }
+
+-- Pasos de peatones (z por donde cruzan los caminos a los campos del oeste y al puesto de venta).
+-- Donde la vía va alta, MapRails deja ese hueco sin caballete y el camino pasa por debajo. Donde
+-- sigue a ras de suelo (dentro del llano de una estación) pone tablones y la señal de cruce.
 Rails.CROSSINGS = { -308, -612, -1029, -1270, -1690, -1930 }
 
 -- Estaciones en orden. x, z = centro del andén en la vía; zone = zona que hay que tener abierta.
 Rails.stations = {
 	{ id = "Minas", name = "Minas privadas", x = -46, z = 152, zone = 1 },
 	{ id = "Plaza", name = "Plaza", x = -100, z = 62, zone = 1 },
-	{ id = "Superficie", name = "Superficie", x = -44, z = -338, zone = 1 },
+	-- flat = 34: el camino de z = -308 cruza dentro del llano de esta estación (a 30 studs del andén).
+	{ id = "Superficie", name = "Superficie", x = -44, z = -338, zone = 1, flat = 34 },
 	{ id = "Subsuelo", name = "Subsuelo", x = -44, z = -1110, zone = 5 },
 	{ id = "Alturas", name = "Alturas", x = -44, z = -1770, zone = 9 },
-	{ id = "Mechas", name = "Paso de titanes", x = -76, z = -1995, zone = 12 },
+	-- flat = 14: así la vía ya va a toda su altura sobre el camino de z = -1930 (a 71 studs).
+	{ id = "Mechas", name = "Paso de titanes", x = -76, z = -1995, zone = 12, flat = 14 },
 }
 
 ------------------------------------------------------------------ TRAZADO
@@ -160,6 +176,49 @@ for i, station in ipairs(Rails.stations) do
 		end
 	end
 	Rails.stations[station.id] = station
+end
+
+------------------------------------------------------------------ VIADUCTO
+-- Cuánto sube la vía sobre su perfil a ras de suelo, a s studs del principio (0 = no sube).
+local lifts = table.create(#samples, 0)
+do
+	local via = Rails.VIADUCT
+	local first = Rails.stations[via.from]
+	-- Sitios donde la vía toca el suelo: { desde s, hasta s, studs llanos a cada lado }.
+	local anchors = { { 0, first.s, via.flat } }
+	for _, station in ipairs(Rails.stations) do
+		if station.index >= first.index then
+			table.insert(anchors, { station.s, station.s, station.flat or via.flat })
+		end
+	end
+	for _, tunnel in Rails.TUNNELS do
+		local from, to
+		for k, p in samples do
+			if p.Z <= tunnel[1] and p.Z >= tunnel[2] then
+				from = from or k - 1
+				to = k - 1
+			end
+		end
+		if from then
+			table.insert(anchors, { from, to, via.tunnelFlat })
+		end
+	end
+	table.insert(anchors, { #samples - 1, #samples - 1, via.flat })
+	for k = 1, #samples do
+		local s, t = k - 1, 1
+		for _, anchor in anchors do
+			local d = math.max(anchor[1] - s, s - anchor[2], 0)
+			t = math.min(t, math.clamp((d - anchor[3]) / via.ramp, 0, 1))
+		end
+		lifts[k] = via.height * t * t * (3 - 2 * t)
+	end
+	for k, p in samples do
+		samples[k] = V(p.X, p.Y + lifts[k], p.Z)
+	end
+end
+
+function Rails.lift(s)
+	return lifts[math.clamp(math.floor(s + 0.5), 0, Rails.length) + 1]
 end
 
 ------------------------------------------------------------------ VIAJE

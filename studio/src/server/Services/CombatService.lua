@@ -158,7 +158,13 @@ function CombatService.setEnabled(player: Player, enabled: boolean)
 	player:SetAttribute("CombatDisabled", not enabled)
 end
 
+-- Quien va en vagoneta (atributo OnRails en el personaje) ni pega ni recibe: el ForceField del
+-- viaje solo frena TakeDamage, y un golpe mortal pone Health = 0 directamente.
 local function combatEnabled(player: Player): boolean
+	local character = player.Character
+	if character and character:GetAttribute("OnRails") then
+		return false
+	end
 	return player:GetAttribute("CombatDisabled") ~= true
 end
 

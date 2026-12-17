@@ -87,7 +87,13 @@ local function track(model, groundAt)
 		local look = V(cf.LookVector.X, 0, cf.LookVector.Z)
 		local flat = CFrame.lookAt(cf.Position, cf.Position + look)
 		local drop = cf.Position.Y - 2.4 - groundAt(cf.Position.X, cf.Position.Z)
-		if drop > 0.8 and not inTunnel(s) then
+		local onPath = false -- un camino pasa por debajo justo aquí: este caballete no se pone
+		for _, z in Rails.CROSSINGS or {} do
+			if math.abs(cf.Position.Z - z) < 7 and Rails.lift(s) > 6 then
+				onPath = true
+			end
+		end
+		if drop > 0.8 and not inTunnel(s) and not onPath then
 			box(model, 13.6, 1.1, 1.5, flat * C(0, -2.9, 0), BEAM, SOLID)
 			local y, level = -3.4, 0
 			local bottom = -2.4 - drop - 1
@@ -205,6 +211,9 @@ local function crossings(model, groundAt)
 			if d < best then
 				best, bestS = d, s
 			end
+		end
+		if Rails.lift(bestS) > 6 then
+			continue -- la vía va por el viaducto: el camino pasa por debajo, sin tablones ni señal
 		end
 		local at = Rails.at(bestS)
 		local look = V(at.LookVector.X, 0, at.LookVector.Z)
