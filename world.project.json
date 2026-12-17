@@ -4,7 +4,10 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "Shared": {
-        "$path": "src/shared"
+        "$path": "src/shared",
+        "Mecha": {
+          "$path": "src/world/Mecha"
+        }
       }
     },
     "ServerScriptService": {
@@ -37,10 +40,10 @@
             "$path": "src/server/Services/MonetizationService.lua"
           },
           "MechaService": {
-            "$path": "src/server/Services/MechaService.lua"
+            "$path": "src/world/services/MechaService.lua"
           },
           "MechaWorld": {
-            "$path": "src/server/Services/MechaWorld.lua"
+            "$path": "src/world/services/MechaWorld.lua"
           },
           "MapRelief": {
             "$path": "src/server/Services/MapRelief.lua"
@@ -68,9 +71,6 @@
           },
           "RobotYardService": {
             "$path": "src/world/services/RobotYardService.lua"
-          },
-          "GachaService": {
-            "$path": "src/server/Services/GachaService.lua"
           }
         }
       }
@@ -86,6 +86,9 @@
             },
             "CloudController": {
               "$path": "src/world/controllers/CloudController.lua"
+            },
+            "MechaController": {
+              "$path": "src/world/controllers/MechaController.lua"
             }
           },
           "Combat": {

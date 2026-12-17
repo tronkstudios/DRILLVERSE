@@ -1,11 +1,11 @@
 """Sintetiza los efectos de sonido originales de Drillverse (sin samples de terceros).
-Salida: assets/sounds/*.ogg. Uso: python3 tools/make_sounds.py   (necesita numpy y ffmpeg)
+Salida: assets/audio/*.ogg. Uso: python3 tools/make_sounds.py   (necesita numpy y ffmpeg)
 """
 import os, subprocess, wave
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "assets", "sounds")
+OUT = os.path.join(ROOT, "assets", "audio")
 SR = 44100
 rng = np.random.default_rng(7)
 

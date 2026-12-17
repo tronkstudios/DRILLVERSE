@@ -1,4 +1,37 @@
-# Drillverse
+# DRILLVERSE
+
+Simulador de minería de Roblox. El código de Git se compila en dos lugares. Para recuperar la edición que está en Studio hace falta comparar sus exportaciones actuales. **Evita conectar Rojo al original hasta completar esa comparación.**
+
+[Bitácora de decisiones](docs/BITACORA.md) · [Exportar y comparar con Studio](places/README.md) · [Instrucciones para colaboradores](AGENTS.md)
+
+## Empezar desde una copia limpia
+
+Instala Python 3.10 o posterior y [Rojo 7.7.1](https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1). Desde la raíz ejecuta los siguientes comandos. En Windows también puedes usar py.
+
+```sh
+python -m unittest discover -s tests
+python tools/places.py
+```
+
+Abre localmente builds/default.rbxlx o builds/world.rbxlx en Studio y usa Play. No publiques sobre un lugar existente. Los IDs, permisos y datos persistentes de Roblox se gestionan por separado.
+
+## Estructura de trabajo
+
+| Ruta | Uso |
+|---|---|
+| src/client, src/server, src/shared | Cliente, servidor y módulos comunes |
+| src/world | Lugar de mundo abierto, incluido el taller de mechas |
+| default.project.json, world.project.json | Configuraciones de compilación de Rojo |
+| syncback.project.json | Extracción aislada mediante la guía de places/ |
+| assets/icons, assets/audio, assets/intro, assets/animations | Originales gráficos, sonoros y animaciones |
+| models/robots, models/drills, models/buildings | Modelos exportados y revisados |
+| maps, places | Mapas exportados y copias históricas |
+| tools, tests, docs | Herramientas, pruebas y bitácora |
+| studio, incoming, integracion-misiones | Referencias de integración de versiones anteriores |
+
+Los documentos históricos pueden mencionar las rutas anteriores assets/iconos, assets/sounds y studio/docs para los ensayos. Los directorios de recursos sin exportar están reservados. La compilación solo incluye lo mapeado por cada proyecto Rojo.
+
+## Referencia de la versión anterior
 
 Juego incremental de Roblox: taladra rocas, vende los minerales, compra mejores
 taladros, abre zonas nuevas y monta tu propia mina con robots que pican solos.
@@ -26,16 +59,6 @@ iconos de minerales, probar en móvil y mando, y dar de alta los productos de Ro
 - Robux: robot dorado, nivel de mina, hueco extra y pase x2. Los IDs van en `src/shared/Config/Products.lua`.
 
 Todos los modelos se hacen con piezas desde código (`src/shared/Models.lua`).
-
-## Cómo probarlo
-
-El lugar de trabajo es el place de Roblox Studio; `src/` es su copia en texto.
-`Drillverse.rbxlx` es de la versión inicial: está anticuado.
-`tools\construir_lugar.ps1` lo regenera desde `src/` (y lo sobrescribe).
-
-- Máximo de jugadores por servidor: 8 (hay 8 minas).
-- Para guardar y ver clasificaciones en Studio: Game Settings > Security > Enable Studio Access to API Services.
-- El mapa se rehace solo si cambia `MapService.VERSION`.
 
 ## Para conectar otros módulos
 

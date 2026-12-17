@@ -5,3 +5,15 @@ incoming/
 drillverse-incoming.zip
 fx/
 misiones-robots/
+
+# Exportaciones locales, informes y resultados reproducibles
+/snapshots/
+/builds/
+/.syncback/
+/reports/
+*.rbxl
+*.rbxlx
+!places/historico/Drillverse.rbxlx
+__pycache__/
+.env
+.env.*

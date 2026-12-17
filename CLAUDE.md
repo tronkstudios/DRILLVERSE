@@ -3,6 +3,10 @@
 Juego de Roblox (Luau). Simulador de minería: picar, vender, mejorar, abrir zonas, robots, mechas.
 Contesta en español. Las rutas son relativas a `C:\Users\josem\Desktop\`. La bóveda está dentro de `DRILLVERSE/` desde el 17-12-2026.
 
+## Organización del repositorio
+
+Lee AGENTS.md y docs/BITACORA.md. Usa las rutas relativas al repositorio indicadas en README.md. Las referencias de escritorio de este archivo describen el entorno original. Antes de importar una edición de Studio sigue places/README.md. Registra el motivo y las pruebas de cada cambio en la bitácora.
+
 ## Fuentes, por orden de autoridad
 
 1. Lo que pida el usuario en el hilo.

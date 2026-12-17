@@ -5,7 +5,7 @@
 --
 -- IMÁGENES: sube los PNG de assets/intro en Studio (Asset Manager > Import) y pega aquí el ID de cada imagen
 -- (clic derecho > Copy Asset ID). Mientras un ID sea 0 se dibuja una versión de texto del logo.
--- SONIDOS: sube los OGG de assets/sounds/intro_*.ogg igual y pega los IDs. Con 0 suena un sonido de Roblox
+-- SONIDOS: sube los OGG de assets/audio/intro_*.ogg igual y pega los IDs. Con 0 suena un sonido de Roblox
 -- parecido (o nada, si no hay uno que encaje).
 local Intro = {}
 

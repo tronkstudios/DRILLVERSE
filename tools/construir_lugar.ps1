@@ -1,9 +1,13 @@
-# Genera Drillverse.rbxlx a partir de src/ (equivale a "rojo build" sin tener Rojo).
+# Solo empaqueta los scripts de src. Para compilar los lugares usa Rojo.
 # Uso: powershell -ExecutionPolicy Bypass -File tools\construir_lugar.ps1
 param([string]$Salida)
 
 $raiz = Split-Path -Parent $PSScriptRoot
-if (-not $Salida) { $Salida = Join-Path $raiz "Drillverse.rbxlx" }
+if (-not $Salida) {
+    $destino = Join-Path $raiz "builds"
+    [IO.Directory]::CreateDirectory($destino) | Out-Null
+    $Salida = Join-Path $destino "scripts-principal.rbxlx"
+}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:n = 0
 

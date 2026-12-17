@@ -1,0 +1,21 @@
+{
+  "name": "DrillverseImport",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": ".syncback/shared" }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": ".syncback/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": { "$path": ".syncback/client" }
+      }
+    }
+  },
+  "syncbackRules": {
+    "syncCurrentCamera": false,
+    "ignorePaths": ["**/.git/**"]
+  }
+}

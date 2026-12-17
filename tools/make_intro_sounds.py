@@ -1,11 +1,11 @@
 """Sintetiza los sonidos de la intro de Drillverse (logos de LDF y Tronkstudios). Todo original, sin samples.
-Salida: assets/sounds/intro_*.ogg. Uso: python3 tools/make_intro_sounds.py   (necesita numpy y ffmpeg)
+Salida: assets/audio/intro_*.ogg. Uso: python3 tools/make_intro_sounds.py   (necesita numpy y ffmpeg)
 """
 import os, subprocess, wave
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "assets", "sounds")
+OUT = os.path.join(ROOT, "assets", "audio")
 SR = 44100
 rng = np.random.default_rng(1987)
 
