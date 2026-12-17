@@ -265,7 +265,7 @@ function DrillController.start()
 		if mine then
 			local count = RockFeel.broke()
 			FloatingNumbers.finish()
-			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull, function(index, at)
+			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull, if typeof(lastRockName) == "string" then lastRockName else nil, function(index, at)
 				if SoundController.collect then
 					SoundController.collect(index, count, at)
 				end

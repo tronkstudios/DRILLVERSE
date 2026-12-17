@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local RockWear = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RockWear"))
 local Effects = require(script.Parent.Effects)
 local RockFeel = require(script.Parent.RockFeel)
+local Looks = require(ReplicatedStorage.Shared.MineralLooks)
 
 local player = Players.LocalPlayer
 
@@ -116,11 +117,15 @@ local function apply(entry: Entry, stage: number, animate: boolean, copy: boolea
 	-- Piezas de la roca entera (la principal primero).
 	local pieces: { RockWear.Piece } = {}
 	local sources: { BasePart } = {}
+	local gem: BasePart? = nil -- el mineral de esta roca: con su forma asoma por la rotura
 	local function take(part: BasePart)
 		if part.Transparency >= 1 then
 			return
 		end
-		table.insert(pieces, { cf = part.CFrame, size = part.Size, color = part.Color, material = part.Material, transparency = part.Transparency })
+		table.insert(pieces, { cf = part.CFrame, size = part.Size, color = part.Color, material = part.Material, transparency = part.Transparency, source = part, stone = part:GetAttribute("Stone") == true, gem = part:GetAttribute("Gem") == true, crystal = part:GetAttribute("Crystal") == true })
+		if not gem and part.Name == "Gema" then
+			gem = part
+		end
 		table.insert(sources, part)
 	end
 	take(rock)
@@ -146,19 +151,35 @@ local function apply(entry: Entry, stage: number, animate: boolean, copy: boolea
 
 	local model = Instance.new("Model")
 	model.Name = "Worn"
-	for _, piece in worn do
-		local part = Instance.new("Part")
+	for index, piece in worn do
+		-- Los minerales conservan su forma tallada; la piedra se rehace en bloques.
+		local shape = if piece.kind == "ore" then gem elseif piece.gem then piece.source else nil
+		local part: BasePart
+		if shape then
+			part = shape:Clone()
+			part:ClearAllChildren()
+			part.LocalTransparencyModifier = 0
+		elseif piece.stone then
+			part = Looks.stone(index)
+		else
+			part = Instance.new("Part");
+			(part :: any).TopSurface = Enum.SurfaceType.Smooth;
+			(part :: any).BottomSurface = Enum.SurfaceType.Smooth
+		end
 		part.Anchored = true
 		part.CanCollide = false
 		part.CanQuery = false
 		part.CanTouch = false
-		part.CastShadow = piece.kind == nil
-		part.TopSurface = Enum.SurfaceType.Smooth
-		part.BottomSurface = Enum.SurfaceType.Smooth
-		part.Material = piece.material
-		part.Color = piece.color
-		part.Transparency = piece.transparency
-		part.Size = piece.size
+		part.CastShadow = piece.kind == nil and not piece.gem
+		if piece.kind == "ore" and shape then
+			local full = shape.Size
+			part.Size = full * (piece.size.X * 1.7 / math.max(full.X, full.Y, full.Z))
+		else
+			part.Material = piece.material
+			part.Color = piece.color
+			part.Transparency = piece.transparency
+			part.Size = piece.size
+		end
 		part.CFrame = piece.cf
 		part.Parent = model
 	end

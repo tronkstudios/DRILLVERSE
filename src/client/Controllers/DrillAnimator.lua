@@ -465,14 +465,14 @@ end
 -- Llamar cuando se rompe una roca (de cualquier jugador o minero).
 -- mine = true si la has roto tú: las gemas vuelan hacia tu personaje.
 -- material = de qué era la roca (nil = se deduce del color). gems = soltar gemas hacia ti. onGem se llama con cada gema que llega.
-function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?, material: string?, gems: boolean?, onGem: ((number, Vector3) -> ())?)
+function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?, material: string?, gems: boolean?, rockId: string?, onGem: ((number, Vector3) -> ())?)
 	local root = rootPart()
 	if mine then
 		Effects.setTarget(nil)
 		hitStop(STOP_BREAK)
 		RockFeel.haptic("break")
 	end
-	Effects.rockBreak(position, RockFeel.stoneOfColor(color), color, material or RockFeel.materialOfColor(color), if mine then root else nil, gems ~= false, onGem)
+	Effects.rockBreak(position, RockFeel.stoneOfColor(color), color, material or RockFeel.materialOfColor(color), if mine then root else nil, gems ~= false, rockId, onGem)
 	if mine and lastImpact > os.clock() - 1.5 then
 		kick = 1 -- tirón hacia atrás y el esfuerzo se suelta
 		lastImpact = -10

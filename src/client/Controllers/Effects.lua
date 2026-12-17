@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local RockFeel = require(script.Parent.RockFeel)
+local Looks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("MineralLooks"))
 
 local Effects = {}
 
@@ -302,21 +303,31 @@ end
 
 ------------------------------------------------------------------ GEMAS QUE RECOGES
 type Gem = {
-	part: Part, trail: Trail, target: BasePart, position: Vector3, velocity: Vector3, age: number,
+	item: { part: BasePart, trail: Trail, alpha: number }, rockId: string,
+	part: BasePart, trail: Trail, target: BasePart, position: Vector3, velocity: Vector3, age: number,
 	wait: number, floor: number, index: number, color: Color3, onArrive: ((number, Vector3) -> ())?,
 }
 local gems: { Gem } = {}
-local freeGems: { { part: Part, trail: Trail } } = {}
+-- Cada mineral vuela con su propia forma y acabado. Una reserva pequeña por mineral.
+local freeGems: { [string]: { { part: BasePart, trail: Trail, alpha: number } } } = {}
+local GEM_SIZE = { 0.8, 0.85, 0.95, 1.1, 1.3 } -- los valiosos se ven más grandes
 
-local function takeGem(): (Part, Trail)
-	local item = table.remove(freeGems)
-	if item and item.part.Parent then
-		return item.part, item.trail
+local function takeGem(rockId: string, color: Color3)
+	local free = freeGems[rockId]
+	if not free then
+		free = {}
+		freeGems[rockId] = free
 	end
-	local part = fxPart()
-	part.Size = Vector3.one * 0.62
+	local item = table.remove(free)
+	if item and item.part.Parent then
+		return item
+	end
+	local def = Looks.def(rockId) or { id = rockId, color = color }
+	local size = GEM_SIZE[Looks.finish(rockId)]
+	local part = Looks.put(container(), def, HIDDEN, size, true)
+	part.CanQuery = false
 	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-	a.Position, b.Position = Vector3.new(0, 0.26, 0), Vector3.new(0, -0.26, 0)
+	a.Position, b.Position = Vector3.new(0, size * 0.36, 0), Vector3.new(0, -size * 0.36, 0)
 	a.Parent, b.Parent = part, part
 	local trail = Instance.new("Trail")
 	trail.Attachment0, trail.Attachment1 = a, b
@@ -327,25 +338,25 @@ local function takeGem(): (Part, Trail)
 	trail.WidthScale = NumberSequence.new(1, 0)
 	trail.Enabled = false
 	trail.Parent = part
-	return part, trail
+	return { part = part, trail = trail, alpha = part.Transparency }
 end
 
-local function launchGems(position: Vector3, color: Color3, floor: number, collector: BasePart, onArrive: ((number, Vector3) -> ())?)
+local function launchGems(rockId: string, position: Vector3, color: Color3, floor: number, collector: BasePart, onArrive: ((number, Vector3) -> ())?)
 	local count = math.min(CONFIG.collectGems + math.floor(RockFeel.heat() * 4), CONFIG.maxGems)
 	if RockFeel.tier() == 1 or RockFeel.reducedMotion() then
 		count = 3
 	end
 	for i = 1, count do
-		local part, trail = takeGem()
+		local item = takeGem(rockId, color)
+		local part, trail = item.part, item.trail
 		local angle = (i / count) * math.pi * 2 + random:NextNumber(-0.4, 0.4)
-		part.Color = color:Lerp(WHITE, 0.2)
-		part.Transparency = 0
+		part.Transparency = item.alpha
 		part.CFrame = CFrame.new(position)
-		trail.Color = ColorSequence.new(color:Lerp(WHITE, 0.35), color)
+		trail.Color = ColorSequence.new(color:Lerp(WHITE, 0.35), color:Lerp(Looks.rarityColor(rockId), 0.5))
 		trail.Enabled = false
 		trail:Clear()
 		table.insert(gems, {
-			part = part, trail = trail, target = collector, position = position,
+			item = item, rockId = rockId, part = part, trail = trail, target = collector, position = position,
 			velocity = Vector3.new(math.cos(angle) * 11, random:NextNumber(20, 28), math.sin(angle) * 11),
 			age = 0, wait = CONFIG.gemFly + (i - 1) * 0.055, floor = floor + 0.35, index = i, color = color, onArrive = onArrive,
 		})
@@ -382,7 +393,12 @@ local function updateGems(dt: number)
 			gem.trail.Enabled = false
 			gem.part.Transparency = 1
 			table.remove(gems, i)
-			table.insert(freeGems, { part = gem.part, trail = gem.trail })
+			local free = freeGems[gem.rockId]
+			if #free < CONFIG.maxGems then
+				table.insert(free, gem.item)
+			else
+				gem.part:Destroy()
+			end
 			if arrived then
 				burst(gem.position, Vector3.yAxis, RockFeel.profile("crystal"), gem.color, 0.5, 0.6, 180)
 				if gem.onArrive then
@@ -419,9 +435,9 @@ function Effects.stage(position: Vector3, stone: Color3, ore: Color3, material: 
 end
 
 -- Rotura de una roca. collector = pieza hacia la que vuelan las gemas (tu personaje) o nil.
--- withGems = false si no te llevas nada (mochila llena).
+-- withGems = false si no te llevas nada (mochila llena). rockId = qué mineral es (forma de las gemas).
 -- onArrive(índice, posición) se llama cuando cada gema llega a ti.
-function Effects.rockBreak(position: Vector3, stone: Color3, ore: Color3, material: string, collector: BasePart?, withGems: boolean?, onArrive: ((number, Vector3) -> ())?)
+function Effects.rockBreak(position: Vector3, stone: Color3, ore: Color3, material: string, collector: BasePart?, withGems: boolean?, rockId: string?, onArrive: ((number, Vector3) -> ())?)
 	local distance = cameraDistance(position)
 	if not collector and distance > RockFeel.limits().others then
 		return
@@ -436,8 +452,13 @@ function Effects.rockBreak(position: Vector3, stone: Color3, ore: Color3, materi
 		if RockFeel.tryFlash() then
 			flash(position, ore, 6, 0.26, true)
 		end
+		-- Los minerales buenos se celebran más: destellos del color de su rareza.
+		local finish = if rockId then Looks.finish(rockId) else 1
+		if rockId and finish >= 3 then
+			burst(position, Vector3.yAxis, RockFeel.profile("crystal"), Looks.rarityColor(rockId), finish - 1.5, 0.8 + finish * 0.2, 120)
+		end
 		if withGems ~= false then
-			launchGems(position, ore, floor, collector, onArrive)
+			launchGems(rockId or "Piedra", position, ore, floor, collector, onArrive)
 		end
 	end
 end

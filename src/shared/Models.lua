@@ -2,6 +2,7 @@
 -- ni cilindros. Si más adelante hay modelos de Blender, sustituye estas funciones
 -- por clones de los tuyos (mismos nombres).
 local Settle = require(script.Parent.Settle)
+local Looks = require(script.Parent.MineralLooks)
 local DrillModels = require(script.Parent.DrillModels)
 local Drills = require(script.Parent.Config.Drills)
 
@@ -65,6 +66,8 @@ local function group(parent, name, cf, fn)
 	currentGroup = previous
 	return joint
 end
+
+Models.group = group
 
 -- Une todo al cuerpo. Las articulaciones usan un Weld "Joint" cuyo C0 anima el cliente.
 local function weldAll(model, root)
@@ -400,101 +403,44 @@ function Models.drillDisplay(parent, drillId, cf, scale)
 	return model
 end
 
------------------------------------------------------------------- ROBOTS MINEROS
-local EYE = RGB(25, 25, 35)
-local MINER_BUILDERS = {}
-
-MINER_BUILDERS.Minibot = function(m, root)
-	local blue = RGB(60, 150, 255)
-	root.Size = Vector3.new(1.7, 1.2, 1.4)
-	root.Color = blue
-	box(m, 1.5, 1.2, 1.3, C(0, 1.25, 0), RGB(240, 243, 255))
-	box(m, 1, 0.2, 0.9, C(0, 0.62, 0), dark(blue, 0.3)) -- cuello
-	box(m, 1.2, 0.7, 0.1, C(0, 1.3, -0.7), EYE) -- pantalla
-	box(m, 0.25, 0.3, 0.1, C(-0.3, 1.3, -0.76), RGB(90, 255, 220), NEON)
-	box(m, 0.25, 0.3, 0.1, C(0.3, 1.3, -0.76), RGB(90, 255, 220), NEON)
-	box(m, 0.15, 0.5, 0.15, C(0, 2.1, 0), RGB(80, 80, 95))
-	box(m, 0.35, 0.35, 0.35, C(0, 2.5, 0), RGB(255, 70, 80), NEON)
-	box(m, 0.8, 0.4, 0.1, C(0, 0.1, -0.72), RGB(255, 205, 50))
-	for _, s in { -1, 1 } do
-		box(m, 0.45, 0.5, 1.5, C(s * 0.6, -0.8, 0), RGB(45, 45, 60)) -- orugas
-		box(m, 0.3, 0.8, 0.4, C(s * 1, 0, 0), dark(blue, 0.2))
-	end
-	bit(m, C(1, -0.25, -0.2), 1.3, 0.6, STEEL, WHITE)
-end
-
-MINER_BUILDERS.Topo = function(m, root)
-	local fur = RGB(145, 98, 66)
-	root.Size = Vector3.new(2, 1.8, 2)
-	root.Color = fur
-	box(m, 1.3, 0.8, 0.5, C(0, -0.1, -1.2), light(fur, 0.3)) -- hocico
-	box(m, 0.5, 0.4, 0.3, C(0, 0.15, -1.5), RGB(255, 130, 165))
-	for _, s in { -1, 1 } do
-		box(m, 0.3, 0.35, 0.1, C(s * 0.55, 0.45, -1.03), EYE)
-		box(m, 0.5, 0.4, 0.6, C(s * 0.6, -0.95, -0.2), dark(fur, 0.3))
-		bit(m, C(s * 1.2, -0.4, -0.4), 1.4, 0.7, STEEL, WHITE)
-	end
-	box(m, 2.2, 0.3, 2.2, C(0, 1, 0), RGB(255, 205, 40)) -- casco
-	box(m, 1.5, 0.6, 1.5, C(0, 1.4, 0), RGB(255, 205, 40))
-	box(m, 0.5, 0.5, 0.3, C(0, 1.35, -0.85), RGB(255, 255, 200), NEON)
-end
-
-MINER_BUILDERS.Dron = function(m, root)
-	root.Size = Vector3.new(1.6, 0.8, 1.6)
-	root.Color = RGB(70, 215, 130)
-	box(m, 1, 0.4, 1, C(0, 0.55, 0), RGB(50, 55, 70))
-	box(m, 0.9, 0.35, 0.1, C(0, 0.05, -0.83), RGB(0, 255, 190), NEON)
-	for _, x in { -1, 1 } do
-		for _, z in { -1, 1 } do
-			box(m, 0.5, 0.25, 0.5, C(x, 0.1, z), RGB(50, 55, 70))
-			box(m, 0.12, 0.2, 0.12, C(x * 1.2, 0.25, z * 1.2), RGB(50, 55, 70)) -- eje de la hélice
-			box(m, 1.3, 0.1, 0.25, C(x * 1.2, 0.35, z * 1.2), WHITE)
-			box(m, 0.25, 0.1, 1.3, C(x * 1.2, 0.35, z * 1.2), WHITE)
+-- Pinta la broca (solo las piezas que giran) con un aspecto de Config/Skins. Vale para la
+-- herramienta y para el modelo de exposición. Los tramos claros y oscuros siguen distinguidos,
+-- así que la espiral se sigue viendo girar.
+function Models.applySkin(model, skin)
+	local front, tip, joint = math.huge, nil, nil
+	for _, d in model:GetDescendants() do
+		local owner = d:IsA("BasePart") and owners[d]
+		if owner and owner.Name == "Bit" then
+			joint = owner
+			local _, _, value = d.Color:ToHSV()
+			d.Color = skin.shade:Lerp(skin.bright, math.clamp((value - 0.35) / 0.5, 0, 1))
+			d.Material = skin.material
+			d.Reflectance = skin.reflectance or 0
+			local z = owner.CFrame:PointToObjectSpace(d.Position).Z
+			if z < front then
+				front, tip = z, d
+			end
 		end
 	end
-	bit(m, C(0, -0.4, 0) * A(RAD(-90), 0, 0), 1.4, 0.8, STEEL, WHITE)
-end
-
-MINER_BUILDERS.Excavadora = function(m, root)
-	local yellow = RGB(255, 195, 25)
-	root.Size = Vector3.new(2.2, 0.9, 2.6)
-	root.Color = yellow
-	for _, s in { -1, 1 } do
-		box(m, 0.7, 0.9, 3, C(s * 1.3, -0.5, 0), RGB(45, 45, 55))
-		box(m, 0.75, 0.3, 2, C(s * 1.3, -0.5, 0), RGB(120, 125, 140))
+	if tip then
+		tip.Color = skin.tip
+		tip.Material = Enum.Material.Neon
 	end
-	box(m, 1.5, 1.3, 1.4, C(0, 1.1, 0.4), yellow)
-	box(m, 1.2, 0.7, 0.1, C(0, 1.25, -0.33), RGB(130, 215, 255))
-	box(m, 1.7, 0.2, 1.6, C(0, 1.85, 0.4), dark(yellow, 0.35))
-	box(m, 0.35, 0.35, 0.35, C(0, 2.1, 0.4), RGB(255, 120, 30), NEON)
-	box(m, 0.5, 0.5, 1, C(0, 0.4, -1.7), dark(yellow, 0.2))
-	bit(m, C(0, 0.2, -2.1), 1.8, 1.4, STEEL, RGB(255, 90, 60))
-end
-
-MINER_BUILDERS.MechaDorado = function(m, root)
-	local gold = RGB(255, 195, 40)
-	root.Size = Vector3.new(2, 1.8, 1.4)
-	root.Color = gold
-	box(m, 1.2, 1, 1.1, C(0, 1.45, 0), light(gold, 0.2))
-	box(m, 0.8, 0.2, 0.8, C(0, 0.92, 0), RGB(65, 65, 85)) -- cuello
-	box(m, 0.9, 0.3, 0.1, C(0, 1.5, -0.57), RGB(0, 240, 255), NEON)
-	box(m, 0.3, 0.5, 0.3, C(0, 2.15, 0), RGB(255, 80, 90))
-	box(m, 0.8, 0.8, 0.1, C(0, 0.1, -0.72), RGB(0, 240, 255), NEON)
-	for _, s in { -1, 1 } do
-		box(m, 0.7, 1.6, 0.8, C(s * 0.55, -1.6, 0), RGB(65, 65, 85))
-		box(m, 0.9, 0.4, 1.2, C(s * 0.55, -2.2, -0.1), gold)
-		box(m, 0.9, 0.9, 1.1, C(s * 1.4, 0.6, 0), light(gold, 0.15))
-		box(m, 0.75, 0.8, 0.7, C(s * 1.4, -0.15, 0.15), RGB(65, 65, 85)) -- codo
-		bit(m, C(s * 1.4, -0.1, -0.2), 2, 0.95, RGB(230, 240, 255), RGB(0, 240, 255))
+	if joint and skin.glow then
+		local light = Instance.new("PointLight")
+		light.Color, light.Range, light.Brightness = skin.glow, 9, 1.2
+		light.Parent = joint
 	end
-	local sparkle = Instance.new("Sparkles")
-	sparkle.SparkleColor = gold
-	sparkle.Parent = root
+	model:SetAttribute("Skin", skin.id)
 end
 
--- Altura del centro de cada robot sobre el suelo, para que pisen y no floten.
--- Los robots nuevos están en RobotModels (se carga al usarlo: RobotModels usa Models).
+------------------------------------------------------------------ ROBOTS MINEROS
+-- Los modelos están en RobotModels (se carga al usarlo, porque RobotModels usa Models).
 -- "Robot+G" (dorado) y "Robot+A" (arcoíris) usan el modelo del robot normal, repintado.
+local function robots()
+	return require(script.Parent.RobotModels)
+end
+
 local function splitMutation(minerId)
 	local base, mutation = string.match(minerId, "^(.-)%+([GA])$")
 	if base then
@@ -503,21 +449,16 @@ local function splitMutation(minerId)
 	return minerId, nil
 end
 
-local BASE_HEIGHT = { Minibot = 1.1, Topo = 1.2, Dron = 5, Excavadora = 1, MechaDorado = 2.5 }
+-- Altura del centro de cada robot sobre el suelo, para que pisen y no floten.
 Models.MINER_HEIGHT = setmetatable({}, {
 	__index = function(_, id)
-		local base = splitMutation(id)
-		return BASE_HEIGHT[base] or require(script.Parent.RobotModels).HEIGHT[base] or 2
+		return robots().HEIGHT[splitMutation(id)] or 2
 	end,
 })
 
 -- Los que vuelan taladran desde arriba.
 function Models.isFlyer(minerId)
-	local base = splitMutation(minerId)
-	if base == "Dron" then
-		return true
-	end
-	local spec = require(script.Parent.RobotModels).SPECS[base]
+	local spec = robots().SPECS[splitMutation(minerId)]
 	return spec ~= nil and spec.kind == "flyer"
 end
 
@@ -551,22 +492,24 @@ local function paintMutation(m, mutation)
 end
 
 -- El Root queda anclado: para mover el robot basta con mover esa pieza.
+-- Cada robot se construye una vez y luego se copia.
+local templates = {}
 function Models.miner(minerId)
-	local base, mutation = splitMutation(minerId)
-	local m = Instance.new("Model")
-	m.Name = minerId
-	local root = P(m, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
-	if MINER_BUILDERS[base] then
-		MINER_BUILDERS[base](m, root)
-	else
-		require(script.Parent.RobotModels).build(m, root, base)
+	local template = templates[minerId]
+	if not template then
+		local base, mutation = splitMutation(minerId)
+		template = Instance.new("Model")
+		template.Name = minerId
+		local root = P(template, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
+		robots().build(template, root, base)
+		if mutation then
+			paintMutation(template, mutation)
+		end
+		template.PrimaryPart = root
+		weldAll(template, root)
+		templates[minerId] = template
 	end
-	if mutation then
-		paintMutation(m, mutation)
-	end
-	m.PrimaryPart = root
-	weldAll(m, root)
-	return m
+	return template:Clone()
 end
 
 ------------------------------------------------------------------ ROCAS
@@ -587,7 +530,7 @@ local ROCK_SHAPES = {
 		height = 1.35, radius = 0.95,
 		blocks = { { 1.4, 0.3, 1.3, 0, 0.15, 0 }, { 1.3, 1.15, 0.35, 0, 0.6, 0.5 }, { 0.35, 0.85, 1, 0.58, 0.45, 0.05 }, { 0.35, 0.7, 1, -0.58, 0.4, 0.05 }, { 0.8, 0.3, 0.5, 0, 1.25, 0.45 } },
 		inner = { 0.82, 0.22, 0.85, 0, 0.36, -0.05 },
-		anchors = { { 0, 0.5, 0.12 }, { -0.24, 0.48, -0.12 }, { 0.26, 0.48, -0.16 }, { 0, 0.8, 0.32 }, { 0.3, 0.75, 0.3 } },
+		anchors = { { 0, 0.92, 0.02 }, { -0.24, 0.48, -0.12 }, { 0.26, 0.48, -0.16 }, { 0, 0.8, 0.32 }, { 0.3, 0.75, 0.3 } },
 	},
 	slab = {
 		height = 1.05, radius = 1.05,
@@ -602,7 +545,7 @@ local ROCK_SHAPES = {
 	arch = {
 		height = 1.9, radius = 1.05,
 		blocks = { { 1.8, 0.2, 0.9, 0, 0.1, 0 }, { 0.48, 1.3, 0.6, -0.62, 0.8, 0 }, { 0.48, 1.3, 0.6, 0.62, 0.8, 0 }, { 1.85, 0.42, 0.68, 0, 1.6, 0 } },
-		anchors = { { 0, 1.32, 0 }, { -0.3, 1.82, 0 }, { 0.5, 1.82, 0.05 }, { -0.62, 0.9, -0.32 }, { 0.62, 0.6, -0.32 } },
+		anchors = { { 0, 1.84, 0 }, { 0, 0.24, 0 }, { -0.62, 0.9, -0.32 }, { 0.62, 0.6, -0.32 } },
 	},
 	cluster = {
 		height = 1.9, radius = 0.85,
@@ -610,37 +553,6 @@ local ROCK_SHAPES = {
 		anchors = {},
 	},
 }
-
-local ORE_SHAPES = {}
-function ORE_SHAPES.nuggets(add, color, i)
-	local s = 0.34 - i * 0.025
-	add(s, s, s, 0, 0, 0, color, 0)
-	add(s * 0.6, s * 0.6, s * 0.6, s * 0.75, -s * 0.15, s * 0.3, light(color, 0.3), 0)
-end
-function ORE_SHAPES.vein(add, color, i)
-	add(0.62, 0.16, 0.17, 0, 0, 0, color, i * 90)
-	add(0.17, 0.18, 0.46, 0.14, 0, 0.1, light(color, 0.18), i * 90)
-end
-function ORE_SHAPES.shards(add, color, i)
-	add(0.2, 0.7 - i * 0.06, 0.2, 0, 0.12, 0, color, i * 90)
-	add(0.13, 0.42, 0.13, 0.16, 0.04, 0.08, light(color, 0.35), i * 90)
-end
-function ORE_SHAPES.blocks(add, color, i)
-	local s = 0.42 - i * 0.03
-	add(s, s, s, 0, 0, 0, color, 0)
-	add(s * 1.12, s * 0.25, s * 1.12, 0, 0, 0, light(color, 0.28), 0)
-end
-function ORE_SHAPES.rings(add, color, i)
-	if i % 2 == 0 then
-		add(0.2, 0.2, 0.2, 0, 0.05, 0, light(color, 0.4), 45)
-		return
-	end
-	for _, s in { -1, 1 } do -- anillo cuadrado de pie con una gema dentro
-		add(0.1, 0.62, 0.1, s * 0.26, 0.3, 0, color, 0)
-		add(0.62, 0.1, 0.1, 0, 0.3 + s * 0.26, 0, color, 0)
-	end
-	add(0.3, 0.3, 0.3, 0, 0.3, 0, light(color, 0.5), 45)
-end
 
 -- Roca con mineral. Devuelve el bloque principal, que es el que lleva la etiqueta
 -- "Rock"; el resto va dentro. position = punto del suelo.
@@ -653,7 +565,15 @@ function Models.rock(def, tier, position, scale)
 	local rock
 	for i, b in shape.blocks do
 		local tone = i == 1 and stone or (i % 2 == 0 and light(stone, 0.1) or dark(stone, 0.12))
-		local part = box(rock, s * b[1], s * b[2], s * b[3], base * C(s * b[4], s * b[5], s * b[6]) * A(0, RAD(b[7] or 0), 0), tone, { CanCollide = true })
+		local part = Looks.stone(i) -- bloque con las aristas rotas
+		part.Size = Vector3.new(s * b[1], s * b[2], s * b[3])
+		part.CFrame = base * C(s * b[4], s * b[5], s * b[6]) * A(0, RAD(b[7] or 0), 0)
+		part.Color = tone
+		part.Material = Enum.Material.SmoothPlastic
+		part.CanCollide, part.CanTouch, part.CastShadow = true, true, true
+		part.Name = "Piedra"
+		part:SetAttribute("Stone", true)
+		part.Parent = rock
 		if i == 1 then
 			rock = part
 			rock.Name = "Rock"
@@ -666,40 +586,40 @@ function Models.rock(def, tier, position, scale)
 		local n = shape.inner
 		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(def.color, 0.2), glow)
 	end
-	if def.shape == "cluster" then -- los propios cristales son la roca
-		for i, c in { { 0.42, 1.4, 0, 0.05 }, { 0.32, 0.95, 0.4, 0.2 }, { 0.3, 0.8, -0.4, 0.12 }, { 0.26, 0.6, 0.14, -0.36 }, { 0.22, 0.45, -0.28, -0.36 } } do
-			local at = base * C(s * c[3], s * 0.3, s * c[4])
-			local tone = i % 2 == 1 and def.color or light(def.color, 0.22)
-			box(rock, s * c[1], s * c[2], s * c[1], at * C(0, s * c[2] / 2, 0), tone, glow)
-			box(rock, s * c[1] * 0.6, s * c[1] * 0.6, s * c[1] * 0.6, at * C(0, s * (c[2] + c[1] * 0.2), 0), light(tone, 0.4), NEON)
+	-- Vetas luminosas en la piedra de los minerales más valiosos.
+	local finish = Looks.finish(def.id)
+	if finish >= 4 and def.shape ~= "cluster" then
+		local w, h, d = s * first[1], s * first[2], s * first[3]
+		local mid = base * C(s * first[4], s * first[5], s * first[6])
+		local tone = light(def.color, 0.2)
+		for i, side in finish == 5 and { -1, 1 } or { 1 } do
+			local len, thick = h * 0.42, s * 0.05
+			box(rock, thick, len, 0.16, mid * C(side * w * 0.22, h * 0.14, -side * d / 2), tone, NEON)
+			box(rock, thick, len * 0.8, 0.16, mid * C(side * w * 0.22 + thick, -h * 0.2, -side * d / 2), tone, NEON)
+			box(rock, 0.16, len, thick, mid * C(side * w / 2, h * 0.1, i * d * 0.12), tone, NEON)
+		end
+	end
+	Settle.fix(rock)
+	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks).
+	if def.shape == "cluster" then -- el propio mineral es la roca
+		for i, c in { { 1.45, 0, 0.05 }, { 1.0, 0.4, 0.2 }, { 0.9, -0.4, 0.12 }, { 0.7, 0.14, -0.36 }, { 0.55, -0.28, -0.36 } } do
+			local size = s * c[1]
+			local lean = Vector3.new(c[2], 2.4, c[3]).Unit
+			Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true)
 		end
 	end
 	for i, a in shape.anchors do
-		local at = base * C(s * a[1], s * a[2], s * a[3])
-		ORE_SHAPES[def.ore](function(w, h, d, x, y, z, color, turn, tilt)
-			box(rock, s * w, s * h, s * d, at * A(0, RAD(turn or 0), RAD(tilt or 0)) * C(s * x, s * y, s * z), color, glow)
-		end, def.color, i)
+		if finish <= 2 or i <= 5 then
+			local top = i == 1 or a[2] > shape.height * 0.72 -- el principal, siempre de pie
+			local out = Vector3.new(a[1], top and 1.6 or 0.45, a[3])
+			local size = s * ((i == 1 and Looks.HERO or Looks.SIZE)[finish] - (i - 1) * 0.02)
+			Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
+		end
 	end
-	Settle.fix(rock)
 	rock:SetAttribute("OreColor", def.color)
 	rock:SetAttribute("Height", s * shape.height)
 	rock:SetAttribute("Radius", s * shape.radius)
-	if def.rare then
-		local shine = Instance.new("ParticleEmitter")
-		shine.Color = ColorSequence.new(light(def.color, 0.4))
-		shine.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.55), NumberSequenceKeypoint.new(1, 0) })
-		shine.Lifetime = NumberRange.new(0.8, 1.6)
-		shine.Rate = 9
-		shine.Speed = NumberRange.new(2, 5)
-		shine.SpreadAngle = Vector2.new(60, 60)
-		shine.LightEmission = 0.8
-		shine.Parent = rock
-		local lamp = Instance.new("PointLight")
-		lamp.Color = def.color
-		lamp.Range = 12
-		lamp.Brightness = 1.2
-		lamp.Parent = rock
-	end
+	Looks.aura(rock, def, s * shape.height, position)
 	return rock
 end
 
@@ -1162,19 +1082,13 @@ function Models.drillShop(parent, cf)
 	return model, counter
 end
 
--- Robot de exposición (anclado).
+-- Robot de exposición: solo se ancla la raíz, así el cliente puede animarlo (etiqueta RobotExpo).
 function Models.minerDisplay(parent, minerId, cf, scale)
 	local robot = Models.miner(minerId)
 	robot.Name = "Expo"
-	for _, d in robot:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-		elseif d:IsA("WeldConstraint") or d:IsA("Weld") then
-			d.Enabled = false
-		end
-	end
+	robot:AddTag("RobotExpo")
 	robot:ScaleTo(scale or 1)
-	robot:PivotTo(cf * C(0, math.min(Models.MINER_HEIGHT[minerId], 2.5) * (scale or 1), 0))
+	robot:PivotTo(cf * C(0, math.min(Models.MINER_HEIGHT[minerId], 3.15) * (scale or 1), 0))
 	robot.Parent = parent
 	return robot
 end

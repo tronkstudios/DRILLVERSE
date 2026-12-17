@@ -12,6 +12,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local RockFeel = require(script.Parent.RockFeel)
+local Looks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("MineralLooks"))
 
 local random = Random.new()
 
@@ -64,6 +65,8 @@ type Tag = {
 }
 local tags: { Tag } = {}
 local orders = 0
+local icon: ViewportFrame? = nil -- mineral en 3D del contador (ver showIcon)
+local iconName = ""
 
 local function newTag(): Tag
 	local anchor = Instance.new("Attachment")
@@ -132,6 +135,9 @@ local function take(position: Vector3, text: string, color: Color3, height: numb
 	tag.label.TextTransparency = 0
 	tag.stroke.Transparency = 0
 	tag.scale.Scale = if RockFeel.reducedMotion() then 1 else 0.5
+	if icon and icon.Parent == tag.gui then
+		icon.Parent = nil -- el cartel se reutiliza para otra cosa
+	end
 	tag.gui.Enabled = true
 	return tag
 end
@@ -169,6 +175,9 @@ local function update(dt: number)
 		local fade = math.clamp((part - 0.65) / 0.35, 0, 1)
 		tag.label.TextTransparency = fade
 		tag.stroke.Transparency = fade
+		if icon and icon.Parent == tag.gui then
+			icon.ImageTransparency = fade
+		end
 	end
 end
 
@@ -183,6 +192,45 @@ local gainTag: Tag? = nil
 local gainOrder, gainTotal, gainName = 0, 0, ""
 local pending: { name: string, color: Color3, at: number }? = nil
 local recentGain, recentGainTime = 0, -10
+
+-- Icono 3D del mineral encima del contador (uno solo; cambia de modelo con el mineral).
+local function showIcon(tag: Tag, name: string)
+	local frame = icon
+	if not frame then
+		frame = Instance.new("ViewportFrame")
+		frame.Name = "Mineral"
+		frame.BackgroundTransparency = 1
+		frame.AnchorPoint = Vector2.new(0.5, 1)
+		frame.Position = UDim2.fromScale(0.5, 0.18)
+		frame.Size = UDim2.fromScale(1.5, 1.5)
+		frame.SizeConstraint = Enum.SizeConstraint.RelativeYY
+		frame.Ambient = Color3.fromRGB(170, 170, 185)
+		frame.LightColor = Color3.fromRGB(255, 250, 240)
+		frame.LightDirection = Vector3.new(0.6, -1.3, -0.9)
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 30
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 1.1, 4.2), Vector3.zero)
+		camera.Parent = frame
+		frame.CurrentCamera = camera
+		icon = frame
+	end
+	local view = frame :: ViewportFrame
+	if iconName ~= name then
+		iconName = name
+		for _, child in view:GetChildren() do
+			if child:IsA("BasePart") then
+				child:Destroy()
+			end
+		end
+		local def = Looks.def(name)
+		if def then
+			Looks.put(view, def, CFrame.Angles(math.rad(8), math.rad(28), 0), 1.8)
+		end
+	end
+	view.Visible = true
+	view.ImageTransparency = 0
+	view.Parent = tag.gui
+end
 
 local function addGain(name: string, color: Color3, amount: number)
 	task.delay(GAIN_DELAY, function()
@@ -207,6 +255,7 @@ local function addGain(name: string, color: Color3, amount: number)
 		new.gui.Adornee = root
 		new.gui.StudsOffset = Vector3.new(0, 4.4, 0)
 		gainTag, gainOrder = new, new.order
+		showIcon(new, name)
 	end)
 end
 

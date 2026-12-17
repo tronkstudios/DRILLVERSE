@@ -1,10 +1,14 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+
+> **En cola (hilo de robots):** ya instalado en Edit (RobotModels, RobotParts, RobotKinds, RobotExtras, StarterPlayerScripts.Robots, Models.miner, MinerService). Falta un retoque de 1 min en Edit y un Play de 10 min, detrás de enganche.
+
+
 > **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
 
 
 
-> **En cola:** 1) Navidad (prueba de 10 min). Interfaz terminó a las 02:41: Studio libre. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda). 3) premios y progresión: 2 min en modo Edit, sin Play (solo VeinService.dress). 4) audio navideño (Play, 12 min; antes guardo en Edit solo Assets, SoundController, MusicController y Audio). N) minerales (hilo de picar): 5 min en Edit para guardar y luego Play 10 min; aviso si solo hay hueco en Edit.
+> **En cola:** Navidad ha terminado: Studio libre, pasa el 2. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda).  4) audio navideño (Play, 12 min; antes guardo en Edit solo Assets, SoundController, MusicController y Audio). (Minerales ha terminado: Studio libre, pasa enganche.) 4) robots: primero modo Edit (RobotModels, RobotAnimator y retoques en Models.miner, MinerService y Decorado.robotHat), después Play de 10 min.
 
 
 ## 17-12-2026 · Interfaz · HUD animado, iconos que siempre se ven y móvil en horizontal (PROBADO EN PLAY)
@@ -34,13 +38,13 @@ Después, en `ServerScriptService.Server`, tras `LegacyService.start(GameService
 
 **Interruptor.** Atributo `Modo` de `ServerScriptService.Navidad`: `auto` (16-12 a 6-1), `on` u `off`. Fechas y premios en `Shared.Config.Navidad`. Publicado, manda la clave de Configs `navidad_modo` si existe.
 
-**Nuevos (nada ajeno editado).** `Shared.Config.Navidad`, `ServerScriptService.Navidad` (+ `Decorado`) y `StarterPlayerScripts.Navidad`. Envuelven en marcha `VeinService.rockBroken` y `MapService.onRespawn`, y cambian `Assets.Music.hub` por villancicos de APM mientras dura. Datos en `data.navidad`. Copia en `src/navidad/`.
+**Nuevos (nada ajeno editado).** `Shared.Config.Navidad`, `ServerScriptService.Navidad` (+ `Decorado`) y `StarterPlayerScripts.Navidad`. Envuelven en marcha `VeinService.rockBroken` y `MapService.onRespawn`, y la música ya es solo de `MusicController` (hilo de audio). Datos en `data.navidad`. Copia en `src/navidad/`.
 
-**Probado en Play.** Se enciende solo; 1.270 objetos de decorado; 21 rocas rotas (6 navideñas) dan 7 copos; 61 FPS en el PC. Al apagarlo se van decorado, rocas, nieve e interfaz, pero el suelo seguía nevado: corregido (tabla de colores con claves débiles), SIN volver a probar.
+**Mundo.** Plaza (árbol, muñeco, cartel, guirnaldas), avenida, caminos, las puertas de 11 zonas y las 12 zonas por dentro (4 abetos, regalos y nieve en cada una, también en Islas Flotantes). 3.417 piezas, sin sombra.
 
-**Pendiente.** Repetir el apagado; abrir el panel de copos; entrega de premios, gorros y estela; volumen de los villancicos (puesto a ojo, 0,3); móvil; ver el 3D. Islas Flotantes no lleva abetos (no hay suelo junto a la puerta).
+**Probado en Play (17-12, 02:50).** Encendido solo; apagado con `Modo = off`: suelo 0 de 8.571 piezas nevadas, sin decorado ni gorros. Entrega de los 4 premios (con metas bajadas solo para la prueba; ya están en 15/50/120/250), poner y quitar gorro, gorro en el robot, ventana de copos en PC y en móvil simulado. 60 FPS en la plaza en el PC. Sin errores de Navidad en la consola.
 
-**Aviso a interfaz.** Los 8 iconos subidos (`Icons.IMAGES`) no cargan: «Requester does not have permission for Asset». Los botones salen sin dibujo.
+**Sin probar.** Móvil de verdad (FPS), dos jugadores y guardado real de `data.navidad`. El hilo de robots va a retocar `Decorado.robotHat`.
 
 **Revertir.** `Modo = off`, o borrar los scripts nuevos.
 
@@ -177,4 +181,24 @@ Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos lo
 
 **Pendiente.** Ver las vetas y figuras en 3D (Studio no pintaba el 3D en las capturas), móvil y mando, dos jugadores, y guardar con DataStore real. Tras la prueba solo se cambiaron textos del panel de Tesoros (compila, sin volver a abrirlo). No se ha repetido `prueba_bujia_auto.luau`. `src/` no tiene aún los últimos cambios de estos archivos: manda el place.
 
+**Repaso de las vetas (madrugada, hecho en Edit).** En rocas estrechas algunos cristales quedaban flotando. `VeinService.dress` los pega ahora a la superficie real de cada roca. Comprobado fuera del mapa con los 60 minerales (1.080 cristales): ninguno flota y uno queda tapado. **Sin probar en Play después del cambio.** Para la demo: mirar una roca con «?» en la Pradera y en Cueva de Cristal.
+
 **Revertir.** `Veins.ENABLED = false` quita las vetas. Para quitar los tesoros, vaciar `Treasures.LIST`. Quitar `keep` y `perDrill` de `Upgrades` devuelve el reinicio de antes.
+
+## 17-12-2026 · Monetización · tienda oculta para la demo
+
+`Products.PREVIEW = false` (variable local al principio del módulo): con todos los IDs a cero, el botón Tienda no sale tampoco en Studio. Probado en Play con una cuenta nueva: el botón no existe, los otros cuatro sí, y ningún texto pide Robux. Para revisar la tienda, PREVIEW = true. Sin cobros, sin IDs y sin publicar. Móvil y mando: no probados.
+
+## 17-12-2026 · Minerales con forma y acabado propios (PROBADO EN PLAY, sin publicar)
+
+**Qué hay.** 60 minerales con forma tallada en vez de cubos y 5 acabados según su rareza: pedrusco mate, limpio, pulido, gema o metal brillante, y joya con luz dentro, destellos y columna de luz. El cobre es basto a propósito. La misma forma sale en la roca, en la gema que vuela, en el contador «+5 Oro» y en los iconos 3D de la mochila.
+
+**Modificado.**
+- `Shared.GemKit` (nuevo): 26 piezas talladas (UnionOperation). **No borrar.** Si falta una, sale un bloque. Se rehacen con `docs/herramientas/minerales_buildkit.py`.
+- `Shared.MineralLooks` (nuevo): qué forma y acabado lleva cada mineral. Para cambiar uno, tocar su línea en `LOOKS`.
+- `Shared.Models`: solo `Models.rock` y sus puntos de anclaje. `Shared.MineralModels`, `Shared.RockWear`, `RockWearController`, `Effects`, `FloatingNumbers`, `DrillAnimator` y `DrillController`.
+- `Workspace.Map`: las 236 rocas guardadas en el mapa se han rehecho con el aspecto nuevo (mismo mineral, sitio, vida y valor). **Si alguien cambia Models.rock hay que rehacerlas**, porque el mapa va guardado.
+
+**Probado.** 248 de 248 rocas con su mineral, 0 errores, 60 minerales rotos uno tras otro, desgaste por etapas. De 15,9 a 11 piezas por roca (4.628 a 3.562 instancias). 16,7 ms de media en la Cueva de Cristal en este PC, peor fotograma 39 ms.
+
+**Pendiente.** Móvil real (el cristal de las gemas de acabado 4 y 5 es lo más caro; si va justo, poner SmoothPlastic en `dress`).

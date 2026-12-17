@@ -24,6 +24,10 @@ export type Piece = {
 	material: Enum.Material,
 	transparency: number,
 	kind: string?, -- nil = pieza original, "crack", "ore", "rubble"
+	source: BasePart?, -- pieza real de la que sale (para copiar su forma)
+	stone: boolean?, -- bloque de piedra con las aristas rotas
+	gem: boolean?, -- mineral tallado: se queda entero o se cae, no se parte en cubos
+	crystal: boolean?, -- racimos: el mineral es la roca y encoge con el desgaste
 }
 
 local BLACK = Color3.new(0, 0, 0)
@@ -76,8 +80,8 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 		return far(oreColor) < far(stone)
 	end
 
-	local function add(cf: CFrame, size: Vector3, color: Color3, material: Enum.Material, transparency: number, kind: string?)
-		table.insert(out, { cf = cf, size = size, color = color, material = material, transparency = transparency, kind = kind })
+	local function add(cf: CFrame, size: Vector3, color: Color3, material: Enum.Material, transparency: number, kind: string?, stoneBlock: boolean?)
+		table.insert(out, { cf = cf, size = size, color = color, material = material, transparency = transparency, kind = kind, stone = stoneBlock })
 	end
 
 	-- Grieta en zigzag pegada a una cara lateral de una columna (dos tramos oscuros medio hundidos).
@@ -89,7 +93,7 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 			return
 		end
 		local slide = (noise(seed, n) - 0.5) * 0.5
-		local top = size.Y / 2 - len / 4 - thick / 2
+		local top = size.Y / 2 - len / 4 - thick / 2 - math.min(size.Y * 0.1, 0.35) -- sin pasar de la arista rota
 		if sideX ~= 0 then
 			local x = sideX * size.X / 2
 			add(cf * CFrame.new(x, top, slide * size.Z), Vector3.new(thick * 0.6, len / 2 + thick, thick), dark, Enum.Material.SmoothPlastic, 0, "crack")
@@ -107,7 +111,25 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 		local y = p.cf.Position.Y
 		local bottom, top = y - halfY, y + halfY
 		local upright = up.Y > 0.99
-		if index > 1 and isOre(p.color) and bottom > cut - height * 0.2 then
+		if p.gem then
+			if p.crystal and top > cut and bottom < cut - height * 0.08 then
+				local k = (cut - bottom) / (top - bottom)
+				local foot = Vector3.new(p.cf.Position.X, bottom, p.cf.Position.Z)
+				local copy = table.clone(p)
+				copy.size = p.size * k
+				copy.cf = p.cf.Rotation + foot + (p.cf.Position - foot) * k
+				table.insert(out, copy)
+			elseif stage == 1 and not p.crystal and y > cut then
+				-- Primera etapa: el mineral grande aguanta arriba; solo baja lo que baja la roca.
+				local copy = table.clone(p)
+				copy.cf = p.cf - Vector3.new(0, height * (1 - RockWear.CUT[1]), 0)
+				table.insert(out, copy)
+			elseif top > cut and (y > cut or bottom > cut - height * 0.2) then
+				table.insert(fallen, p)
+			else
+				table.insert(out, p)
+			end
+		elseif index > 1 and isOre(p.color) and bottom > cut - height * 0.2 then
 			-- Trocitos (mineral) pegados al borde roto: se caen con él, así no quedan en el aire.
 			table.insert(fallen, p)
 		elseif top <= cut + 0.02 then
@@ -141,7 +163,7 @@ function RockWear.slice(pieces: { Piece }, groundY: number, height: number, stag
 				local size = if wide then Vector3.new(p.size.X / 2, h, p.size.Z / 2) else Vector3.new(p.size.X, h, p.size.Z)
 				local cf = p.cf * CFrame.new(q[1] * p.size.X / 4, -full / 2 + h / 2, q[2] * p.size.Z / 4)
 				local tone = if k % 2 == 0 then p.color:Lerp(BLACK, 0.07) else p.color
-				add(cf, size, tone, p.material, p.transparency)
+				add(cf, size, tone, p.material, p.transparency, nil, p.stone)
 				if wide then
 					if (k + stage) % 2 == 0 or stage == 1 then
 						crack(cf, size, q[1], 0, columns)
