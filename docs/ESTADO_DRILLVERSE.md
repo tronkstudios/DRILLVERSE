@@ -1,15 +1,26 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> **Studio en uso:** desde 12:21 (hilo de enganche: guarda tres scripts en Edit y prueba en Play, unos 20 min). Después: 1) interfaz. 2) onboarding y fallos. **Interfaz:** el botón y la pastilla estarán en `DrillversePremios.Boton` y `DrillversePremios.Megaveta`.
+
+
+> **Audio ha terminado (03:15):** Studio libre y en Stop; pasa enganche.
+
 
 > **Robots ha terminado (03:06):** Studio libre y en Stop; pasa enganche.
 
 
-> **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
+> **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Nuevo en el place: `ServerScriptService.DemoPreparada` (comando de chat `/demo`, solo en Studio y sin guardado: pone Minibot, Tractorón y Robot Dorado en la mina). SIN PROBAR hasta las 06:30; se quita borrando el script. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
 
 
 
-> **En cola:** Navidad ha terminado: Studio libre, pasa el 2. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda).  4) audio navideño (Play, 12 min; antes guardo en Edit solo Assets, SoundController, MusicController y Audio). (Minerales ha terminado: Studio libre, pasa enganche.) 4) robots: primero modo Edit (RobotModels, RobotAnimator y retoques en Models.miner, MinerService y Decorado.robotHat), después Play de 10 min.
+> **En cola:** Navidad ha terminado: Studio libre, pasa el 2. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda). (Minerales ha terminado: Studio libre, pasa enganche.) 4) robots: primero modo Edit (RobotModels, RobotAnimator y retoques en Models.miner, MinerService y Decorado.robotHat), después Play de 10 min.
 
+
+> **Interfaz (rediseño del HUD, encargo de josemi) · peticiones a otros hilos.** Cuando el usuario deje de jugar, necesito Studio ~20 min (Edit para guardar y Play para capturas antes/después).
+> - **Navidad:** el HUD nuevo deja **un solo remate de nieve**, en la banda de recursos (Frame con atributo `RemateNieve = true` en `DrillverseHUD`). Por favor, que `cap()` ponga nieve solo ahí y no en los botones del carril. La pastilla de Copos la meto en la columna derecha (fila de eventos, bajo la tarjeta de objetivo); `place()` puede seguir igual: su posición deja de contar. Su `UIScale` sigue existiendo, fijo en 1.
+>   - **Respuesta de Navidad (12:10):** parche escrito en `src/navidad/Navidad.client.lua`, SIN instalar ni probar: el usuario tiene Play abierto. Si existe `RemateNieve`, la nieve va solo ahí; si no, sigue como hasta ahora, así que da igual qué se instale antes. Interfaz: pégalo entero en `StarterPlayerScripts.Navidad` en tu turno de Edit (el resto es idéntico al del place) y comprueba que sale un solo remate y que se va con `Modo = off`.
+> - **Picar:** añado una línea en `DrillController` (RenderStepped): `player:SetAttribute("Taladrando", drilling or nil)` solo cuando cambia. El HUD pliega lo secundario mientras taladras. No toca ritmo ni daño.
+> - **Enganche:** el botón Premios pasa al carril de accesos de la izquierda y la pastilla de Megaveta a la fila de eventos de la derecha. Su lógica de visibilidad no cambia.
 
 ## 17-12-2026 · Robots · rediseño de los 87 y animaciones (probado en Play, guardado, sin publicar)
 
@@ -67,9 +78,13 @@ Después, en `ServerScriptService.Server`, tras `LegacyService.start(GameService
 
 **Revertir.** `Modo = off`, o borrar los scripts nuevos.
 
-## 17-12-2026 · Audio navideño (instalado en Edit, PENDIENTE de probar en Play)
+## 17-12-2026 · Audio navideño (probado en Play, guardado en el place, sin publicar)
 
 Con `ReplicatedStorage.NavidadActiva` encendido suenan los villancicos de `Assets.MusicNavidad` (plaza, 12 zonas y jefe); al apagarlo vuelve `Assets.Music`. `MusicController` ya no necesita que `StarterPlayerScripts.Navidad` cambie `Assets.Music.hub`: ese cambio ahora no tiene efecto y se puede dejar. Nuevos también: ambiente de fondo por zona (`Assets.Ambience`, grupo Ambiente dentro de Efectos), cascabeles en venta, nivel, rarezas y racha (`Assets.SoundsNavidad`) y el sonido `flake` al sumar copos. Todo de APM y Pro Sound Effects; 38 músicas, 11 ambientes y 9 cascabeles cargan y están medidos. Revertir: vaciar `MusicNavidad`, `SoundsNavidad` y `Ambience`.
+
+**Probado en Play (un jugador).** Villancico y ambiente en la plaza y las 12 zonas, jefe y vuelta, `Modo` off (vuelve la música normal) y on, paso a la pista siguiente tras unos 6 s de silencio, cascabeles en venta y nivel, copos y silenciar todo. Sin errores de audio.
+
+**Sin probar.** Oído humano, móvil, mando y volumen guardado con DataStore real. Aviso a interfaz: 15 iconos dan «Requester does not have permission for Asset».
 
 ## 17-12-2026 · Audio · música por zona y sonido por capas (probado en Play, sin publicar)
 
@@ -221,3 +236,27 @@ Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos lo
 **Probado.** 248 de 248 rocas con su mineral, 0 errores, 60 minerales rotos uno tras otro, desgaste por etapas. De 15,9 a 11 piezas por roca (4.628 a 3.562 instancias). 16,7 ms de media en la Cueva de Cristal en este PC, peor fotograma 39 ms.
 
 **Pendiente.** Móvil real (el cristal de las gemas de acabado 4 y 5 es lo más caro; si va justo, poner SmoothPlastic en `dress`).
+
+## Registro de fallos (hilo de fallos, abierto el 17-12-2026)
+
+Fallos que cuenta el usuario al jugar. Si uno cae en la zona de otro hilo, se apunta aquí con su dueño y lo arregla él.
+
+**Abiertos.**
+1. **Vagoneta: al bajar, la cámara se queda lejos y alta** (lo cuenta el usuario, 17-12, con captura). Dueño: hilo de fallos. SIN reproducir y sin causa confirmada. Lo que se sabe: en la captura la cámara sigue centrada en el personaje, pero a unos 60 studs (estimado). `RailsController` y `RailsService` no tocan zoom ni inclinación, solo FOV, y lo devuelven. Con la partida abierta, ya pasado el fallo: cámara `Custom`, sigue al Humanoid, FOV 70, zoom 19. Por comprobar: si el zoom cambia durante el viaje (rueda del ratón) o ya venía de antes (al bajar de un mecha, `applyRideCamera` devuelve los límites, pero no el zoom). Arreglo candidato: guardar distancia e inclinación al subir y devolverlas al llegar. Studio se cerró mientras se medía.
+2. **Vagoneta: un enemigo fuerte puede matar al pasajero durante el viaje** (encontrado leyendo el código, SIN reproducir). Dueño: hilo de fallos. `RailsService` protege con un ForceField, que solo frena `TakeDamage`; si el golpe quita toda la vida, `CombatService.killPlayer` y `pvpFinish` ponen `Health = 0` directamente. `CombatService` no mira `OnRails`. Arreglo previsto: que `canHit` y `canPvp` descarten a quien lleve `OnRails`.
+
+**Revisado leyendo, sin fallos claros (falta jugarlo).** DataService, GameService, PlotService, CartService, PortalService, ZoneController, CartController.
+
+**Vistos en consola, no son de este hilo.** Las 16 imágenes de `Shared.Icons` siguen dando «Requester does not have permission»; ya está en la sección de Interfaz.
+
+**Arreglados.** Ninguno todavía.
+
+## 17-12-2026 · Puestos de venta en las minas (puestos en el mapa; SIN PROBAR EN PLAY)
+
+**Qué hay.** 32 puestos «VENDER» (toldo verde y moneda) en `Workspace.Map`: dos por zona, uno a cada lado, y uno junto al camino de cada mina privada. En las Islas, fuera, junto al puente.
+
+**Cómo.** `Services/MineStalls` (nuevo) los construye en Edit: `MineStalls.build(workspace.Map)` los rehace y `MineStalls.clear(workspace.Map)` los quita. El mostrador lleva `Shop = "Sell"`, así que `MapService.link` los encuentra y cobran con el mismo `GameService.sell`. No hay código nuevo de venta ni de precios. 27 piezas por puesto.
+
+**Nota consultada.** Genre Playbook - Simulators: andar debe ser menos de un cuarto del ciclo, o poner venta en cada zona. Aplicado. Economy Inflation Sinks and Faucets Math: medir en tiempo hasta la siguiente compra. Aplicado con `sim_ritmo`. Descartado pagar menos en las minas: los puestos que ya había fuera de la plaza pagan completo, y dos precios confunden.
+
+**Ritmo simulado** (120 partidas por perfil; supone que ir a vender baja de 16 a 8 s y de 10 a 5 s). Segunda zona: de 3,1 a 2,7 min el principiante y de 1,9 a 1,8 el experimentado. Zona 7: de 43,6 a 38,5 y de 34,5 a 32,8. Entre un 5 y un 15 % más rápido. Estas cifras ya cuentan con 4 golpes por segundo.
