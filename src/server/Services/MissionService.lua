@@ -450,11 +450,15 @@ local function autoAdvance(player, data, npc)
 			entry.step += 1
 			entry.progress = 0
 			advanced = true
-			notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
+			-- Durante el tutorial lo cuenta Bujía en pantalla: menos avisos a la vez.
+			local quiet = npc.id == Quests.GUIDE_NPC and data.tutorial and data.tutorial.status == "active"
+			if not quiet then
+				notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
+			end
 			local zone = type(npc.place) == "number" and npc.place or data.zones
 			giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone)
 			local nextQuest = npc.chain[entry.step]
-			if nextQuest and MissionService.npcStatus(data, npc) == "active" then
+			if nextQuest and not quiet and MissionService.npcStatus(data, npc) == "active" then
 				notify(player, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(nextQuest, goalOf(data, nextQuest))))
 			end
 		end

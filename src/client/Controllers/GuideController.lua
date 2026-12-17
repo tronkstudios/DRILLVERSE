@@ -4,16 +4,24 @@
 --   hablar con ella → romper 5 rocas → cobrar (primer robot) → vender → comprar el Taladro de
 --   mano → abrir el Bosque de Setas → tener 3 robots. Después se esconde.
 -- Al cumplir cada paso: tarjeta en verde, sonido y aviso corto.
+-- El sitio lleva además un contorno dorado y un aro en el suelo.
+-- Lo que usa el tutorial (TutorialController):
+--   GuideController.override  función que puede dar otro objetivo (nil = el de las misiones)
+--   GuideController.boost(sí) flecha y rastro más grandes si el jugador está atascado
+--   nearestRock(), nearestShop(clave), distance()
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PathfindingService = game:GetService("PathfindingService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Ui = require(script.Parent.Ui)
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
+local PLACES = require(ReplicatedStorage.Shared.Config.Tutorial).PLACES
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -28,12 +36,16 @@ local DOT_GAP = 5 -- studs entre luces
 local REFRESH = 0.25 -- s entre cálculos del objetivo
 
 local GuideController = {}
+GuideController.override = nil
+local boosted = false
+local glow, ground -- contorno del sitio y aro en el suelo
+local lastDistance = nil
 local state, quest = nil, nil -- State (monedas, mochila, taladro) y QuestState (misiones)
 local gui, card, title, detail, bar, fill
 local arrow, label, labelText, edgeArrow
 local goalAt = nil -- punto encima del sitio, donde flota la flecha
 local dots = {}
-local target = nil -- Instance a la que se apunta
+local target = nil -- Instance a la que se apunta (o Vector3 si aún no está cargada)
 local lastKey = nil -- para saber cuándo se ha cumplido un paso
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
@@ -50,6 +62,7 @@ local function bujia()
 			return model
 		end
 	end
+	return PLACES.Bujia
 end
 
 local function nearest(list)
@@ -60,7 +73,7 @@ local function nearest(list)
 	end
 	local best, bestDistance = nil, math.huge
 	for _, item in list do
-		local at = if item:IsA("Model") then item:GetPivot().Position else item.Position
+		local at = if typeof(item) == "Vector3" then item elseif item:IsA("Model") then item:GetPivot().Position else item.Position
 		local distance = (at - root.Position).Magnitude
 		if distance < bestDistance then
 			best, bestDistance = item, distance
@@ -69,13 +82,31 @@ local function nearest(list)
 	return best
 end
 
+-- Con streaming el cliente solo tiene cargado lo cercano: si no hay ninguno a la vista, vale el
+-- sitio fijo de Config/Tutorial.PLACES. El mapa se repasa cada SHOP_SCAN segundos, no en cada cálculo.
+local SHOP_SCAN = 2
+local shopList, shopAt = {}, -math.huge
 local function shops(key)
+	if os.clock() - shopAt > SHOP_SCAN then
+		shopAt = os.clock()
+		shopList = {}
+		local map = workspace:FindFirstChild("Map")
+		for _, item in map and map:GetDescendants() or {} do
+			local kind = item:IsA("BasePart") and item:GetAttribute("Shop")
+			if kind then
+				shopList[kind] = shopList[kind] or {}
+				table.insert(shopList[kind], item)
+			end
+		end
+	end
 	local found = {}
-	local map = workspace:FindFirstChild("Map")
-	for _, item in map and map:GetDescendants() or {} do
-		if item:IsA("BasePart") and item:GetAttribute("Shop") == key then
+	for _, item in shopList[key] or {} do
+		if item:IsDescendantOf(workspace) then
 			table.insert(found, item)
 		end
+	end
+	if #found == 0 and PLACES[key] then
+		table.insert(found, PLACES[key])
 	end
 	return found
 end
@@ -88,12 +119,32 @@ local function rocks(skipStarter)
 			table.insert(found, rock)
 		end
 	end
+	if #found == 0 then
+		table.insert(found, if skipStarter then PLACES.Meadow else PLACES.Rocks)
+	end
 	return found
+end
+
+-- Cómo se pica con lo que tenga en la mano el jugador.
+local function drillHint()
+	local input = UserInputService.PreferredInput
+	if input == Enum.PreferredInput.Touch then
+		return "Mantén el dedo sobre una roca"
+	elseif input == Enum.PreferredInput.Gamepad then
+		return "Mantén RT / R2 mirando a una roca"
+	end
+	return "Mantén pulsado el clic sobre una roca"
 end
 
 ------------------------------------------------------------------ OBJETIVO ACTUAL
 -- Devuelve clave (cambia al cumplir el paso), título, detalle, progreso 0-1 o nil y a dónde ir.
 local function objective()
+	if GuideController.override then
+		local ok, key, head, text, progress, where = pcall(GuideController.override)
+		if ok and key then
+			return key, head, text, progress, where
+		end
+	end
 	local info = quest and quest.npcs and quest.npcs.Bujia
 	if not info or not state then
 		return nil
@@ -115,7 +166,7 @@ local function objective()
 		if full then
 			return key, "Mochila llena", "Vende en un puesto de VENDER y sigue rompiendo", progress, sell()
 		end
-		return key, string.format("Rompe 5 rocas (%d/5)", info.progress or 0), "Mantén pulsado junto a una roca para taladrar", progress, nearest(rocks())
+		return key, string.format("Rompe 5 rocas (%d/5)", info.progress or 0), drillHint(), progress, nearest(rocks())
 	elseif info.step == 2 then
 		if state.backpackCount == 0 then
 			return key, "Llena la mochila", "Rompe rocas y luego véndelas en el puesto", progress, nearest(rocks())
@@ -152,6 +203,14 @@ local function build()
 	bar = Ui.frame(card, { Size = UDim2.new(1, -20, 0, 8), Position = UDim2.new(0, 10, 1, -14), BackgroundColor3 = COLORS.ink })
 	fill = Ui.frame(bar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GLOW })
 	Ui.scaled(card)
+	-- Pegada al marcador de arriba en todas las pantallas (en móvil bajaba hasta el centro).
+	local function placeCard()
+		local view = workspace.CurrentCamera.ViewportSize
+		local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+		card.Position = UDim2.new(0.5, 0, 0, math.floor(8 + 104 * scale))
+	end
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeCard)
+	placeCard()
 
 	-- Flecha de bloques que flota, gira y bota encima del sitio, con la distancia debajo.
 	arrow = Instance.new("Model")
@@ -181,6 +240,20 @@ local function build()
 	label.Adornee = arrow.PrimaryPart
 	label.Parent = player.PlayerGui -- dentro de un ScreenGui no se ve
 	labelText = Ui.text(label, { Size = UDim2.fromScale(1, 1), Text = "", TextXAlignment = Enum.TextXAlignment.Center })
+
+	-- Contorno del sitio y aro en el suelo: se entiende sin leer.
+	glow = Instance.new("Highlight")
+	glow.Name = "ContornoGuia"
+	glow.FillColor, glow.OutlineColor = GLOW, GLOW
+	glow.FillTransparency, glow.OutlineTransparency = 0.8, 0
+	glow.DepthMode = Enum.HighlightDepthMode.Occluded
+	glow.Enabled = false
+	glow.Parent = player.PlayerGui
+	ground = Instance.new("Part")
+	ground.Name = "AroGuia"
+	ground.Shape = Enum.PartType.Cylinder
+	ground.Material, ground.Color = Enum.Material.Neon, GLOW
+	ground.Anchored, ground.CanCollide, ground.CanTouch, ground.CanQuery, ground.CastShadow = true, false, false, false, false
 
 	-- Flecha en el borde de la pantalla cuando el sitio no se ve.
 	edgeArrow = Ui.text(gui, {
@@ -226,6 +299,9 @@ local function hideTrail()
 	arrow.Parent = nil
 	label.Enabled = false
 	edgeArrow.Visible = false
+	glow.Enabled = false
+	ground.Parent = nil
+	lastDistance = nil
 	goalAt = nil
 	for _, chevron in dots do
 		for _, bar in chevron do
@@ -307,12 +383,13 @@ local function trail(root, goal)
 			hit = workspace:Raycast(Vector3.new(at.X, root.Position.Y + 8, at.Z), Vector3.new(0, -30, 0), params)
 		end
 		-- Una onda que avanza hacia el sitio: se ve hacia dónde ir.
-		local glow = 0.15 + 0.6 * (0.5 + 0.5 * math.sin(i * 0.9 - t * 6))
+		local glow = if Ui.reducedMotion() then 0.25 else 0.15 + (if boosted then 0.35 else 0.6) * (0.5 + 0.5 * math.sin(i * 0.9 - t * 6))
 		for _, bar in chevron do
 			if hit then
 				local side = bar:GetAttribute("Side")
 				local tip = CFrame.lookAt(hit.Position + Vector3.new(0, 0.1, 0), hit.Position + Vector3.new(0, 0.1, 0) + direction)
-				bar.CFrame = tip * CFrame.Angles(0, side * math.rad(40), 0) * CFrame.new(0, 0, 0.6)
+				bar.Size = if boosted then Vector3.new(0.6, 0.16, 2) else Vector3.new(0.35, 0.12, 1.3)
+				bar.CFrame = tip * CFrame.Angles(0, side * math.rad(40), 0) * CFrame.new(0, 0, bar.Size.Z * 0.46)
 				bar.Transparency = glow
 			else
 				bar.Transparency = 1
@@ -340,7 +417,8 @@ local function pointEdge(goal)
 	local margin = 60
 	local scale = math.min((center.X - margin) / math.max(math.abs(dir.X), 0.001), (center.Y - margin) / math.max(math.abs(dir.Y), 0.001))
 	local at = center + dir * scale
-	edgeArrow.Position = UDim2.fromOffset(at.X, at.Y)
+	local inset = GuiService:GetGuiInset() -- la vista cuenta la barra de Roblox; la interfaz no
+	edgeArrow.Position = UDim2.fromOffset(at.X - inset.X, at.Y - inset.Y)
 	edgeArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X))
 	edgeArrow.Visible = true
 end
@@ -365,9 +443,12 @@ local function refresh()
 	bar.Visible = progress ~= nil
 	fill.Size = UDim2.fromScale(progress or 0, 1)
 	target = where
-	if target and target:IsDescendantOf(workspace) then
+	local fixed = typeof(target) == "Vector3"
+	if target and (fixed or target:IsDescendantOf(workspace)) then
 		local box, size
-		if target:IsA("Model") then
+		if fixed then
+			box, size = CFrame.new(target), Vector3.new(6, 5, 6)
+		elseif target:IsA("Model") then
 			box, size = target:GetBoundingBox()
 		else
 			box, size = target.CFrame, target.Size
@@ -376,6 +457,16 @@ local function refresh()
 		arrow.Parent = workspace
 		label.Enabled = true
 		local distance = (box.Position - root.Position).Magnitude
+		lastDistance = distance
+		local adornee = if fixed then nil else target
+		if glow.Adornee ~= adornee then
+			glow.Adornee = adornee
+		end
+		glow.Enabled = adornee ~= nil and distance < 90
+		local wide = math.clamp(math.max(size.X, size.Z) + 3, 5, 14)
+		ground.Size = Vector3.new(0.15, wide, wide)
+		ground.CFrame = CFrame.new(box.Position.X, box.Position.Y - size.Y / 2 + 0.12, box.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ground.Parent = workspace
 		labelText.Text = distance > 12 and (math.floor(distance) .. " m") or ""
 		trail(root, box.Position)
 	else
@@ -396,6 +487,25 @@ local function panelOpen()
 	return false
 end
 
+function GuideController.nearestRock()
+	return nearest(rocks())
+end
+
+function GuideController.nearestShop(key)
+	return nearest(shops(key))
+end
+
+function GuideController.distance()
+	return lastDistance
+end
+
+function GuideController.boost(on)
+	boosted = on
+	if arrow then
+		arrow:ScaleTo(if on then 1.5 else 1)
+	end
+end
+
 function GuideController.start()
 	build()
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
@@ -410,7 +520,14 @@ function GuideController.start()
 		-- La flecha gira y bota cada fotograma; el objetivo se calcula cada REFRESH segundos.
 		if goalAt then
 			local t = os.clock()
-			arrow:PivotTo(CFrame.new(goalAt + Vector3.new(0, math.abs(math.sin(t * 3)) * 1.6, 0)) * CFrame.Angles(0, t * 1.8, 0))
+			if Ui.reducedMotion() then
+				arrow:PivotTo(CFrame.new(goalAt))
+				ground.Transparency = 0.6
+			else
+				arrow:PivotTo(CFrame.new(goalAt + Vector3.new(0, math.abs(math.sin(t * 3)) * 1.6, 0)) * CFrame.Angles(0, t * 1.8, 0))
+				ground.Transparency = 0.55 + 0.25 * math.sin(t * 4)
+				glow.FillTransparency = 0.82 + 0.1 * math.sin(t * 4)
+			end
 			pointEdge(goalAt)
 		end
 		elapsed += dt

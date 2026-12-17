@@ -412,6 +412,10 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
+			local tab = frame:GetAttribute("AbrirEn") -- lo pone el tutorial: primera compra, pestaña Comprar
+			if tab and pages[tab] then
+				selectTab(tab)
+			end
 			local goal = fitScale()
 			fit.Scale = goal * 0.8
 			TweenService:Create(fit, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = goal }):Play()

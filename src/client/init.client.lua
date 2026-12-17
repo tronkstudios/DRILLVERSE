@@ -65,3 +65,5 @@ end
 if SquadController.quest() then
 	HudController.renderQuest(SquadController.quest())
 end
+-- Bujía y los primeros minutos: lo último, con todo el HUD ya creado.
+require(Controllers:WaitForChild("TutorialController")).start()

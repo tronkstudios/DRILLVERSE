@@ -21,6 +21,7 @@ if not mapOk then
 end
 CartService.start()
 MinerService.start() -- antes que GameService, para oír la carga de cada jugador
+require(Services.TutorialService).start() -- antes que GameService, para oír la carga de cada jugador
 GameService.start()
 local StarterQuarry = require(Services.StarterQuarry)
 StarterQuarry.start() -- rocas fáciles junto a la aparición (primer bucle sin cruzar el mapa)

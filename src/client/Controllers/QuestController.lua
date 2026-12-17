@@ -316,6 +316,9 @@ local function buildDialog(gui)
 		Size = UDim2.fromOffset(760, 176), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	dialog:GetPropertyChangedSignal("Visible"):Connect(function() -- los subtítulos de Bujía se apartan
+		player:SetAttribute("DialogoNpc", dialog.Visible or nil)
+	end)
 	Ui.scaled(dialog)
 	accent = Ui.make("Frame", dialog, { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
 	-- Retrato
@@ -460,6 +463,12 @@ function QuestController.start()
 	panel:AddTag("PanelGrande")
 	panel:SetAttribute("Lateral", true)
 	panel:SetAttribute("AnimarEntrada", true)
+	-- Al cerrarla con la X también se suelta OpenPanel: si no, la guía y Bujía seguían apartadas.
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible and player:GetAttribute("OpenPanel") == "Misiones" then
+			player:SetAttribute("OpenPanel", nil)
+		end
+	end)
 	-- Móvil en horizontal: la columna derecha sube para no quedar bajo el botón de saltar.
 	local function placeColumn()
 		local compact = workspace.CurrentCamera.ViewportSize.Y < 500
