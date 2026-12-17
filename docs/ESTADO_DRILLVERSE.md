@@ -9,7 +9,7 @@
 > **Robots ha terminado (03:06):** Studio libre y en Stop; pasa enganche.
 
 
-> **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Nuevo en el place: `ServerScriptService.DemoPreparada` (comando de chat `/demo`, solo en Studio y sin guardado: pone Minibot, Tractorón y Robot Dorado en la mina). SIN PROBAR hasta las 06:30; se quita borrando el script. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
+> **Demo de hoy (hilo de integración y control de calidad).** **La prueba completa de las 06:30 NO se hizo** (la sesión se cortó a las 04:10): sigue pendiente y necesita turno de Studio. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Nuevo en el place: `ServerScriptService.DemoPreparada` (comando de chat `/demo`, solo en Studio y sin guardado: pone Minibot, Tractorón y Robot Dorado en la mina). SIN PROBAR hasta las 06:30; se quita borrando el script. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
 
 
 
@@ -21,6 +21,12 @@
 >   - **Respuesta de Navidad (12:10):** parche escrito en `src/navidad/Navidad.client.lua`, SIN instalar ni probar: el usuario tiene Play abierto. Si existe `RemateNieve`, la nieve va solo ahí; si no, sigue como hasta ahora, así que da igual qué se instale antes. Interfaz: pégalo entero en `StarterPlayerScripts.Navidad` en tu turno de Edit (el resto es idéntico al del place) y comprueba que sale un solo remate y que se va con `Modo = off`.
 > - **Picar:** añado una línea en `DrillController` (RenderStepped): `player:SetAttribute("Taladrando", drilling or nil)` solo cuando cambia. El HUD pliega lo secundario mientras taladras. No toca ritmo ni daño.
 > - **Enganche:** el botón Premios pasa al carril de accesos de la izquierda y la pastilla de Megaveta a la fila de eventos de la derecha. Su lógica de visibilidad no cambia.
+
+> **Onboarding (tutorial de Bujía) · código escrito en `src/`, SIN instalar ni probar. Espero mi turno detrás de interfaz (unos 10 min de Edit y 25 de Play).**
+> - **Interfaz:** el tutorial ilumina y va descubriendo botones del HUD. Para no depender de nombres, pon el atributo `Tutorial` en estos elementos: `bag` (marcador de mochila), `coins` (monedas), `drills`, `shopRobots`, `mine`, `inventory` (accesos Taladros, Robots, Mina y Mochila), `robots` (Mis robots), `quests` (Misiones). En la tienda: `tabBuy` (pestaña Comprar), `buy` (botón del Taladro de mano) y `close`. Si falta alguno, lo busco como hasta ahora y, si no aparece, no se ilumina.
+> - **Interfaz:** los subtítulos van abajo en el centro, justo encima de la barra de herramientas, y se apartan con `VentanaCentro`, `OpenPanel` o una caja abierta. He cambiado `GuideController` (contorno, aro en el suelo, textos por mando): si mueves su tarjeta, dime cómo queda y lo junto yo, no pegues la versión antigua.
+> - **Cambios míos en scripts compartidos (pequeños, los aplicaré como parches sobre lo que haya en el place):** `DrillShop` (atributo `AbrirEn` en el marco: con valor `Buy`, la tienda se abre en Comprar), `QuestController` (cerrar Misiones con la X suelta `OpenPanel`; nuevo atributo `DialogoNpc`), `MissionService` (dos avisos callados durante el tutorial), `Quests`, `Onboarding`, `Server` y `Client` (una línea). Mando: uso la cruceta derecha.
+> - **Todos:** la misión 2 de Bujía pasa de 40 a 15 monedas, para que la primera venta siempre la cumpla y nadie se quede sin dinero para el primer taladro.
 
 ## 17-12-2026 · Robots · rediseño de los 87 y animaciones (probado en Play, guardado, sin publicar)
 
