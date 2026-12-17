@@ -21,12 +21,15 @@ if not mapOk then
 end
 CartService.start()
 MinerService.start() -- antes que GameService, para oír la carga de cada jugador
-require(Services.TutorialService).start() -- antes que GameService, para oír la carga de cada jugador
 GameService.start()
+local VeinService = require(Services.VeinService)
+VeinService.start(GameService) -- vetas misteriosas y revelaciones (después de las mecánicas de zona)
 local StarterQuarry = require(Services.StarterQuarry)
 StarterQuarry.start() -- rocas fáciles junto a la aparición (primer bucle sin cruzar el mapa)
 GachaService.start(GameService) -- después de GameService: máquinas de cápsulas
 LegacyService.start(GameService) -- La Estirpe: relevo del taladro
+require(Services.PremiosService).start(GameService) -- premios del día y mina sin conexión (después de La Estirpe)
+require(Services.MegavetaService).start(GameService) -- roca gigante de todo el servidor, cada 10 minutos
 local PortalService = require(Services.PortalService)
 PortalService.start() -- puerta al mundo abierto (necesita DataService y el mapa)
 local RailsService = require(Services.RailsService)

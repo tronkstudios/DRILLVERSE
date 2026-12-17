@@ -187,6 +187,9 @@ function DrillController.start()
 		local drilling = holding and equippedDrill() ~= nil
 		DrillAnimator.setDrilling(drilling, hitsPerSecond)
 		SoundController.setDrilling(drilling, hitsPerSecond)
+		if player:GetAttribute("Taladrando") ~= (drilling or nil) then
+			player:SetAttribute("Taladrando", drilling or nil) -- el HUD pliega lo secundario (HudLayout)
+		end
 		local tool = equippedDrill()
 		-- Todos los taladros, también el Taladrito inicial, pican mientras mantienes pulsado.
 		local isPick = false

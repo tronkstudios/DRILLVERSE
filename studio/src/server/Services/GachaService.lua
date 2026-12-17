@@ -1,12 +1,10 @@
 -- Máquinas de cápsulas (gacha de robotillos). Reglas en Config/Gacha.
---   * Tirar con monedas o con vales; x1, x3 (pase) o x10.
+--   * Tirar con monedas o con vales; x1 o x10. Nada de esto se vende con Robux.
 --   * Suerte: sube épicos, legendarios, míticos y mutaciones. Se enseña en números.
 --   * Garantías: épico cada 50 sin épico, legendario a las 400 sin legendario.
 --   * Mutaciones: Dorado 1/50 (x2) y Arcoíris 1/500 (x5).
 --   * Legendarios, míticos y arcoíris se anuncian a todo el servidor.
 --   * Gratis: cápsula diaria y un vale cada 30 minutos jugados.
---   * Países con restricción de objetos aleatorios de pago: `restricted` = true y el
---     cliente esconde las compras de vales y pociones (MonetizationService tampoco las entrega).
 --
 -- Remotes: RemoteFunction "Gacha" (acciones Info, Roll, Daily), RemoteEvent "GachaResult"
 -- (lista de robots que han salido) y "GachaAnnounce" (nombre, robot) para todo el servidor.
@@ -27,7 +25,6 @@ local GachaService = {}
 local GameService
 local remotes = {}
 local rng = Random.new()
-local restricted = {} -- [player] = true si no puede comprar objetos aleatorios
 local busy = {}
 
 ------------------------------------------------------------------ TIRADA
@@ -86,7 +83,7 @@ end
 ------------------------------------------------------------------ ESTADO PARA LA MÁQUINA
 local function info(player, data)
 	local now = os.time()
-	local luck, parts = Formulas.gachaLuck(data, now)
+	local luck, parts = Formulas.gachaLuck(data)
 	local prices, unlocked = {}, {}
 	for _, capsule in Gacha.CAPSULES do
 		prices[capsule.id] = Formulas.capsulePrice(data, capsule.id)
@@ -107,8 +104,6 @@ local function info(player, data)
 		tickets = data.tickets,
 		coins = data.coins,
 		dailyIn = math.max(0, data.daily + Gacha.DAILY_HOURS * 3600 - now),
-		passes = data.passes,
-		restricted = restricted[player] == true,
 		dex = Formulas.dexCount(data),
 		dexOwned = data.dex,
 	}
@@ -121,7 +116,7 @@ function actions.Info(player, data)
 	return true, info(player, data)
 end
 
--- arg = { capsule = id, count = 1 | 3 | 10, tickets = true para pagar con vales }
+-- arg = { capsule = id, count = 1 | 10, tickets = true para pagar con vales }
 function actions.Roll(player, data, arg)
 	if type(arg) ~= "table" then
 		return false, "Tirada no válida"
@@ -132,9 +127,6 @@ function actions.Roll(player, data, arg)
 	end
 	if not Formulas.capsuleUnlocked(data, capsuleId) then
 		return false, "Aún no has llegado a esta región"
-	end
-	if count == 3 and not data.passes.TripleOpen then
-		return false, "Necesitas el pase Abrir x3"
 	end
 	if arg.tickets then
 		if data.tickets < count then
@@ -148,7 +140,7 @@ function actions.Roll(player, data, arg)
 		end
 		data.coins -= price
 	end
-	local luck = Formulas.gachaLuck(data, os.time())
+	local luck = Formulas.gachaLuck(data)
 	local results = {}
 	for _ = 1, count do
 		local robotId, rarity = GachaService.roll(data, capsuleId, luck)
@@ -195,31 +187,7 @@ local function onRequest(player, action, arg)
 	return success, result
 end
 
------------------------------------------------------------------- COMPRAS (las entrega MonetizationService)
-function GachaService.isRestricted(player)
-	return restricted[player] == true
-end
-
-function GachaService.addTickets(player, data, amount)
-	data.tickets += amount
-	GameService.notify(player, string.format("+%d vales de cápsula", amount))
-end
-
-function GachaService.addLuck(player, data, minutes)
-	local now = os.time()
-	data.luckUntil = math.max(data.luckUntil, now) + minutes * 60
-	GameService.notify(player, string.format("Poción de suerte: x%d en épicos, legendarios y míticos durante %d min", Gacha.LUCK.potion, math.ceil((data.luckUntil - now) / 60)))
-end
-
 ------------------------------------------------------------------ ARRANQUE
-local function checkPolicy(player)
-	local ok, policy = pcall(function()
-		return game:GetService("PolicyService"):GetPolicyInfoForPlayerAsync(player)
-	end)
-	-- Si no se puede saber, se trata como restringido: es lo seguro.
-	restricted[player] = not ok or policy.ArePaidRandomItemsRestricted == true or nil
-end
-
 function GachaService.start(game_)
 	GameService = game_
 	local folder = ReplicatedStorage:WaitForChild("Remotes")
@@ -234,14 +202,7 @@ function GachaService.start(game_)
 	fn.OnServerInvoke = onRequest
 	fn.Parent = folder
 
-	Players.PlayerAdded:Connect(function(player)
-		task.spawn(checkPolicy, player)
-	end)
-	for _, player in Players:GetPlayers() do
-		task.spawn(checkPolicy, player)
-	end
 	Players.PlayerRemoving:Connect(function(player)
-		restricted[player] = nil
 		busy[player] = nil
 	end)
 

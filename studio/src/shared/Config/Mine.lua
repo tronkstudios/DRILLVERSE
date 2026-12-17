@@ -5,7 +5,6 @@ return {
 	BASE_ROCKS = 5,      -- rocas en el nivel 1 (+1 por nivel)
 	MAX_ROCKS = 14,      -- sitios que hay en la parcela
 	BASE_SLOTS = 3,      -- huecos de robots al empezar
-	MAX_EXTRA_SLOTS = 4, -- huecos extra que se pueden comprar con Robux
 	BASE_RESPAWN = 6,    -- segundos que tarda en volver una roca
 	LEVELS_PER_TIER = 2, -- cada 2 niveles llegan los minerales del campo siguiente
 	VALUE_BONUS = 0.10,  -- +10 % de valor por nivel de mina

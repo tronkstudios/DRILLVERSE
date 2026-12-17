@@ -15,10 +15,10 @@ local WHITE = Color3.new(1, 1, 1)
 local UiKit = {}
 
 UiKit.COLORS = {
-	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26), well = RGB(16, 26, 40),
-	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
+	panel = RGB(22, 36, 61), row = RGB(36, 54, 86), ink = RGB(10, 16, 28), well = RGB(16, 26, 44),
+	orange = RGB(255, 138, 31), blue = RGB(50, 140, 255), green = RGB(60, 185, 85),
 	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
-	red = RGB(225, 65, 70), robux = RGB(20, 160, 110), soft = RGB(196, 210, 226),
+	red = RGB(239, 71, 88), robux = RGB(20, 160, 110), soft = RGB(196, 210, 226),
 	cantAfford = RGB(255, 120, 120),
 }
 local COLORS = UiKit.COLORS

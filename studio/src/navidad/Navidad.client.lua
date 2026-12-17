@@ -143,7 +143,7 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- NIEVE EN EL HUD
+------------------------------------------------------------------ NIEVE EN LOS BOTONES
 local CAPPED = { Taladros = true, Robots = true, Mina = true, Mochila = true, Tienda = true, ["Mis robots"] = true, Misiones = true }
 
 local function cap(object)
@@ -157,37 +157,16 @@ local function cap(object)
 	end
 end
 
-local function clearCaps(except)
-	for _, d in playerGui:GetDescendants() do
-		if d.Name == "NieveHud" and d.Parent ~= except then
-			d:Destroy()
-		end
-	end
-end
-
--- El HUD nuevo marca con el atributo RemateNieve el único sitio que lleva nieve (banda de recursos).
-local function snowSpot()
-	local hud = playerGui:FindFirstChild("DrillverseHUD")
-	for _, d in hud and hud:GetDescendants() or {} do
-		if d:GetAttribute("RemateNieve") == true then
-			return d
-		end
-	end
-	return nil
-end
-
 local function snowHud(on)
 	if not on then
-		clearCaps()
+		for _, d in playerGui:GetDescendants() do
+			if d.Name == "NieveHud" then
+				d:Destroy()
+			end
+		end
 		return
 	end
-	local spot = snowSpot()
-	if spot then
-		clearCaps(spot)
-		cap(spot)
-		return
-	end
-	for _, d in playerGui:GetDescendants() do -- HUD anterior, sin esa marca: botones y recursos
+	for _, d in playerGui:GetDescendants() do
 		if d:IsA("TextButton") then
 			local label = d:FindFirstChildOfClass("TextLabel")
 			if label and CAPPED[label.Text] and d.AbsoluteSize.Y > 30 and d.AbsoluteSize.X < 140 then

@@ -49,6 +49,8 @@ local RailsController = require(Controllers:WaitForChild("RailsController"))
 RailsController.start() -- vagonetas: panel de destinos y viaje
 local AmbientLife = require(Controllers:WaitForChild("AmbientLife"))
 AmbientLife.start() -- mariposas, luciérnagas, hojas que caen y brillo del agua
+local PremiosController = require(Controllers:WaitForChild("PremiosController"))
+PremiosController.start() -- premios del día, mina sin conexión y aviso de la Megaveta
 local PanelNav = require(Controllers:WaitForChild("PanelNav"))
 PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra
 HudController.start(function(state)
@@ -65,5 +67,3 @@ end
 if SquadController.quest() then
 	HudController.renderQuest(SquadController.quest())
 end
--- Bujía y los primeros minutos: lo último, con todo el HUD ya creado.
-require(Controllers:WaitForChild("TutorialController")).start()

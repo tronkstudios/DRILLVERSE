@@ -76,12 +76,13 @@ function Juice.sold(box, amount)
 	if not gui then
 		return
 	end
-	-- Total en grande en el centro.
+	-- «+N» una sola vez, justo debajo de las monedas, durante un segundo (el centro queda libre).
+	local at = box.AbsolutePosition + Vector2.new(box.AbsoluteSize.X * 0.6, box.AbsoluteSize.Y + 6)
 	local big = Instance.new("TextLabel")
 	big.BackgroundTransparency = 1
-	big.AnchorPoint = Vector2.new(0.5, 0.5)
-	big.Position = UDim2.fromScale(0.5, 0.42)
-	big.Size = UDim2.fromOffset(420, 70)
+	big.AnchorPoint = Vector2.new(0.5, 0)
+	big.Position = UDim2.fromOffset(at.X, at.Y)
+	big.Size = UDim2.fromOffset(160, 34)
 	big.Font = Enum.Font.FredokaOne
 	big.TextScaled = true
 	big.Text = "+" .. NumberFormat(amount)
@@ -96,7 +97,7 @@ function Juice.sold(box, amount)
 		TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	end
 	task.delay(0.9, function()
-		TweenService:Create(big, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1, Position = UDim2.fromScale(0.5, 0.36) }):Play()
+		TweenService:Create(big, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1, Position = UDim2.fromOffset(at.X, at.Y - 10) }):Play()
 		task.delay(0.45, function()
 			big:Destroy()
 		end)
@@ -107,11 +108,11 @@ function Juice.sold(box, amount)
 	-- Lluvia de monedas hacia el contador: más monedas cuanto más vendes (con tope).
 	local count = math.clamp(math.floor(math.log10(math.max(amount, 1)) * 4) + 4, 4, MAX_COINS)
 	local target = box.AbsolutePosition + box.AbsoluteSize * Vector2.new(0.12, 0.5)
-	local origin = gui.AbsoluteSize * Vector2.new(0.5, 0.45)
+	local origin = Vector2.new(target.X, target.Y + 90)
 	for i = 1, count do
 		task.delay((i - 1) * 0.04, function()
 			local coin = Icons.new(gui, "coin", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 49 })
-			local spread = Vector2.new(math.random(-140, 140), math.random(-80, 60))
+			local spread = Vector2.new(math.random(-90, 90), math.random(-30, 40))
 			coin.Position = UDim2.fromOffset(origin.X, origin.Y)
 			local out = TweenService:Create(coin, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(origin.X + spread.X, origin.Y + spread.Y) })
 			out:Play()
@@ -162,26 +163,12 @@ function Juice.affordable(button, state)
 		punch(button, 0.2)
 	end
 	wasAffordable = can
-	if can and not pulsing then
-		pulsing = true
-		task.spawn(function()
-			stroke.Color = GOLD
-			while pulsing do
-				local reduced = Juice.reduced()
-				stroke.Thickness = 3
-				if not reduced then
-					TweenService:Create(stroke, TweenInfo.new(0.5, Enum.EasingStyle.Sine), { Thickness = 6, Transparency = 0.5 }):Play()
-				end
-				task.wait(0.5)
-				if not reduced then
-					TweenService:Create(stroke, TweenInfo.new(0.5, Enum.EasingStyle.Sine), { Thickness = 3, Transparency = 0 }):Play()
-				end
-				task.wait(0.5)
-			end
-			stroke.Color, stroke.Thickness, stroke.Transparency = baseColor, baseThickness, 0
-		end)
-	elseif not can then
-		pulsing = false
+	-- Se destaca una vez (sonido y golpe) y queda un borde dorado fijo mientras te llegue: nada de
+	-- parpadeos en bucle que compitan con el juego.
+	if can then
+		stroke.Color, stroke.Thickness = GOLD, math.max(baseThickness or 3, 3)
+	else
+		stroke.Color, stroke.Thickness = baseColor, baseThickness
 	end
 end
 

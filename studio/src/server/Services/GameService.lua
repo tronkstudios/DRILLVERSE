@@ -11,6 +11,7 @@ local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Legacy = require(Shared.Config.Legacy)
+local Skins = require(Shared.Config.Skins)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -22,6 +23,7 @@ local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
 local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
+local VeinService = require(script.Parent.VeinService)
 
 local MAX_DRILL_DISTANCE = 20
 local HIT_TOLERANCE = 0.8
@@ -100,6 +102,10 @@ local function snapshot(data)
 		xpNeed = Formulas.xpNeed(data.level),
 		levelBonus = Formulas.levelBonus(data),
 		tickets = data.tickets,
+		luck = VeinService.luckOf(data), -- tesoros encontrados y seguro (panel de Tesoros)
+		passes = data.passes,
+		bought = data.bought,
+		skin = data.skin,
 	}
 end
 
@@ -151,6 +157,7 @@ function GameService.damageRock(rock, damage, player)
 		return nil
 	end
 	rock:RemoveTag("Rock")
+	VeinService.rockBroken(player, rock) -- premio sorpresa si era una veta misteriosa
 	local def = MapService.defOf(rock)
 	local value = rock:GetAttribute("Value") or def.value
 	local ownerId = rock:GetAttribute("OwnerId")
@@ -172,6 +179,7 @@ function GameService.collect(player, data, rock, def, value)
 	local fieldId = rock:GetAttribute("FieldId")
 	data.rocksBroken += 1
 	Onboarding.log(player, data, "first_rock")
+	VeinService.collected(player, data, rock) -- muchas rocas sin veta: esta esconde una
 	local multiplier = MechanicsService.broken(player, data, rock, def, value)
 	if not multiplier then
 		return -- el premio ya se ha dado aparte
@@ -207,11 +215,12 @@ function GameService.collect(player, data, rock, def, value)
 	end
 	if gained == 0 then
 		GameService.notify(player, "¡Mochila llena! Ve a un puesto de VENDER")
-	elseif def.rare and not data.album[def.id] then
-		data.album[def.id] = true
-		GameService.notify(player, "¡" .. def.id .. " al álbum! +5 % de monedas para siempre")
-	elseif shinies > 0 then
-		GameService.notify(player, "¡" .. def.id .. " brillante! (x5 de valor)")
+	else -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
+		local album = def.rare and not data.album[def.id]
+		if album then
+			data.album[def.id] = true
+		end
+		VeinService.discovered(player, data, rock, def, album, shinies)
 	end
 	if shinies > 0 then
 		MissionService.event(player, data, "shiny", { zone = fieldId, amount = shinies })
@@ -237,6 +246,9 @@ local function giveDrill(player)
 		end
 	end
 	local tool = Models.drillTool(Drills[data.drill])
+	if Skins.owned(data, data.skin) then
+		Models.applySkin(tool, Skins.byId[data.skin])
+	end
 	tool.Parent = player:WaitForChild("Backpack")
 	-- Equiparlo directamente para que se pueda taladrar sin pulsar 1.
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -244,6 +256,8 @@ local function giveDrill(player)
 		humanoid:EquipTool(tool)
 	end
 end
+
+GameService.giveDrill = giveDrill -- MonetizationService: al conseguir o perder un aspecto
 
 -- Quien se cae vuelve al principio de la región en la que estaba.
 local function rescue(player)
@@ -371,7 +385,9 @@ function handlers.Drill(player, data)
 	data.coins -= nextDrill.price
 	data.drill = nextDrill.id
 	for kind in data.upgrades do
-		data.upgrades[kind] = 0
+		if not (Upgrades[kind] and Upgrades[kind].keep) then -- Mochila y Suerte se conservan
+			data.upgrades[kind] = 0
+		end
 	end
 	giveDrill(player)
 	if nextDrill.id == 2 then
@@ -388,7 +404,7 @@ function handlers.Upgrade(player, data, kind)
 	end
 	local cost = Formulas.upgradeCost(data, kind)
 	if not cost then
-		return false, "Nivel máximo"
+		return false, if data.upgrades[kind] < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo"
 	end
 	if data.coins < cost then
 		return false, "Te faltan monedas"
@@ -441,6 +457,16 @@ function handlers.SetFollower(player, data, arg)
 		data.followers[def.id] = following - 1
 	end
 	minerChanged:Fire(player)
+	return true
+end
+
+-- Pone un aspecto de broca comprado, o lo quita con "".
+function handlers.SetSkin(player, data, skinId)
+	if type(skinId) ~= "string" or skinId == data.skin or (skinId ~= "" and not Skins.owned(data, skinId)) then
+		return false
+	end
+	data.skin = skinId
+	giveDrill(player)
 	return true
 end
 

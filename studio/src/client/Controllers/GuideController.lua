@@ -4,31 +4,30 @@
 --   hablar con ella → romper 5 rocas → cobrar (primer robot) → vender → comprar el Taladro de
 --   mano → abrir el Bosque de Setas → tener 3 robots. Después se esconde.
 -- Al cumplir cada paso: tarjeta en verde, sonido y aviso corto.
--- El sitio lleva además un contorno dorado y un aro en el suelo.
--- Lo que usa el tutorial (TutorialController):
---   GuideController.override  función que puede dar otro objetivo (nil = el de las misiones)
---   GuideController.boost(sí) flecha y rastro más grandes si el jugador está atascado
---   nearestRock(), nearestShop(clave), distance()
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PathfindingService = game:GetService("PathfindingService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
 
 local Ui = require(script.Parent.Ui)
+local HudLayout = require(script.Parent.HudLayout)
+local Quests = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Quests"))
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
-local PLACES = require(ReplicatedStorage.Shared.Config.Tutorial).PLACES
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = Ui.COLORS
 local RGB = Color3.fromRGB
-local GLOW = RGB(255, 214, 90)
-local DONE = RGB(120, 255, 140)
+local GLOW = RGB(255, 202, 56) -- monedas / objetivo (#FFCA38)
+local DONE = RGB(69, 206, 112) -- disponible / hecho (#45CE70)
+local BASE = RGB(22, 36, 61) -- fondo tinta (#16243D)
+local NAV = RGB(50, 140, 255) -- navegación (#328CFF)
+local OK = DONE
+local SOFT = RGB(170, 190, 220)
+local hideTrailSoon -- se define más abajo
 
 local LAST_STEP = 5 -- después de "Ten 3 robots" ya se juega solo
 local DOTS = 14 -- luces del rastro
@@ -36,16 +35,14 @@ local DOT_GAP = 5 -- studs entre luces
 local REFRESH = 0.25 -- s entre cálculos del objetivo
 
 local GuideController = {}
-GuideController.override = nil
-local boosted = false
-local glow, ground -- contorno del sitio y aro en el suelo
-local lastDistance = nil
 local state, quest = nil, nil -- State (monedas, mochila, taladro) y QuestState (misiones)
-local gui, card, title, detail, bar, fill
+local gui, card, title, detail, meta, bar, fill, routeButton
+local routeOn = true -- la ruta (flecha y rastro) se puede quitar sin abrir Misiones
+local celebrating = 0 -- turno del «¡Encargo completado!»: cancela restauraciones viejas
 local arrow, label, labelText, edgeArrow
 local goalAt = nil -- punto encima del sitio, donde flota la flecha
 local dots = {}
-local target = nil -- Instance a la que se apunta (o Vector3 si aún no está cargada)
+local target = nil -- Instance a la que se apunta
 local lastKey = nil -- para saber cuándo se ha cumplido un paso
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
@@ -62,7 +59,6 @@ local function bujia()
 			return model
 		end
 	end
-	return PLACES.Bujia
 end
 
 local function nearest(list)
@@ -73,7 +69,7 @@ local function nearest(list)
 	end
 	local best, bestDistance = nil, math.huge
 	for _, item in list do
-		local at = if typeof(item) == "Vector3" then item elseif item:IsA("Model") then item:GetPivot().Position else item.Position
+		local at = if item:IsA("Model") then item:GetPivot().Position else item.Position
 		local distance = (at - root.Position).Magnitude
 		if distance < bestDistance then
 			best, bestDistance = item, distance
@@ -82,31 +78,13 @@ local function nearest(list)
 	return best
 end
 
--- Con streaming el cliente solo tiene cargado lo cercano: si no hay ninguno a la vista, vale el
--- sitio fijo de Config/Tutorial.PLACES. El mapa se repasa cada SHOP_SCAN segundos, no en cada cálculo.
-local SHOP_SCAN = 2
-local shopList, shopAt = {}, -math.huge
 local function shops(key)
-	if os.clock() - shopAt > SHOP_SCAN then
-		shopAt = os.clock()
-		shopList = {}
-		local map = workspace:FindFirstChild("Map")
-		for _, item in map and map:GetDescendants() or {} do
-			local kind = item:IsA("BasePart") and item:GetAttribute("Shop")
-			if kind then
-				shopList[kind] = shopList[kind] or {}
-				table.insert(shopList[kind], item)
-			end
-		end
-	end
 	local found = {}
-	for _, item in shopList[key] or {} do
-		if item:IsDescendantOf(workspace) then
+	local map = workspace:FindFirstChild("Map")
+	for _, item in map and map:GetDescendants() or {} do
+		if item:IsA("BasePart") and item:GetAttribute("Shop") == key then
 			table.insert(found, item)
 		end
-	end
-	if #found == 0 and PLACES[key] then
-		table.insert(found, PLACES[key])
 	end
 	return found
 end
@@ -119,32 +97,12 @@ local function rocks(skipStarter)
 			table.insert(found, rock)
 		end
 	end
-	if #found == 0 then
-		table.insert(found, if skipStarter then PLACES.Meadow else PLACES.Rocks)
-	end
 	return found
-end
-
--- Cómo se pica con lo que tenga en la mano el jugador.
-local function drillHint()
-	local input = UserInputService.PreferredInput
-	if input == Enum.PreferredInput.Touch then
-		return "Mantén el dedo sobre una roca"
-	elseif input == Enum.PreferredInput.Gamepad then
-		return "Mantén RT / R2 mirando a una roca"
-	end
-	return "Mantén pulsado el clic sobre una roca"
 end
 
 ------------------------------------------------------------------ OBJETIVO ACTUAL
 -- Devuelve clave (cambia al cumplir el paso), título, detalle, progreso 0-1 o nil y a dónde ir.
 local function objective()
-	if GuideController.override then
-		local ok, key, head, text, progress, where = pcall(GuideController.override)
-		if ok and key then
-			return key, head, text, progress, where
-		end
-	end
 	local info = quest and quest.npcs and quest.npcs.Bujia
 	if not info or not state then
 		return nil
@@ -154,63 +112,149 @@ local function objective()
 		return nearest(shops("Sell"))
 	end
 	if info.status == "new" then
-		return "hablar", "Habla con la Jefa Bujía", "Está en la plaza: te dará tu primera misión", nil, bujia()
+		return "hablar", "Habla con la Jefa Bujía", "Está en la plaza: te dará tu primera misión", nil, bujia(), "Jefa Bujía"
 	elseif info.status == "ready" then
-		return "cobrar" .. info.step, "¡Misión cumplida!", "Vuelve con la Jefa Bujía a por tu premio", 1, bujia()
+		return "cobrar" .. info.step, "Habla con la Jefa Bujía", "¡Encargo cumplido! Te espera tu premio", 1, bujia(), "Jefa Bujía"
 	elseif info.status ~= "active" or info.step > LAST_STEP then
+		if full then
+			return "llena", "Mochila llena", "Vende en un puesto de VENDER", nil, sell(), "Vender"
+		end
 		return nil
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
 	local key = "paso" .. info.step
 	if info.step == 1 then
 		if full then
-			return key, "Mochila llena", "Vende en un puesto de VENDER y sigue rompiendo", progress, sell()
+			return key, "Mochila llena", "Vende en un puesto de VENDER y sigue rompiendo", progress, sell(), "Vender"
 		end
-		return key, string.format("Rompe 5 rocas (%d/5)", info.progress or 0), drillHint(), progress, nearest(rocks())
+		return key, string.format("Rompe 5 rocas (%d/5)", info.progress or 0), "Mantén pulsado junto a una roca para taladrar", progress, nearest(rocks()), "Rocas"
 	elseif info.step == 2 then
 		if state.backpackCount == 0 then
-			return key, "Llena la mochila", "Rompe rocas y luego véndelas en el puesto", progress, nearest(rocks())
+			return key, "Llena la mochila", "Rompe rocas y luego véndelas en el puesto", progress, nearest(rocks()), "Rocas"
 		end
-		return key, "Vende tus minerales", "Ve al puesto de VENDER (" .. NumberFormat(info.progress or 0) .. "/" .. NumberFormat(info.goal or 0) .. " monedas)", progress, sell()
+		return key, "Vende tus minerales", "Ve al puesto de VENDER (" .. NumberFormat(info.progress or 0) .. "/" .. NumberFormat(info.goal or 0) .. " monedas)", progress, sell(), "Vender"
 	elseif info.step == 3 then
 		local price = state.nextDrillPrice
 		local name = state.nextDrillName or "Taladro de mano"
 		if price and state.coins < price then
 			local where = if state.backpackCount > 0 and (full or state.backpackCount * 4 >= state.backpackCapacity) then sell() else nearest(rocks())
-			return key, "Junta " .. NumberFormat(price) .. " monedas", string.format("Para el %s: rompe rocas y vende (%s/%s)", name, NumberFormat(state.coins), NumberFormat(price)), math.clamp(state.coins / price, 0, 1), where
+			return key, "Junta " .. NumberFormat(price) .. " monedas", string.format("Para el %s: rompe rocas y vende (%s/%s)", name, NumberFormat(state.coins), NumberFormat(price)), math.clamp(state.coins / price, 0, 1), where, if where and where:GetAttribute("Shop") == "Sell" then "Vender" else "Rocas"
 		end
-		return key, "Compra el " .. name, "En la tienda de Taladros de la plaza", progress, nearest(shops("Drills"))
+		return key, "Compra el " .. name, "En la tienda de Taladros de la plaza", progress, nearest(shops("Drills")), "Tienda de taladros"
 	elseif info.step == 4 then
-		return key, "Abre el Bosque de Setas", "Cumple los 3 encargos de la Pradera (panel de la derecha)", progress, if full then sell() else nearest(rocks(true))
+		if full then
+			return key, "Mochila llena", "Vende y vuelve a la Pradera: 3 encargos abren el Bosque de Setas", progress, sell(), "Vender"
+		end
+		return key, "Abre el Bosque de Setas", "Cumple los 3 encargos de la Pradera (toca para verlos)", progress, nearest(rocks(true)), "Pradera"
 	elseif info.step == 5 then
-		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots de la plaza", progress, nearest(shops("Miners"))
+		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots de la plaza", progress, nearest(shops("Miners")), "Tienda de robots"
 	end
 	return nil
+end
+
+-- Sin paso de la guía: la tarjeta resume el encargo más útil (cobrar, en curso o nuevo). Sin ruta.
+local SUMMARY_ORDER = { ready = 1, active = 2, new = 3 }
+local function summary()
+	if not quest or not quest.npcs then
+		return nil
+	end
+	local best, bestNpc
+	for _, npc in Quests.NPCS do
+		local info = quest.npcs[npc.id]
+		local far = type(npc.place) == "number" and quest.zones and npc.place > quest.zones
+		if info and SUMMARY_ORDER[info.status] and not (far and info.status == "new") then
+			if not best or SUMMARY_ORDER[info.status] < SUMMARY_ORDER[best.status] then
+				best, bestNpc = info, npc
+			end
+		end
+	end
+	if not best then
+		return "Misiones", "Toca para ver tus encargos", nil, nil
+	end
+	local who = bestNpc.name or bestNpc.id
+	local step = best.total and string.format("%d/%d · %s", best.step, best.total, who) or who
+	if best.status == "ready" then
+		return "Cobra a " .. who, step, 1
+	elseif best.status == "new" then
+		return "Habla con " .. who, "¡Tiene algo para ti!", nil
+	end
+	local goal = best.goal or 0
+	return best.text or who, step, goal > 0 and math.clamp((best.progress or 0) / goal, 0, 1) or nil
 end
 
 ------------------------------------------------------------------ PANTALLA
 local function build()
 	gui = Ui.make("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "Guia", ResetOnSpawn = false, Enabled = false, DisplayOrder = 3 })
-	card = Ui.frame(gui, {
-		Size = UDim2.fromOffset(380, 70), Position = UDim2.new(0.5, 0, 0, 112), AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = COLORS.panel,
+	-- Tarjeta del objetivo, arriba a la derecha (HudLayout). Tocarla abre Misiones; el botón
+	-- de la ruta enciende o apaga la flecha y el rastro sin abrir nada.
+	card = Ui.make("TextButton", HudLayout.rightColumn(), {
+		Name = "Objetivo", Text = "", AutoButtonColor = false, LayoutOrder = 1, Size = UDim2.fromOffset(300, 0),
+		AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BASE, BorderSizePixel = 0, Visible = false, Selectable = true,
 	})
-	local stroke = card:FindFirstChildOfClass("UIStroke") -- el borde que pone Ui.frame, en dorado
-	stroke.Name = "Borde"
-	stroke.Color = GLOW
-	title = Ui.text(card, { Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(10, 4), TextColor3 = GLOW, Text = "" })
-	detail = Ui.text(card, { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 31), Text = "" })
-	bar = Ui.frame(card, { Size = UDim2.new(1, -20, 0, 8), Position = UDim2.new(0, 10, 1, -14), BackgroundColor3 = COLORS.ink })
-	fill = Ui.frame(bar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GLOW })
-	Ui.scaled(card)
-	-- Pegada al marcador de arriba en todas las pantallas (en móvil bajaba hasta el centro).
-	local function placeCard()
-		local view = workspace.CurrentCamera.ViewportSize
-		local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
-		card.Position = UDim2.new(0.5, 0, 0, math.floor(8 + 104 * scale))
+	Ui.make("UICorner", card, { CornerRadius = UDim.new(0, 12) })
+	Ui.make("UIStroke", card, { Name = "Borde", Thickness = 2, Color = GLOW, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	Ui.make("UIPadding", card, { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10) })
+	Ui.make("UIListLayout", card, { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
+	local pressScale = Ui.make("UIScale", card)
+	card.MouseButton1Down:Connect(function()
+		pressScale.Scale = 0.96
+	end)
+	card.MouseButton1Up:Connect(function()
+		pressScale.Scale = 1
+	end)
+	card.MouseLeave:Connect(function()
+		pressScale.Scale = 1
+	end)
+	meta = Ui.text(card, {
+		Name = "Paso", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 16), TextScaled = false, TextSize = 14, Font = Enum.Font.FredokaOne,
+		TextColor3 = SOFT, TextStrokeTransparency = 1, Text = "",
+	})
+	title = Ui.text(card, {
+		Name = "Titulo", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
+		TextSize = 20, TextWrapped = true, TextColor3 = GLOW, TextStrokeTransparency = 0.6, Text = "",
+	})
+	Ui.make("UITextSizeConstraint", title, { MaxTextSize = 20 })
+	detail = Ui.text(card, {
+		Name = "Detalle", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
+		TextSize = 15, TextWrapped = true, TextStrokeTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Text = "",
+	})
+	local bottom = Ui.make("Frame", card, { Name = "Abajo", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 })
+	bar = Ui.make("Frame", bottom, {
+		Size = UDim2.new(1, -112, 0, 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+		BackgroundColor3 = COLORS.ink, BorderSizePixel = 0,
+	})
+	Ui.make("UICorner", bar, { CornerRadius = UDim.new(1, 0) })
+	fill = Ui.make("Frame", bar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GLOW, BorderSizePixel = 0 })
+	Ui.make("UICorner", fill, { CornerRadius = UDim.new(1, 0) })
+	routeButton = Ui.make("TextButton", bottom, {
+		Name = "Ruta", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(104, 30),
+		BackgroundColor3 = NAV, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.FredokaOne, TextSize = 16,
+		TextColor3 = Color3.new(1, 1, 1), Text = "Ocultar ruta",
+	})
+	Ui.make("UIStroke", routeButton, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	Ui.candy(routeButton, 15)
+	routeButton.Activated:Connect(function()
+		routeOn = not routeOn
+		SoundController.play("click")
+		routeButton.Text = routeOn and "Ocultar ruta" or "Ver ruta"
+		routeButton.BackgroundColor3 = routeOn and NAV or OK
+		if not routeOn then
+			hideTrailSoon()
+		end
+	end)
+	card.Activated:Connect(function()
+		SoundController.play("click")
+		player:SetAttribute("AbrirMisiones", (player:GetAttribute("AbrirMisiones") or 0) + 1)
+	end)
+	local function compact()
+		-- Móvil: tarjeta más estrecha y sin la línea de detalle (verbo y objetivo bastan).
+		local small = HudLayout.compact()
+		card.Size = UDim2.fromOffset(small and 240 or 300, 0)
+		detail.Visible = not small and not HudLayout.folded
+		meta.Visible = not HudLayout.folded
 	end
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeCard)
-	placeCard()
+	HudLayout.Changed:Connect(compact)
+	compact()
 
 	-- Flecha de bloques que flota, gira y bota encima del sitio, con la distancia debajo.
 	arrow = Instance.new("Model")
@@ -240,20 +284,6 @@ local function build()
 	label.Adornee = arrow.PrimaryPart
 	label.Parent = player.PlayerGui -- dentro de un ScreenGui no se ve
 	labelText = Ui.text(label, { Size = UDim2.fromScale(1, 1), Text = "", TextXAlignment = Enum.TextXAlignment.Center })
-
-	-- Contorno del sitio y aro en el suelo: se entiende sin leer.
-	glow = Instance.new("Highlight")
-	glow.Name = "ContornoGuia"
-	glow.FillColor, glow.OutlineColor = GLOW, GLOW
-	glow.FillTransparency, glow.OutlineTransparency = 0.8, 0
-	glow.DepthMode = Enum.HighlightDepthMode.Occluded
-	glow.Enabled = false
-	glow.Parent = player.PlayerGui
-	ground = Instance.new("Part")
-	ground.Name = "AroGuia"
-	ground.Shape = Enum.PartType.Cylinder
-	ground.Material, ground.Color = Enum.Material.Neon, GLOW
-	ground.Anchored, ground.CanCollide, ground.CanTouch, ground.CanQuery, ground.CastShadow = true, false, false, false, false
 
 	-- Flecha en el borde de la pantalla cuando el sitio no se ve.
 	edgeArrow = Ui.text(gui, {
@@ -285,13 +315,22 @@ end
 
 local function celebrate()
 	SoundController.play("buy", nil, 1.25)
+	celebrating += 1
+	local token = celebrating
 	card.Borde.Color = DONE
 	title.TextColor3 = DONE
-	local grow = TweenService:Create(card, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, true), { Size = UDim2.fromOffset(410, 76) })
-	grow:Play()
+	title.Text = "¡Encargo completado!"
+	if not Ui.reducedMotion() then
+		local pop = card:FindFirstChildOfClass("UIScale")
+		pop.Scale = 1.06
+		TweenService:Create(pop, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
 	task.delay(1.2, function()
-		card.Borde.Color = GLOW
-		title.TextColor3 = GLOW
+		if token == celebrating then -- un cambio más nuevo no se deshace con un aviso viejo
+			celebrating = 0
+			card.Borde.Color = GLOW
+			title.TextColor3 = GLOW
+		end
 	end)
 end
 
@@ -299,9 +338,6 @@ local function hideTrail()
 	arrow.Parent = nil
 	label.Enabled = false
 	edgeArrow.Visible = false
-	glow.Enabled = false
-	ground.Parent = nil
-	lastDistance = nil
 	goalAt = nil
 	for _, chevron in dots do
 		for _, bar in chevron do
@@ -383,13 +419,12 @@ local function trail(root, goal)
 			hit = workspace:Raycast(Vector3.new(at.X, root.Position.Y + 8, at.Z), Vector3.new(0, -30, 0), params)
 		end
 		-- Una onda que avanza hacia el sitio: se ve hacia dónde ir.
-		local glow = if Ui.reducedMotion() then 0.25 else 0.15 + (if boosted then 0.35 else 0.6) * (0.5 + 0.5 * math.sin(i * 0.9 - t * 6))
+		local glow = 0.15 + 0.6 * (0.5 + 0.5 * math.sin(i * 0.9 - t * 6))
 		for _, bar in chevron do
 			if hit then
 				local side = bar:GetAttribute("Side")
 				local tip = CFrame.lookAt(hit.Position + Vector3.new(0, 0.1, 0), hit.Position + Vector3.new(0, 0.1, 0) + direction)
-				bar.Size = if boosted then Vector3.new(0.6, 0.16, 2) else Vector3.new(0.35, 0.12, 1.3)
-				bar.CFrame = tip * CFrame.Angles(0, side * math.rad(40), 0) * CFrame.new(0, 0, bar.Size.Z * 0.46)
+				bar.CFrame = tip * CFrame.Angles(0, side * math.rad(40), 0) * CFrame.new(0, 0, 0.6)
 				bar.Transparency = glow
 			else
 				bar.Transparency = 1
@@ -417,61 +452,9 @@ local function pointEdge(goal)
 	local margin = 60
 	local scale = math.min((center.X - margin) / math.max(math.abs(dir.X), 0.001), (center.Y - margin) / math.max(math.abs(dir.Y), 0.001))
 	local at = center + dir * scale
-	local inset = GuiService:GetGuiInset() -- la vista cuenta la barra de Roblox; la interfaz no
-	edgeArrow.Position = UDim2.fromOffset(at.X - inset.X, at.Y - inset.Y)
+	edgeArrow.Position = UDim2.fromOffset(at.X, at.Y)
 	edgeArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X))
 	edgeArrow.Visible = true
-end
-
-local function refresh()
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local key, head, text, progress, where = objective()
-	if not key or not root or (character and character:GetAttribute("OnRails")) then
-		gui.Enabled = false
-		hideTrail()
-		lastKey = key or lastKey
-		return
-	end
-	if lastKey and key ~= lastKey then
-		celebrate()
-	end
-	lastKey = key
-	gui.Enabled = true
-	title.Text = head
-	detail.Text = text
-	bar.Visible = progress ~= nil
-	fill.Size = UDim2.fromScale(progress or 0, 1)
-	target = where
-	local fixed = typeof(target) == "Vector3"
-	if target and (fixed or target:IsDescendantOf(workspace)) then
-		local box, size
-		if fixed then
-			box, size = CFrame.new(target), Vector3.new(6, 5, 6)
-		elseif target:IsA("Model") then
-			box, size = target:GetBoundingBox()
-		else
-			box, size = target.CFrame, target.Size
-		end
-		goalAt = box.Position + Vector3.new(0, size.Y / 2 + 3, 0)
-		arrow.Parent = workspace
-		label.Enabled = true
-		local distance = (box.Position - root.Position).Magnitude
-		lastDistance = distance
-		local adornee = if fixed then nil else target
-		if glow.Adornee ~= adornee then
-			glow.Adornee = adornee
-		end
-		glow.Enabled = adornee ~= nil and distance < 90
-		local wide = math.clamp(math.max(size.X, size.Z) + 3, 5, 14)
-		ground.Size = Vector3.new(0.15, wide, wide)
-		ground.CFrame = CFrame.new(box.Position.X, box.Position.Y - size.Y / 2 + 0.12, box.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-		ground.Parent = workspace
-		labelText.Text = distance > 12 and (math.floor(distance) .. " m") or ""
-		trail(root, box.Position)
-	else
-		hideTrail()
-	end
 end
 
 -- ¿Hay alguna ventana grande abierta? (tienda, robots, mochila, misiones…)
@@ -487,22 +470,77 @@ local function panelOpen()
 	return false
 end
 
-function GuideController.nearestRock()
-	return nearest(rocks())
+local function refresh()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local key, head, text, progress, where, place = objective()
+	local onRails = character and character:GetAttribute("OnRails")
+	gui.Enabled = key ~= nil and root ~= nil and not onRails
+	if not key then
+		-- Sin paso de la guía: resumen del encargo más útil; tocar abre Misiones.
+		hideTrail()
+		lastKey = nil
+		local sumHead, sumText, sumProgress = summary()
+		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen()
+		if sumHead then
+			if celebrating == 0 then
+				title.Text = sumHead
+			end
+			meta.Text = sumText or ""
+			detail.Text = ""
+			detail.Visible = false
+			bar.Visible = sumProgress ~= nil
+			fill.Size = UDim2.fromScale(sumProgress or 0, 1)
+			routeButton.Visible = false
+			card.Abajo.Visible = bar.Visible
+		end
+		return
+	end
+	card.Visible = root ~= nil and not onRails and not panelOpen()
+	if panelOpen() then
+		gui.Enabled = false -- tampoco la flecha del borde
+	end
+	if lastKey and key ~= lastKey and key ~= "llena" and lastKey ~= "llena" then
+		celebrate()
+		hideTrail() -- nada de flechas hacia el destino anterior
+	end
+	lastKey = key
+	if celebrating == 0 then
+		title.Text = head
+	end
+	local info = quest and quest.npcs and quest.npcs.Bujia
+	local stepText = info and info.total and string.format("%d/%d", math.max(info.step or 0, 0), info.total) or nil
+	meta.Text = (stepText and (stepText .. "  ·  ") or "") .. (place or "")
+	detail.Text = text
+	detail.Visible = not HudLayout.compact() and not HudLayout.folded
+	bar.Visible = progress ~= nil
+	fill.Size = UDim2.fromScale(progress or 0, 1)
+	target = where
+	routeButton.Visible = target ~= nil
+	card.Abajo.Visible = bar.Visible or routeButton.Visible
+	if not root then
+		return
+	end
+	if routeOn and target and target:IsDescendantOf(workspace) then
+		local box, size
+		if target:IsA("Model") then
+			box, size = target:GetBoundingBox()
+		else
+			box, size = target.CFrame, target.Size
+		end
+		goalAt = box.Position + Vector3.new(0, size.Y / 2 + 3, 0)
+		arrow.Parent = workspace
+		label.Enabled = true
+		local distance = (box.Position - root.Position).Magnitude
+		labelText.Text = distance > 12 and (math.floor(distance) .. " m") or ""
+		trail(root, box.Position)
+	else
+		hideTrail()
+	end
 end
-
-function GuideController.nearestShop(key)
-	return nearest(shops(key))
-end
-
-function GuideController.distance()
-	return lastDistance
-end
-
-function GuideController.boost(on)
-	boosted = on
+hideTrailSoon = function()
 	if arrow then
-		arrow:ScaleTo(if on then 1.5 else 1)
+		hideTrail()
 	end
 end
 
@@ -516,18 +554,10 @@ function GuideController.start()
 	end)
 	local elapsed = REFRESH
 	RunService.RenderStepped:Connect(function(dt)
-		card.Visible = not panelOpen()
 		-- La flecha gira y bota cada fotograma; el objetivo se calcula cada REFRESH segundos.
 		if goalAt then
 			local t = os.clock()
-			if Ui.reducedMotion() then
-				arrow:PivotTo(CFrame.new(goalAt))
-				ground.Transparency = 0.6
-			else
-				arrow:PivotTo(CFrame.new(goalAt + Vector3.new(0, math.abs(math.sin(t * 3)) * 1.6, 0)) * CFrame.Angles(0, t * 1.8, 0))
-				ground.Transparency = 0.55 + 0.25 * math.sin(t * 4)
-				glow.FillTransparency = 0.82 + 0.1 * math.sin(t * 4)
-			end
+			arrow:PivotTo(CFrame.new(goalAt + Vector3.new(0, math.abs(math.sin(t * 3)) * 1.6, 0)) * CFrame.Angles(0, t * 1.8, 0))
 			pointEdge(goalAt)
 		end
 		elapsed += dt

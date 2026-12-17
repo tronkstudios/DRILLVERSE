@@ -148,7 +148,9 @@ end
 
 function SquadController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseRobots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), BackgroundTransparency = 1 })
+	-- «Mis robots» ya está en Mochila (pestaña Robots) y en la tienda de Robots: el botón de la
+	-- columna derecha queda oculto para despejar esa zona (controles táctiles y vista del juego).
+	local corner = Ui.make("Frame", gui, { Name = "BotonMisRobots", Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), BackgroundTransparency = 1, Visible = false })
 	Ui.scaled(corner)
 	local _, title = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.orange }, "robot", function()
 		if SquadController.onOpen then
@@ -167,14 +169,6 @@ function SquadController.start()
 	panel:AddTag("PanelGrande")
 	panel:SetAttribute("Lateral", true)
 	panel:SetAttribute("AnimarEntrada", true)
-	local function placeColumn()
-		corner.Position = UDim2.new(1, -14, 0.5, if workspace.CurrentCamera.ViewportSize.Y < 500 then -50 else 0)
-	end
-	placeColumn()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeColumn)
-	Players.LocalPlayer:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
-		corner.Visible = not Players.LocalPlayer:GetAttribute("VentanaCentro")
-	end)
 	Ui.scaled(panel)
 	Ui.canvas(panel)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.orange, BorderSizePixel = 0 })

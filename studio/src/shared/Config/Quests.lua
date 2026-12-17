@@ -64,7 +64,7 @@ table.insert(NPCS, {
 	hello = "¡Te doy la bienvenida a Drillverse! Aquí cada roca esconde algo. Ayúdame y te doy robots.",
 	chain = {
 		q("break", 5, "Rompe 5 rocas", { robot = "Minibot", tuercas = 10 }, { auto = true }),
-		q("sell", 15, "Gana %d monedas vendiendo en un puesto de VENDER", { coins = 60 }, { auto = true }),
+		q("sell", 40, "Gana %d monedas vendiendo en un puesto de VENDER", { coins = 60 }, { auto = true }),
 		q("drill", 2, "Compra el Taladro de mano", { crate = "Chatarra" }, { auto = true }),
 		q("zone", 2, "Abre el Bosque de Setas", { slot = 1 }),
 		q("robots", 3, "Ten 3 robots", { tuercas = 30 }),

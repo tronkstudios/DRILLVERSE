@@ -1,6 +1,6 @@
 -- Catálogo de Robux. Los IDs se crean en el Creator Dashboard (Monetización) y se pegan aquí.
--- Con ID 0 NO se vende: en el juego publicado ni aparece. En Studio la tienda se ve como
--- "PRÓXIMAMENTE" para poder revisarla.
+-- Con ID 0 NO se vende y la tienda ni aparece. Para revisarla en Studio sin IDs (sale como
+-- "PRÓXIMAMENTE"), pon PREVIEW = true; déjalo en false para enseñar el juego.
 --
 -- NORMAS DE LA CASA (DRILLVERSE.md, sección 7, y normas de Roblox):
 --   * Nada de azar de pago: no se venden vales, suerte ni cápsulas. Las cápsulas son solo jugando.
@@ -8,6 +8,8 @@
 --   * Un producto repetible SIEMPRE se entrega: Roblox no devuelve los Robux de una compra sin
 --     resolver. Los topes se aplican al ofrecerlo, nunca al entregarlo.
 local RunService = game:GetService("RunService")
+
+local PREVIEW = false
 
 local Products = {
 	DevProducts = {
@@ -41,9 +43,9 @@ function Products.onSale(name)
 	return Products.idOf(name) ~= 0
 end
 
--- ¿Se enseña la tienda? En el juego publicado, solo si hay algo a la venta.
+-- ¿Se enseña la tienda? Solo si hay algo a la venta (o en la vista previa de Studio).
 function Products.shopVisible()
-	if RunService:IsStudio() then
+	if PREVIEW and RunService:IsStudio() then
 		return true
 	end
 	for _, item in Products.CATALOG do

@@ -20,6 +20,7 @@ local SoundController = require(script.Parent.SoundController)
 local Juice = require(script.Parent.Juice)
 local Toasts = require(script.Parent.Toasts)
 local Ui = require(script.Parent.Ui)
+local HudLayout = require(script.Parent.HudLayout)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -30,11 +31,13 @@ local state = nil
 
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
+-- Paleta del HUD (informe de diseño): base tinta #16243D, navegación #328CFF, monedas #FFCA38,
+-- disponible #45CE70, potencia #9654ED, peligro #EF4758. El color siempre va con icono o palabra.
 local COLORS = {
-	panel = RGB(23, 35, 51), row = RGB(36, 52, 74), ink = RGB(10, 16, 26),
-	orange = RGB(255, 138, 31), blue = RGB(40, 150, 235), green = RGB(60, 185, 85),
-	purple = RGB(155, 85, 230), gold = RGB(235, 165, 30), grey = RGB(88, 104, 124),
-	robux = RGB(20, 160, 110), red = RGB(225, 65, 70), golden = RGB(128, 96, 36),
+	panel = RGB(22, 36, 61), row = RGB(36, 54, 86), ink = RGB(10, 16, 28),
+	orange = RGB(255, 138, 31), blue = RGB(50, 140, 255), green = RGB(69, 206, 112),
+	purple = RGB(150, 84, 237), gold = RGB(255, 202, 56), grey = RGB(88, 104, 124),
+	robux = RGB(20, 160, 110), red = RGB(239, 71, 88), golden = RGB(128, 96, 36),
 }
 
 local function make(class, parent, props)
@@ -188,85 +191,189 @@ local function rowButton(r, icon, color, onClick)
 	return button(r, { Size = UDim2.new(0.38, -10, 1, -12), Position = UDim2.new(0.62, 4, 0, 6), BackgroundColor3 = color }, icon, false, onClick)
 end
 
+-- Banda de recursos arriba al centro: una sola pieza oscura con monedas, mochila y potencia.
+-- Se lee sobre nieve blanca y sobre la mina oscura. En móvil la potencia se queda en la tienda.
+local function chip(parent, order, icon, width)
+	local c = make("Frame", parent, { Name = icon, LayoutOrder = order, Size = UDim2.fromOffset(width, 40), BackgroundTransparency = 1 })
+	Icons.new(c, icon, { Name = "Icon", Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), ZIndex = 2 })
+	local value = text(c, {
+		Name = "Valor", Size = UDim2.new(1, -40, 0, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 38, 0.5, 0),
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, TextStrokeTransparency = 0.6,
+	})
+	make("UITextSizeConstraint", value, { MaxTextSize = 24, MinTextSize = 12 })
+	return c, value
+end
+
 local function buildTop(gui)
-	local top = make("Frame", gui, { Size = UDim2.fromOffset(440, 84), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), BackgroundTransparency = 1 })
-	scaled(top)
-	local coinBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 })
-	ui.coinBox = coinBox
-	Ui.candy(coinBox)
-	outline(coinBox)
-	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6) })
-	ui.coins = text(coinBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0" })
-	local bagBox = make("Frame", top, { Size = UDim2.fromOffset(212, 48), Position = UDim2.fromOffset(228, 0), BackgroundColor3 = RGB(30, 62, 120), BorderSizePixel = 0 })
-	outline(bagBox)
-	Ui.candy(bagBox)
-	ui.bagFill = make("Frame", bagBox, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0 })
-	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(0, 12) })
-	make("UIGradient", ui.bagFill, { Rotation = 90, Color = ColorSequence.new(RGB(150, 235, 255), RGB(40, 150, 235)) })
-	Icons.new(bagBox, "bag", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
-	ui.bag = text(bagBox, { Size = UDim2.new(1, -62, 1, -14), Position = UDim2.fromOffset(52, 7), Text = "0 / 25", ZIndex = 2 })
-	-- Fondo oscuro para que no se mezcle con los rótulos de los NPC que quedan detrás.
-	-- Potencia = energía: píldora morada de caramelo (color de acento por función).
-	local powerBox = make("Frame", top, { Size = UDim2.fromOffset(260, 28), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 54), BackgroundColor3 = RGB(140, 80, 230), BorderSizePixel = 0 })
-	outline(powerBox, nil, 2.5)
-	make("UICorner", powerBox, { CornerRadius = UDim.new(1, 0) })
-	make("UIGradient", powerBox, { Rotation = 90, Color = ColorSequence.new(RGB(255, 255, 255), RGB(185, 185, 185)) })
-	Icons.new(powerBox, "power", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), ZIndex = 2 })
-	ui.power = text(powerBox, { Size = UDim2.new(1, -40, 1, -6), Position = UDim2.fromOffset(32, 3), ZIndex = 2 })
+	local band = make("Frame", gui, {
+		Name = "Recursos", Size = UDim2.fromOffset(392, 52), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
+		BackgroundColor3 = COLORS.panel, BorderSizePixel = 0,
+	})
+	band:SetAttribute("RemateNieve", true) -- el único remate de temporada del HUD (hilo de Navidad)
+	make("UICorner", band, { CornerRadius = UDim.new(0, 14) })
+	make("UIStroke", band, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	make("UIGradient", band, { Rotation = 90, Color = ColorSequence.new(RGB(255, 255, 255), RGB(200, 205, 215)) })
+	make("UIPadding", band, { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12) })
+	make("UIListLayout", band, {
+		FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10),
+		VerticalAlignment = Enum.VerticalAlignment.Center, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	})
+	scaled(band)
+	ui.band = band
+	-- Monedas
+	local coinChip, coins = chip(band, 1, "coin", 112)
+	coins.TextColor3 = COLORS.gold
+	ui.coinBox, ui.coins = coinChip, coins
+	-- Mochila: cifra y una barra fina que se llena; llena = rojo y la palabra LLENA.
+	local bagChip, bag = chip(band, 3, "bag", 132)
+	bag.Size = UDim2.new(1, -40, 0, 22)
+	bag.Position = UDim2.new(0, 38, 0.5, -5)
+	local bagBack = make("Frame", bagChip, {
+		Name = "Barra", Size = UDim2.new(1, -40, 0, 6), Position = UDim2.new(0, 38, 1, -6), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0, ZIndex = 2,
+	})
+	make("UICorner", bagBack, { CornerRadius = UDim.new(1, 0) })
+	ui.bagFill = make("Frame", bagBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0, ZIndex = 2 })
+	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(1, 0) })
+	ui.bagBox, ui.bag = bagChip, bag
+	-- Potencia
+	local powerChip, power = chip(band, 5, "power", 80)
+	power.TextColor3 = RGB(205, 170, 255)
+	ui.powerChip, ui.power = powerChip, power
+	-- Orden: monedas | mochila | potencia, con separadores finos.
+	coinChip.LayoutOrder, bagChip.LayoutOrder, powerChip.LayoutOrder = 1, 3, 5
+	local seps = {}
+	for i, order in { 2, 4 } do
+		seps[i] = make("Frame", band, { Name = "Separador", LayoutOrder = order, Size = UDim2.fromOffset(2, 28), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.3, BorderSizePixel = 0 })
+	end
+	local function fit()
+		local small = HudLayout.compact()
+		powerChip.Visible = not small
+		seps[2].Visible = not small
+		band.Size = UDim2.fromOffset(small and 290 or 392, small and 46 or 52)
+	end
+	HudLayout.Changed:Connect(fit)
+	fit()
 	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
 end
 
+-- Accesos a la izquierda (bóveda, "HUD Design": un carril de cuadrados iguales, 2 de ancho).
+-- PC: el carril centrado en la altura. Pantallas bajas: un botón «Menú» lejos del joystick que
+-- abre la misma rejilla en bandeja; elegir algo la cierra. Premios y la tienda de Robux entran
+-- aquí cuando aparecen (sus módulos deciden si se ven).
+local CELL, CELL_GAP = 76, 8
 local function buildSide(gui)
 	local buttons = {
 		{ name = "Taladros", icon = "drill", color = COLORS.orange, click = function() togglePanel("Drills") end },
 		{ name = "Robots", icon = "robot", color = COLORS.blue, click = function() togglePanel("Miners") end },
-		{ name = "Mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
 		{ name = "Mochila", icon = "bag", color = COLORS.red, click = function()
 			ui.inventoryTab = 3
 			togglePanel("Inventory")
 		end },
+		{ name = "Mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
 	}
 	if Products.shopVisible() then -- sin nada a la venta, la tienda ni aparece
 		table.insert(buttons, { name = "Tienda", icon = "gem", color = COLORS.robux, click = function() togglePanel("RobuxShop") end })
 	end
-	local side = make("Frame", gui, { Size = UDim2.fromOffset(92, #buttons * 86 - 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), BackgroundTransparency = 1 })
+	local side = make("Frame", gui, { Name = "Accesos", Size = UDim2.new(), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY })
 	scaled(side)
-	-- Con una ventana centrada abierta, la columna se aparta para no tapar sus bordes.
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
-		side.Visible = not player:GetAttribute("VentanaCentro")
+	local grid = make("UIGridLayout", side, {
+		CellSize = UDim2.fromOffset(CELL, CELL), CellPadding = UDim2.fromOffset(CELL_GAP, CELL_GAP), SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirectionMaxCells = 2,
+	})
+	ui.side = side
+	-- Botón «Menú» para pantallas bajas.
+	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.36, 0), BackgroundColor3 = COLORS.blue, Visible = false }, "home", true, function()
+		player:SetAttribute("MenuAbierto", not player:GetAttribute("MenuAbierto"))
 	end)
-	-- Pantallas bajas (móvil en horizontal): dos columnas pegadas arriba, lejos del joystick.
+	menu.label.Text = "Menú"
+	scaled(menu.frame)
+	ui.menu = menu
+	ui.menuDot = make("Frame", menu.frame, { Name = "Punto", Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = COLORS.red, Visible = false, ZIndex = 5 })
+	make("UICorner", ui.menuDot, { CornerRadius = UDim.new(1, 0) })
+	make("UIStroke", ui.menuDot, { Thickness = 2, Color = Color3.new(1, 1, 1) })
+
 	local function arrange()
-		local compact = workspace.CurrentCamera.ViewportSize.Y < 500
-		local list = side:FindFirstChildOfClass("UIListLayout")
-		local grid = side:FindFirstChildOfClass("UIGridLayout")
-		if compact and not grid then
-			if list then
-				list:Destroy()
-			end
-			make("UIGridLayout", side, { CellSize = UDim2.fromOffset(92, 76), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder })
-			side.Size = UDim2.fromOffset(192, math.ceil(#buttons / 2) * 84 - 8)
+		local small = HudLayout.compact()
+		local open = player:GetAttribute("MenuAbierto") == true
+		local window = HudLayout.windowOpen()
+		menu.frame.Visible = small and not window
+		grid.FillDirectionMaxCells = small and 3 or 2
+		if small then
+			-- Bandeja a la derecha del botón Menú, a su misma altura.
+			local scale = HudLayout.scale()
+			local view = workspace.CurrentCamera.ViewportSize
 			side.AnchorPoint = Vector2.new(0, 0)
-			side.Position = UDim2.new(0, 14, 0, 8)
-		elseif not compact and not list then
-			if grid then
-				grid:Destroy()
-			end
-			make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center })
-			side.Size = UDim2.fromOffset(92, #buttons * 86 - 10)
+			local x = 14 + math.floor((60 + 10) * scale)
+			local y = math.floor(view.Y * 0.36 - 30 * scale)
+			side.Position = UDim2.fromOffset(x, math.max(y, 8))
+			side.Visible = open and not window
+			player:SetAttribute("MenuX", x)
+			player:SetAttribute("MenuAbajo", math.max(y, 8) + side.AbsoluteSize.Y)
+		else
 			side.AnchorPoint = Vector2.new(0, 0.5)
 			side.Position = UDim2.new(0, 14, 0.5, 0)
+			-- Al taladrar sin parar el carril se aparta; vuelve al soltar.
+			side.Visible = not window and not HudLayout.folded
+			if open then
+				player:SetAttribute("MenuAbierto", nil)
+			end
 		end
 	end
-	arrange()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(arrange)
+	HudLayout.Changed:Connect(arrange)
+	player:GetAttributeChangedSignal("MenuAbierto"):Connect(arrange)
+	side:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if HudLayout.compact() and side.Visible then
+			player:SetAttribute("MenuAbajo", side.AbsolutePosition.Y + side.AbsoluteSize.Y)
+		end
+	end)
+	ui.arrangeSide = arrange
+	ui.sideButtons = {}
 	for i, def in buttons do
-		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(92, 76), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, def.click)
+		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(CELL, CELL), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, function()
+			player:SetAttribute("MenuAbierto", nil) -- elegir algo cierra la bandeja
+			def.click()
+		end)
 		b.label.Text = def.name
-		ui.sideButtons = ui.sideButtons or {}
 		ui.sideButtons[def.name] = b.frame
 	end
+	arrange()
+
+	-- Piezas de otros módulos que entran en las zonas (se buscan por nombre; si no existen, nada).
+	local playerGui = player:WaitForChild("PlayerGui")
+	task.spawn(function()
+		-- Premios (calendario, misiones de hoy y depósito): al carril, tras los accesos fijos.
+		local premios = playerGui:WaitForChild("DrillversePremios", 30)
+		local corner = premios and premios:WaitForChild("Boton", 10)
+		if corner then
+			HudLayout.adopt(corner, side, 10)
+			corner.Size = UDim2.fromOffset(CELL, CELL)
+		end
+	end)
+	task.spawn(function()
+		-- Copos de Navidad: es la marcha de un evento, va con los eventos (arriba a la derecha).
+		local navidad = playerGui:WaitForChild("DrillverseNavidad", 30)
+		if not navidad then
+			return
+		end
+		for _ = 1, 40 do
+			for _, frame in navidad:GetChildren() do
+				if frame:IsA("Frame") and frame:FindFirstChild("Copos") then
+					HudLayout.adopt(frame, HudLayout.eventRow(), 1)
+					return
+				end
+			end
+			task.wait(0.5)
+		end
+	end)
+	task.spawn(function()
+		-- Megaveta: aviso de evento, también arriba a la derecha.
+		local premios = playerGui:WaitForChild("DrillversePremios", 30)
+		local pill = premios and premios:WaitForChild("Megaveta", 30)
+		if pill then
+			HudLayout.adopt(pill, HudLayout.eventRow(), 2)
+		end
+	end)
 end
 
 -- Tienda de taladros con dos pestañas (mejorar y comprar) y los modelos en 3D: ver DrillShop.lua.
@@ -320,6 +427,7 @@ local function buildMinePanel(gui)
 end
 
 local function build()
+	HudLayout.start()
 	local gui = make("ScreenGui", nil, { Name = "DrillverseHUD", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	buildTop(gui)
 	buildSide(gui)
@@ -332,28 +440,6 @@ local function build()
 	for _, panel in ui.panels do
 		panel:AddTag("PanelGrande")
 	end
-	-- Vida en reposo: cada pocos segundos un icono de la columna izquierda da un meneo.
-	task.spawn(function()
-		local rng = Random.new()
-		while true do
-			task.wait(rng:NextNumber(3.5, 6))
-			local reduced = player:GetAttribute("ReducedMotion") or game:GetService("GuiService").ReducedMotionEnabled
-			local list = {}
-			for _, b in ui.sideButtons or {} do
-				local icon = b:FindFirstChild("Icon")
-				if icon and b.Visible then
-					table.insert(list, icon)
-				end
-			end
-			if not reduced and #list > 0 then
-				local icon = list[rng:NextInteger(1, #list)]
-				for _, angle in { -12, 10, -6, 3, 0 } do
-					TweenService:Create(icon, TweenInfo.new(0.07, Enum.EasingStyle.Sine), { Rotation = angle }):Play()
-					task.wait(0.07)
-				end
-			end
-		end
-	end)
 	-- Mando: la cruceta izquierda abre y cierra la tienda de taladros.
 	game:GetService("ContextActionService"):BindAction("DrillverseTiendaMando", function(_, inputState)
 		if inputState == Enum.UserInputState.Begin then
@@ -362,9 +448,6 @@ local function build()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.DPadLeft)
-	ui.toast = make("Frame", gui, { Size = UDim2.fromOffset(560, 46), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 5 })
-	scaled(ui.toast)
-	text(ui.toast, { Name = "Label", Size = UDim2.new(1, -24, 1, -14), Position = UDim2.fromOffset(12, 7), ZIndex = 5 })
 	gui.Parent = player:WaitForChild("PlayerGui")
 	updateScale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -384,14 +467,17 @@ local function render()
 	if not pcall(Juice.coins, ui.coins, ui.coinBox, state.coins) then -- sube rodando al ganar
 		ui.coins.Text = NumberFormat(state.coins)
 	end
-	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- late si ya te llega
-	ui.bag.Text = string.format("%d / %d", state.backpackCount, state.backpackCapacity)
+	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- «¡YA!» si ya te llega
+	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
+	ui.menuDot.Visible = state.nextDrillPrice ~= nil and state.coins >= state.nextDrillPrice
+	local full = state.backpackCount >= state.backpackCapacity
+	ui.bag.Text = if full then "LLENA" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
+	ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE
 	FloatingNumbers.backpack(state.backpackCount)
 	TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(state.backpackCount / state.backpackCapacity, 1), 1) }):Play()
-	ui.bagFill.BackgroundColor3 = state.backpackCount >= state.backpackCapacity and COLORS.red or COLORS.blue
-	ui.power.Text = if state.multiplier > 1.001
-		then string.format("Potencia %s  ·  x%.1f monedas", NumberFormat(state.power, true), state.multiplier)
-		else "Potencia " .. NumberFormat(state.power, true)
+	ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif state.backpackCount / state.backpackCapacity >= 0.8 then COLORS.gold else COLORS.blue
+	-- Potencia: cifra corta en la banda; con multiplicador, «x1.5» al lado.
+	ui.power.Text = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
 
 	ui.shop.render(state)
 	ui.robotShop.render(state)
@@ -438,7 +524,7 @@ function HudController.start(onState)
 	remotes.Notify.OnClientEvent:Connect(toast)
 	remotes.Sold.OnClientEvent:Connect(function(amount)
 		SoundController.play("sell")
-		toast("+" .. NumberFormat(amount) .. " monedas")
+		-- Una sola ganancia visible: «+N» junto a las monedas (Juice.sold), sin aviso repetido.
 		pcall(Juice.sold, ui.coinBox, amount)
 	end)
 	remotes.OpenShop.OnClientEvent:Connect(showPanel)

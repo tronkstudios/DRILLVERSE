@@ -8,6 +8,7 @@ local Mine = require(Shared.Config.Mine)
 local Quests = require(Shared.Config.Quests)
 local Gacha = require(Shared.Config.Gacha)
 local Legacy = require(Shared.Config.Legacy)
+local Products = require(Shared.Config.Products)
 
 local Formulas = {}
 
@@ -82,7 +83,7 @@ end
 function Formulas.upgradeCost(data, kind)
 	local up = Upgrades[kind]
 	local level = data.upgrades[kind]
-	if level >= up.maxLevel then
+	if level >= up.maxLevel or (up.perDrill and level >= up.perDrill * data.drill) then
 		return nil
 	end
 	local base = math.max(Drills[data.drill].price, 20)
@@ -148,23 +149,10 @@ function Formulas.dexCount(data)
 	return total
 end
 
--- Suerte de las cápsulas y su desglose (para enseñarlo en la máquina). now = os.time().
-function Formulas.gachaLuck(data, now)
+-- Suerte de las cápsulas y su desglose (para enseñarlo en la máquina). Solo se gana jugando.
+function Formulas.gachaLuck(data)
 	local parts = {}
 	local luck = 1
-	if (data.luckUntil or 0) > now then
-		luck *= Gacha.LUCK.potion
-		table.insert(parts, { name = "Poción de suerte", mult = Gacha.LUCK.potion, left = data.luckUntil - now })
-	end
-	local passes = data.passes or {}
-	if passes.Luck then
-		luck *= Gacha.LUCK.pass
-		table.insert(parts, { name = "Pase de suerte", mult = Gacha.LUCK.pass })
-	end
-	if passes.Club then
-		luck *= Gacha.LUCK.club
-		table.insert(parts, { name = "Club del Taladro", mult = Gacha.LUCK.club })
-	end
 	local estirpe = Legacy.effects(data).luck
 	if estirpe > 1 then
 		luck *= estirpe
@@ -293,7 +281,8 @@ function Formulas.mineTier(data)
 end
 
 function Formulas.mineSlots(data)
-	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots + (data.questSlots or 0) + Legacy.effects(data).slots
+	local vip = data.passes and data.passes.Vip and Products.VIP_SLOTS or 0
+	return Mine.BASE_SLOTS + data.mine.Slots + data.mine.ExtraSlots + (data.questSlots or 0) + vip + Legacy.effects(data).slots
 end
 
 -- Robots guardados en el almacén (los que no caben en la mina).

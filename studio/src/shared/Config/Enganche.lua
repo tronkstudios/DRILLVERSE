@@ -194,7 +194,7 @@ Enganche.MEGAVETA = {
 	WARN = 45,        -- segundos de aviso
 	LIMIT = 150,      -- segundos para romperla
 	POSITION = Vector3.new(0, 2, -30), -- en la avenida de la plaza
-	SCALE = 4,
+	SCALE = 3.5,
 	HITS = 120,       -- golpes de aguante por participante: todos los golpes valen 1
 	MIN_HITS = 10,    -- menos que esto no es participar
 	FULL_HITS = 70,   -- desde aquí se cobra entero
@@ -203,8 +203,8 @@ Enganche.MEGAVETA = {
 	COINS = 150,      -- x potencia de tu zona más alta
 	TUERCAS = 8, TUERCAS_ZONE = 2,
 	ROCK = { -- la roca, con el formato de Config/Fields
-		id = "Megaveta", shape = "geode", ore = "shards", rare = true, hp = 1, value = 0,
-		color = Color3.fromRGB(52, 217, 255), stone = Color3.fromRGB(58, 70, 98),
+		id = "Megaveta", shape = "pillar", ore = "shards", rare = true, hp = 1, value = 0,
+		color = Color3.fromRGB(52, 217, 255), stone = Color3.fromRGB(104, 124, 168),
 	},
 }
 

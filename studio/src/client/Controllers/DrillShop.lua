@@ -22,15 +22,15 @@ local DrillShop = {}
 
 -- Misma paleta que el resto de la interfaz (HudController / Ui).
 local C = {
-	back = Color3.fromRGB(23, 35, 51),
-	card = Color3.fromRGB(36, 52, 74),
+	back = Color3.fromRGB(22, 36, 61),
+	card = Color3.fromRGB(36, 54, 86),
 	cardLight = Color3.fromRGB(52, 78, 108),
 	well = Color3.fromRGB(16, 26, 40),
-	stroke = Color3.fromRGB(10, 16, 26),
+	stroke = Color3.fromRGB(10, 16, 28),
 	orange = Color3.fromRGB(255, 138, 31),
 	green = Color3.fromRGB(60, 185, 85),
-	blue = Color3.fromRGB(40, 150, 235),
-	red = Color3.fromRGB(225, 65, 70),
+	blue = Color3.fromRGB(50, 140, 255),
+	red = Color3.fromRGB(239, 71, 88),
 	grey = Color3.fromRGB(88, 104, 124),
 	gold = Color3.fromRGB(235, 165, 30),
 	text = Color3.fromRGB(255, 255, 255),
@@ -412,10 +412,6 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
-			local tab = frame:GetAttribute("AbrirEn") -- lo pone el tutorial: primera compra, pestaña Comprar
-			if tab and pages[tab] then
-				selectTab(tab)
-			end
 			local goal = fitScale()
 			fit.Scale = goal * 0.8
 			TweenService:Create(fit, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = goal }):Play()

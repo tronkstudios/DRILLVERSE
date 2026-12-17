@@ -316,9 +316,6 @@ local function buildDialog(gui)
 		Size = UDim2.fromOffset(760, 176), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
-	dialog:GetPropertyChangedSignal("Visible"):Connect(function() -- los subtítulos de Bujía se apartan
-		player:SetAttribute("DialogoNpc", dialog.Visible or nil)
-	end)
 	Ui.scaled(dialog)
 	accent = Ui.make("Frame", dialog, { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
 	-- Retrato
@@ -433,8 +430,9 @@ end
 ------------------------------------------------------------------ ARRANQUE
 function QuestController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseMisiones", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	-- Botón debajo de "Mis robots", a la derecha.
-	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 88), BackgroundTransparency = 1 })
+	-- Misiones se abre tocando la tarjeta del objetivo (GuideController, arriba a la derecha):
+	-- el botón antiguo de la columna derecha queda creado pero oculto, para no romper a quien lo busque.
+	local corner = Ui.make("Frame", gui, { Name = "BotonMisiones", Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 88), BackgroundTransparency = 1, Visible = false })
 	Ui.scaled(corner)
 	local _, label = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.green }, "star", function()
 		panel.Visible = not panel.Visible
@@ -442,10 +440,15 @@ function QuestController.start()
 		player:SetAttribute("OpenPanel", panel.Visible and "Misiones" or nil)
 	end)
 	label.Text = "Misiones"
+	player:GetAttributeChangedSignal("AbrirMisiones"):Connect(function()
+		panel.Visible = not panel.Visible
+		closeDialog()
+		player:SetAttribute("OpenPanel", panel.Visible and "Misiones" or nil)
+	end)
 
-	-- Nivel de jugador: encima de la columna derecha (Mis robots y Misiones), sin taparla.
+	-- Nivel de jugador: abajo a la izquierda en PC; en móvil, dentro del menú (HudController).
 	-- Nivel = progresión: morado, con la barra de experiencia de cian a verde.
-	local levelBox = Ui.frame(gui, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -82), BackgroundColor3 = RGB(110, 60, 200) })
+	local levelBox = Ui.frame(gui, { Name = "Nivel", Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -14), BackgroundColor3 = RGB(110, 60, 200) })
 	Ui.header(levelBox)
 	Ui.scaled(levelBox)
 	levelLabel = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 3), TextColor3 = GOLD })
@@ -457,32 +460,33 @@ function QuestController.start()
 	levelNote = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 11), Position = UDim2.fromOffset(6, 33), TextStrokeTransparency = 1, TextColor3 = RGB(190, 185, 210) })
 
 	panel = Ui.frame(gui, {
-		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -122, 0.54, 0),
+		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54),
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
+	-- Ventana centrada como las demás: al abrirla se apartan accesos y tarjeta (PanelNav).
 	panel:AddTag("PanelGrande")
-	panel:SetAttribute("Lateral", true)
 	panel:SetAttribute("AnimarEntrada", true)
-	-- Al cerrarla con la X también se suelta OpenPanel: si no, la guía y Bujía seguían apartadas.
-	panel:GetPropertyChangedSignal("Visible"):Connect(function()
-		if not panel.Visible and player:GetAttribute("OpenPanel") == "Misiones" then
-			player:SetAttribute("OpenPanel", nil)
+	-- El nivel se aparta con una ventana centrada abierta y al taladrar sin parar; en móvil
+	-- solo se ve con el menú abierto (atributo MenuAbierto, HudController).
+	local HudLayout = require(script.Parent.HudLayout)
+	local function placeLevel()
+		local small = HudLayout.compact()
+		local show = not player:GetAttribute("VentanaCentro") and not HudLayout.folded
+		if small then
+			show = show and player:GetAttribute("MenuAbierto") == true
+			-- justo debajo de la bandeja del menú (HudController publica dónde acaba)
+			levelBox.AnchorPoint = Vector2.new(0, 0)
+			levelBox.Position = UDim2.fromOffset(player:GetAttribute("MenuX") or 84, (player:GetAttribute("MenuAbajo") or 200) + 8)
+		else
+			levelBox.AnchorPoint = Vector2.new(0, 1)
+			levelBox.Position = UDim2.new(0, 14, 1, -14)
 		end
-	end)
-	-- Móvil en horizontal: la columna derecha sube para no quedar bajo el botón de saltar.
-	local function placeColumn()
-		local compact = workspace.CurrentCamera.ViewportSize.Y < 500
-		corner.Position = UDim2.new(1, -14, 0.5, if compact then 30 else 88)
-		levelBox.Position = UDim2.new(1, -14, 0.5, if compact then -125 else -82)
+		levelBox.Visible = show
 	end
-	placeColumn()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeColumn)
-	-- Con una ventana centrada abierta, el botón y el panel de Nivel se apartan.
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
-		local hide = player:GetAttribute("VentanaCentro") == true
-		corner.Visible = not hide
-		levelBox.Visible = not hide
-	end)
+	HudLayout.Changed:Connect(placeLevel)
+	player:GetAttributeChangedSignal("MenuAbierto"):Connect(placeLevel)
+	player:GetAttributeChangedSignal("MenuAbajo"):Connect(placeLevel)
+	placeLevel()
 	Ui.scaled(panel)
 	Ui.canvas(panel)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.green, BorderSizePixel = 0 })

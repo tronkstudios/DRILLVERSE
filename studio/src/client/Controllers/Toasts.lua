@@ -1,7 +1,9 @@
 -- Avisos en cola (bóveda: "Notification and Toast Systems" y "HUD Design").
 --   * Viven arriba a la derecha, lejos de la herramienta y de los botones de acción.
---   * Hasta 3 a la vez; el resto espera su turno (antes cada aviso borraba el anterior y en
---     una ráfaga solo se leía el último: el del Minibot se perdía).
+--   * Uno a la vez, en el carril de avisos de la columna derecha (HudLayout), bajo la tarjeta
+--     del objetivo. El resto espera en cola por prioridad: problemas, después objetivos y avisos,
+--     después premios. Un problema interrumpe una felicitación. Los avisos viejos en cola caducan
+--     (menos las compras, que nunca se pierden).
 --   * Duran según lo que se tarda en leerlos. Si llega uno igual, se suma (x2) en vez de repetirse.
 --   * Color por tipo: premio (oro), aviso de problema (rojo), normal (cian). El color va con
 --     un icono de texto para no depender solo del color.
@@ -9,19 +11,21 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local Ui = require(script.Parent.Ui)
+local HudLayout = require(script.Parent.HudLayout)
 local Juice = require(script.Parent.Juice)
 
 local player = Players.LocalPlayer
 local Toasts = {}
 
 local RGB = Color3.fromRGB
-local PANEL, INK, TEXT = RGB(23, 35, 51), RGB(10, 16, 26), RGB(245, 247, 250)
+local PANEL, INK, TEXT = RGB(22, 36, 61), RGB(10, 16, 28), RGB(245, 247, 250)
 local KINDS = {
-	reward = { color = RGB(255, 196, 40), mark = "★" },
-	problem = { color = RGB(240, 80, 80), mark = "!" },
-	info = { color = RGB(52, 217, 255), mark = "•" },
+	reward = { color = RGB(255, 202, 56), mark = "★", rank = 3 },
+	problem = { color = RGB(239, 71, 88), mark = "!", rank = 1 },
+	info = { color = RGB(50, 140, 255), mark = "•", rank = 2 },
 }
-local MAX_VISIBLE, WIDTH, HEIGHT, GAP = 3, 280, 42, 6
+local MAX_VISIBLE, WIDTH, HEIGHT, GAP = 1, 300, 46, 6
+local STALE = 8 -- s que puede esperar en cola un aviso que no es una compra
 
 local gui, holder
 local visible, queue = {}, {}
@@ -69,8 +73,23 @@ local function remove(item)
 		end)
 	end
 	layout()
+	-- El siguiente: el de más prioridad; los viejos caducan (las compras no).
+	local now = os.clock()
+	for i = #queue, 1, -1 do
+		local q = queue[i]
+		if now - q.at > STALE and not q.text:lower():find("compra") then
+			table.remove(queue, i)
+		end
+	end
+	table.sort(queue, function(a, b)
+		local ra, rb = KINDS[kindOf(a.text)].rank, KINDS[kindOf(b.text)].rank
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.at < b.at
+	end)
 	if #queue > 0 then
-		Toasts.show(table.remove(queue, 1))
+		Toasts.show(table.remove(queue, 1).text)
 	end
 end
 
@@ -100,13 +119,26 @@ function Toasts.show(text)
 			return
 		end
 	end
+	local kind = KINDS[kindOf(text)]
 	if #visible >= MAX_VISIBLE then
+		local shown = visible[1]
+		-- Un problema interrumpe una felicitación (que vuelve a la cola si es reciente).
+		if kind.rank == 1 and shown and kindOf(shown.text) == "reward" then
+			table.insert(queue, 1, { text = text, at = os.clock() })
+			table.insert(queue, 2, { text = shown.text, at = os.clock() })
+			remove(shown) -- saca el siguiente de la cola: el problema
+			return
+		end
+		for _, q in queue do
+			if q.text == text then
+				return -- ya espera uno igual
+			end
+		end
 		if #queue < 12 then
-			table.insert(queue, text)
+			table.insert(queue, { text = text, at = os.clock() })
 		end
 		return
 	end
-	local kind = KINDS[kindOf(text)]
 	local frame = Ui.make("Frame", holder, {
 		Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundColor3 = PANEL, BackgroundTransparency = 0.05, BorderSizePixel = 0,
 		Position = UDim2.fromOffset(Juice.reduced() and 0 or WIDTH + 30, #visible * (HEIGHT + GAP)),
@@ -136,22 +168,10 @@ function Toasts.start()
 		return
 	end
 	gui = Ui.make("ScreenGui", nil, { Name = "DrillverseAvisos", ResetOnSpawn = false, DisplayOrder = 20, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	holder = Ui.make("Frame", gui, {
-		Size = UDim2.fromOffset(WIDTH, MAX_VISIBLE * (HEIGHT + GAP)), AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 10), BackgroundTransparency = 1, ClipsDescendants = false,
+	-- En el carril de avisos de la columna derecha: la zona decide dónde y a qué escala.
+	holder = Ui.make("Frame", HudLayout.toastLane(), {
+		Name = "Avisos", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, ClipsDescendants = false,
 	})
-	Ui.scaled(holder)
-	-- Arriba a la derecha; si la pantalla es estrecha y chocaría con el marcador de monedas y
-	-- mochila (440 de ancho, centrado), baja justo por debajo de él.
-	local function place()
-		local view = workspace.CurrentCamera.ViewportSize
-		local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
-		local hudRight = view.X / 2 + 220 * scale
-		local toastLeft = view.X - 14 - WIDTH * scale
-		holder.Position = UDim2.new(1, -14, 0, if toastLeft < hudRight + 8 then math.floor(8 + 96 * scale) else 10)
-	end
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(place)
-	place()
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

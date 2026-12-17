@@ -307,6 +307,11 @@ function Decorado.robotHat(model)
 	if not root or model:FindFirstChild("GorroNavidad") then
 		return
 	end
+	local mount = model:FindFirstChild("HatMount") -- los robots de RobotModels dicen dónde va
+	if mount then
+		Decorado.hat(model, mount, C(), mount:GetAttribute("HatWidth") or 1.5)
+		return
+	end
 	local best, top = root, root.Size.Y / 2
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") and part.Transparency < 1 then
