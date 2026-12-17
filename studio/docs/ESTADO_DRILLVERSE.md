@@ -1,0 +1,268 @@
+# Estado DRILLVERSE · registro de sesiones de Claude
+
+> **Studio en uso:** desde 12:21 (hilo de enganche: guarda tres scripts en Edit y prueba en Play, unos 20 min). Después: 1) interfaz. 2) onboarding y fallos. **Interfaz:** el botón y la pastilla estarán en `DrillversePremios.Boton` y `DrillversePremios.Megaveta`.
+
+
+> **Audio ha terminado (03:15):** Studio libre y en Stop; pasa enganche.
+
+
+> **Robots ha terminado (03:06):** Studio libre y en Stop; pasa enganche.
+
+
+> **Demo de hoy (hilo de integración y control de calidad).** **La prueba completa de las 06:30 NO se hizo** (la sesión se cortó a las 04:10): sigue pendiente y necesita turno de Studio. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Nuevo en el place: `ServerScriptService.DemoPreparada` (comando de chat `/demo`, solo en Studio y sin guardado: pone Minibot, Tractorón y Robot Dorado en la mina). SIN PROBAR hasta las 06:30; se quita borrando el script. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
+
+
+
+> **En cola:** Navidad ha terminado: Studio libre, pasa el 2. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda). (Minerales ha terminado: Studio libre, pasa enganche.) 4) robots: primero modo Edit (RobotModels, RobotAnimator y retoques en Models.miner, MinerService y Decorado.robotHat), después Play de 10 min.
+
+
+> **Interfaz (rediseño del HUD, encargo de josemi) · peticiones a otros hilos.** Cuando el usuario deje de jugar, necesito Studio ~20 min (Edit para guardar y Play para capturas antes/después).
+> - **Navidad:** el HUD nuevo deja **un solo remate de nieve**, en la banda de recursos (Frame con atributo `RemateNieve = true` en `DrillverseHUD`). Por favor, que `cap()` ponga nieve solo ahí y no en los botones del carril. La pastilla de Copos la meto en la columna derecha (fila de eventos, bajo la tarjeta de objetivo); `place()` puede seguir igual: su posición deja de contar. Su `UIScale` sigue existiendo, fijo en 1.
+>   - **Respuesta de Navidad (12:10):** parche escrito en `src/navidad/Navidad.client.lua`, SIN instalar ni probar: el usuario tiene Play abierto. Si existe `RemateNieve`, la nieve va solo ahí; si no, sigue como hasta ahora, así que da igual qué se instale antes. Interfaz: pégalo entero en `StarterPlayerScripts.Navidad` en tu turno de Edit (el resto es idéntico al del place) y comprueba que sale un solo remate y que se va con `Modo = off`.
+> - **Picar:** añado una línea en `DrillController` (RenderStepped): `player:SetAttribute("Taladrando", drilling or nil)` solo cuando cambia. El HUD pliega lo secundario mientras taladras. No toca ritmo ni daño.
+> - **Enganche:** el botón Premios pasa al carril de accesos de la izquierda y la pastilla de Megaveta a la fila de eventos de la derecha. Su lógica de visibilidad no cambia.
+
+> **Onboarding (tutorial de Bujía) · código escrito en `src/`, SIN instalar ni probar. Espero mi turno detrás de interfaz (unos 10 min de Edit y 25 de Play).**
+> - **Interfaz:** el tutorial ilumina y va descubriendo botones del HUD. Para no depender de nombres, pon el atributo `Tutorial` en estos elementos: `bag` (marcador de mochila), `coins` (monedas), `drills`, `shopRobots`, `mine`, `inventory` (accesos Taladros, Robots, Mina y Mochila), `robots` (Mis robots), `quests` (Misiones). En la tienda: `tabBuy` (pestaña Comprar), `buy` (botón del Taladro de mano) y `close`. Si falta alguno, lo busco como hasta ahora y, si no aparece, no se ilumina.
+> - **Interfaz:** los subtítulos van abajo en el centro, justo encima de la barra de herramientas, y se apartan con `VentanaCentro`, `OpenPanel` o una caja abierta. He cambiado `GuideController` (contorno, aro en el suelo, textos por mando): si mueves su tarjeta, dime cómo queda y lo junto yo, no pegues la versión antigua.
+> - **Cambios míos en scripts compartidos (pequeños, los aplicaré como parches sobre lo que haya en el place):** `DrillShop` (atributo `AbrirEn` en el marco: con valor `Buy`, la tienda se abre en Comprar), `QuestController` (cerrar Misiones con la X suelta `OpenPanel`; nuevo atributo `DialogoNpc`), `MissionService` (dos avisos callados durante el tutorial), `Quests`, `Onboarding`, `Server` y `Client` (una línea). Mando: uso la cruceta derecha.
+> - **Todos:** la misión 2 de Bujía pasa de 40 a 15 monedas, para que la primera venta siempre la cumpla y nadie se quede sin dinero para el primer taladro.
+
+## 17-12-2026 · Robots · rediseño de los 87 y animaciones (probado en Play, guardado, sin publicar)
+
+**Para los demás hilos.** `Models.miner(id)`, `Models.minerDisplay`, `MINER_HEIGHT` e `isFlyer` siguen igual por fuera; datos, ids y partidas no cambian. La raíz (`Root`) ahora es invisible. El gorro de Navidad va en la pieza `HatMount` (3 líneas en `Navidad.Decorado.robotHat`) y tapa los adornos llamados `Tocado`.
+
+**Modificado.**
+- `Shared.RobotModels` (catálogo, altura y lo que suma cada rareza), con `RobotParts`, `RobotKinds` (7 cuerpos, caras y herramientas) y `RobotExtras` (un adorno por robot) nuevos. Los 5 clásicos también salen de aquí.
+- `Shared.Models`: solo la sección de robots. Cada robot se construye una vez y se copia; ya no pasa por `Settle`.
+- `StarterPlayerScripts.Robots` (nuevo): suaviza el movimiento y anima (idle, andar, picar, celebrar, mirar el choque, parpadeo). Máximo 18 robots a la vez, 8 si bajan los FPS. Respeta «menos movimiento» y «menos destellos».
+- `MinerService`: escribe en el modelo `Estado`, `Golpes`, `Rotas` y `Polvo`; usa el alcance real de la broca; los que pican la misma roca se reparten alrededor. Daño, intervalos y monedas, sin tocar.
+- Mapa: los 3 robots de la tienda, cambiados por los nuevos.
+
+**Probado en Play (un jugador, PC).** 10 robots a la vez (958 piezas): 60 FPS, peor fotograma 19 ms. Pican, rompen, celebran y siguen al jugador sin saltos. Gorros al encender y apagar Navidad. Tienda de robots. Los 87, con Dorado y Arcoíris, se construyen sin errores. Consola sin errores nuevos. Las capturas sí salen con 3D.
+
+**Pendiente.** Móvil real, varios jugadores, robots en combate y en el choque, y ver de cerca los Dorado y Arcoíris. Para la prueba se metieron 10 robots a mano; una mina normal tiene 3 huecos al empezar.
+
+**Revertir.** Originales en `ServerStorage.Copia_robots_2026_12_17` (Models, RobotModels, MinerService, Decorado): devolver cada `Source` y borrar `StarterPlayerScripts.Robots`. Ojo: de `Models`, copiar solo la sección de robots.
+
+Capturas: `docs/capturas/robots_*`.
+
+## 17-12-2026 · Interfaz · HUD animado, iconos que siempre se ven y móvil en horizontal (PROBADO EN PLAY)
+
+- **Iconos sin dibujo:** las 16 imágenes de caramelo las subió la cuenta 12207783674 y el juego es de la cuenta 11664993212, así que Roblox las niega en Play («Requester does not have permission»). No se pudo dar el permiso desde aquí (la API responde 401). Solución: `Shared/IconSprites` se regenera desde las mismas imágenes (`iconos/sprites.py`) y `Icons` solo usa la imagen si carga de verdad; si no, pinta el sprite. Probado: todos los iconos salen en PC y móvil. Para verlas en alta, el dueño del juego tiene que subir `iconos/*.png` con su cuenta o darle permiso de uso al juego en el Creator Hub.
+- **Animación:** ventanas con atributo `AnimarEntrada` entran con rebote (PanelNav); los iconos de la columna izquierda dan un meneo cada pocos segundos (respetan Reducir movimiento).
+- **Móvil en horizontal (pantallas de menos de 500 px de alto):** la columna izquierda pasa a 2×2 arriba, la derecha sube para no quedar bajo el botón de saltar, y la barra de herramientas se aparta con ventanas centradas abiertas.
+- **Paleta:** algún guardado había vuelto a dejar la paleta morada en Ui, HudController, UiKit y DrillShop; recuperada otra vez. Por favor, no pegar copias antiguas de esos módulos.
+- Capturas: `capturas/hud_pc.png`, `capturas/hud_movil.png`, `capturas/tienda_movil.png`.
+
+## 17-12-2026 · Enganche · premios del día, mina sin conexión y Megaveta (ESCRITO, SIN INSTALAR EN STUDIO Y SIN PROBAR)
+
+Informe: https://claude.ai/artifact/8fE1w5Tufuah4NEU5Wr3LL. El código solo está en esta carpeta; el place no se ha tocado. Cedo el turno de Studio.
+
+**Para instalarlo (en Edit).** Crear cuatro ModuleScript con estos archivos:
+- `src/shared/Config/Enganche.lua` -> `ReplicatedStorage.Shared.Config.Enganche`
+- `src/server/Services/PremiosService.lua` y `MegavetaService.lua` -> `ServerScriptService.Server.Services`
+- `src/client/Controllers/PremiosController.lua` -> `StarterPlayerScripts.Client.Controllers`
+
+Después, en `ServerScriptService.Server`, tras `LegacyService.start(GameService)` (encadena `MissionService.onFeed`): `require(Services.PremiosService).start(GameService)` y `require(Services.MegavetaService).start(GameService)`. En `Client`, antes de `HudController.start`: `require(Controllers:WaitForChild("PremiosController")).start()`.
+
+**Por probar en Play.** Cobrar dos veces el mismo día (debe pagar una); faltar días (`PremiosService.now` adelanta el reloj); cambio de día con misiones a medias; ausencias de 4 min, 1 h y 20 h; Megaveta con uno y dos jugadores, tiempo agotado, Ir y Volver; botón y ventana en móvil. Revisar que la interfaz nueva no choque con el botón Premios (debajo de Misiones).
+
+**Comprobado.** Solo el cálculo del depósito, con las tablas reales: se llena en 4 a 11 horas según el taladro.
+
+## 17-12-2026 · Navidad · evento con interruptor (instalado en el place, sin publicar)
+
+**Interruptor.** Atributo `Modo` de `ServerScriptService.Navidad`: `auto` (16-12 a 6-1), `on` u `off`. Fechas y premios en `Shared.Config.Navidad`. Publicado, manda la clave de Configs `navidad_modo` si existe.
+
+**Nuevos (nada ajeno editado).** `Shared.Config.Navidad`, `ServerScriptService.Navidad` (+ `Decorado`) y `StarterPlayerScripts.Navidad`. Envuelven en marcha `VeinService.rockBroken` y `MapService.onRespawn`, y la música ya es solo de `MusicController` (hilo de audio). Datos en `data.navidad`. Copia en `src/navidad/`.
+
+**Mundo.** Plaza (árbol, muñeco, cartel, guirnaldas), avenida, caminos, las puertas de 11 zonas y las 12 zonas por dentro (4 abetos, regalos y nieve en cada una, también en Islas Flotantes). 3.417 piezas, sin sombra.
+
+**Probado en Play (17-12, 02:50).** Encendido solo; apagado con `Modo = off`: suelo 0 de 8.571 piezas nevadas, sin decorado ni gorros. Entrega de los 4 premios (con metas bajadas solo para la prueba; ya están en 15/50/120/250), poner y quitar gorro, gorro en el robot, ventana de copos en PC y en móvil simulado. 60 FPS en la plaza en el PC. Sin errores de Navidad en la consola.
+
+**Sin probar.** Móvil de verdad (FPS), dos jugadores y guardado real de `data.navidad`. El hilo de robots va a retocar `Decorado.robotHat`.
+
+**Revertir.** `Modo = off`, o borrar los scripts nuevos.
+
+## 17-12-2026 · Audio navideño (probado en Play, guardado en el place, sin publicar)
+
+Con `ReplicatedStorage.NavidadActiva` encendido suenan los villancicos de `Assets.MusicNavidad` (plaza, 12 zonas y jefe); al apagarlo vuelve `Assets.Music`. `MusicController` ya no necesita que `StarterPlayerScripts.Navidad` cambie `Assets.Music.hub`: ese cambio ahora no tiene efecto y se puede dejar. Nuevos también: ambiente de fondo por zona (`Assets.Ambience`, grupo Ambiente dentro de Efectos), cascabeles en venta, nivel, rarezas y racha (`Assets.SoundsNavidad`) y el sonido `flake` al sumar copos. Todo de APM y Pro Sound Effects; 38 músicas, 11 ambientes y 9 cascabeles cargan y están medidos. Revertir: vaciar `MusicNavidad`, `SoundsNavidad` y `Ambience`.
+
+**Probado en Play (un jugador).** Villancico y ambiente en la plaza y las 12 zonas, jefe y vuelta, `Modo` off (vuelve la música normal) y on, paso a la pista siguiente tras unos 6 s de silencio, cascabeles en venta y nivel, copos y silenciar todo. Sin errores de audio.
+
+**Sin probar.** Oído humano, móvil, mando y volumen guardado con DataStore real. Aviso a interfaz: 15 iconos dan «Requester does not have permission for Asset».
+
+## 17-12-2026 · Audio · música por zona y sonido por capas (probado en Play, sin publicar)
+
+**Para los demás hilos.** `SoundController.play(nombre, posición?, tono?, ganancia?)` sigue igual. Nombres disponibles en `Assets.Sounds`: `click`, `error`, `buy`, `sell`, `bag_full`, `reward`, `level_up`, `reveal_1` a `reveal_5`, `streak_big`. No hace falta poner sonido a LevelUp, CrateOpened, RobotGot, GachaResult ni Notify: ya lo hace `StarterPlayerScripts.Audio`. Todo sonido nuevo sin SoundGroup entra solo en Efectos.
+
+**Modificado (en el place, sin publicar).**
+- `Controllers.SoundController`: motor por capas con tomas que no se repiten, voces reutilizadas, mezcla Música/Efectos y bajada de música en premios. `hit` sube de tono según se rompe la roca, `stage` y `collect` son los ganchos del hilo de picar y la racha sube por escala pentatónica.
+- `Shared.Config.Assets`: ids, mezcla y música de las 12 zonas, la plaza y el jefe.
+- `Shared.Config.Combat`: solo la tabla `Sounds` (estaba vacía).
+- Nuevos: `Controllers.MusicController`, `Controllers.AudioSettings` (botón de nota en la barra superior), `StarterPlayerScripts.Audio` y `ServerScriptService.AudioAjustes` (guarda `data.audio`).
+
+**Comprobado.** 29 pistas (APM) y 58 efectos (Pro Sound Effects y Roblox) cargan en el cliente de Play. Los volúmenes salen de medir PlaybackLoudness. Copia en `src/`.
+
+**Probado en Play (un jugador, ratón).** Música de la plaza tras la intro; las 12 zonas, el margen del borde, la vuelta a la plaza y el jefe. Picar roca real: golpe, crujido creciente, etapas, rotura, racha y gemas. Rotura de cristal, hielo, lava, metal y cósmico, venta, subida de nivel, mochila llena (no se repite), error y cápsulas, lanzados con los remotos. Panel: bajar música, silenciar y guardar; los datos malos se rechazan. Ningún sonido se queda fuera de la mezcla y no hay errores de audio en la consola.
+
+**Pendiente.** Oírlo con oído humano (la elección sale del título, la ficha y la medición), móvil y mando, y comprobar que el volumen se conserva al volver a entrar con DataStore real.
+
+**Revertir.** Borrar los 4 scripts nuevos y volver a las versiones de `SoundController` y `Assets` del primer commit.
+
+## 16-12-2026 · Fase 3 (primera entrega) · del primer golpe al primer robot
+
+**Dónde se trabaja.** Place de Studio «Drillverse» (placeId 105066796348766, universo 10787554223), abierto desde Proyectos compartidos. El repo tronkstudios/DRILLVERSE (main, 1f668ac) está muy por detrás del place: no tiene GuideController, Gacha, Legacy, Mecha, Rails… y le faltan otros cambios. Esta carpeta (`studio/`) es una instantánea en texto del place (primer commit = place sin tocar) para ver diferencias.
+
+**Observado (ruta real hasta el taladro de mano).**
+- Aparición en (0, 2.5, 62). Bujía en (-13, 6, 46). La roca más cercana de la Pradera está a unos 391 studs (unos 25 s andando). Hay un puesto de VENDER junto a la Pradera (-64, 8, -300). La tienda de taladros está en la plaza (-54, 5, -61).
+- La cadena de Bujía solo contaba progreso con el estado «active». Las rocas rotas antes de hablar con ella no contaban. Las ventas hechas antes de volver a cobrar el Minibot tampoco contaban para «vender 40». Cada premio obligaba a volver a la plaza: unas 3 idas y vueltas de 391 studs.
+- Una mochila de piedra (25 de valor 1) da 25 monedas. Con el contador las ventas se acumulan, así que hacen falta dos ventas y no hay bloqueo duro.
+- La compra anticipada del taladro ya se reconocía (misión de estado).
+
+**Modificado (en el place, sin publicar).**
+- `ReplicatedStorage.Shared.Config.Quests`: las misiones 1-3 de Bujía llevan `auto = true`. Texto de la 2: «Gana %d monedas vendiendo en un puesto de VENDER», que coincide con la condición real. Nuevo `Quests.GUIDE_NPC = "Bujia"`.
+- `ServerScriptService.Server.Services.MissionService`: `autoAdvance` cobra y avanza solo las misiones `auto`. El paso sube antes del premio, así que no hay doble cobro. Se llama desde `feed`, `tryUnlock` y `playerLoaded`. `playerLoaded` empieza la cadena de Bujía si no existía. El aviso «ven a por tu premio» ya no sale en las misiones automáticas.
+- `ServerScriptService.Server.Services.Onboarding` (nuevo): hitos `joined`, `first_rock`, `first_robot`, `first_sale`, `first_drill`, `active_5m` y `zone_2`. Usa `AnalyticsService:LogCustomEvent`, una vez por cuenta nueva y versión. Se guarda en `data.onboarding`.
+- `GameService`: llama a Onboarding en la primera roca, la primera venta con valor y el taladro 2.
+
+**Probado (Play en Studio, servidor, `docs/prueba_bujia_auto.luau`): 21/21 OK.** La cadena empieza sola. La quinta roca da el Minibot una vez. Las ventas de 25 y 30 se acumulan y el premio se cobra una vez. La compra del taladro avanza al paso 4. La compra anticipada se reconoce. Recargar tras la 5.ª roca o tras comprar no duplica nada. Una veterana con el paso 2 cumplido cobra una vez al entrar. Una veterana en el paso 6 no se toca. En el cliente, la guía muestra «Rompe 5 rocas (0/5)» nada más entrar, sin pasar por «Habla con Bujía». No hay errores nuevos en la consola.
+
+**Pendiente.** Dos jugadores en la misma roca, móvil y mando, y partidas reales con DataStore (en Studio las API están desactivadas). Ver los eventos en el panel de Analytics tras publicar. La distancia de 391 studs hasta la primera roca sigue ahí: es la siguiente fricción, y la bóveda la señala como fallo típico de los simuladores.
+
+**Revertir.** Quitar `auto = true` de las 3 misiones de Bujía y lo que queda se desactiva solo. Para volver al texto original, las instantáneas están en el primer commit de esta carpeta.
+
+## 16-12-2026 · Monetización · revisión y propuesta (PENDIENTE de visto bueno del usuario)
+
+Solo lectura: no se ha cambiado nada en el place, no se ha usado Play y todos los IDs de Robux siguen a cero.
+
+**Observado.**
+- `Products.lua` ya define 9 productos (MechaDorado, MineLevel, MineSlot, Tickets3/10/30, Luck15/60, Starter), 5 pases (DoubleCoins, Luck, TripleOpen, AutoOpen, Vip) y la suscripción Club.
+- Tickets*, Luck* (producto y pase) y Starter son objetos aleatorios de pago o modificadores de probabilidad según Roblox. Chocan con la sección 7 de DRILLVERSE.md.
+- `processReceipt` ignora el resultado de `DataService.save`: si el guardado falla, confirma la compra igualmente y se puede perder.
+- El comentario «si devuelve false, Roblox devuelve el dinero» es incorrecto: la referencia de MarketplaceService dice que las compras sin resolver no se reembolsan. Afecta a MineLevel y MineSlot al máximo, al segundo Starter y a jugadores restringidos.
+- `DataService` usa SetAsync sin bloqueo de sesión.
+- Los pases se guardan en `data` y no se retiran nunca (reembolsos y pruebas gratuitas de pases).
+- Vip promete vale diario y etiqueta, pero el código solo da los 2 huecos. Club solo aplica la suerte: faltan el vale diario y la skin.
+- El tablón de monedas usa `lifetimeEarned`, que ya incluye el x2 de pago.
+- MechaDorado suma `ExtraSlots` sin respetar MAX_EXTRA_SLOTS.
+- MineLevel costaría los mismos Robux en el nivel 1 (100 monedas) que en los últimos.
+- Con ID 0, los botones enseñan al jugador «Configura el ID…».
+
+**Propuesta.** Ola 1: aspecto de broca (pase 49), hueco de robot (producto 79, máx. 4), pack de inicio de contenido fijo (pase 99). Ola 2: mochila x1,5 (pase 99), Robot Dorado (producto 199, máx. 3), producción x2 15 min (producto 19). Ola 3: monedas x2 (pase 199), VIP (pase 299), impulso de servidor 15 min (producto 49). Retirar de la venta: vales, pociones, pase de suerte, abrir x3, auto-abrir, nivel de mina y Club.
+
+**Siguiente paso si se aprueba.** Primero arreglar recibos, guardado y pases con pruebas; después la ola 1, con IDs a cero.
+
+## 17-12-2026 · Interfaz al estilo de la bóveda (Ink and Candy)
+
+**Modificado (en el place, sin publicar).**
+- Paleta de la guía en Ui, HudController, UiKit, DrillShop y FloatingNumbers: carbón #172333, naranja #FF8A1F y azul/cian.
+- `Toasts` (nuevo): avisos en cola arriba a la derecha. Hay 3 visibles como máximo y los repetidos se juntan con «x2». Tienen tres tipos (premio, problema e información) y su duración depende de lo que tardas en leerlos. En pantallas estrechas bajan por debajo del marcador. `HudController.toast` ahora los usa.
+- `Ui.candy`: esquinas redondas, degradado con labio oscuro y hundimiento al pulsar (crece al seleccionarlo con mando). Se aplica a los botones laterales, al marcador de monedas y mochila, a todos los `Ui.button` y a los botones de la tienda.
+- `DrillShop`: esquinas redondas, cabecera naranja incrustada y una sola acción verde (lo que puedes pagar ya). Lo que no puedes pagar dice «Faltan N» en gris y tiembla al pulsarlo, sin movimiento si «reducir movimiento» está activo.
+- `QuestController`: el panel de Nivel sube por encima de la columna derecha y ya no tapa «Mis robots».
+- `GuideController`: la tarjeta de objetivo se esconde mientras hay una ventana grande abierta (etiqueta `PanelGrande`, o el atributo `OpenPanel`).
+- `GachaController`: el banner empieza oculto y ya no deja una barra negra arriba.
+
+**Probado (Play en Studio).** Los avisos se apilan y fusionan, y en una ventana de 812×663 ya no tapan el marcador ni la tarjeta de misión. La tienda abierta no tiene solapes y muestra «Faltan N». La consola no da errores nuevos. En la última pasada, Studio no pintaba el 3D (mundo y escaparates en negro, con todos los ViewportFrame llenos). Parece que la vista de juego no estaba en primer plano: hay que volver a mirarlo.
+
+**Coordinación.** Hay varios hilos en el mismo place. Antes de Play, anota «Studio en uso: probando desde HH:MM» al principio de este archivo y bórralo al terminar. El hilo de audio es el dueño de SoundController, Config/Assets (la parte de sonidos) y MusicController.
+
+## 17-12-2026 · Monetización · recortes, recibos y ola 1 (instalado en el place, IDs a cero, sin publicar)
+
+**Origen.** El usuario pidió quitar lo propuesto. La ola 1 y los arreglos los encargó el coordinador. FALTA el visto bueno expreso del usuario a catálogo y precios antes de poner ningún ID real.
+
+**Quitado.** Vales, pociones, pase de suerte, abrir x3, auto-abrir, nivel de mina por Robux y Club: de `Products`, `Gacha`, `GachaService`, `GachaController`, `Formulas` y `HudController`. Las cápsulas siguen, solo con monedas y vales ganados (x1 y x10). El Robot Dorado y las monedas x2 no se enseñan mientras su ID sea 0.
+
+**Modificado.**
+- `DataService`: UpdateAsync con bloqueo de sesión (`data.session`). Un servidor que ya no es dueño no puede pisar la partida. El guardado final espera hasta 25 s al cerrar.
+- `MonetizationService`: solo confirma la compra si premio y recibo están guardados juntos; espera a que cargue la partida; entrega siempre lo pagado (los topes se miran al ofrecer). Los pases se comprueban en cada sesión y cada minuto, y se retiran si dejan de ser del jugador.
+- Nuevos: `Config/Skins`, `Models.applySkin`, petición `SetSkin`, `Controllers/RobuxShop`. Botón Tienda en el HUD desde el segundo taladro; en el juego publicado no aparece mientras todos los IDs sean 0.
+- `Formulas.mineSlots` suma los 2 huecos VIP (ya no van en `questSlots`).
+
+**Probado en Play.** `docs/prueba_monetizacion.luau`, con DataStore de mentira. Primera pasada: 28 de 32. Los 4 fallos eran la misma causa (marca `released` sin limpiar al recargar al mismo jugador); corregida, y repetidos los 8 casos de recibos: 8/8. El archivo completo no se ha vuelto a pasar tras el arreglo. En el cliente: la tienda abre con clic y muestra comprado y máximo; el servidor rechaza un aspecto sin pase; vale diario y tirada x1 funcionan y x3 se rechaza.
+
+**Pendiente.** DataStore real (API desactivada en Studio), compra de prueba con IDs reales, móvil y mando, y ver los aspectos en 3D: las capturas de Studio salían sin 3D. Si hay otro place en el universo que guarde partidas, necesita este mismo `DataService`. La instantánea `src/` NO está actualizada con estos cambios: manda el place.
+
+**Revertir.** Con los IDs a cero no hay venta posible. El código anterior de estos módulos está en `src/`.
+
+## 17-12-2026 · Cómo se siente picar (probado en Play, sin publicar)
+
+**Modificado.**
+- `Controllers.RockFeel` (nuevo): comodidad, calidad según FPS (3 niveles), receta de efectos por material (piedra, metal, cristal, hielo, lava, cósmico) y ritmo (rocas seguidas con menos de 3,5 s sin golpear).
+- `Controllers.Effects`: emisores, fragmentos y gemas de reservas con tope, sin física del motor. Los efectos de otros se reducen o no salen de lejos.
+- `Controllers.DrillAnimator`: freno de broca en cada golpe, retroceso por material, pausa de 50-80 ms en las etapas 2 y 3 y al romper (máximo 140 ms cada 0,6 s), temblor de cámara suave.
+- `Controllers.RockWearController` y `Shared.RockWear`: 75 % grietas, 50 % se desprende lo alto, 25 % mineral a la vista; la roca se sacude con cada golpe. La flecha de racha, el punto débil y la capa de hielo ya no se cortan con la roca.
+- `Controllers.FloatingNumbers`: un número por roca que suma hasta el total; contador «+N mineral» junto al jugador. Con la mochila llena ya no sale un «+1» falso ni vuelan gemas.
+- `Controllers.DrillController`: ganchos de sonido `stage` y `collect`.
+- `Controllers.ComfortButton` y `ServerScriptService.ComodidadAjustes` (nuevos): engranaje arriba con menos movimiento, menos destellos y vibración. Se guarda en `data.comfort`.
+- `Formulas.BASE_HITS_PER_SECOND`: de 3 a 4. **Cambia la progresión:** +33 % de golpes por segundo al empezar; como las mejoras de velocidad se suman a la base, el aumento relativo baja después. Quien ajuste precios o tiempos debe contar con ello (`sim_ritmo.luau` hay que repetirlo).
+
+**Probado.** 4 golpes/s reales, etapas, rotura, gemas, contador, ritmo x3 y x6, mochila llena, modo reducido (0 temblor, 0 pausas, 0 inclinación) y guardado de opciones dentro de la sesión. 16,7 ms de media en este PC, peor fotograma 36 ms. Los seis materiales se ejecutan sin errores.
+
+**Pendiente.** Ver el 3D en pantalla (las capturas de Studio salen sin 3D; la forma de las etapas se revisó dibujando sus piezas aparte), móvil real, mando y vibración, dos jugadores en la misma roca y guardado con DataStore.
+
+**Revertir.** Versión anterior de cada script en el historial de esta carpeta.
+
+## 17-12-2026 · Premios sorpresa, tesoros y progresión
+
+**Modificado (en el place, sin publicar).**
+- `Config/Veins` y `Services/VeinService` (nuevos): vetas misteriosas (cristales cian y «?») en el 8 % de las rocas de zona. Dan monedas, tuercas o un vale según la rareza, las rompa el jugador o su robot. Primera sorpresa como tarde en la roca 8, veta escondida tras 22 rocas sin ninguna, raro o mejor en 8 vetas y legendario en 60.
+- `Config/Treasures` (nuevo): factor suerte. Cada roca de zona que rompe el jugador puede dar un tesoro vendible: 1 de cada 25, 100, 400, 1.500 y 10.000. Seguro: raro a las 150 rocas y legendario a las 2.500. Va a la mochila sin ocupar sitio. La mina privada no cuenta. No se vende suerte ni tiradas.
+- `RevealController` (nuevo): tarjeta de revelación por rareza, en cola y sin capturar clics. Usa los sonidos `reveal_1` a `reveal_6` si existen en `Assets.Sounds`; si no, «buy» con otro tono. Respeta «reducir movimiento».
+- `LuckPanel` (nuevo): panel de Tesoros con probabilidades, valor y seguro. Se abre desde la Mochila (`Inventory`).
+- `Upgrades`, `Formulas.upgradeCost`, `GameService` y `DrillShop`: Mochila y Suerte se conservan al cambiar de taladro, con tope de 4 niveles por taladro. Potencia y Velocidad se siguen reiniciando.
+- `Minerals` (rareza Mítico) y `MineralModels` (figuras de los tesoros). `GameService`: llamadas a VeinService en `damageRock` y `collect`, y `luck` en el estado.
+- Datos nuevos: `data.veins` y `data.luck`, dentro de la partida. Se guardan con el `UpdateAsync` de DataService y se crean solos en partidas antiguas.
+
+**Ritmo simulado** (200 partidas por perfil, tablas reales, sin contar robots ni dudas de un jugador real; medianas). Segunda zona: 2,1 min experimentado y 3,3 principiante. Taladro 3: 2,8 y 3,0. Zona 3: 4,9 y 8,1. El mayor hueco sin nada nuevo en 20 min baja de 1,9 a 1,3 min y de 2,6 a 1,5. La simulación no incluye los tesoros. Es más rápido que los 10-20 min de la guía para la segunda zona; no se ha frenado porque el usuario quiere un juego ágil. `docs/sim_ritmo.luau` es una versión retocada de la que se ejecutó: falta volver a pasarla.
+
+**Probado (Play en Studio).** Cuenta nueva con los remotos reales: 5 rocas, un Minibot, venta, premio de 60, compra del taladro, una caja y paso 4. Salieron una veta escondida y dos tesoros. Compra del taladro 3 con la Mochila en nivel 3 conservada y la Potencia a 0. Contadores, seguros, recarga y partida veterana: 13/13 en prueba aislada (antes de añadir los tesoros). Tesoros: 2 millones de tiradas, ningún tramo peor que lo declarado salvo el Fósil (1/410 frente a 1/400, ruido); el Reloj y la Corona salen algo más por el seguro. La consola no da errores nuevos.
+
+**Pendiente.** Ver las vetas y figuras en 3D (Studio no pintaba el 3D en las capturas), móvil y mando, dos jugadores, y guardar con DataStore real. Tras la prueba solo se cambiaron textos del panel de Tesoros (compila, sin volver a abrirlo). No se ha repetido `prueba_bujia_auto.luau`. `src/` no tiene aún los últimos cambios de estos archivos: manda el place.
+
+**Repaso de las vetas (madrugada, hecho en Edit).** En rocas estrechas algunos cristales quedaban flotando. `VeinService.dress` los pega ahora a la superficie real de cada roca. Comprobado fuera del mapa con los 60 minerales (1.080 cristales): ninguno flota y uno queda tapado. **Sin probar en Play después del cambio.** Para la demo: mirar una roca con «?» en la Pradera y en Cueva de Cristal.
+
+**Revertir.** `Veins.ENABLED = false` quita las vetas. Para quitar los tesoros, vaciar `Treasures.LIST`. Quitar `keep` y `perDrill` de `Upgrades` devuelve el reinicio de antes.
+
+## 17-12-2026 · Monetización · tienda oculta para la demo
+
+`Products.PREVIEW = false` (variable local al principio del módulo): con todos los IDs a cero, el botón Tienda no sale tampoco en Studio. Probado en Play con una cuenta nueva: el botón no existe, los otros cuatro sí, y ningún texto pide Robux. Para revisar la tienda, PREVIEW = true. Sin cobros, sin IDs y sin publicar. Móvil y mando: no probados.
+
+## 17-12-2026 · Minerales con forma y acabado propios (PROBADO EN PLAY, sin publicar)
+
+**Qué hay.** 60 minerales con forma tallada en vez de cubos y 5 acabados según su rareza: pedrusco mate, limpio, pulido, gema o metal brillante, y joya con luz dentro, destellos y columna de luz. El cobre es basto a propósito. La misma forma sale en la roca, en la gema que vuela, en el contador «+5 Oro» y en los iconos 3D de la mochila.
+
+**Modificado.**
+- `Shared.GemKit` (nuevo): 26 piezas talladas (UnionOperation). **No borrar.** Si falta una, sale un bloque. Se rehacen con `docs/herramientas/minerales_buildkit.py`.
+- `Shared.MineralLooks` (nuevo): qué forma y acabado lleva cada mineral. Para cambiar uno, tocar su línea en `LOOKS`.
+- `Shared.Models`: solo `Models.rock` y sus puntos de anclaje. `Shared.MineralModels`, `Shared.RockWear`, `RockWearController`, `Effects`, `FloatingNumbers`, `DrillAnimator` y `DrillController`.
+- `Workspace.Map`: las 236 rocas guardadas en el mapa se han rehecho con el aspecto nuevo (mismo mineral, sitio, vida y valor). **Si alguien cambia Models.rock hay que rehacerlas**, porque el mapa va guardado.
+
+**Probado.** 248 de 248 rocas con su mineral, 0 errores, 60 minerales rotos uno tras otro, desgaste por etapas. De 15,9 a 11 piezas por roca (4.628 a 3.562 instancias). 16,7 ms de media en la Cueva de Cristal en este PC, peor fotograma 39 ms.
+
+**Pendiente.** Móvil real (el cristal de las gemas de acabado 4 y 5 es lo más caro; si va justo, poner SmoothPlastic en `dress`).
+
+## Registro de fallos (hilo de fallos, abierto el 17-12-2026)
+
+Fallos que cuenta el usuario al jugar. Si uno cae en la zona de otro hilo, se apunta aquí con su dueño y lo arregla él.
+
+**Abiertos.**
+1. **Vagoneta: al bajar, la cámara se queda lejos y alta** (lo cuenta el usuario, 17-12, con captura). Dueño: hilo de fallos. SIN reproducir y sin causa confirmada. Lo que se sabe: en la captura la cámara sigue centrada en el personaje, pero a unos 60 studs (estimado). `RailsController` y `RailsService` no tocan zoom ni inclinación, solo FOV, y lo devuelven. Con la partida abierta, ya pasado el fallo: cámara `Custom`, sigue al Humanoid, FOV 70, zoom 19. Por comprobar: si el zoom cambia durante el viaje (rueda del ratón) o ya venía de antes (al bajar de un mecha, `applyRideCamera` devuelve los límites, pero no el zoom). Arreglo candidato: guardar distancia e inclinación al subir y devolverlas al llegar. Studio se cerró mientras se medía.
+2. **Vagoneta: un enemigo fuerte puede matar al pasajero durante el viaje** (encontrado leyendo el código, SIN reproducir). Dueño: hilo de fallos. `RailsService` protege con un ForceField, que solo frena `TakeDamage`; si el golpe quita toda la vida, `CombatService.killPlayer` y `pvpFinish` ponen `Health = 0` directamente. `CombatService` no mira `OnRails`. Arreglo previsto: que `canHit` y `canPvp` descarten a quien lleve `OnRails`.
+
+**Revisado leyendo, sin fallos claros (falta jugarlo).** DataService, GameService, PlotService, CartService, PortalService, ZoneController, CartController.
+
+**Vistos en consola, no son de este hilo.** Las 16 imágenes de `Shared.Icons` siguen dando «Requester does not have permission»; ya está en la sección de Interfaz.
+
+**Arreglados.** Ninguno todavía.
+
+## 17-12-2026 · Puestos de venta en las minas (puestos en el mapa; SIN PROBAR EN PLAY)
+
+**Qué hay.** 32 puestos «VENDER» (toldo verde y moneda) en `Workspace.Map`: dos por zona, uno a cada lado, y uno junto al camino de cada mina privada. En las Islas, fuera, junto al puente.
+
+**Cómo.** `Services/MineStalls` (nuevo) los construye en Edit: `MineStalls.build(workspace.Map)` los rehace y `MineStalls.clear(workspace.Map)` los quita. El mostrador lleva `Shop = "Sell"`, así que `MapService.link` los encuentra y cobran con el mismo `GameService.sell`. No hay código nuevo de venta ni de precios. 27 piezas por puesto.
+
+**Nota consultada.** Genre Playbook - Simulators: andar debe ser menos de un cuarto del ciclo, o poner venta en cada zona. Aplicado. Economy Inflation Sinks and Faucets Math: medir en tiempo hasta la siguiente compra. Aplicado con `sim_ritmo`. Descartado pagar menos en las minas: los puestos que ya había fuera de la plaza pagan completo, y dos precios confunden.
+
+**Ritmo simulado** (120 partidas por perfil; supone que ir a vender baja de 16 a 8 s y de 10 a 5 s). Segunda zona: de 3,1 a 2,7 min el principiante y de 1,9 a 1,8 el experimentado. Zona 7: de 43,6 a 38,5 y de 34,5 a 32,8. Entre un 5 y un 15 % más rápido. Estas cifras ya cuentan con 4 golpes por segundo.
