@@ -117,6 +117,20 @@ local function nearestRock(rocks, position, taken, around, range)
 	return best
 end
 
+-- Lo que hace el robot, para que el cliente lo anime (StarterPlayerScripts.Robots):
+-- "pica", "lucha", "mira" o "anda". Solo se escribe cuando cambia.
+local function setState(miner, state)
+	if miner.state ~= state then
+		miner.state = state
+		miner.model:SetAttribute("Estado", state)
+	end
+end
+
+-- Suma uno a un contador del modelo: "Golpes" (cada golpe) o "Rotas" (roca rota: lo celebra).
+local function count(miner, name)
+	miner.model:SetAttribute(name, (miner.model:GetAttribute(name) or 0) + 1)
+end
+
 -- Mueve el robot hacia goal mirando a look; push lo adelanta un poco al dar un golpe.
 local function move(miner, goal, look, speed, dt, now, push, hop)
 	local offset = goal - miner.position
@@ -128,10 +142,12 @@ local function move(miner, goal, look, speed, dt, now, push, hop)
 		local flat = offset * FLAT
 		look = flat.Magnitude > 0.5 and flat.Unit or look
 	end
-	local bob = Vector3.new(0, math.abs(math.sin(now * (hop and 7 or 5) + miner.phase)) * (hop and 0.9 or 0.25), 0)
+	-- El balanceo al andar lo pone el cliente; aquí solo los saltitos de animar.
+	local bob = Vector3.new(0, hop and math.abs(math.sin(now * 7 + miner.phase)) * 0.9 or 0, 0)
 	local at = miner.position + bob + look * (push or 0)
-	local turn = miner.model:GetPivot().Rotation:Lerp(CFrame.lookAt(at, at + look).Rotation, math.min(dt * 10, 1))
-	miner.model:PivotTo(CFrame.new(at) * turn)
+	local root = miner.model.PrimaryPart
+	local turn = root.CFrame.Rotation:Lerp(CFrame.lookAt(at, at + look).Rotation, math.min(dt * 10, 1))
+	root.CFrame = CFrame.new(at) * turn
 	return distance
 end
 
@@ -152,23 +168,30 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 	local side = (miner.position - rock.Position) * FLAT
 	side = side.Magnitude > 0.1 and side.Unit or Vector3.xAxis
 	local goal
+	local reach = miner.model:GetAttribute("Alcance") or 2.4 -- del centro a la punta de la broca
 	if Models.isFlyer(miner.id) then -- su broca mira hacia abajo: taladra desde arriba
-		goal = Vector3.new(rock.Position.X, baseY + rock:GetAttribute("Height") + 1.8, rock.Position.Z) + side * 0.5
+		goal = Vector3.new(rock.Position.X, baseY + rock:GetAttribute("Height") + reach - 0.7, rock.Position.Z) + side * 0.5
 	else
-		goal = rock.Position + side * (rock:GetAttribute("Radius") + 1.6)
+		goal = rock.Position + side * (rock:GetAttribute("Radius") + reach - 0.8)
 		goal = Vector3.new(goal.X, baseY + Models.MINER_HEIGHT[miner.id], goal.Z)
 	end
 	local push = 0
 	if (goal - miner.position).Magnitude < 1.5 and ready(miner, now) then
-		push = 0.7
+		push = 0.3
 		local power = Formulas.minerPower(data, miner.id)
 		local robot = Formulas.minerDef(miner.id)
 		if robot.role == "especialista" and rock:GetAttribute("FieldId") == robot.zone and not rock:GetAttribute("OwnerId") then
 			power *= 3 -- los especialistas, en su zona, triple
 		end
+		if miner.dust ~= rock.Color then
+			miner.dust = rock.Color
+			miner.model:SetAttribute("Polvo", rock.Color)
+		end
+		count(miner, "Golpes")
 		local def, value = GameService.damageRock(rock, power, player)
 		if def then
 			miner.target = nil
+			count(miner, "Rotas")
 			data.rocksBroken += 1
 			if rock:GetAttribute("OwnerId") then
 				MissionService.event(player, data, "mine", { amount = 1 })
@@ -181,6 +204,7 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 			squad.dirty = squad.dirty or now
 		end
 	end
+	setState(miner, "pica")
 	move(miner, goal, -side, speed, dt, now, push)
 	return true
 end
@@ -194,6 +218,7 @@ local function workAtMine(player, squad, miner, data, mine, taken, now, dt)
 		end
 	end
 	if not drillRock(player, squad, miner, data, mine.plot.cf.Position.Y + MapService.PLOT_FLOOR, MINE_SPEED, now, dt) then
+		setState(miner, "anda")
 		move(miner, miner.home.Position, miner.home.LookVector, MINE_SPEED, dt, now)
 	end
 end
@@ -212,6 +237,7 @@ local function escort(player, squad, miner, data, root, rocks, taken, now, dt)
 		local out = CFrame.Angles(0, angle, 0):VectorToWorldSpace(back)
 		local at = squad.focus + out * SPECTATE_RADIUS
 		at = Vector3.new(at.X, squad.groundY + Models.MINER_HEIGHT[miner.id], at.Z)
+		setState(miner, "mira")
 		local glance = math.sin(now * 1.3 + miner.phase) * 0.5 -- de vez en cuando mira a los lados
 		move(miner, at, CFrame.Angles(0, glance, 0):VectorToWorldSpace(-out), ESCORT_SPEED, dt, now, 0, true)
 		return
@@ -228,10 +254,12 @@ local function escort(player, squad, miner, data, root, rocks, taken, now, dt)
 		local push = 0
 		if (at - miner.position).Magnitude < 3 and ready(miner, now) then
 			push = 1.4
+			count(miner, "Golpes")
 			if squad.onHit then
 				task.spawn(squad.onHit, miner.id, Formulas.minerCombatPower(data, miner.id), miner.model)
 			end
 		end
+		setState(miner, "lucha")
 		move(miner, at, -out, ESCORT_SPEED, dt, now, push)
 		return
 	end
@@ -247,7 +275,30 @@ local function escort(player, squad, miner, data, root, rocks, taken, now, dt)
 	end
 	local rock = miner.target
 	if not rock or not drillRock(player, squad, miner, data, rock:GetAttribute("SpawnPos").Y, ESCORT_SPEED, now, dt) then
+		setState(miner, "anda")
 		move(miner, goal, look, ESCORT_SPEED, dt, now)
+	end
+end
+
+-- Los que pican la misma roca se reparten alrededor en vez de amontonarse (los que vuelan,
+-- solo entre ellos). Mitad del ancho de cada cuerpo, en studs:
+local HALF_WIDTH = { tracked = 1.4, walker = 1.5, crawler = 2.1, flyer = 1.9, big = 2.9, wheeler = 1.9, mole = 1.9 }
+local function spread(list)
+	for i, a in list do
+		for j = i + 1, a.target and #list or 0 do
+			local b = list[j]
+			if b.target == a.target and Models.isFlyer(a.id) == Models.isFlyer(b.id) then
+				local offset = (b.position - a.position) * FLAT
+				local distance = offset.Magnitude
+				local need = (HALF_WIDTH[a.model:GetAttribute("Cuerpo")] or 1.5) + (HALF_WIDTH[b.model:GetAttribute("Cuerpo")] or 1.5)
+				if distance < need then
+					local away = distance > 0.05 and offset.Unit or Vector3.xAxis
+					local push = away * math.min((need - distance) * 0.2, 0.35)
+					a.position -= push
+					b.position += push
+				end
+			end
+		end
 	end
 end
 
@@ -302,6 +353,7 @@ local function step(dt)
 				escort(player, squad, miner, data, root, rocks, taken, now, delta)
 			end
 		end
+		spread(squad.list)
 		if squad.dirty and now - squad.dirty > SYNC_EVERY then
 			squad.dirty = nil
 			GameService.sync(player)

@@ -1,7 +1,7 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
 
-> **En cola (hilo de robots):** ya instalado en Edit (RobotModels, RobotParts, RobotKinds, RobotExtras, StarterPlayerScripts.Robots, Models.miner, MinerService). Falta un retoque de 1 min en Edit y un Play de 10 min, detrás de enganche.
+> **Robots ha terminado (03:06):** Studio libre y en Stop; pasa enganche.
 
 
 > **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
@@ -10,6 +10,25 @@
 
 > **En cola:** Navidad ha terminado: Studio libre, pasa el 2. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda).  4) audio navideño (Play, 12 min; antes guardo en Edit solo Assets, SoundController, MusicController y Audio). (Minerales ha terminado: Studio libre, pasa enganche.) 4) robots: primero modo Edit (RobotModels, RobotAnimator y retoques en Models.miner, MinerService y Decorado.robotHat), después Play de 10 min.
 
+
+## 17-12-2026 · Robots · rediseño de los 87 y animaciones (probado en Play, guardado, sin publicar)
+
+**Para los demás hilos.** `Models.miner(id)`, `Models.minerDisplay`, `MINER_HEIGHT` e `isFlyer` siguen igual por fuera; datos, ids y partidas no cambian. La raíz (`Root`) ahora es invisible. El gorro de Navidad va en la pieza `HatMount` (3 líneas en `Navidad.Decorado.robotHat`) y tapa los adornos llamados `Tocado`.
+
+**Modificado.**
+- `Shared.RobotModels` (catálogo, altura y lo que suma cada rareza), con `RobotParts`, `RobotKinds` (7 cuerpos, caras y herramientas) y `RobotExtras` (un adorno por robot) nuevos. Los 5 clásicos también salen de aquí.
+- `Shared.Models`: solo la sección de robots. Cada robot se construye una vez y se copia; ya no pasa por `Settle`.
+- `StarterPlayerScripts.Robots` (nuevo): suaviza el movimiento y anima (idle, andar, picar, celebrar, mirar el choque, parpadeo). Máximo 18 robots a la vez, 8 si bajan los FPS. Respeta «menos movimiento» y «menos destellos».
+- `MinerService`: escribe en el modelo `Estado`, `Golpes`, `Rotas` y `Polvo`; usa el alcance real de la broca; los que pican la misma roca se reparten alrededor. Daño, intervalos y monedas, sin tocar.
+- Mapa: los 3 robots de la tienda, cambiados por los nuevos.
+
+**Probado en Play (un jugador, PC).** 10 robots a la vez (958 piezas): 60 FPS, peor fotograma 19 ms. Pican, rompen, celebran y siguen al jugador sin saltos. Gorros al encender y apagar Navidad. Tienda de robots. Los 87, con Dorado y Arcoíris, se construyen sin errores. Consola sin errores nuevos. Las capturas sí salen con 3D.
+
+**Pendiente.** Móvil real, varios jugadores, robots en combate y en el choque, y ver de cerca los Dorado y Arcoíris. Para la prueba se metieron 10 robots a mano; una mina normal tiene 3 huecos al empezar.
+
+**Revertir.** Originales en `ServerStorage.Copia_robots_2026_12_17` (Models, RobotModels, MinerService, Decorado): devolver cada `Source` y borrar `StarterPlayerScripts.Robots`. Ojo: de `Models`, copiar solo la sección de robots.
+
+Capturas: `docs/capturas/robots_*`.
 
 ## 17-12-2026 · Interfaz · HUD animado, iconos que siempre se ven y móvil en horizontal (PROBADO EN PLAY)
 

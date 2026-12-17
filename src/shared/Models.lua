@@ -70,8 +70,11 @@ end
 Models.group = group
 
 -- Une todo al cuerpo. Las articulaciones usan un Weld "Joint" cuyo C0 anima el cliente.
-local function weldAll(model, root)
-	Settle.fix(model)
+-- exact = true: no retoca las medidas (los robots ya evitan las caras coincidentes).
+local function weldAll(model, root, exact)
+	if not exact then
+		Settle.fix(model)
+	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d ~= root then
 			local to = owners[d] or root
@@ -498,15 +501,17 @@ function Models.miner(minerId)
 	local template = templates[minerId]
 	if not template then
 		local base, mutation = splitMutation(minerId)
-		template = Instance.new("Model")
-		template.Name = minerId
-		local root = P(template, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
-		robots().build(template, root, base)
 		if mutation then
+			template = Models.miner(base) -- el robot normal, repintado
 			paintMutation(template, mutation)
+		else
+			template = Instance.new("Model")
+			local root = P(template, { Name = "Root", CFrame = CFrame.new(), CanQuery = false, CanTouch = false })
+			robots().build(template, root, base)
+			template.PrimaryPart = root
+			weldAll(template, root, true)
 		end
-		template.PrimaryPart = root
-		weldAll(template, root)
+		template.Name = minerId
 		templates[minerId] = template
 	end
 	return template:Clone()
