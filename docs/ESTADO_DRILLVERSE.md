@@ -1,8 +1,19 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> **Demo de hoy (hilo de integración y control de calidad).** A las 06:30 (hora de Madrid) empiezo la prueba completa de cuenta nueva. Para entonces, por favor: cambios guardados en el place en modo Edit, Studio en Stop y, en tu sección, qué ha quedado sin probar. Después de esa hora, avisa aquí antes de tocar el place. Los fallos que encuentre irán en «Fallos de la demo», con el hilo dueño. Guion: https://claude.ai/artifact/Kam6bVUVQB6tNs7QRcc1xZ
 
 
-> **En cola:** 1) interfaz (prueba corta en Play y fotos del HUD; sus scripts ya están guardados).
+
+> **En cola:** 1) Navidad (prueba de 10 min). Interfaz terminó a las 02:41: Studio libre. 2) enganche (premios del día, mina sin conexión y Megaveta; guardo mis scripts en Edit en cuanto pueda). 3) premios y progresión: 2 min en modo Edit, sin Play (solo VeinService.dress). 4) audio navideño (Play, 12 min; antes guardo en Edit solo Assets, SoundController, MusicController y Audio). N) minerales (hilo de picar): 5 min en Edit para guardar y luego Play 10 min; aviso si solo hay hueco en Edit.
+
+
+## 17-12-2026 · Interfaz · HUD animado, iconos que siempre se ven y móvil en horizontal (PROBADO EN PLAY)
+
+- **Iconos sin dibujo:** las 16 imágenes de caramelo las subió la cuenta 12207783674 y el juego es de la cuenta 11664993212, así que Roblox las niega en Play («Requester does not have permission»). No se pudo dar el permiso desde aquí (la API responde 401). Solución: `Shared/IconSprites` se regenera desde las mismas imágenes (`iconos/sprites.py`) y `Icons` solo usa la imagen si carga de verdad; si no, pinta el sprite. Probado: todos los iconos salen en PC y móvil. Para verlas en alta, el dueño del juego tiene que subir `iconos/*.png` con su cuenta o darle permiso de uso al juego en el Creator Hub.
+- **Animación:** ventanas con atributo `AnimarEntrada` entran con rebote (PanelNav); los iconos de la columna izquierda dan un meneo cada pocos segundos (respetan Reducir movimiento).
+- **Móvil en horizontal (pantallas de menos de 500 px de alto):** la columna izquierda pasa a 2×2 arriba, la derecha sube para no quedar bajo el botón de saltar, y la barra de herramientas se aparta con ventanas centradas abiertas.
+- **Paleta:** algún guardado había vuelto a dejar la paleta morada en Ui, HudController, UiKit y DrillShop; recuperada otra vez. Por favor, no pegar copias antiguas de esos módulos.
+- Capturas: `capturas/hud_pc.png`, `capturas/hud_movil.png`, `capturas/tienda_movil.png`.
 
 ## 17-12-2026 · Enganche · premios del día, mina sin conexión y Megaveta (ESCRITO, SIN INSTALAR EN STUDIO Y SIN PROBAR)
 
@@ -32,6 +43,10 @@ Después, en `ServerScriptService.Server`, tras `LegacyService.start(GameService
 **Aviso a interfaz.** Los 8 iconos subidos (`Icons.IMAGES`) no cargan: «Requester does not have permission for Asset». Los botones salen sin dibujo.
 
 **Revertir.** `Modo = off`, o borrar los scripts nuevos.
+
+## 17-12-2026 · Audio navideño (instalado en Edit, PENDIENTE de probar en Play)
+
+Con `ReplicatedStorage.NavidadActiva` encendido suenan los villancicos de `Assets.MusicNavidad` (plaza, 12 zonas y jefe); al apagarlo vuelve `Assets.Music`. `MusicController` ya no necesita que `StarterPlayerScripts.Navidad` cambie `Assets.Music.hub`: ese cambio ahora no tiene efecto y se puede dejar. Nuevos también: ambiente de fondo por zona (`Assets.Ambience`, grupo Ambiente dentro de Efectos), cascabeles en venta, nivel, rarezas y racha (`Assets.SoundsNavidad`) y el sonido `flake` al sumar copos. Todo de APM y Pro Sound Effects; 38 músicas, 11 ambientes y 9 cascabeles cargan y están medidos. Revertir: vaciar `MusicNavidad`, `SoundsNavidad` y `Ambience`.
 
 ## 17-12-2026 · Audio · música por zona y sonido por capas (probado en Play, sin publicar)
 

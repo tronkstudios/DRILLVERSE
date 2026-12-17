@@ -80,11 +80,28 @@ local function refresh()
 	end
 end
 
+-- Entrada con rebote para las ventanas marcadas con el atributo AnimarEntrada.
+local TweenService = game:GetService("TweenService")
+local function popIn(panel)
+	local home = panel:GetAttribute("PosicionBase") or panel.Position
+	panel:SetAttribute("PosicionBase", home)
+	local reduced = player:GetAttribute("ReducedMotion") or GuiService.ReducedMotionEnabled
+	if reduced then
+		panel.Position = home
+		return
+	end
+	panel.Position = home + UDim2.fromOffset(0, 40)
+	TweenService:Create(panel, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = home }):Play()
+end
+
 local function watch(panel)
 	if not panel:IsA("GuiObject") then
 		return
 	end
 	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if panel.Visible and panel:GetAttribute("AnimarEntrada") then
+			popIn(panel)
+		end
 		refresh()
 		if panel.Visible and usingGamepad() then
 			task.defer(function()

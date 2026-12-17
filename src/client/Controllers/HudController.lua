@@ -236,7 +236,31 @@ local function buildSide(gui)
 	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
 		side.Visible = not player:GetAttribute("VentanaCentro")
 	end)
-	make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center })
+	-- Pantallas bajas (móvil en horizontal): dos columnas pegadas arriba, lejos del joystick.
+	local function arrange()
+		local compact = workspace.CurrentCamera.ViewportSize.Y < 500
+		local list = side:FindFirstChildOfClass("UIListLayout")
+		local grid = side:FindFirstChildOfClass("UIGridLayout")
+		if compact and not grid then
+			if list then
+				list:Destroy()
+			end
+			make("UIGridLayout", side, { CellSize = UDim2.fromOffset(92, 76), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+			side.Size = UDim2.fromOffset(192, math.ceil(#buttons / 2) * 84 - 8)
+			side.AnchorPoint = Vector2.new(0, 0)
+			side.Position = UDim2.new(0, 14, 0, 8)
+		elseif not compact and not list then
+			if grid then
+				grid:Destroy()
+			end
+			make("UIListLayout", side, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center })
+			side.Size = UDim2.fromOffset(92, #buttons * 86 - 10)
+			side.AnchorPoint = Vector2.new(0, 0.5)
+			side.Position = UDim2.new(0, 14, 0.5, 0)
+		end
+	end
+	arrange()
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(arrange)
 	for i, def in buttons do
 		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(92, 76), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, def.click)
 		b.label.Text = def.name
@@ -308,6 +332,28 @@ local function build()
 	for _, panel in ui.panels do
 		panel:AddTag("PanelGrande")
 	end
+	-- Vida en reposo: cada pocos segundos un icono de la columna izquierda da un meneo.
+	task.spawn(function()
+		local rng = Random.new()
+		while true do
+			task.wait(rng:NextNumber(3.5, 6))
+			local reduced = player:GetAttribute("ReducedMotion") or game:GetService("GuiService").ReducedMotionEnabled
+			local list = {}
+			for _, b in ui.sideButtons or {} do
+				local icon = b:FindFirstChild("Icon")
+				if icon and b.Visible then
+					table.insert(list, icon)
+				end
+			end
+			if not reduced and #list > 0 then
+				local icon = list[rng:NextInteger(1, #list)]
+				for _, angle in { -12, 10, -6, 3, 0 } do
+					TweenService:Create(icon, TweenInfo.new(0.07, Enum.EasingStyle.Sine), { Rotation = angle }):Play()
+					task.wait(0.07)
+				end
+			end
+		end
+	end)
 	-- Mando: la cruceta izquierda abre y cierra la tienda de taladros.
 	game:GetService("ContextActionService"):BindAction("DrillverseTiendaMando", function(_, inputState)
 		if inputState == Enum.UserInputState.Begin then

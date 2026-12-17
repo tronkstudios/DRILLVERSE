@@ -309,6 +309,7 @@ function GachaController.start()
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
 	panel:AddTag("PanelGrande") -- ventana centrada: las columnas laterales se apartan (PanelNav)
+	panel:SetAttribute("AnimarEntrada", true)
 	Ui.scaled(panel)
 	Ui.canvas(panel)
 	-- Cápsulas = rareza: cabecera morada de caramelo.

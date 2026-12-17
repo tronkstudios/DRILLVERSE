@@ -177,6 +177,10 @@ function HotbarController.start()
 		VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder,
 	}, bar)
 	UiKit.scaled(bar)
+	-- Con una ventana centrada abierta (tienda, cápsulas…) la barra se aparta (PanelNav).
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+		gui.Enabled = not player:GetAttribute("VentanaCentro")
+	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	ContextActionService:BindAction("DrillverseHotbar", function(_, inputState, input)

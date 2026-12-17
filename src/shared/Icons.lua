@@ -19,6 +19,30 @@ Icons.IMAGES = {
 	star = 108656119028485, clock = 130374083874097, sword = 95775761318146, check = 114768756376610,
 }
 
+-- Las imágenes solo se usan si cargan de verdad en este juego (Roblox puede negarlas si el
+-- dueño del juego no tiene permiso sobre ellas). Mientras tanto se pinta el mismo icono en
+-- cuadraditos (IconSprites, generado a partir de las mismas imágenes), así nunca sale vacío.
+local loaded: { [string]: boolean } = {}
+if game:GetService("RunService"):IsClient() then
+	task.spawn(function()
+		local list, byId = {}, {}
+		for name, id in Icons.IMAGES do
+			if id ~= 0 then
+				local uri = "rbxassetid://" .. id
+				table.insert(list, uri)
+				byId[uri] = name
+			end
+		end
+		pcall(function()
+			game:GetService("ContentProvider"):PreloadAsync(list, function(uri, status)
+				if status == Enum.AssetFetchStatus.Success and byId[uri] then
+					loaded[byId[uri]] = true
+				end
+			end)
+		end)
+	end)
+end
+
 -- Nombres antiguos que ya no tienen dibujo propio.
 local ALIAS = { rebirth = "star" }
 
@@ -30,7 +54,7 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 	name = ALIAS[name] or name
 	local image = Icons.IMAGES[name]
 	local holder: GuiObject
-	if image and image ~= 0 then
+	if image and image ~= 0 and loaded[name] then
 		local label = Instance.new("ImageLabel")
 		label.Image = "rbxassetid://" .. image
 		label.ScaleType = Enum.ScaleType.Fit

@@ -459,6 +459,15 @@ function QuestController.start()
 	})
 	panel:AddTag("PanelGrande")
 	panel:SetAttribute("Lateral", true)
+	panel:SetAttribute("AnimarEntrada", true)
+	-- Móvil en horizontal: la columna derecha sube para no quedar bajo el botón de saltar.
+	local function placeColumn()
+		local compact = workspace.CurrentCamera.ViewportSize.Y < 500
+		corner.Position = UDim2.new(1, -14, 0.5, if compact then 30 else 88)
+		levelBox.Position = UDim2.new(1, -14, 0.5, if compact then -125 else -82)
+	end
+	placeColumn()
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeColumn)
 	-- Con una ventana centrada abierta, el botón y el panel de Nivel se apartan.
 	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
 		local hide = player:GetAttribute("VentanaCentro") == true
