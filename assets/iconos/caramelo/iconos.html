@@ -1,0 +1,138 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent}
+.g{display:grid;grid-template-columns:repeat(4,256px);grid-auto-rows:256px}
+svg{width:256px;height:256px;filter:drop-shadow(0 7px 0 rgba(10,16,26,.45))}
+svg *{stroke:#0A101A;stroke-width:11;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke fill}
+svg .n{stroke:none}
+svg .t{stroke-width:7}
+svg .s{fill:#fff;stroke:none;opacity:.55}
+</style></head><body><div class="g">
+<svg viewBox="0 0 256 256"><defs>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF08A"/><stop offset=".55" stop-color="#FFC21F"/><stop offset="1" stop-color="#F08A00"/></linearGradient>
+<linearGradient id="gold2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A300"/><stop offset="1" stop-color="#FFD54A"/></linearGradient>
+<linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F1FA"/><stop offset=".6" stop-color="#9DB2C8"/><stop offset="1" stop-color="#5E7590"/></linearGradient>
+<linearGradient id="gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9FFBFF"/><stop offset=".5" stop-color="#34D9FF"/><stop offset="1" stop-color="#3A6BFF"/></linearGradient>
+<linearGradient id="red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A7A"/><stop offset=".6" stop-color="#F0413F"/><stop offset="1" stop-color="#B8202E"/></linearGradient>
+<linearGradient id="orange" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC266"/><stop offset=".55" stop-color="#FF8A1F"/><stop offset="1" stop-color="#D95E00"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FD4FF"/><stop offset=".55" stop-color="#2896EB"/><stop offset="1" stop-color="#1A5FB8"/></linearGradient>
+<linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A6F27A"/><stop offset=".55" stop-color="#3CB955"/><stop offset="1" stop-color="#20803A"/></linearGradient>
+<linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#C98A4B"/><stop offset="1" stop-color="#8A5428"/></linearGradient>
+<linearGradient id="purple" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3A6FF"/><stop offset=".55" stop-color="#A55CFF"/><stop offset="1" stop-color="#6A2FD0"/></linearGradient>
+</defs>
+<!-- coin -->
+<ellipse cx="128" cy="140" rx="98" ry="98" fill="#C46A00"/>
+<circle cx="128" cy="128" r="98" fill="url(#gold)"/>
+<circle cx="128" cy="128" r="68" fill="url(#gold2)" class="t"/>
+<path d="M128 78 L142 112 L178 114 L150 136 L160 172 L128 152 L96 172 L106 136 L78 114 L114 112 Z" fill="#FFF3B0" class="t"/>
+<ellipse cx="92" cy="72" rx="26" ry="14" class="s" transform="rotate(-35 92 72)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- nut -->
+<path d="M128 26 L216 77 L216 179 L128 230 L40 179 L40 77 Z" fill="url(#steel)"/>
+<circle cx="128" cy="128" r="44" fill="#2B3A4E"/>
+<path d="M128 26 L216 77 L190 92 L128 56 Z" class="n" fill="#fff" opacity=".45"/>
+<ellipse cx="80" cy="92" rx="20" ry="10" class="s" transform="rotate(-30 80 92)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- gem -->
+<path d="M70 52 L186 52 L232 104 L128 222 L24 104 Z" fill="url(#gem)"/>
+<path d="M24 104 L232 104 M70 52 L98 104 L128 222 L158 104 L186 52 M98 104 L128 52 L158 104" fill="none" class="t" stroke="#0A101A"/>
+<path d="M70 52 L128 52 L98 104 L24 104 Z" class="n" fill="#fff" opacity=".5"/>
+<path d="M158 104 L232 104 L128 222 Z" class="n" fill="#1B3FB0" opacity=".35"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- bag / mochila -->
+<path d="M92 60 C92 28 164 28 164 60" fill="none" style="stroke-width:16"/>
+<rect x="46" y="58" width="164" height="172" rx="44" fill="url(#red)"/>
+<path d="M46 108 C46 80 210 80 210 108 L210 128 L46 128 Z" fill="#FF6A5A" class="t"/>
+<path d="M60 150 L60 214 M196 150 L196 214" fill="none" class="t"/><rect x="78" y="150" width="100" height="58" rx="20" fill="#C42634" class="t"/>
+<rect x="112" y="116" width="32" height="28" rx="8" fill="url(#gold)" class="t"/>
+<ellipse cx="80" cy="82" rx="18" ry="10" class="s" transform="rotate(-25 80 82)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- drill -->
+<path d="M150 108 L232 128 L150 148 Z" fill="url(#steel)"/>
+<path d="M168 114 L176 142 M188 118 L196 138 M208 122 L214 134" fill="none" class="t"/>
+<rect x="128" y="102" width="30" height="52" rx="8" fill="#5E7590"/>
+<path d="M30 92 C30 70 46 62 66 62 L120 62 C134 62 138 72 138 86 L138 170 C138 184 128 190 116 190 L60 190 C42 190 30 178 30 160 Z" fill="url(#orange)"/>
+<path d="M58 150 L58 222 C58 230 64 234 72 234 L100 234 C108 234 112 228 112 220 L112 150 Z" fill="#2B3A4E"/>
+<rect x="52" y="88" width="64" height="18" rx="9" fill="#FFE08A" class="t"/>
+<ellipse cx="66" cy="78" rx="20" ry="9" class="s"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- robot -->
+<line x1="128" y1="56" x2="128" y2="28" style="stroke-width:12"/>
+<circle cx="128" cy="26" r="16" fill="url(#red)"/>
+<rect x="16" y="108" width="28" height="56" rx="12" fill="#2B3A4E"/>
+<rect x="212" y="108" width="28" height="56" rx="12" fill="#2B3A4E"/>
+<rect x="36" y="56" width="184" height="168" rx="48" fill="url(#blue)"/>
+<rect x="64" y="94" width="128" height="76" rx="30" fill="#14243A" class="t"/>
+<ellipse cx="102" cy="132" rx="16" ry="20" fill="#34D9FF" class="n"/>
+<ellipse cx="154" cy="132" rx="16" ry="20" fill="#34D9FF" class="n"/>
+<circle cx="107" cy="124" r="6" fill="#fff" class="n"/><circle cx="159" cy="124" r="6" fill="#fff" class="n"/>
+<path d="M104 196 Q128 212 152 196" fill="none" class="t"/>
+<ellipse cx="74" cy="78" rx="22" ry="10" class="s" transform="rotate(-20 74 78)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- mine: pickaxe on rock -->
+<path d="M30 226 L62 160 L120 138 L178 156 L226 226 Z" fill="#8A97A8"/>
+<path d="M62 160 L120 138 L132 176 L84 196 Z" class="n" fill="#fff" opacity=".35"/>
+<circle cx="150" cy="196" r="12" fill="url(#gold)" class="t"/>
+<circle cx="96" cy="210" r="9" fill="#34D9FF" class="t"/>
+<line x1="70" y1="190" x2="184" y2="64" style="stroke-width:32"/>
+<line x1="70" y1="190" x2="184" y2="64" style="stroke:url(#wood);stroke-width:16"/>
+<path d="M100 54 C144 26 200 34 238 80 C200 64 162 64 130 80 Z" fill="url(#steel)"/>
+<path d="M150 30 C178 26 206 38 226 60" fill="none" style="stroke:#fff;stroke-width:7" opacity=".7"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- shop -->
+<rect x="44" y="110" width="168" height="120" rx="14" fill="#F5F7FA"/>
+<rect x="104" y="150" width="48" height="80" rx="8" fill="url(#blue)" class="t"/>
+<path d="M28 108 L48 40 L208 40 L228 108 Z" fill="url(#red)"/>
+<path d="M76 40 L68 108 M108 40 L108 108 M148 40 L148 108 M180 40 L188 108" fill="none" class="t"/>
+<path d="M28 108 C28 128 68 128 68 108 C68 128 108 128 108 108 C108 128 148 128 148 108 C148 128 188 128 188 108 C188 128 228 128 228 108" fill="#FF6A5A" class="t"/>
+<ellipse cx="70" cy="58" rx="16" ry="7" class="s"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- home -->
+<rect x="58" y="116" width="140" height="112" rx="12" fill="#F5F7FA"/>
+<path d="M22 124 L128 30 L234 124 Z" fill="url(#orange)"/>
+<rect x="108" y="158" width="40" height="70" rx="8" fill="url(#wood)" class="t"/>
+<rect x="158" y="56" width="26" height="44" fill="#8A5428" class="t"/>
+<ellipse cx="96" cy="84" rx="20" ry="8" class="s" transform="rotate(-40 96 84)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- lock -->
+<path d="M78 112 L78 82 C78 26 178 26 178 82 L178 112" fill="none" style="stroke-width:36"/>
+<path d="M78 112 L78 82 C78 26 178 26 178 82 L178 112" fill="none" style="stroke:#B9CADB;stroke-width:16"/>
+<rect x="44" y="106" width="168" height="126" rx="30" fill="url(#gold)"/>
+<path d="M128 146 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0 M122 158 L118 196 L138 196 L134 158 Z" fill="#6A3A00" class="t"/>
+<ellipse cx="82" cy="128" rx="20" ry="9" class="s"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- up -->
+<path d="M128 22 L230 130 L168 130 L168 232 L88 232 L88 130 L26 130 Z" fill="url(#green)"/>
+<path d="M128 22 L230 130 L200 130 L128 54 Z" class="n" fill="#fff" opacity=".35"/>
+<ellipse cx="96" cy="88" rx="22" ry="9" class="s" transform="rotate(-45 96 88)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- power -->
+<path d="M150 18 L52 142 L116 142 L96 238 L206 102 L140 102 Z" fill="url(#gold)"/>
+<path d="M150 18 L96 86 L124 86 Z" class="n" fill="#fff" opacity=".5"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- star -->
+<path d="M128 18 L160 92 L238 98 L178 150 L196 228 L128 186 L60 228 L78 150 L18 98 L96 92 Z" fill="url(#gold)"/>
+<path d="M128 18 L160 92 L238 98 L178 150 L128 128 Z" class="n" fill="#fff" opacity=".28"/>
+<ellipse cx="102" cy="112" rx="18" ry="9" class="s" transform="rotate(-30 102 112)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- clock / stopwatch -->
+<rect x="108" y="14" width="40" height="30" rx="8" fill="url(#steel)"/>
+<circle cx="128" cy="144" r="96" fill="url(#blue)"/>
+<circle cx="128" cy="144" r="70" fill="#F5F7FA" class="t"/>
+<path d="M128 144 L128 94 M128 144 L162 166" fill="none" style="stroke-width:14"/>
+<circle cx="128" cy="144" r="10" fill="#FF8A1F" class="t"/>
+<ellipse cx="80" cy="92" rx="20" ry="9" class="s" transform="rotate(-40 80 92)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- sword -->
+<path d="M214 22 L234 22 L234 42 L110 166 L90 146 Z" fill="url(#steel)"/>
+<path d="M214 22 L234 22 L104 152 Z" class="n" fill="#fff" opacity=".6"/>
+<path d="M60 128 L128 196 L112 212 L44 144 Z" fill="url(#gold)"/>
+<path d="M88 168 L48 208" style="stroke-width:34"/><path d="M88 168 L48 208" style="stroke:#A8692F;stroke-width:16"/>
+<circle cx="38" cy="218" r="18" fill="url(#red)"/>
+</svg>
+<svg viewBox="0 0 256 256"><!-- check -->
+<circle cx="128" cy="128" r="104" fill="url(#green)"/>
+<path d="M76 132 L112 168 L184 92" fill="none" style="stroke-width:42"/>
+<path d="M76 132 L112 168 L184 92" fill="none" style="stroke:#fff;stroke-width:22"/>
+<ellipse cx="82" cy="74" rx="24" ry="10" class="s" transform="rotate(-35 82 74)"/>
+</svg>
+</div></body></html>
