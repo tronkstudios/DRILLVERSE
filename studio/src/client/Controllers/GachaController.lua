@@ -78,6 +78,7 @@ local function viewport(parent, robotId, props)
 end
 
 ------------------------------------------------------------------ PINTAR
+local rolling = false -- hay una tirada esperando respuesta del servidor
 local function refresh()
 	if not info then
 		return
@@ -121,7 +122,17 @@ local function refresh()
 			item.label.Text = string.format("x%d · %s", count, NumberFormat(price * count))
 		end
 		local can = unlocked and ((useTickets and info.tickets >= count) or (not useTickets and info.coins >= price * count))
-		item.button.BackgroundColor3 = can and COLORS.green or COLORS.grey
+		-- Estados del botón: abriendo / cerrada / no te llega (dice cuánto falta) / listo.
+		if rolling then
+			item.label.Text = "Abriendo…"
+		elseif unlocked and not can then
+			if useTickets then
+				item.label.Text = string.format("x%d · faltan %d vales", count, count - info.tickets)
+			else
+				item.label.Text = string.format("x%d · faltan %s", count, NumberFormat(price * count - info.coins))
+			end
+		end
+		item.button.BackgroundColor3 = (can and not rolling) and COLORS.green or COLORS.grey
 	end
 	ticketToggle.label.Text = useTickets and "Pagando con vales" or "Pagando con monedas"
 	ticketToggle.button.BackgroundColor3 = useTickets and COLORS.gold or COLORS.blue
@@ -221,6 +232,23 @@ local function showResults(capsuleId, results)
 		resultLayer:ClearAllChildren()
 	end)
 	Ui.text(resultLayer, { Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 1, -70), Text = "Toca para seguir", TextXAlignment = Enum.TextXAlignment.Center })
+	-- Resumen arriba: cuántos han salido y cuál es el mejor, con el color de su rareza.
+	local best, news = nil, 0
+	for _, result in results do
+		local def = Miners.byId[result.id]
+		if def and (not best or Miners.RARITY[def.rarity].order > Miners.RARITY[best.rarity].order) then
+			best = def
+		end
+		news += result.new and 1 or 0
+	end
+	if best then
+		local rarity = Miners.RARITY[best.rarity]
+		Ui.text(resultLayer, {
+			Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 46), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = rarity.color,
+			Text = count == 1 and string.format("%s · %s", best.name, rarity.name)
+				or string.format("%d robots · mejor: %s (%s)%s", count, best.name, rarity.name, news > 0 and string.format(" · %d nuevos", news) or ""),
+		})
+	end
 	task.spawn(function()
 		for i, result in results do
 			if not alive then
@@ -269,12 +297,12 @@ local function say(text)
 	end)
 end
 
-local rolling = false
 local function roll(count)
 	if rolling or not info then
 		return false
 	end
 	rolling = true
+	refresh() -- botones en «Abriendo…» mientras contesta el servidor
 	local ok, result = gachaRemote:InvokeServer("Roll", { capsule = current, count = count, tickets = useTickets })
 	rolling = false
 	if ok and type(result) == "table" then
@@ -282,6 +310,7 @@ local function roll(count)
 		refresh()
 		return true
 	end
+	refresh() -- no ha salido: los botones vuelven a su estado
 	say(type(result) == "string" and result or "No se ha podido tirar")
 	return false
 end

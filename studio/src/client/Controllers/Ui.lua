@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Icons = require(ReplicatedStorage:WaitForChild("Shared").Icons)
+local Theme = require(script.Parent.Theme)
 
 local RGB = Color3.fromRGB
 local Ui = {}
@@ -54,6 +55,7 @@ function Ui.text(parent, props)
 	for key, value in props do
 		label[key] = value
 	end
+	Theme.fit(label) -- tamaño según el papel (Theme.TEXT), no según lo que mida la caja
 	label.Parent = parent
 	return label
 end

@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Icons = require(Shared.Icons)
 local SoundController = require(script.Parent.SoundController)
+local Theme = require(script.Parent.Theme)
 
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -89,6 +90,7 @@ function UiKit.label(parent: Instance?, props: { [string]: any }, plain: boolean
 	if not plain then
 		new("UIStroke", { Thickness = 2, Color = COLORS.ink }, label)
 	end
+	Theme.fit(label) -- tamaño según el papel (Theme.TEXT), no según lo que mida la caja
 	label.Parent = parent
 	return label
 end

@@ -159,6 +159,29 @@ function Theme.bar(parent, props, color)
 	return back, set
 end
 
+-- Para los textos antiguos con TextScaled (Ui.text y UiKit.label, que usan casi todas las
+-- ventanas): les pone un tope igual al papel que corresponde a la altura de su caja. Así dos
+-- textos del mismo tipo salen al mismo tamaño aunque sus cajas midan 22 y 27 px, y un texto
+-- largo todavía puede encogerse para caber. Solo mira la altura fija (Offset): no escucha nada.
+local STEPS = { 12, 14, 16, 19, 24, 34, 48 } -- los seis papeles y uno más para cifras gigantes
+function Theme.fit(label)
+	if not label.TextScaled or label:FindFirstChildOfClass("UITextSizeConstraint") then
+		return label
+	end
+	local size = label.Size
+	local limit = STEPS[#STEPS]
+	if size.Y.Scale == 0 and size.Y.Offset > 0 then
+		limit = STEPS[1]
+		for _, step in STEPS do
+			if step <= size.Y.Offset * 0.9 then
+				limit = step
+			end
+		end
+	end
+	make("UITextSizeConstraint", { MaxTextSize = limit, MinTextSize = math.min(9, limit) }, label)
+	return label
+end
+
 function Theme.padding(parent, all, horizontal)
 	return make("UIPadding", {
 		PaddingTop = UDim.new(0, all), PaddingBottom = UDim.new(0, all),
