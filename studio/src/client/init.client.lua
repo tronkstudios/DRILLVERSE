@@ -21,6 +21,7 @@ local GachaController = require(Controllers:WaitForChild("GachaController"))
 local LegacyController = require(Controllers:WaitForChild("LegacyController"))
 
 DrillController.start()
+require(Controllers:WaitForChild("RockLabels")).start() -- barras de vida de las rocas, pintadas aquí
 BarrierController.start()
 AmbienceController.start()
 CartController.start()

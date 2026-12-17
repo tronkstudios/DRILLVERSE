@@ -64,7 +64,15 @@ function MapService.pickRock(field)
 	return field.rocks[1]
 end
 
-function MapService.updateRockLabel(rock)
+-- La barra de vida de cada roca la pinta el cliente (Controllers/RockLabels) a partir de los
+-- atributos HP, MaxHP e Ice, que ya se replican. Antes el servidor cambiaba tamaño, color y texto
+-- en cada golpe (de jugadores y de robots): tres cambios replicados a todos por golpe y un
+-- texto que cada cliente volvía a ajustar aunque la roca estuviera lejos.
+-- Aquí solo se deja el estado inicial, para rocas nuevas y por si el cliente aún no ha cargado.
+function MapService.updateRockLabel(rock, initial)
+	if not initial then
+		return
+	end
 	local gui = rock:FindFirstChild("Health")
 	if not gui then
 		return
@@ -131,7 +139,7 @@ function MapService.spawnRock(field, position, folder, opts)
 	rock:SetAttribute("SpawnPos", position)
 	rock:SetAttribute("Temp", opts.temp)
 	healthBar(rock)
-	MapService.updateRockLabel(rock)
+	MapService.updateRockLabel(rock, true)
 	return rock, function()
 		rock.Parent = folder
 		CollectionService:AddTag(rock, "Rock")

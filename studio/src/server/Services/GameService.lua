@@ -34,6 +34,9 @@ local GameService = {}
 local remotes
 local lastHit = {}
 local lastRescue = {}
+local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
+local syncDirty = {}
+local lastSync = {}
 local minerChanged = Instance.new("BindableEvent")
 GameService.MinersChanged = minerChanged.Event
 function GameService.MinersChangedFire(player)
@@ -109,16 +112,40 @@ local function snapshot(data)
 	}
 end
 
-function GameService.sync(player)
+-- Envía el estado ahora mismo. Úsalo solo cuando el cliente espera la respuesta (compras).
+function GameService.syncNow(player)
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
+	syncDirty[player] = nil
+	lastSync[player] = os.clock()
 	remotes.State:FireClient(player, snapshot(data))
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
 		stats.Monedas.Value = data.coins
 		stats.Potencia.Value = math.floor(Formulas.power(data))
+	end
+end
+
+-- Pide enviar el estado. Varias peticiones seguidas (una roca rota por el jugador, otra por un
+-- robot, una misión que avanza...) se juntan en un solo envío cada SYNC_INTERVAL: antes cada
+-- una montaba la foto entera (87 robots con sus fórmulas, mochila, misiones) y el cliente
+-- repintaba todos los menús, varias veces por segundo.
+function GameService.sync(player)
+	if os.clock() - (lastSync[player] or 0) >= SYNC_INTERVAL then
+		GameService.syncNow(player)
+	else
+		syncDirty[player] = true
+	end
+end
+
+local function flushSync()
+	local now = os.clock()
+	for player in syncDirty do
+		if now - (lastSync[player] or 0) >= SYNC_INTERVAL then
+			GameService.syncNow(player)
+		end
 	end
 end
 
@@ -533,7 +560,7 @@ local function onRequest(player, action, arg)
 	if message then
 		GameService.notify(player, message)
 	end
-	GameService.sync(player)
+	GameService.syncNow(player) -- el cliente espera el resultado de su compra
 	MissionService.sync(player) -- robots que te siguen, taladro, nivel de mina...
 	return success
 end
@@ -590,6 +617,7 @@ function GameService.start()
 	end
 	GameService.remotes = remotes
 
+	game:GetService("RunService").Heartbeat:Connect(flushSync)
 	remotes.Drill.OnServerEvent:Connect(onDrill)
 	remotes.Request.OnServerInvoke = onRequest
 
@@ -647,6 +675,8 @@ function GameService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		lastHit[player] = nil
 		lastRescue[player] = nil
+		syncDirty[player] = nil
+		lastSync[player] = nil
 		PlotService.release(player)
 		DataService.release(player)
 	end)

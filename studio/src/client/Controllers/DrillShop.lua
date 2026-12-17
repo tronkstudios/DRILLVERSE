@@ -345,6 +345,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 	function shop.render(newState)
 		state = newState
+		-- Cerrada no se repinta: el estado llega varias veces por segundo mientras picas y
+		-- aquí hay 14 tarjetas, 4 filas y sus animaciones. Se pone al día al abrirse.
+		if not frame.Visible then
+			return
+		end
 		walletText.Text = NumberFormat(state.coins)
 
 		-- Taladro actual (se reconstruye el modelo solo cuando cambia).
@@ -363,7 +368,10 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local level = state.upgrades[kind] or 0
 			local cost = state.upgradeCosts[kind]
 			row.title.Text = string.format("%s  ·  Nv. %d/%d", up.name, level, up.maxLevel)
-			TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
+			if row.shownLevel ~= level then -- la barra solo se anima cuando el nivel cambia
+				row.shownLevel = level
+				TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
+			end
 			if not cost then
 				setButton(row, if level < up.maxLevel then "Otro taladro" else "MÁXIMO", C.grey, nil)
 			else
@@ -412,6 +420,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
+			if state then
+				shop.render(state)
+			end
 			local goal = fitScale()
 			fit.Scale = goal * 0.8
 			TweenService:Create(fit, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = goal }):Play()

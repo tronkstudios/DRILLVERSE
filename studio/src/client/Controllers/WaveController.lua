@@ -55,29 +55,53 @@ function WaveController.start()
 	end)
 	_ = CollectionService
 
-	RunService.RenderStepped:Connect(function()
+	-- Lejos del mar no hay nada que mover: se comprueba dos veces por segundo y, si no hay agua
+	-- al alcance de la rejilla, el fotograma no hace nada (antes recorría las 361 casillas siempre).
+	local reach = STEP * (SIZE + 1)
+	local function waterInReach(cam)
+		for _, r in WATER do
+			if cam.X > r[1] - reach and cam.X < r[3] + reach and cam.Z > r[2] - reach and cam.Z < r[4] + reach then
+				return true
+			end
+		end
+		return false
+	end
+	local active, hidden, checkClock = false, true, 0
+
+	RunService.RenderStepped:Connect(function(dt)
 		local t = os.clock()
 		local cam = workspace.CurrentCamera.CFrame.Position
-		local near = cam.Y < 260
-		local cx, cz = math.floor(cam.X / STEP) * STEP, math.floor(cam.Z / STEP) * STEP
-		local i = 0
-		for a = -SIZE, SIZE do
-			for b = -SIZE, SIZE do
-				i += 1
-				local p = pool[i]
-				local x, z = cx + a * STEP + (b % 2) * 7, cz + b * STEP
-				if near and inWater(x, z) then
-					local wave = math.sin(t * 1.4 + x * 0.045 + z * 0.03)
-					p.CFrame = CFrame.new(x, SEA + 0.25 + wave * 0.45, z)
-					p.Color = wave > 0.55 and CREST or BODY
-					p.Transparency = 0.15 + (1 - math.abs(wave)) * 0.25
-				elseif p.Transparency < 1 then
-					p.Transparency = 1
+		checkClock -= dt
+		if checkClock <= 0 then
+			checkClock = 0.5
+			active = cam.Y < 260 and waterInReach(cam)
+		end
+		if active or not hidden then -- con el mar lejos, una última pasada las esconde y ya no se tocan
+			hidden = not active
+			local cx, cz = math.floor(cam.X / STEP) * STEP, math.floor(cam.Z / STEP) * STEP
+			local i = 0
+			for a = -SIZE, SIZE do
+				for b = -SIZE, SIZE do
+					i += 1
+					local p = pool[i]
+					local x, z = cx + a * STEP + (b % 2) * 7, cz + b * STEP
+					if active and inWater(x, z) then
+						local wave = math.sin(t * 1.4 + x * 0.045 + z * 0.03)
+						p.CFrame = CFrame.new(x, SEA + 0.25 + wave * 0.45, z)
+						p.Color = wave > 0.55 and CREST or BODY
+						p.Transparency = 0.15 + (1 - math.abs(wave)) * 0.25
+					elseif p.Transparency < 1 then
+						p.Transparency = 1
+					end
 				end
 			end
 		end
 		for model, base in rockers do
 			if model.Parent then
+				local away = base.Position - cam
+				if away.X * away.X + away.Z * away.Z > 300 * 300 then
+					continue -- barcas y boyas lejanas no se mecen
+				end
 				local k = base.Position.X * 0.1 + base.Position.Z * 0.07
 				model:PivotTo(base * CFrame.new(0, math.sin(t * 1.3 + k) * 0.3, 0) * CFrame.Angles(math.sin(t * 1.1 + k) * 0.06, 0, math.sin(t * 0.9 + k) * 0.08))
 			else

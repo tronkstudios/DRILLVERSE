@@ -98,6 +98,103 @@ function Icons.pulse(holder: GuiObject?)
 	first:Play()
 end
 
+------------------------------------------------------------------ DIBUJO BARATO
+-- Antes cada icono sin imagen eran entre 130 y 390 Frames (uno por tramo de píxeles), creados
+-- uno a uno cada vez: un aviso, una tarjeta o la lluvia de monedas de una venta (14 monedas =
+-- más de 5.000 instancias de golpe) daban un tirón. Ahora:
+--   1. Si el juego permite EditableImage (Ajustes > Seguridad > «Allow Mesh / Image APIs»), cada
+--      icono se pinta UNA vez en una imagen de 32x32 que comparten todos los que lo usan:
+--      una sola instancia por icono en pantalla.
+--   2. Si no, se construye una plantilla por icono (rectángulos fusionados en las dos
+--      direcciones) y se clona: clonar es mucho más rápido que crear y configurar cada Frame.
+local AssetService = game:GetService("AssetService")
+
+local editable: { [string]: any } = {} -- [nombre] = Content compartido, o false si no se puede
+local templates: { [string]: Frame } = {}
+
+local function contentFor(name: string, sprite): any
+	local cached = editable[name]
+	if cached ~= nil then
+		return cached
+	end
+	local ok, content = pcall(function()
+		local rows = sprite.rows
+		local n = #rows
+		local image = (AssetService :: any):CreateEditableImage({ Size = Vector2.new(n, n) })
+		local pixels = buffer.create(n * n * 4) -- RGBA, a cero = transparente
+		for y, row in rows do
+			for x = 1, n do
+				local color = sprite.palette[string.sub(row, x, x)]
+				if color then
+					local at = ((y - 1) * n + (x - 1)) * 4
+					buffer.writeu8(pixels, at, math.floor(color.R * 255 + 0.5))
+					buffer.writeu8(pixels, at + 1, math.floor(color.G * 255 + 0.5))
+					buffer.writeu8(pixels, at + 2, math.floor(color.B * 255 + 0.5))
+					buffer.writeu8(pixels, at + 3, 255)
+				end
+			end
+		end
+		image:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), pixels)
+		return (Content :: any).fromObject(image)
+	end)
+	editable[name] = if ok and content then content else false
+	return editable[name]
+end
+
+-- Plantilla de Frames: fusiona los píxeles iguales a lo ancho y después a lo alto.
+local function templateFor(name: string, sprite): Frame
+	local cached = templates[name]
+	if cached then
+		return cached
+	end
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	local rows = sprite.rows
+	local n = #rows
+	local used = table.create(n * n, false)
+	for y = 1, n do
+		local x = 1
+		while x <= n do
+			local ch = string.sub(rows[y], x, x)
+			local color = sprite.palette[ch]
+			if not color or used[(y - 1) * n + x] then
+				x += 1
+				continue
+			end
+			local run = 1
+			while x + run <= n and string.sub(rows[y], x + run, x + run) == ch and not used[(y - 1) * n + x + run] do
+				run += 1
+			end
+			local tall = 1
+			while y + tall <= n do
+				local same = string.sub(rows[y + tall], x, x + run - 1) == string.rep(ch, run)
+				for i = 0, run - 1 do
+					same = same and not used[(y + tall - 1) * n + x + i]
+				end
+				if not same then
+					break
+				end
+				tall += 1
+			end
+			for j = 0, tall - 1 do
+				for i = 0, run - 1 do
+					used[(y + j - 1) * n + x + i] = true
+				end
+			end
+			local pixel = Instance.new("Frame")
+			pixel.BorderSizePixel = 0
+			pixel.BackgroundColor3 = color
+			pixel.Position = UDim2.fromScale((x - 1) / n, (y - 1) / n)
+			pixel.Size = UDim2.new(run / n, 1, tall / n, 1)
+			pixel.Parent = holder
+			x += run
+		end
+	end
+	templates[name] = holder
+	return holder
+end
+
 function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): GuiObject
 	name = ALIAS[name] or name
 	local slot = SLOTS[name]
@@ -118,7 +215,16 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		label.ScaleType = Enum.ScaleType.Fit
 		holder = label
 	else
-		holder = Instance.new("Frame")
+		local spriteName = if Sprites[name] then name else "star"
+		local content = contentFor(spriteName, Sprites[spriteName])
+		if content then
+			local label = Instance.new("ImageLabel")
+			label.ScaleType = Enum.ScaleType.Fit;
+			(label :: any).ImageContent = content
+			holder = label
+		else
+			holder = templateFor(spriteName, Sprites[spriteName]):Clone()
+		end
 	end
 	holder.Name = "Icon"
 	holder.BackgroundTransparency = 1
@@ -130,46 +236,11 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 	local square = Instance.new("UIAspectRatioConstraint")
 	square.Parent = holder
 
-	local sprite = Sprites[name] or Sprites.star
-	if holder:IsA("Frame") then
-		-- Une los píxeles iguales seguidos en tramos, y un tramo con el de la fila de arriba si
-		-- coincide (mismo color y anchura): menos Frames que mover por pantalla.
-		local rows = sprite.rows
-		local n = #rows
-		local above, tall = {}, {}
-		for y, row in rows do
-			local here = {}
-			local x = 1
-			while x <= n do
-				local ch = string.sub(row, x, x)
-				local color = sprite.palette[ch]
-				if color then
-					local run = 1
-					while x + run <= n and string.sub(row, x + run, x + run) == ch do
-						run += 1
-					end
-					local key = x .. ":" .. run .. ch
-					local pixel = above[key]
-					if pixel then
-						tall[pixel] += 1
-						pixel.Size = UDim2.new(run / n, 1, tall[pixel] / n, 1)
-					else
-						pixel = Instance.new("Frame")
-						pixel.BorderSizePixel = 0
-						pixel.BackgroundColor3 = color
-						pixel.Position = UDim2.fromScale((x - 1) / n, (y - 1) / n)
-						pixel.Size = UDim2.new(run / n, 1, 1 / n, 1)
-						tall[pixel] = 1
-						pixel.ZIndex = holder.ZIndex
-						pixel.Parent = holder
-					end
-					here[key] = pixel
-					x += run
-				else
-					x += 1
-				end
+	if holder:IsA("Frame") and holder.ZIndex ~= 1 then
+		for _, pixel in holder:GetChildren() do
+			if pixel:IsA("Frame") then
+				pixel.ZIndex = holder.ZIndex
 			end
-			above = here
 		end
 	end
 	holder.Parent = parent
