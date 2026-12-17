@@ -83,8 +83,8 @@ Assets.Music = {
 	mushroom = { { 9048681794, 0.54 }, { 1837778016, 0.2 }, { 1837134419, 0.57 } }, -- Mysterious Forest, Illusions, The Magical Forest
 	coral = { { 1837465295, 0.56 }, { 9047134822, 0.22 } }, -- Marimba Paradise, Tropical Breeze
 	quarry = { { 1840347412, 0.32 }, { 1836352521, 0.76 } }, -- Way Out West, Sunny Sights
-	crystal = { { 1838820202, 1 }, { 1836269460, 0.17 } }, -- Vaporescence, Starbright
-	mine = { { 1840842202, 0.18 }, { 1842219778, 0.8 } }, -- The Urban Machine (C), The Robot
+	crystal = { { 1838820202, 0.6 }, { 1836269460, 0.17 } }, -- Vaporescence, Starbright
+	mine = { { 1842219778, 0.8 }, { 1840842202, 0.18 } }, -- The Robot, The Urban Machine (C)
 	ice = { { 9046757549, 0.26 }, { 9041824482, 0.7 } }, -- Winter Bells (dos versiones)
 	volcano = { { 9040110824, 0.57 }, { 1837865598, 0.27 } }, -- Industrial Percussion, Iron Gatekeeper (percusión)
 	ruins = { { 9040296745, 0.19 }, { 1837253820, 0.29 } }, -- Desert Trails, The Endless Desert
@@ -93,7 +93,54 @@ Assets.Music = {
 	storm = { { 1836321188, 0.45 }, { 1837134720, 0.95 } }, -- Systematization, The Magical Forest 2
 	boss = { { 1837839596, 0.5 } }, -- Fate of the Guardians (percusión)
 }
-Assets.MUSIC_SILENCE = 12 -- segundos de descanso entre pistas de la misma zona
+-- NAVIDAD. Villancicos instrumentales por zona; suenan mientras NavidadActiva esté encendida.
+-- Si una zona no está aquí, sigue con la música normal.
+Assets.MusicNavidad = {
+	hub = { { 1839945406, 0.25 }, { 1838667168, 0.28 }, { 1839945368, 0.21 }, { 9038470423, 0.21 }, { 9046954810, 0.18 } }, -- Jingle Bells (piano jazz), We Wish You a Merry Christmas, Deck the Halls (swing), Santa's Sleigh, Joy to the World
+	meadow = { { 1843278650, 0.23 }, { 1838667061, 0.24 }, { 9046954234, 0.17 } }, -- Christmas Ukulele, Jingle Bells (instrumental), We Wish You a Merry Christmas
+	mushroom = { { 9044548880, 0.16 }, { 1846627694, 0.41 } }, -- Carol of the Bells (electrónica), Cascanueces: Hada de Azúcar
+	coral = { { 1842987985, 0.18 }, { 1838667244, 0.35 } }, -- O Christmas Tree (jazz), O Christmas Tree (instrumental)
+	quarry = { { 1846293728, 0.5 }, { 9046744547, 0.28 } }, -- Jingle Barn (country), Elf on the Shelf
+	crystal = { { 1845333618, 0.31 }, { 1838667447, 0.45 } }, -- Hada de Azúcar, Carol of the Bells (solo campanas)
+	mine = { { 9044511064, 0.23 }, { 1840800486, 0.54 } }, -- God Rest Ye Merry Gentlemen (órgano y guitarra), God Rest Ye, Merry Gentlemen
+	ice = { { 9046743045, 0.24 }, { 1840810235, 0.53 }, { 9046757549, 0.25 } }, -- Dancing Snowflakes, Winter Sleigh Bells, Winter Bells
+	volcano = { { 1842987695, 0.14 }, { 1842987829, 0.15 } }, -- God Rest Ye (rock), Jingle Bells (rock)
+	ruins = { { 1847755539, 0.2 }, { 1836281829, 0.48 } }, -- We Three Kings, Cascanueces: Danza árabe
+	islands = { { 9046750365, 0.28 }, { 1846627790, 0.31 } }, -- Mistletoe Magic, Cascanueces: Vals de las flores
+	scrap = { { 9046738456, 0.15 }, { 1842988053, 0.17 } }, -- Santa's Workshop, We Wish You a Merry Christmas (EDM)
+	storm = { { 1848059091, 0.49 }, { 1842987938, 0.14 } }, -- Cascanueces: Danza rusa, Joy to the World (EDM)
+	boss = { { 1842669520, 0.22 } }, -- Rock Out Christmas (instrumental)
+}
+
+-- AMBIENTE de fondo de cada zona: { id, volumen, velocidad }. Va muy por debajo de la música y los golpes.
+Assets.Ambience = {
+	hub = { 9114057128, 3.6, 1 }, -- viento suave
+	meadow = { 9112835068, 4.8, 1 }, -- pájaros
+	mushroom = { 9112809527, 1.29, 1 }, -- ranas e insectos
+	coral = { 9126201834, 0.26, 1 }, -- olas
+	quarry = { 9114057104, 1.67, 1 }, -- viento
+	crystal = { 9120505297, 5, 1 }, -- goteo de cueva
+	mine = { 9120505297, 5, 0.8 }, -- goteo de cueva
+	ice = { 9113203785, 1.5, 1 }, -- viento frío
+	volcano = { 9112823199, 0.12, 1 }, -- lava
+	ruins = { 9114057128, 4.4, 0.9 }, -- viento del desierto
+	islands = { 9112832297, 2.0, 1 }, -- pájaros de montaña
+	scrap = { 9112839511, 0.1, 1 }, -- maquinaria
+	storm = { 9112852458, 5, 1 }, -- lluvia
+}
+
+-- Capa festiva que se suma a estos sonidos en Navidad.
+local SLEIGH = { { 9113422204, 1.02, 2.24 }, { 9113422416, 0.79, 1.04 }, { 9113422418, 0.26, 1.16 }, { 9114826444, 0.47, 3.42 }, { 9114826593, 0.66, 2.24 }, { 9114826043, 1.18, 1.55 } } -- cascabeles
+Assets.SoundsNavidad = {
+	sell = { { takes = SLEIGH, volume = 0.7, cut = 0.9 } },
+	level_up = { { takes = SLEIGH, volume = 1, delay = 0.1, cut = 1.4 } },
+	reveal_3 = { { takes = SLEIGH, volume = 0.8, cut = 1 } },
+	reveal_4 = { { takes = SLEIGH, volume = 1, cut = 1.6 } },
+	reveal_5 = { { takes = SLEIGH, volume = 1.1, cut = 2.2 } },
+	streak_big = { { takes = SLEIGH, volume = 0.9, cut = 1 } },
+}
+Assets.Sounds.flake = { gap = 0.25, layers = { { takes = SLEIGH, volume = 0.6, speed = 1.2, cut = 0.5 }, { takes = DING, volume = 0.22, speed = 1.5, vary = 0.02, cut = 0.5 } } } -- copo de la misión
+Assets.MUSIC_SILENCE = 5 -- segundos de descanso entre pistas de la misma zona
 
 -- Qué material suena con cada mineral: stone, crystal, ice, metal, lava o cosmic.
 -- Se decide en este orden: por nombre del mineral, por tema de la zona y por forma del mineral.

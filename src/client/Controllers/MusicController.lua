@@ -2,6 +2,9 @@
 --   * Dos platos con fundido cruzado; la música entra suave al empezar.
 --   * Cada zona tiene su lista (Assets.Music) y recuerda por dónde iba al volver.
 --   * Entre pistas hay un descanso en silencio para que no canse.
+--   * Con la Navidad encendida (atributo NavidadActiva) suenan los villancicos de
+--     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
+--   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
 --   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +25,7 @@ local context: string? = nil
 local place: { [string]: { index: number, time: number } } = {} -- por dónde iba cada contexto
 local silenceUntil = 0
 local zone: number? = nil
+local ambience
 local insideAt = 0 -- última vez que estabas dentro de la zona actual
 local bossField: number? = nil
 
@@ -63,9 +67,18 @@ local function stopDeck(deck, seconds: number)
 	end)
 end
 
+-- "navidad/plaza" y "plaza" son contextos distintos: cada uno recuerda su pista.
+local function festive(): boolean
+	return ReplicatedStorage:GetAttribute("NavidadActiva") == true
+end
+
+local function listOf(name: string)
+	return Assets.MusicNavidad[name:match("^navidad/(.+)$") or ""] or Assets.Music[name]
+end
+
 local function start(name: string, seconds: number)
-	local list = Assets.Music[name]
-	local saved = place[name] or { index = math.random(#list), time = 0 }
+	local list = listOf(name)
+	local saved = place[name] or { index = 1, time = 0 }
 	place[name] = saved
 	local track = list[saved.index]
 	active = 3 - active
@@ -80,15 +93,42 @@ local function start(name: string, seconds: number)
 	sound.Volume = 0
 end
 
+-- Ambiente de fondo: dos bucles que se cruzan, igual que la música.
+local beds, bedOn, bedName = {}, 1, nil
+function ambience(name: string?)
+	local def = name and Assets.Ambience[name]
+	local key = def and name or nil
+	if key == bedName then
+		return
+	end
+	bedName = key
+	stopDeck(beds[bedOn], 2.5)
+	if def then
+		bedOn = 3 - bedOn
+		local deck = beds[bedOn]
+		deck.sound:Stop()
+		deck.sound.SoundId = "rbxassetid://" .. def[1]
+		deck.sound.PlaybackSpeed = def[3] or 1
+		deck.sound.Volume = 0
+		deck.sound:Play()
+		fade(deck, def[2], 2.5)
+	end
+end
+
 local function step()
 	zone = currentZone()
 	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else "hub"
 	if not Assets.Music[wanted] then
 		wanted = "hub"
 	end
+	local isBoss = wanted == "boss"
+	ambience(if isBoss then nil else wanted)
+	if festive() and Assets.MusicNavidad[wanted] then
+		wanted = "navidad/" .. wanted
+	end
 	local deck = decks[active]
 	if wanted ~= context then
-		local seconds = if wanted == "boss" or context == "boss" then BOSS_FADE else FADE
+		local seconds = if isBoss or (context and context:find("boss", 1, true)) then BOSS_FADE else FADE
 		if context then
 			if silenceUntil == 0 and deck.sound.IsPlaying then
 				place[context].time = deck.sound.TimePosition
@@ -112,9 +152,9 @@ local function step()
 	local ending = sound.IsLoaded and sound.TimeLength > 0 and sound.TimePosition >= sound.TimeLength - FADE
 	local failed = os.clock() - deck.startedAt > 12 and not (sound.IsLoaded and sound.IsPlaying) -- retirada o no carga
 	if ending or failed then
-		place[wanted] = { index = place[wanted].index % #Assets.Music[wanted] + 1, time = 0 }
+		place[wanted] = { index = place[wanted].index % #listOf(wanted) + 1, time = 0 }
 		stopDeck(deck, FADE)
-		silenceUntil = os.clock() + FADE + (if wanted == "boss" then 0 else Assets.MUSIC_SILENCE)
+		silenceUntil = os.clock() + FADE + (if isBoss then 0 else Assets.MUSIC_SILENCE)
 	end
 end
 
@@ -131,6 +171,13 @@ function MusicController.start()
 		sound.SoundGroup = SoundController.musicOutput
 		sound.Parent = SoundController.musicOutput
 		decks[i] = { sound = sound, startedAt = 0 }
+		local bed = Instance.new("Sound")
+		bed.Name = "Ambiente" .. i
+		bed.Looped = true
+		bed.Volume = 0
+		bed.SoundGroup = SoundController.ambienceOutput
+		bed.Parent = SoundController.ambienceOutput
+		beds[i] = { sound = bed }
 	end
 	task.spawn(function()
 		local folder = ReplicatedStorage:WaitForChild("CombatRemotes", 60)

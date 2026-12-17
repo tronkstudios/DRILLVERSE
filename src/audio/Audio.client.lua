@@ -81,6 +81,24 @@ on("Notify", function(text)
 		SoundController.play("reward")
 	end
 end)
+-- Copos de la misión de Navidad: cascabel cada vez que suben.
+task.spawn(function()
+	local folder = ReplicatedStorage:WaitForChild("Navidad", 60)
+	local remote = folder and folder:WaitForChild("Estado", 30)
+	local flakes: number? = nil
+	if remote then
+		remote.OnClientEvent:Connect(function(state)
+			local now = type(state) == "table" and tonumber(state.flakes)
+			if now then
+				if flakes and now > flakes then
+					SoundController.play("flake")
+				end
+				flakes = now
+			end
+		end)
+	end
+end)
+
 -- La música entra cuando acaba la intro, nunca encima.
 while IntroController.isRunning() do
 	task.wait(0.25)

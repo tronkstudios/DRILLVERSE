@@ -69,12 +69,15 @@ function AudioSettings.start()
 		Font = Enum.Font.FredokaOne, TextScaled = true, Text = "♪", TextColor3 = WHITE,
 	})
 
-	panel = Ui.make("Frame", gui, {
-		Name = "Panel", Size = UDim2.fromOffset(300, 200), Position = UDim2.new(0, 8, 1, 8),
+	-- El panel va centrado y en su propia capa: a la izquierda lo taparía el chat de Roblox.
+	local layer = Ui.make("ScreenGui", nil, { Name = "DrillverseAudioPanel", ResetOnSpawn = false, DisplayOrder = 16, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	panel = Ui.make("Frame", layer, {
+		Name = "Panel", Size = UDim2.fromOffset(300, 200), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, Active = true,
 	})
 	Ui.make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
 	Ui.make("UIStroke", panel, { Thickness = 3, Color = INK })
+	Ui.scaled(panel)
 	for i, def in { { "music", "Música" }, { "sfx", "Efectos" } } do
 		local key, y = def[1], 8 + (i - 1) * 66
 		Ui.text(panel, { Size = UDim2.fromOffset(160, 20), Position = UDim2.fromOffset(14, y), Text = def[2] })
@@ -106,6 +109,7 @@ function AudioSettings.start()
 	end)
 	apply()
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	layer.Parent = gui.Parent
 
 	-- Lo guardado llega del servidor; si el jugador ya ha tocado algo, manda lo suyo.
 	task.spawn(function()

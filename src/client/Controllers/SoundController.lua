@@ -28,8 +28,10 @@ local master = newGroup("DrillverseAudio", SoundService)
 local musicGroup = newGroup("Musica", master)
 local duckGroup = newGroup("Atenuacion", musicGroup) -- baja sola en los premios, sin tocar el ajuste del jugador
 local sfxGroup = newGroup("Efectos", master)
+local ambienceGroup = newGroup("Ambiente", sfxGroup) -- fondo de cada zona: sigue al volumen de Efectos
 SoundController.musicOutput = duckGroup
 SoundController.sfxOutput = sfxGroup
+SoundController.ambienceOutput = ambienceGroup
 
 -- value va de 0 a 1; al cuadrado porque el oído no es lineal.
 function SoundController.setVolume(kind: string, value: number)
@@ -183,6 +185,13 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 			playLayer(layer, position, pitch or 1, gain or 1)
 		end
 	end
+	-- En Navidad algunos sonidos llevan una capa de cascabeles encima.
+	local festive = ReplicatedStorage:GetAttribute("NavidadActiva") == true and Assets.SoundsNavidad[name]
+	if festive then
+		for _, layer in festive do
+			task.delay(layer.delay or 0, playLayer, layer, position, 1, gain or 1)
+		end
+	end
 	if def.duck then
 		SoundController.duck(def.duck)
 	end
@@ -305,6 +314,13 @@ function SoundController.preload()
 	add(Assets.DrillLoop.id)
 	for _, def in Assets.Sounds do
 		for _, layer in def.layers do
+			for _, take in layer.takes do
+				add(take[1])
+			end
+		end
+	end
+	for _, layers in Assets.SoundsNavidad do
+		for _, layer in layers do
 			for _, take in layer.takes do
 				add(take[1])
 			end
