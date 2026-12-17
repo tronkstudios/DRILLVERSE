@@ -1,10 +1,21 @@
--- Potencia y Velocidad son del taladro: se reinician al comprar uno nuevo.
--- keep = true: son tuyas y se conservan. Para que no se compren enteras con el primer taladro,
--- cada taladro deja subirlas perDrill niveles más (taladro 2: hasta 8; taladro 5: hasta 20).
--- coste(n) = max(precioTaladro, 20) * costPct * 1.15^n
-return {
-	Power    = { name = "Potencia",  costPct = 0.10, maxLevel = 20, perLevel = 0.10,  order = 1 },
-	Speed    = { name = "Velocidad", costPct = 0.08, maxLevel = 20, perLevel = 0.10,  order = 2 },
-	Backpack = { name = "Mochila",   costPct = 0.05, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 4 },
-	Luck     = { name = "Suerte",    costPct = 0.12, maxLevel = 20, perLevel = 0.004, order = 4, keep = true, perDrill = 4 },
+-- Mejoras del taladro actual.
+--   coste(n) = max(precio del taladro, COST_FLOOR) x costPct x growth^n     (n = nivel que ya tienes)
+--   keep = true: se conserva al cambiar de taladro, pero cada taladro solo deja subir perDrill
+--          niveles más (tope = perDrill x número de taladro). Potencia y Velocidad se reinician.
+--
+-- REEQUILIBRADO (17-12-2026, tools/economia/sim_economia.py):
+--   * Potencia +5 % y Velocidad +0,05 golpes por nivel (antes +10 % y +0,1). Un taladro al máximo
+--     rinde x2,5; el siguiente taladro, sin mejoras, x2,6: comprar taladro siempre es avanzar.
+--   * El coste crece un 20 % por nivel (antes 15 %): los primeros niveles son baratos (objetivos
+--     de un minuto) y los últimos cuestan medio taladro cada uno.
+--   * Subir las cuatro al máximo cuesta unas 11 veces el taladro que llevas (más del doble que
+--     el taladro siguiente): hay que elegir entre mejorar y ahorrar.
+--   * Suerte: +0,1 puntos de % por nivel sobre la tirada de «brillante» (ver Config/Drops).
+local Upgrades = {
+	Power    = { name = "Potencia",  costPct = 0.016,  growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 1 },
+	Speed    = { name = "Velocidad", costPct = 0.0135, growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 2 },
+	Backpack = { name = "Mochila",   costPct = 0.008,  growth = 1.20, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 4 },
+	Luck     = { name = "Suerte",    costPct = 0.021,  growth = 1.20, maxLevel = 20, perLevel = 0.001, order = 4, keep = true, perDrill = 4 },
 }
+
+return Upgrades

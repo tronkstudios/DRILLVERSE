@@ -17,8 +17,11 @@ Gacha.LUCKY = { E = true, L = true, M = true }
 Gacha.PITY = { E = 50, L = 400 }
 
 -- Precio = precio del taladro de tu zona más alta dentro de la región x PRICE + PRICE_BASE.
-Gacha.PRICE = 0.3
-Gacha.PRICE_BASE = 30
+-- Reequilibrado del 17-12-2026: una tirada cuesta más o menos lo que ganas en 2 o 3 minutos
+-- en esa zona (antes 30 monedas en la primera: se podían encadenar tiradas sin parar).
+-- Las probabilidades (ODDS, PITY) NO se han tocado.
+Gacha.PRICE = 0.35
+Gacha.PRICE_BASE = 150
 Gacha.MULTI = { 1, 10 } -- tiradas de golpe
 
 Gacha.CAPSULES = {

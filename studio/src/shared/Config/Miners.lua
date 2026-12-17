@@ -22,7 +22,8 @@ Miners.MAX_LEVEL = math.huge -- sin tope
 Miners.LEVEL_BONUS = 0.1     -- +10 % de potencia por nivel
 Miners.UPGRADE_BASE = 20     -- tuercas del nivel 1; el nivel n cuesta 20 x n^1,6
 Miners.UPGRADE_POWER = 1.6
-Miners.SHOP_PRICE = 0.4      -- precio en tienda = precio del taladro de su zona x 0,4 + 40
+Miners.SHOP_PRICE = 0.5      -- precio en tienda = precio del taladro de su zona x 0,5 + SHOP_BASE
+Miners.SHOP_BASE = 40        -- el Minibot (zona 1) sigue a 40: es la primera compra de robots
 
 Miners.RARITY_ORDER = { "C", "PC", "R", "E", "L", "M" }
 Miners.RARITY = {
@@ -43,7 +44,7 @@ Miners.MUTATIONS = {
 Miners.ROLES = {
 	picador      = { name = "Picador",      power = 1.0, text = "Pica más que nadie" },
 	acarreador   = { name = "Acarreador",   power = 0.7, text = "+%d %% de valor en tu mina", bonus = { C = 2, PC = 3, R = 4, E = 6, L = 10, M = 15 } },
-	buscador     = { name = "Buscador",     power = 0.7, text = "+%.1f de suerte de brillo si te acompaña", bonus = { C = 0.2, PC = 0.3, R = 0.4, E = 0.7, L = 1.0, M = 1.5 } },
+	buscador     = { name = "Buscador",     power = 0.7, text = "+%.2f puntos de suerte en cada tirada si te acompaña", bonus = { C = 0.02, PC = 0.03, R = 0.04, E = 0.07, L = 0.10, M = 0.15 } },
 	mecanico     = { name = "Mecánico",     power = 0.6, text = "+%d %% a tu taladro si te acompaña", bonus = { C = 3, PC = 4, R = 5, E = 8, L = 12, M = 18 } },
 	especialista = { name = "Especialista", power = 0.8, text = "Triple daño en la mecánica de su zona" },
 	guardian     = { name = "Guardián",     power = 0.7, text = "Doble daño en combate" },

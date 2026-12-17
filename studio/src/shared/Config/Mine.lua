@@ -18,9 +18,13 @@ return {
 	BASE_ESCORTS = 3,   -- robots que pueden acompañarte a la vez
 
 	upgrades = {
-		Level   = { name = "Nivel de mina",     price = 100, growth = 1.9, maxLevel = 23, order = 1 },
-		Slots   = { name = "Huecos de robots",  price = 150, growth = 2.0, maxLevel = 5,  order = 2 },
-		Respawn = { name = "Rocas más rápidas", price = 80,  growth = 1.6, maxLevel = 10, order = 3, perLevel = 0.45 },
-		Escort  = { name = "Acompañantes",      price = 2000, growth = 6, maxLevel = 3,  order = 4 },
+		-- Reequilibrado del 17-12-2026 (misma escala que los taladros nuevos):
+		--   Nivel: 250, 500, 1.000... el 10 cuesta 256.000 y el último unos 1.000 millones.
+		--   Huecos: cada robot más es lo que más rinde en la mina: 400, 1.600, 6.400, 25.600 y 102.400.
+		--   Rocas más rápidas: de 200 a 39.700.   Acompañantes: 5.000, 40.000 y 320.000.
+		Level   = { name = "Nivel de mina",     price = 250, growth = 2.0, maxLevel = 23, order = 1 },
+		Slots   = { name = "Huecos de robots",  price = 400, growth = 4.0, maxLevel = 5,  order = 2 },
+		Respawn = { name = "Rocas más rápidas", price = 200, growth = 1.8, maxLevel = 10, order = 3, perLevel = 0.45 },
+		Escort  = { name = "Acompañantes",      price = 5000, growth = 8, maxLevel = 3,  order = 4 },
 	},
 }

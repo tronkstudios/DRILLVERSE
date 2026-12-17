@@ -6,6 +6,7 @@ local Upgrades = require(Shared.Config.Upgrades)
 local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Quests = require(Shared.Config.Quests)
+local Drops = require(Shared.Config.Drops)
 local Gacha = require(Shared.Config.Gacha)
 local Legacy = require(Shared.Config.Legacy)
 local Products = require(Shared.Config.Products)
@@ -14,9 +15,10 @@ local Formulas = {}
 
 Formulas.BASE_HITS_PER_SECOND = 4
 Formulas.BASE_BACKPACK = 25
-Formulas.BASE_SHINY_CHANCE = 0.01
+Formulas.BASE_SHINY_CHANCE = 0.004 -- por tirada (hay 3 por roca): el peso de «shiny» en Config/Drops
 Formulas.SHINY_MULTIPLIER = 5
-Formulas.UPGRADE_GROWTH = 1.15
+Formulas.UPGRADE_GROWTH = 1.20 -- por defecto; cada mejora puede traer el suyo (Upgrades[kind].growth)
+Formulas.UPGRADE_COST_FLOOR = 150 -- base mínima del coste (el primer taladro es gratis)
 Formulas.ALBUM_BONUS = 0.05 -- +5 % de monedas por cada mineral raro del álbum
 
 -- Potencia del taladro sin ayudas: es la que pide cada puerta.
@@ -66,8 +68,18 @@ function Formulas.backpackCapacity(data)
 	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack) * Legacy.effects(data).backpack)
 end
 
+-- Suerte de las tiradas de roca (Config/Drops): puntos que se suman a las filas «lucky».
+-- Mejora Suerte: +0,1 puntos de % por nivel. Robots buscadores que te acompañan: su bonus
+-- (un buscador común, +0,02 puntos; uno mítico, +0,15). La Estirpe lo multiplica. Tope en Drops.MAX_LUCK.
+function Formulas.dropLuck(data)
+	local base = Formulas.BASE_SHINY_CHANCE
+	local bonus = Upgrades.Luck.perLevel * data.upgrades.Luck + Formulas.roleBonus(data, "buscador", true) / 100
+	return math.clamp((base + bonus) * Legacy.effects(data).shiny - base, 0, Drops.MAX_LUCK)
+end
+
+-- Probabilidad de brillante en cada una de las tres tiradas.
 function Formulas.shinyChance(data)
-	return (Formulas.BASE_SHINY_CHANCE + Upgrades.Luck.perLevel * data.upgrades.Luck + Formulas.roleBonus(data, "buscador", true) / 100) * Legacy.effects(data).shiny
+	return Formulas.BASE_SHINY_CHANCE + Formulas.dropLuck(data)
 end
 
 function Formulas.coinMultiplier(data)
@@ -80,14 +92,24 @@ function Formulas.coinMultiplier(data)
 	return (1 + Formulas.ALBUM_BONUS * found) * (data.doubleCoins and 2 or 1) * legacy.coins * legacy.value * rain
 end
 
+-- Nivel máximo que deja tu taladro actual: las mejoras que se conservan (keep) se van
+-- desbloqueando perDrill niveles por taladro.
+function Formulas.upgradeCap(data, kind)
+	local up = Upgrades[kind]
+	if up.keep and up.perDrill then
+		return math.min(up.maxLevel, up.perDrill * data.drill)
+	end
+	return up.maxLevel
+end
+
 function Formulas.upgradeCost(data, kind)
 	local up = Upgrades[kind]
 	local level = data.upgrades[kind]
-	if level >= up.maxLevel or (up.perDrill and level >= up.perDrill * data.drill) then
+	if level >= Formulas.upgradeCap(data, kind) then
 		return nil
 	end
-	local base = math.max(Drills[data.drill].price, 20)
-	return math.floor(base * up.costPct * Formulas.UPGRADE_GROWTH ^ level)
+	local base = math.max(Drills[data.drill].price, Formulas.UPGRADE_COST_FLOOR)
+	return math.max(math.floor(base * up.costPct * (up.growth or Formulas.UPGRADE_GROWTH) ^ level), 1)
 end
 
 ------------------------------------------------------------------ ZONAS Y ENCARGOS
@@ -112,7 +134,11 @@ end
 -- Premio del nivel level: monedas (antes del multiplicador) y tuercas.
 function Formulas.boardReward(fieldId, level)
 	local B = Quests.BOARD
-	return math.floor(Fields[fieldId].requiredPower * B.REWARD_BASE * B.REWARD_GROWTH ^ (level - 1)), B.TUERCAS * level
+	-- Parte del precio del taladro siguiente al de la zona: el premio vale lo mismo, en tiempo
+	-- de juego, en la primera zona que en la última (antes eran 120 x potencia: en las tres
+	-- primeras zonas los encargos pagaban varios taladros de golpe).
+	local drill = Drills[math.min(fieldId + 1, #Drills)]
+	return math.max(math.floor(drill.price * B.REWARD_PCT * B.REWARD_GROWTH ^ (level - 1)), 10), B.TUERCAS * level
 end
 
 -- El nivel que toca ahora del encargo (el siguiente sin hacer).
@@ -206,7 +232,7 @@ end
 
 -- Precio en monedas de un robot de tienda: según el taladro de su zona.
 function Formulas.minerPrice(def)
-	return math.floor(Drills[def.zone].price * Miners.SHOP_PRICE + 40)
+	return math.floor(Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE)
 end
 
 -- Los comunes salen en la tienda cuando abres su zona.

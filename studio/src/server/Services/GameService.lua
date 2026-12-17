@@ -12,6 +12,7 @@ local Miners = require(Shared.Config.Miners)
 local Mine = require(Shared.Config.Mine)
 local Legacy = require(Shared.Config.Legacy)
 local Skins = require(Shared.Config.Skins)
+local Drops = require(Shared.Config.Drops)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -28,7 +29,7 @@ local VeinService = require(script.Parent.VeinService)
 local MAX_DRILL_DISTANCE = 20
 local HIT_TOLERANCE = 0.8
 local WALK_SPEED = 28 -- el mundo es grande y se recorre a pie
-local CHEST_REWARD = 150 -- monedas = potencia de la zona x 150
+local CHEST_REWARD = 0.15 -- monedas = 15 % del precio del taladro siguiente al de la zona
 
 local GameService = {}
 local remotes
@@ -43,11 +44,24 @@ function GameService.MinersChangedFire(player)
 	minerChanged:Fire(player)
 end
 
+local dropRng = Random.new()
+
+-- Rareza del mineral dentro de su zona: 1 común ... 5 legendario (su posición en Fields).
+local function rarityOf(fieldId, def)
+	for i, other in Fields[fieldId].rocks do
+		if other.id == def.id then
+			return i
+		end
+	end
+	return 1
+end
+
 local function snapshot(data)
 	local nextDrill = Drills[data.drill + 1]
-	local upgradeCosts = {}
+	local upgradeCosts, upgradeCaps = {}, {}
 	for kind in Upgrades do
 		upgradeCosts[kind] = Formulas.upgradeCost(data, kind) or false
+		upgradeCaps[kind] = Formulas.upgradeCap(data, kind)
 	end
 	local minerInfo = {}
 	local defs = table.clone(Miners.list)
@@ -109,6 +123,8 @@ local function snapshot(data)
 		passes = data.passes,
 		bought = data.bought,
 		skin = data.skin,
+		dropLuck = Formulas.dropLuck(data), -- para enseñar las probabilidades reales de las tres tiradas
+		upgradeCaps = upgradeCaps,
 	}
 end
 
@@ -224,30 +240,58 @@ function GameService.collect(player, data, rock, def, value)
 	value = math.floor(value * multiplier * 100) / 100
 	local key = def.id .. "@" .. value
 	local capacity = Formulas.backpackCapacity(data)
+	local inMine = rock:GetAttribute("OwnerId") ~= nil
 	local shinies, gained = 0, 0
-	for _ = 1, math.random(3, 5) + legacy.extraOres do
-		if data.backpackCount >= capacity then
-			break
+	-- TRES tiradas independientes por roca (Config/Drops). Cada una da algo y las tres se
+	-- enseñan al jugador (remoto "Drops" -> DropsController), quepan o no en la mochila.
+	local shown = table.create(Drops.ROLLS)
+	local rolls = Drops.roll(function()
+		return dropRng:NextNumber()
+	end, Formulas.dropLuck(data), inMine)
+	for i, entry in rolls do
+		local amount = entry.amount
+		if i == 1 and entry.kind == "ore" then
+			amount += legacy.extraOres -- pieza de La Estirpe: minerales de más en la primera tirada
 		end
-		local entry = data.backpack[key] or { normal = 0, shiny = 0, value = value }
-		data.backpack[key] = entry
-		if math.random() < Formulas.shinyChance(data) then
-			entry.shiny += 1
-			shinies += 1
-		else
-			entry.normal += 1
+		local result = { id = entry.id, kind = entry.kind, tier = entry.tier, amount = amount, stored = amount }
+		if entry.kind == "ore" or entry.kind == "shiny" then
+			local room = math.max(capacity - data.backpackCount, 0)
+			local stored = math.min(amount, room)
+			result.stored = stored
+			if stored > 0 then
+				local bag = data.backpack[key] or { normal = 0, shiny = 0, value = value }
+				data.backpack[key] = bag
+				if entry.kind == "shiny" then
+					bag.shiny += stored
+					shinies += stored
+				else
+					bag.normal += stored
+				end
+				data.backpackCount += stored
+				gained += stored
+			end
+		elseif entry.kind == "tuercas" then
+			amount = math.max(math.floor(amount * legacy.tuercas), 1)
+			result.amount, result.stored = amount, amount
+			data.tuercas += amount
+		elseif entry.kind == "ticket" then
+			data.tickets += amount
 		end
-		data.backpackCount += 1
-		gained += 1
+		shown[i] = result
 	end
+	local albumNew = false
+	if gained > 0 and def.rare and not data.album[def.id] then
+		data.album[def.id] = true
+		albumNew = true
+	end
+	remotes.Drops:FireClient(player, {
+		ore = def.id, color = def.color, value = value, position = rock:GetAttribute("SpawnPos") or rock.Position,
+		rarity = rarityOf(fieldId, def), album = albumNew, full = gained == 0, results = shown,
+	})
 	if gained == 0 then
 		GameService.notify(player, "¡Mochila llena! Ve a un puesto de VENDER")
 	else -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
-		local album = def.rare and not data.album[def.id]
-		if album then
-			data.album[def.id] = true
-		end
-		VeinService.discovered(player, data, rock, def, album, shinies)
+		VeinService.discovered(player, data, rock, def, albumNew, shinies)
 	end
 	if shinies > 0 then
 		MissionService.event(player, data, "shiny", { zone = fieldId, amount = shinies })
@@ -545,7 +589,7 @@ local function openChest(player, chest)
 		return
 	end
 	data.chests[key] = true
-	local coins = GameService.addCoins(player, data, field.requiredPower * CHEST_REWARD)
+	local coins = GameService.addCoins(player, data, math.max(Drills[math.min(field.id + 1, #Drills)].price * CHEST_REWARD, 25))
 	GameService.notify(player, "¡Cofre escondido! +" .. NumberFormat(coins) .. " monedas")
 	GameService.sync(player)
 end
@@ -602,7 +646,7 @@ end
 function GameService.start()
 	local folder = Instance.new("Folder")
 	folder.Name = "Remotes"
-	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop", "LegacyFx" } do
+	for _, name in { "Drill", "State", "Notify", "Sold", "RockBroken", "OpenShop", "LegacyFx", "Drops" } do
 		local remote = Instance.new("RemoteEvent")
 		remote.Name = name
 		remote.Parent = folder

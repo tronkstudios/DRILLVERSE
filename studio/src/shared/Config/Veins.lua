@@ -6,19 +6,21 @@
 local Veins = {}
 
 Veins.ENABLED = true
-Veins.CHANCE = 0.08       -- parte de las rocas que salen con veta (con 20 por zona, 1 o 2 a la vista)
+Veins.CHANCE = 0.05       -- parte de las rocas que salen con veta (con 20 por zona, 1 a la vista; antes 0,08)
 Veins.FIRST_AT = 8        -- cuenta nueva: la primera sorpresa llega, como tarde, en esta roca
-Veins.DRY_LIMIT = 22      -- rocas seguidas sin veta: la siguiente esconde una
-Veins.PITY_RARE = 8       -- vetas seguidas sin raro o mejor: la siguiente lo es
-Veins.PITY_LEGENDARY = 60 -- vetas seguidas sin legendario: la siguiente lo es
+Veins.DRY_LIMIT = 30      -- rocas seguidas sin veta: la siguiente esconde una
+Veins.PITY_RARE = 12      -- vetas seguidas sin raro o mejor: la siguiente lo es
+Veins.PITY_LEGENDARY = 150-- vetas seguidas sin legendario: la siguiente lo es
 Veins.COLOR = Color3.fromRGB(52, 217, 255)
 
 Veins.PRIZES = {
-	{ rarity = 1, weight = 50, coins = 8 },
-	{ rarity = 2, weight = 27, coins = 20 },
-	{ rarity = 3, weight = 15, coins = 45, tuercas = 5 },
-	{ rarity = 4, weight = 6,  coins = 110, tuercas = 12 },
-	{ rarity = 5, weight = 2,  coins = 300, tuercas = 20, tickets = 1 },
+	-- Pesos sobre 100 (antes 50/27/15/6/2). Una veta legendaria pasa de 1 de cada 50 a 1 de cada
+	-- 200 vetas: con una veta cada 16 rocas, una cada 3.000 rocas largas (o la garantía de 150).
+	{ rarity = 1, weight = 60,  coins = 8 },
+	{ rarity = 2, weight = 26,  coins = 20 },
+	{ rarity = 3, weight = 10,  coins = 45, tuercas = 5 },
+	{ rarity = 4, weight = 3.5, coins = 110, tuercas = 12 },
+	{ rarity = 5, weight = 0.5, coins = 300, tuercas = 20, tickets = 1 },
 }
 
 -- Tira un premio. state = { sinceR, sinceL }: se actualiza aquí (los seguros contra la mala suerte).
