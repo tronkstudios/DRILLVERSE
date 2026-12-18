@@ -32,9 +32,6 @@ local lastRockPosition = nil -- última roca que has golpeado tú (para saber si
 local lastRockName = nil -- su mineral, para el "+1 Oro" al romperla
 local lastRockMaterial = nil -- y de qué estaba hecha (chispas, fragmentos y sonido)
 local bagFull = false -- mochila llena: las gemas no vuelan hacia ti, porque no te llevas nada
-local clickQueued = false -- pico: hay un clic pendiente de convertirse en golpe
-local clickTime = 0
-local CLICK_MEMORY = 3 -- s que se recuerda un clic mientras el personaje se acerca a la roca
 local approaching = false -- el personaje está caminando solo hacia la roca pulsada
 local standPoint = Vector3.zero -- hasta dónde tiene que acercarse
 
@@ -164,32 +161,49 @@ function DrillController.setHitsPerSecond(value)
 	hitsPerSecond = value
 end
 
-function DrillController.start()
+-- Solo suelta o mueve el taladro el control que inició el golpe. El segundo dedo
+-- puede mover el joystick, saltar o tocar el HUD sin cambiar el objetivo.
+local function bindControls()
+	local types = Enum.UserInputType
+	local source, finger
+	local function reset()
+		source, finger, holding = nil, nil, false
+		releaseRock()
+		stopApproach()
+	end
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed then
+		if processed or holding then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.ButtonR2 then
-			holding = true
+			source = input.UserInputType
 			pointer = workspace.CurrentCamera.ViewportSize / 2
-		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			holding = true
-			clickQueued = true
-			clickTime = os.clock()
+		elseif input.UserInputType == types.MouseButton1 or input.UserInputType == types.Touch then
+			source = input.UserInputType
+			finger = if source == types.Touch then input else nil
 			pointer = Vector2.new(input.Position.X, input.Position.Y)
+		else
+			return
 		end
+		holding = true
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if input == finger or (source == types.MouseButton1 and input.UserInputType == types.MouseMovement) then
 			pointer = Vector2.new(input.Position.X, input.Position.Y)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.KeyCode == Enum.KeyCode.ButtonR2 or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			holding = false
-			releaseRock()
+		if input == finger or (source == input.UserInputType and
+			(source == types.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2)) then
+			reset()
 		end
 	end)
+	UserInputService.WindowFocusReleased:Connect(reset)
+	player.CharacterRemoving:Connect(reset)
+end
+
+function DrillController.start()
+	bindControls()
 
 	DrillAnimator.start()
 	RunService:BindToRenderStep("DrillApproach", Enum.RenderPriority.Character.Value, approachStep)
@@ -210,19 +224,15 @@ function DrillController.start()
 		local now = os.clock()
 		-- "Perforando" = se mantiene pulsado y el último golpe es reciente (giro de la broca y motor).
 		-- Con el taladro en la mano, pulsar siempre hace girar la broca, haya roca o no.
-		local drilling = holding and equippedDrill() ~= nil
+		local tool = equippedDrill()
+		local drilling = holding and tool ~= nil
 		DrillAnimator.setDrilling(drilling, hitsPerSecond)
 		SoundController.setDrilling(drilling, hitsPerSecond)
 		if player:GetAttribute("Taladrando") ~= (drilling or nil) then
 			player:SetAttribute("Taladrando", drilling or nil) -- el HUD pliega lo secundario (HudLayout)
 		end
-		local tool = equippedDrill()
-		-- Todos los taladros, también el Taladrito inicial, pican mientras mantienes pulsado.
-		local isPick = false
-		local wants = holding
-		if not tool or not wants then
+		if not drilling then
 			releaseRock()
-			clickQueued = clickQueued and isPick and wants
 			stopApproach()
 			return
 		end
@@ -273,7 +283,6 @@ function DrillController.start()
 			return
 		end
 		lastHit = now
-		clickQueued = false
 		lastRockPosition = rock.Position
 		lastRockName = rock:GetAttribute("RockId")
 		lastRockMaterial = RockFeel.materialOf(rock)
