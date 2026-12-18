@@ -1,7 +1,11 @@
 -- Guarda y carga los datos de cada jugador con DataStoreService.
--- Antes de publicar en serio, conviene migrar a ProfileStore (bloqueo de sesión).
+--
+-- BLOQUEO DE SESIÓN. Cada partida guardada lleva session = { id, t }: quién la tiene abierta.
+-- Todo se lee y se escribe con UpdateAsync, y un servidor que ya no es el dueño no puede pisar
+-- lo que haya guardado otro. Al salir (o al viajar a otro place) la sesión se suelta.
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 
 local STORE_NAME = "DrillversePlayerData_v2"
@@ -19,7 +23,12 @@ local DataService = {}
 local cache = {}
 local noSave = {} -- jugadores cuyos datos no se pudieron leer en Studio: no pisar lo guardado
 local teleporting = {} -- jugadores que se van a otro place: ya se guardó, no guardar encima
-local ARRIVAL_WAIT = 12 -- segundos que espera el place de llegada al guardado del de salida
+local sessions = {} -- [jugador] = id de su sesión en este servidor
+local written = {} -- [jugador] = saveId del último guardado bueno de esta sesión
+local released = setmetatable({}, { __mode = "k" }) -- ya hizo su guardado final: no reabrir la sesión
+local lost = setmetatable({}, { __mode = "k" }) -- otro servidor se ha quedado con su partida
+local ARRIVAL_WAIT = 12 -- segundos que espera a que el servidor anterior guarde y suelte la partida
+local SESSION_EXPIRES = 180 -- una sesión sin guardar en este tiempo es de un servidor caído
 
 local function defaultData()
 	return {
@@ -52,8 +61,10 @@ local function defaultData()
 		luckUntil = 0,       -- os.time() hasta el que dura la poción de suerte
 		daily = 0,           -- os.time() de la última cápsula diaria
 		playSeconds = 0,     -- tiempo jugado hacia el próximo vale
-		passes = {},         -- pases: Luck, TripleOpen, AutoOpen, Vip, Club
-		starterBought = false,
+		passes = {},         -- pases que tiene ahora (MonetizationService los comprueba en cada sesión)
+		skin = "",           -- aspecto de broca puesto (Config/Skins); "" = el del taladro
+		bought = {},         -- [producto] = veces comprado, para los topes de la tienda
+		starterBought = false, -- robot del pack de inicio ya entregado
 		-- La Estirpe (ver Config/Legacy)
 		legacy = {
 			gen = 1,          -- generación actual (1 = el primer héroe)
@@ -80,11 +91,12 @@ local function defaultData()
 		doubleCoins = false,
 		receipts = {},       -- compras de Robux ya entregadas
 		-- Para que vuelvan (RetentionService y TradeService)
-		daily = { lastDay = 0, streak = 0 },            -- premio diario: último día cobrado y racha
+		dailyStreak = { lastDay = 0, streak = 0 },            -- premio diario: último día cobrado y racha
 		dailyQuests = { day = 0, list = {}, bonus = false }, -- misiones del día
 		weekly = { week = 0, coins = 0, rocks = 0 },    -- clasificación semanal
 		codesUsed = {},      -- [CÓDIGO] = true
 		groupReward = false, -- premio por unirse al grupo ya cobrado
+		saveId = 0,          -- sube en cada guardado: el place de llegada espera al último
 	}
 end
 
@@ -111,32 +123,69 @@ local function withRetries(fn)
 	return false
 end
 
+local function keyOf(player)
+	return "player_" .. player.UserId
+end
+
 function DataService.load(player)
 	local data = defaultData()
 	if store then
+		local id = HttpService:GenerateGUID(false)
+		sessions[player] = id
+		released[player] = nil
 		-- Si viene de otro place, espera a leer el guardado que hizo al salir.
 		local joinData = player:GetJoinData()
 		local teleportData = joinData and joinData.TeleportData
 		local expected = type(teleportData) == "table" and tonumber(teleportData.saveId) or nil
-		local options = Instance.new("DataStoreGetOptions")
-		options.UseCache = false
 		local success, saved
 		local deadline = os.clock() + ARRIVAL_WAIT
-		repeat
+		while true do
+			local timedOut = os.clock() > deadline -- no quitar una sesión viva al agotar la espera
 			success, saved = withRetries(function()
-				return store:GetAsync("player_" .. player.UserId, options)
+				return (store:UpdateAsync(keyOf(player), function(old)
+					local current = type(old) == "table" and old or {}
+					local session = current.session
+					local busy = session and session.id ~= id and os.time() - (session.t or 0) < SESSION_EXPIRES
+					local fresh = not expected or (current.saveId or 0) >= expected
+					if busy or not fresh then
+						return nil
+					end
+					current.session = { id = id, t = os.time() }
+					return current, { player.UserId }
+				end))
 			end)
-			local fresh = not expected or (type(saved) == "table" and (saved.saveId or 0) >= expected)
-			if not success or fresh then
+			if not success or type(saved) == "table" or timedOut or not player.Parent then
 				break
 			end
-			task.wait(1)
-		until os.clock() > deadline or not player.Parent
+			task.wait(2)
+		end
+		if not player.Parent then -- se fue mientras cargaba: soltar la sesión si se llegó a abrir
+			sessions[player] = nil
+			if success and type(saved) == "table" then
+				withRetries(function()
+					store:UpdateAsync(keyOf(player), function(old)
+						if type(old) ~= "table" or not old.session or old.session.id ~= id then
+							return nil
+						end
+						old.session = nil
+						return old, { player.UserId }
+					end)
+				end)
+			end
+			return nil
+		end
 		if success and type(saved) == "table" then
+			-- Versiones anteriores compartían daily entre cápsulas y racha.
+			if type(saved.daily) == "table" then
+				saved.dailyStreak = saved.dailyStreak or saved.daily
+				saved.daily = 0
+			end
 			data = reconcile(saved, defaultData())
-		elseif not success then
-			if not RunService:IsStudio() then
-				player:Kick("No se pudieron cargar tus datos. Vuelve a entrar en un momento.")
+			written[player] = data.saveId
+		else
+			if success or not RunService:IsStudio() then
+				sessions[player] = nil
+				player:Kick("No se pudo abrir la partida. Si acabas de salir de otro servidor, espera unos minutos y vuelve a entrar.")
 				return nil
 			end
 			warn("[DataService] Partida de prueba sin guardado (activa API Services en Game Settings > Security).")
@@ -147,15 +196,73 @@ function DataService.load(player)
 	return data
 end
 
-function DataService.save(player)
+-- final = último guardado aquí: suelta la sesión. Devuelve true solo si ha quedado guardado.
+local function persist(player, final)
 	local data = cache[player]
-	if data and store and not noSave[player] and not teleporting[player] then
-		data.saveId = (data.saveId or 0) + 1
-		return withRetries(function()
-			store:SetAsync("player_" .. player.UserId, data)
-		end)
+	if not data or not store or noSave[player] or teleporting[player] or lost[player] then
+		return false
+	end
+	local id = sessions[player]
+	local last = written[player] or 0
+	local conflict = false
+	local success, saved = withRetries(function()
+		conflict = false
+		return (store:UpdateAsync(keyOf(player), function(old)
+			if released[player] and not final then
+				return nil -- un autoguardado rezagado no reabre la sesión
+			end
+			local oldId = 0
+			if type(old) == "table" then
+				oldId = old.saveId or 0
+				if old.session then
+					conflict = old.session.id ~= id
+				else -- nadie la tiene abierta: solo vale si lo último lo guardamos nosotros
+					conflict = oldId ~= last and oldId ~= data.saveId
+				end
+				if conflict then
+					return nil
+				end
+			end
+			-- Este servidor no ejecuta PremiosService. No acumular ausencia
+			-- mientras el jugador sigue activo en el mundo abierto.
+			if type(data.premios) == "table" then
+				data.premios.visto = os.time()
+			end
+			data.saveId = oldId + 1
+			data.session = if final then nil else { id = id, t = os.time() }
+			return data, { player.UserId }
+		end))
+	end)
+	if conflict then
+		lost[player] = true
+		warn("[DataService] la partida de", player.Name, "está abierta en otro servidor: aquí ya no se guarda")
+		if not final and player.Parent then
+			player:Kick("Tu partida se ha abierto en otro servidor. Vuelve a entrar para seguir.")
+		end
+		return false
+	end
+	if success and saved ~= nil then
+		if cache[player] == data then
+			written[player] = data.saveId
+		end
+		return true
 	end
 	return false
+end
+
+function DataService.save(player)
+	return persist(player, false)
+end
+
+-- Partida de prueba de Studio sin guardado: las compras de prueba se dan por buenas.
+function DataService.isTestSession(player)
+	return RunService:IsStudio() and (noSave[player] == true or store == nil)
+end
+
+-- Solo para pruebas en Studio: cambia el DataStore por uno de mentira.
+function DataService.useTestStore(fake)
+	assert(RunService:IsStudio(), "solo en Studio")
+	store = fake
 end
 
 -- Antes de viajar a otro place: guarda y deja de guardar a este jugador aquí.
@@ -168,8 +275,10 @@ function DataService.prepareTeleport(player)
 	if not store or noSave[player] then
 		return nil
 	end
-	local ok = DataService.save(player)
+	released[player] = true
+	local ok = persist(player, true) -- suelta la sesión para el place de llegada
 	if not ok then
+		released[player] = nil
 		return nil
 	end
 	teleporting[player] = true
@@ -179,6 +288,7 @@ end
 -- El viaje ha fallado: se vuelve a guardar con normalidad.
 function DataService.cancelTeleport(player)
 	teleporting[player] = nil
+	released[player] = nil
 end
 
 function DataService.isTeleporting(player)
@@ -190,8 +300,11 @@ function DataService.get(player)
 end
 
 function DataService.release(player)
-	DataService.save(player) -- no hace nada si se va a otro place: ya se guardó al salir
+	released[player] = true
+	persist(player, true) -- no hace nada si se va a otro place: ya se guardó al salir
 	cache[player] = nil
+	sessions[player] = nil
+	written[player] = nil
 	noSave[player] = nil
 	teleporting[player] = nil
 end
@@ -206,10 +319,20 @@ function DataService.start()
 		end
 	end)
 	game:BindToClose(function()
-		for _, player in Players:GetPlayers() do
-			task.spawn(DataService.save, player)
+		-- Guardado final de todos a la vez; Roblox da 30 segundos como mucho.
+		local pending = 0
+		for player in cache do
+			pending += 1
+			released[player] = true
+			task.spawn(function()
+				pcall(persist, player, true)
+				pending -= 1
+			end)
 		end
-		task.wait(RunService:IsStudio() and 1 or 3)
+		local deadline = os.clock() + (RunService:IsStudio() and 3 or 25)
+		while pending > 0 and os.clock() < deadline do
+			task.wait(0.1)
+		end
 	end)
 end
 

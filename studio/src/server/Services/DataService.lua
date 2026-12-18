@@ -134,21 +134,21 @@ function DataService.load(player)
 		local success, saved
 		local deadline = os.clock() + ARRIVAL_WAIT
 		while true do
-			local force = os.clock() > deadline -- se acabó la espera: se abre con lo último guardado
+			local timedOut = os.clock() > deadline -- no quitar una sesión viva al agotar la espera
 			success, saved = withRetries(function()
 				return (store:UpdateAsync(keyOf(player), function(old)
 					local current = type(old) == "table" and old or {}
 					local session = current.session
 					local busy = session and session.id ~= id and os.time() - (session.t or 0) < SESSION_EXPIRES
 					local fresh = not expected or (current.saveId or 0) >= expected
-					if not force and (busy or not fresh) then
+					if busy or not fresh then
 						return nil
 					end
 					current.session = { id = id, t = os.time() }
 					return current, { player.UserId }
 				end))
 			end)
-			if not success or type(saved) == "table" or force or not player.Parent then
+			if not success or type(saved) == "table" or timedOut or not player.Parent then
 				break
 			end
 			task.wait(2)
@@ -169,11 +169,17 @@ function DataService.load(player)
 			return nil
 		end
 		if success and type(saved) == "table" then
+			-- Versiones anteriores compartían daily entre cápsulas y racha.
+			if type(saved.daily) == "table" then
+				saved.dailyStreak = saved.dailyStreak or saved.daily
+				saved.daily = 0
+			end
 			data = reconcile(saved, defaultData())
 			written[player] = data.saveId
 		else
-			if not RunService:IsStudio() then
-				player:Kick("No se pudieron cargar tus datos. Vuelve a entrar en un momento.")
+			if success or not RunService:IsStudio() then
+				sessions[player] = nil
+				player:Kick("No se pudo abrir la partida. Si acabas de salir de otro servidor, espera unos minutos y vuelve a entrar.")
 				return nil
 			end
 			warn("[DataService] Partida de prueba sin guardado (activa API Services en Game Settings > Security).")

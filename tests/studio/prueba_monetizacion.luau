@@ -114,9 +114,10 @@ local store2 = newStore()
 DS.useTestStore(store2); B.useTestStore(store2)
 local function fake(id) local p = { UserId = id, Name = "Prueba" .. id, Parent = true, kicked = false } function p:GetJoinData() return {} end function p:Kick() self.kicked = true end return p end
 local p1, p2 = fake(5), fake(5)
-store2.db.player_5 = { coins = 70, saveId = 9, receipts = { viejo = true } } -- partida antigua, sin sesión
+store2.db.player_5 = { coins = 70, daily = { lastDay = 3, streak = 2 }, saveId = 9, receipts = { viejo = true } } -- partida antigua, sin sesión
 local a = DS.load(p1)
 check("partida antigua carga entera", a.coins == 70 and a.receipts.viejo and a.bought ~= nil and a.skin == "")
+check("racha separada de cápsula", a.daily == 0 and a.dailyStreak.streak == 2)
 a.coins = 100
 local b
 task.spawn(function() b = B.load(p2) end)
@@ -129,12 +130,16 @@ b.coins = 250
 check("guarda el segundo", B.save(p2) == true and store2.db.player_5.coins == 250)
 B.release(p2)
 check("al salir queda libre", store2.db.player_5.session == nil)
--- servidor colgado que no suelta: se abre tras la espera y el viejo ya no puede pisar
+-- Una sesión viva no se roba al vencer ARRIVAL_WAIT. Simular después la caducidad.
 local p3, p4 = fake(6), fake(6)
 local old = DS.load(p3); old.coins = 1; DS.save(p3)
-local t = os.clock()
-local new = B.load(p4); new.coins = 500; B.save(p4)
-check("servidor colgado: abre tras esperar", os.clock() - t >= 12 and os.clock() - t < 20, string.format("%.0f s", os.clock() - t))
+local owner = store2.db.player_6.session.id
+local blocked = fake(6)
+check("no roba sesión viva", B.load(blocked) == nil and blocked.kicked and store2.db.player_6.session.id == owner)
+store2.db.player_6.session.t = os.time() - 181
+local new = B.load(p4)
+check("recupera sesión caducada", new and new.coins == 1)
+new.coins = 500; B.save(p4)
 old.coins = 2
 check("el servidor viejo no pisa y avisa", DS.save(p3) == false and store2.db.player_6.coins == 500 and p3.kicked)
 -- viaje a otro place: suelta, y si falla se recupera

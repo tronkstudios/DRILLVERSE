@@ -83,7 +83,7 @@ end
 
 -- Racha que tendrías si cobras hoy.
 local function nextStreak(data)
-	local daily = data.daily
+	local daily = data.dailyStreak
 	if daily.lastDay == today() - 1 then
 		return daily.streak + 1
 	end
@@ -167,9 +167,9 @@ end
 ------------------------------------------------------------------ ESTADO PARA EL CLIENTE
 function RetentionService.snapshot(player, data)
 	local streak = nextStreak(data)
-	local canClaim = data.daily.lastDay ~= today()
+	local canClaim = data.dailyStreak.lastDay ~= today()
 	local days = {}
-	local shownStreak = canClaim and streak or data.daily.streak
+	local shownStreak = canClaim and streak or data.dailyStreak.streak
 	local weekStart = shownStreak - dailyIndex(shownStreak) + 1
 	for i, reward in Retention.DAILY do
 		days[i] = { text = describe(data, reward, streakBonus(weekStart + i - 1)), crate = reward.crate ~= nil }
@@ -189,11 +189,11 @@ function RetentionService.snapshot(player, data)
 	return {
 		daily = {
 			canClaim = canClaim,
-			streak = canClaim and (streak > 1 and streak - 1 or 0) or data.daily.streak, -- racha que llevas ahora
+			streak = canClaim and (streak > 1 and streak - 1 or 0) or data.dailyStreak.streak, -- racha que llevas ahora
 			today = dailyIndex(shownStreak), -- casilla de la semana que toca (o que cobraste hoy)
 			days = days,
 			nextIn = secondsToNextDay(),
-			broken = canClaim and streak == 1 and data.daily.streak > 1,
+			broken = canClaim and streak == 1 and data.dailyStreak.streak > 1,
 		},
 		quests = quests,
 		bonus = { ready = allDone and not daily.bonus, claimed = daily.bonus, reward = describe(data, Retention.ALL_QUESTS_REWARD) },
@@ -246,12 +246,12 @@ end
 local actions = {}
 
 function actions.ClaimDaily(player, data)
-	if data.daily.lastDay == today() then
+	if data.dailyStreak.lastDay == today() then
 		return false, "Ya has cobrado el premio de hoy"
 	end
 	local streak = nextStreak(data)
-	data.daily.lastDay = today()
-	data.daily.streak = streak
+	data.dailyStreak.lastDay = today()
+	data.dailyStreak.streak = streak
 	give(player, data, Retention.DAILY[dailyIndex(streak)], streakBonus(streak))
 	return true, string.format("¡Racha de %d %s!", streak, streak == 1 and "día" or "días")
 end
