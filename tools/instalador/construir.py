@@ -26,6 +26,8 @@ NUEVOS = {
     "StarterPlayer/StarterPlayerScripts/Client/Controllers/Theme",
     "ReplicatedStorage/Shared/Config/Drops",
     "ReplicatedStorage/Shared/HudPixels",
+    "ReplicatedStorage/Shared/MineralSprites",
+    "ServerScriptService/Server/Services/SellLogic",
 }
 
 
