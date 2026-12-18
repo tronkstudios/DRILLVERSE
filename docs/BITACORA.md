@@ -1,5 +1,36 @@
 # Bitácora técnica de DRILLVERSE
 
+## 18 de diciembre de 2026 · Inicio de la partida en la copia local
+
+La fuente de la copia jugable es `studio/src`. El mapa, las piezas y el resto de objetos se conservan en el archivo de Studio. La cantera y los puestos de inicio se montan al pulsar Play. La guía usa MissionService y GuideController. El prototipo TutorialService queda fuera para evitar dos guías.
+
+En una partida nueva controlada en Play se rompió la primera roca a los 2,1 s. La venta a los 12,7 s pasó de 6 a 28 monedas y de 18 a 0 minerales, sin repetir el pago en 3 s sobre el aro. La compra a los 31,5 s pasó de 123 a 63 monedas y dejó la potencia en 3,1. Son tiempos de una prueba dirigida. Las capturas 06 a 09 están en `../capturas/revision-bujia-venta`.
+
+La guía indexa los puestos para evitar recorrer todo el mapa cada 0,25 segundos. El HUD solicita una foto inicial cuando ya escucha eventos. Los iconos de minerales y premios tienen versiones locales de 32 píxeles. La caché sin EditableImage guarda hasta ocho plantillas de arte y tres copias por hueco. Los atlas de alta resolución están en `assets/icons/minerales` y no se han publicado.
+
+### Verificación reproducible
+
+```powershell
+python tests/luau/qa_correr.py --jugable
+luau tests/luau/test_sell_logic.luau
+luau tests/luau/test_drops.luau
+luau tests/luau/bench_drops.luau
+python tools/economia/robots.py --test
+python -m unittest discover -s tests
+```
+
+Para comprobar un archivo guardado, ejecutar `python tools/extraer.py RUTA.rbxl` y después `python tools/instalador/verificar.py snapshots/revision-XXXX` con la carpeta que acaba de generar la extracción. Verifica rutas, clases y código y compila los scripts. Las pruebas sin motor usan un doble local y no escriben datos de jugadores. La prueba del prototipo desactivado se documenta en `tests/luau/QA_LEEME.md`.
+
+La entrega `../DRILLVERSE-Jugable.rbxl` y la copia final de Studio comparten SHA-256 `FEA351E6410B5BD2C92CCF7B6E9EF45FC4E213D7517ABD0C86312CA956A655BC`. Rojo extrajo 155 scripts, verificados y compilados. La captura 13 muestra el inicio corregido.
+
+### Mapa y onboarding · cierre en Studio (hilo de mapa, 23:25)
+
+- Copia final: `snapshots/integrada/drillverse-integrada-2026-12-18-final.rbxl`. Sincronizada desde `studio/src` con `tools/studio_sync/servir_src.py` (servidor en localhost; Studio no deja usar 127.0.0.1, sí `localhost`).
+- Arreglo del HUD vacío: el primer `State` llegaba antes de que escucharan todos los controladores y solo lo recibía DrillController. `client/init.client.lua` envía `State:FireServer("ready")` al final y GameService responde una vez por jugador con `syncNow` y `MissionService.syncNow`.
+- Guía: `GuideController` indexa los puestos (sin `GetDescendants` en cada refresco), oculta las barras de las rocas que no son el objetivo ni están golpeadas, sube la flecha por encima de la barra, oculta el cartel de Bujía mientras habla, espera a que acabe la intro y muestra el bocadillo 4 s a la izquierda de Bujía. Pone `GuiaNino` para que `QuestController` saque el premio compacto (a la derecha, 1,6 s).
+- `StarterQuarry`: Bujía en (-5, 47) mirando a la aparición y la roca alta que tapaba el bocadillo movida a (-17, 47). `moveNpc` conserva los pivotes locales de las articulaciones para que la cabeza no se separe del cuerpo.
+- Pruebas en Studio: venta en servidor 18/18; venta desde el cliente 5/5; reconexión 18/18 al repetir con contadores por clave (17/18 en la primera ejecución con contador global, sin causa confirmada). En el último caso se conservaron los datos y hubo cero escrituras en total; barrido de 37 puestos (`tests/studio/qa_puestos_venta_servidor.luau`), donde todos venden una vez y exacto y los 12 avisos son del alcance mínimo de 26 studs o de puntos sobre tejados. No se pudo lanzar la prueba de dos jugadores desde aquí.
+- Capturas 04 a 13 en `../capturas/revision-bujia-venta`.
 ## 17 de diciembre de 2026 · Organización del proyecto
 
 **Motivo.** Integrar las ramas en main conserva el historial, pero el código del repositorio y las ediciones de Studio pueden divergir. Separar originales, fuentes, pruebas y resultados permite revisar cambios y reconstruir versiones sin sobrescribir el mundo de trabajo.

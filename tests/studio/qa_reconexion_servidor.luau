@@ -41,7 +41,12 @@ if real and DataService.get(real) then
 end
 
 -- DataStore de mentira con copia JSON al leer y al escribir.
-local rows, writes = {}, 0
+-- El autoguardado del jugador real puede ejecutarse durante las esperas.
+-- Cada aserción vigila su clave, y se registra cualquier escritura ajena.
+local rows, writes, total = {}, {}, 0
+local function count(player)
+	return writes["player_" .. player.UserId] or 0
+end
 local fake = {}
 function fake:UpdateAsync(key, transform)
 	local old = rows[key] and HttpService:JSONDecode(rows[key]) or nil
@@ -50,7 +55,8 @@ function fake:UpdateAsync(key, transform)
 		return nil
 	end
 	rows[key] = HttpService:JSONEncode(new)
-	writes += 1
+	writes[key] = (writes[key] or 0) + 1
+	total += 1
 	return HttpService:JSONDecode(rows[key])
 end
 local function row(id)
@@ -93,12 +99,12 @@ local ok, err = pcall(function()
 	check("al volver: mochila entera", back and back.backpackCount == 8 and back.backpack["qa:recon"] and back.backpack["qa:recon"].shiny == 1)
 
 	-- 2. Sesión viva en otro servidor: espera 12 s y expulsa sin escribir
-	local before = writes
+	local before = count(q)
 	local other = twin(q)
 	local t0 = os.clock()
 	local got = DataService.load(other)
 	check("con la sesión abierta en otro sitio no carga", got == nil and other.kicked ~= nil, string.format("%.1f s", os.clock() - t0))
-	check("y no escribe", writes == before)
+	check("y no escribe", count(q) == before)
 	DataService.release(q)
 
 	-- 3. Servidor caído: sesión sin renovar hace 200 s
@@ -126,9 +132,9 @@ local ok, err = pcall(function()
 	dt.coins = 210
 	local saveId = DataService.prepareTeleport(t)
 	check("prepareTeleport devuelve saveId", saveId ~= nil, saveId)
-	local w = writes
+	local w = count(t)
 	DataService.release(t)
-	check("al salir hacia otro place no se vuelve a escribir", writes == w)
+	check("al salir hacia otro place no se vuelve a escribir", count(t) == w)
 	local arrive = twin(t, { saveId = saveId })
 	local da = DataService.load(arrive)
 	check("llega con lo guardado", da and da.coins == 210)
@@ -136,9 +142,11 @@ local ok, err = pcall(function()
 
 	-- 6. Llegada antes que el guardado del origen: espera y expulsa
 	local early = twin(arrive, { saveId = (saveId or 0) + 5 })
-	local w2 = writes
+	local w2, allBefore = count(early), total
+	local previous = rows["player_" .. early.UserId]
 	check("partida vieja: no carga", DataService.load(early) == nil and early.kicked ~= nil)
-	check("y no escribe", writes == w2)
+	check("partida vieja: no escribe", count(early) == w2 and rows["player_" .. early.UserId] == previous,
+		string.format("escrituras en su clave %d, totales %d", count(early) - w2, total - allBefore))
 end)
 if not ok then
 	table.insert(out, "ERROR " .. tostring(err))

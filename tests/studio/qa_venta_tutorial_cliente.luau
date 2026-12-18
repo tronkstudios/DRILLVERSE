@@ -46,7 +46,8 @@ if tutEvent then
 		end
 	end))
 end
-remotes.Request:InvokeServer("Noop")
+-- La cuenta de prueba empieza con la mochila vacía. Sell devuelve State.
+remotes.Request:InvokeServer("Sell")
 task.wait(0.5)
 assert(state, "no llega State")
 
