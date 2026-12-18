@@ -69,3 +69,6 @@ end
 if SquadController.quest() then
 	HudController.renderQuest(SquadController.quest())
 end
+-- Todos escuchan ya: pide el estado completo. El primero llegó cuando solo escuchaba
+-- DrillController y el HUD (monedas, mochila) y la guía de Bujía se quedaban vacíos.
+game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("State"):FireServer("ready")

@@ -24,6 +24,7 @@ local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
 local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
+local SellLogic = require(script.Parent.SellLogic)
 local VeinService = require(script.Parent.VeinService)
 
 local MAX_DRILL_DISTANCE = 20
@@ -39,6 +40,7 @@ local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
 local syncDirty = {}
 -- Solo clientes que confirman que saben reutilizar la tabla de robots.
 local robotCache = {}
+local readySent = {} -- jugador -> ya pidió el estado completo al terminar de arrancar
 local function sameRobots(previous, current)
 	if not previous then return false end
 	for id, row in current do
@@ -201,8 +203,12 @@ end
 
 function GameService.addCoins(player, data, amount)
 	amount = math.max(math.floor(amount * Formulas.coinMultiplier(data)), 1)
-	data.coins += amount
-	data.lifetimeEarned += amount
+	-- Calcula ambas sumas antes de escribir. Si falla el historial, la devolución de
+	-- la mochila por trySell no debe dejar un abono parcial que se pueda cobrar de nuevo.
+	local balance = data.coins + amount
+	local lifetime = data.lifetimeEarned + amount
+	assert(math.abs(balance) < math.huge and math.abs(lifetime) < math.huge, "Saldo no finito")
+	data.coins, data.lifetimeEarned = balance, lifetime
 	return amount
 end
 
@@ -278,6 +284,7 @@ function GameService.collect(player, data, rock, def, value)
 	local rolls = Drops.roll(function()
 		return dropRng:NextNumber()
 	end, Formulas.dropLuck(data), inMine)
+	local reserved = Drops.shinySlots(rolls, capacity - data.backpackCount)
 	for i, entry in rolls do
 		local amount = entry.amount
 		if i == 1 and entry.kind == "ore" then
@@ -286,7 +293,10 @@ function GameService.collect(player, data, rock, def, value)
 		local result = { id = entry.id, kind = entry.kind, tier = entry.tier, amount = amount, stored = amount }
 		if entry.kind == "ore" or entry.kind == "shiny" then
 			local room = math.max(capacity - data.backpackCount, 0)
-			local stored = math.min(amount, room)
+			local stored = math.min(amount, if entry.kind == "shiny" then room else room - reserved)
+			if entry.kind == "shiny" then
+				reserved -= stored
+			end
 			result.stored = stored
 			if stored > 0 then
 				local bag = data.backpack[key] or { normal = 0, shiny = 0, value = value }
@@ -316,11 +326,11 @@ function GameService.collect(player, data, rock, def, value)
 	end
 	remotes.Drops:FireClient(player, {
 		ore = def.id, color = def.color, value = value, position = rock:GetAttribute("SpawnPos") or rock.Position,
-		rarity = rarityOf(fieldId, def), album = albumNew, full = gained == 0, results = shown,
+		rarity = rarityOf(fieldId, def), album = albumNew, full = data.backpackCount >= capacity, results = shown,
 	})
-	if gained == 0 then
+	if gained == 0 and data.backpackCount >= capacity then
 		GameService.notify(player, "¡Mochila llena! Ve a un puesto de VENDER")
-	else -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
+	elseif gained > 0 then -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
 		VeinService.discovered(player, data, rock, def, albumNew, shinies)
 	end
 	if shinies > 0 then
@@ -453,24 +463,161 @@ local function onDrill(player, rock, weakHit)
 	end
 end
 
-function GameService.sell(player)
+-- Venta de la mochila. Tres vías llegan aquí: el ProximityPrompt de cada mostrador, la
+-- alfombra SellPad (Touched) y el remoto Request "Sell". Las tres pasan por trySell, que
+-- comprueba en el servidor que el personaje está vivo y junto a un puesto: Touched y el
+-- prompt los dispara el cliente, así que no bastan solos.
+local SELL_MARGIN = 8 -- holgura por el retraso del personaje
+local SELL_REACH_MIN = 26 -- el alcance que ya tenía handlers.Sell
+local SELL_MIN_INTERVAL = 0.25 -- como mucho 4 intentos de venta por segundo y jugador
+local EMPTY_NOTICE_INTERVAL = 2 -- el aviso de mochila vacía, como mucho cada 2 s
+local SELL_TEXT = {
+	empty = "Tu mochila está vacía: ¡pica rocas!",
+	far = "Ve a un puesto de VENDER",
+	loading = "Tus datos aún se están cargando",
+	error = "No se pudo vender; tu mochila sigue intacta",
+}
+local sellSpots = {} -- [BasePart] = true: mostradores, alfombra y aros donde se vende
+local sellState = setmetatable({}, { __mode = "k" }) -- [player] = { last, notice }
+
+local function spotReach(spot)
+	local prompt = spot:FindFirstChildOfClass("ProximityPrompt")
+	local base = if prompt then prompt.MaxActivationDistance else math.max(spot.Size.X, spot.Size.Y, spot.Size.Z) / 2
+	return math.max(base + SELL_MARGIN, SELL_REACH_MIN)
+end
+
+local function nearSellSpot(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	local p = root.Position
+	for spot in sellSpots do
+		if not spot.Parent then
+			sellSpots[spot] = nil -- puesto borrado del mapa
+		else
+			local o = spot.Position
+			if SellLogic.withinReach(p.X - o.X, p.Y - o.Y, p.Z - o.Z, spotReach(spot)) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Devuelve true y las monedas cobradas, o false y el motivo (clave de SELL_TEXT o "busy").
+local function trySell(player)
 	local data = DataService.get(player)
-	if not data or data.backpackCount == 0 then
-		return
+	if not data then
+		return false, "loading"
 	end
-	local total = 0
-	for _, entry in data.backpack do
-		total += entry.value * (entry.normal + entry.shiny * Formulas.SHINY_MULTIPLIER)
+	local state = sellState[player]
+	if not state then
+		state = { last = -math.huge, notice = -math.huge }
+		sellState[player] = state
 	end
-	total = GameService.addCoins(player, data, total)
-	if total > 0 then
-		Onboarding.log(player, data, "first_sale")
+	if (data.backpackCount or 0) <= 0 and next(data.backpack or {}) == nil then
+		return false, "empty"
 	end
-	MissionService.event(player, data, "sell", { amount = total })
-	data.backpack = {}
-	data.backpackCount = 0
-	remotes.Sold:FireClient(player, total)
-	GameService.sync(player)
+	local now = os.clock()
+	if now - state.last < SELL_MIN_INTERVAL then
+		return false, "busy"
+	end
+	if not nearSellSpot(player) then
+		return false, "far"
+	end
+	state.last = now
+	-- Copia y vacía primero, paga después: entre take y addCoins no se cede el turno, así que
+	-- otra petición que llegue ya encuentra la mochila vacía y no cobra dos veces.
+	local sale, reason = SellLogic.take(data, Formulas.SHINY_MULTIPLIER)
+	if not sale then
+		if reason == "invalid" then
+			warn("[Venta] mochila con valor no finito, no se vende:", player.UserId)
+			return false, "error"
+		end
+		return false, reason
+	end
+	local paid = 0
+	if sale.total > 0 then
+		local ok, result = pcall(GameService.addCoins, player, data, sale.total)
+		if not ok then
+			SellLogic.restore(data, sale) -- el pago falló: la mochila vuelve entera
+			warn("[Venta] no se pudo pagar, mochila devuelta:", player.UserId, result)
+			return false, "error"
+		end
+		paid = result
+	end
+	if sale.bad > 0 then
+		warn("[Venta] entradas dañadas de la mochila sin pagar:", player.UserId, sale.bad)
+	end
+	-- Lo que viene después ya no puede deshacer el cobro ni devolver la mochila.
+	if paid > 0 then
+		local ok, err = pcall(Onboarding.log, player, data, "first_sale")
+		if not ok then
+			warn("[Venta] Onboarding:", err)
+		end
+		ok, err = pcall(MissionService.event, player, data, "sell", { amount = paid })
+		if not ok then
+			warn("[Venta] misiones:", err)
+		end
+		remotes.Sold:FireClient(player, paid)
+	end
+	return true, paid
+end
+
+-- Texto para el jugador. El de mochila vacía va limitado para que la alfombra no lo repita.
+local function sellNotice(player, reason)
+	local text = SELL_TEXT[reason]
+	if reason == "empty" then
+		local state = sellState[player]
+		local now = os.clock()
+		if not state or now - state.notice < EMPTY_NOTICE_INTERVAL then
+			return nil
+		end
+		state.notice = now
+	end
+	return text
+end
+
+-- Venta desde el mundo (prompt, alfombra o aro). Devuelve true y lo cobrado, o false y el motivo.
+function GameService.sell(player)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent ~= Players then
+		return false, "invalid"
+	end
+	local ok, result = trySell(player)
+	if ok then
+		GameService.sync(player)
+	else
+		-- Lejos desde el mundo solo pasa con retraso o trampas: sin aviso.
+		local text = result ~= "far" and sellNotice(player, result)
+		if text then
+			GameService.notify(player, text)
+		end
+	end
+	return ok, result
+end
+
+-- Convierte una pieza en sitio de venta. Con ProximityPrompt vende al pulsarlo; sin él, al
+-- pisarla (alfombra, aros). Para puestos nuevos del mapa; llamarla dos veces no duplica nada.
+function GameService.bindSellPoint(part)
+	if typeof(part) ~= "Instance" or not part:IsA("BasePart") or sellSpots[part] then
+		return false
+	end
+	sellSpots[part] = true
+	local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Triggered:Connect(GameService.sell)
+	else
+		part.Touched:Connect(function(hit)
+			local player = Players:GetPlayerFromCharacter(hit.Parent)
+			if player then
+				GameService.sell(player)
+			end
+		end)
+	end
+	return true
 end
 
 local handlers = {}
@@ -591,15 +738,13 @@ function handlers.UpgradeMine(player, data, kind)
 	return true
 end
 
+-- Vender con el botón (Request "Sell"). onRequest ya avisa y manda el estado.
 function handlers.Sell(player)
-	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	for _, counter in MapService.sellPoints do
-		if root and (root.Position - counter.Position).Magnitude < 26 then
-			GameService.sell(player)
-			return true
-		end
+	local ok, result = trySell(player)
+	if ok then
+		return true
 	end
-	return false, "Ve a un puesto de VENDER"
+	return false, sellNotice(player, result)
 end
 
 function handlers.LeaveCart(player)
@@ -693,6 +838,18 @@ function GameService.start()
 	remotes.State.OnServerEvent:Connect(function(player, mode)
 		if mode == "cacheMinersV1" and not robotCache[player] then
 			robotCache[player] = { expires = 0 }
+		elseif mode == "ready" and not readySent[player] and DataService.get(player) then
+			-- (sin datos aún no hace falta: el primer envío llegará con todos escuchando)
+			-- El cliente avisa cuando todos sus controladores escuchan. El primer estado llega
+			-- antes y solo lo recibe el primero que se conectó (DrillController): sin esto, el HUD
+			-- y la guía se quedaban vacíos hasta el primer cambio. Una vez por jugador.
+			readySent[player] = true
+			-- Fuerza una foto completa sin perder la capacidad que ya anunció el HUD.
+			if robotCache[player] then
+				robotCache[player].expires = 0
+			end
+			GameService.syncNow(player)
+			MissionService.syncNow(player)
 		end
 	end)
 
@@ -710,19 +867,16 @@ function GameService.start()
 		end)
 	end
 	for _, counter in MapService.sellPoints do
-		counter:FindFirstChildOfClass("ProximityPrompt").Triggered:Connect(GameService.sell)
+		GameService.bindSellPoint(counter)
 	end
 	for _, chest in MapService.chests do
 		chest:FindFirstChildOfClass("ProximityPrompt").Triggered:Connect(function(player)
 			openChest(player, chest)
 		end)
 	end
-	MapService.sellPad.Touched:Connect(function(hit)
-		local player = Players:GetPlayerFromCharacter(hit.Parent)
-		if player then
-			GameService.sell(player)
-		end
-	end)
+	if MapService.sellPad then
+		GameService.bindSellPoint(MapService.sellPad)
+	end
 
 	-- Puesto de mejoras de cada mina: solo para su dueño.
 	for _, plot in MapService.plots do
@@ -757,6 +911,7 @@ function GameService.start()
 		syncDirty[player] = nil
 		lastSync[player] = nil
 		robotCache[player] = nil
+		readySent[player] = nil
 		PlotService.release(player)
 		DataService.release(player)
 	end)

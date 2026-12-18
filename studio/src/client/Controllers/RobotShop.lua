@@ -10,6 +10,11 @@
 --   shop.render(state)            -- con cada estado del juego (remote State)
 --   shop.renderQuest(questState)  -- con cada estado de misiones (remote QuestState)
 --   shop.open(1 o 2)              -- abre la ventana en esa pestaña
+--
+-- Rendimiento: cerrada, la tienda solo guarda el estado (ni cabecera ni giro por fotograma) y se
+-- repinta al abrir. Abierta, cada tarjeta y cada ficha recuerdan una firma de lo que muestran y
+-- solo se reescriben si cambia. Las tarjetas de MIS ROBOTS van por robot y situación, no por
+-- posición: si entra uno delante, los demás no rehacen su robot 3D.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -48,6 +53,16 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local window = UiKit.window(gui, "Miners", "TIENDA DE ROBOTS", "robot", COLORS.blue, Vector2.new(880, 520), { "COMPRAR", "MIS ROBOTS" })
 	local state: any = nil
 	local quest: any = nil
+
+	-- Firma de lo último pintado en cada parte: si no cambia, no se escribe nada.
+	local painted: { [string]: string } = {}
+	local function changed(slot: string, signature: string): boolean
+		if painted[slot] == signature then
+			return false
+		end
+		painted[slot] = signature
+		return true
+	end
 
 	-- Monedas, tuercas y huecos en la cabecera.
 	local slots = UiKit.label(window.header, { Size = UDim2.fromOffset(150, 26), Position = UDim2.new(1, -470, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
@@ -147,6 +162,15 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			return
 		end
 		local free = state.minerCount < state.minerSlots
+		-- Primero se decide cuál va elegido, para pintar cada tarjeta una sola vez.
+		if not selectedBuy then
+			for _, def in Miners.list do
+				if buyCards[def.id] and state.miners[def.id].forSale then
+					selectedBuy = def.id
+					break
+				end
+			end
+		end
 		for id, item in buyCards do
 			local def, info = item.def, state.miners[id]
 			local robux = def.currency == "robux"
@@ -155,39 +179,32 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			if not item.view then
 				item.view = robotView(item.card.holder, id, { Size = UDim2.fromScale(1, 1) })
 			end
-			item.card.setLocked(locked)
-			item.card.setSelected(selectedBuy == id)
-			item.card.count.Text = "x" .. info.count
-			item.card.count.Visible = info.count > 0
-			item.card.badge.Visible = not locked
-			if robux then
-				item.price.setText("Robux")
-				item.price.setColor(COLORS.robux)
-			elseif locked then
-				item.price.setText("Abre la zona " .. def.zone)
-				item.price.setColor(COLORS.grey)
-				item.price.setTextColor(WHITE)
-			else
-				local can = state.coins >= info.price and free
-				item.price.setText(NumberFormat(info.price))
-				item.price.setColor(if can then COLORS.green else COLORS.grey)
-				item.price.setTextColor(if state.coins >= info.price then WHITE else COLORS.cantAfford)
-			end
-		end
-		if not selectedBuy then
-			for _, def in Miners.list do
-				if buyCards[def.id] and state.miners[def.id].forSale then
-					selectedBuy = def.id
-					break
+			local afford = state.coins >= info.price
+			local signature = table.concat({ tostring(locked), tostring(selectedBuy == id), info.count, info.price, tostring(afford), tostring(free) }, "|")
+			if item.signature ~= signature then
+				item.signature = signature
+				item.card.setLocked(locked)
+				item.card.setSelected(selectedBuy == id)
+				item.card.count.Text = "x" .. info.count
+				item.card.count.Visible = info.count > 0
+				item.card.badge.Visible = not locked
+				if robux then
+					item.price.setText("Robux")
+					item.price.setColor(COLORS.robux)
+				elseif locked then
+					item.price.setText("Abre la zona " .. def.zone)
+					item.price.setColor(COLORS.grey)
+					item.price.setTextColor(WHITE)
+				else
+					item.price.setText(NumberFormat(info.price))
+					item.price.setColor(if afford and free then COLORS.green else COLORS.grey)
+					item.price.setTextColor(if afford then WHITE else COLORS.cantAfford)
 				end
-			end
-			if selectedBuy then
-				buyCards[selectedBuy].card.setSelected(true)
 			end
 		end
 		local def = selectedBuy and Miners.byId[selectedBuy]
-		if def then
-			local info = state.miners[def.id]
+		local info = def and state.miners[def.id]
+		if def and changed("buyDetail", table.concat({ def.id, info.power, info.price, tostring(info.forSale), tostring(free), tostring(state.coins >= info.price) }, "|")) then
 			showRobot(buyDetail, def)
 			buyDetail.stat1.Text = NumberFormat(info.power, true)
 			if buyDetail.stat2 then
@@ -215,7 +232,7 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local ownDetail = detail(ownPage)
 	ownDetail.stat2 = UiKit.stat(ownDetail.box, { Size = UDim2.new(1, -24, 0, 32), Position = UDim2.fromOffset(12, 286) }, "up", "Nivel")
 	local empty = UiKit.label(ownPage, { Size = UDim2.new(1, -40, 0, 60), Position = UDim2.fromOffset(20, 120), Text = "Aún no tienes robots. Cómpralos en la pestaña COMPRAR o gánalos en las misiones.", TextWrapped = true, TextColor3 = COLORS.soft, Visible = false }, true)
-	local ownCards: { any } = {}
+	local ownCards: { [string]: any } = {} -- una por robot y situación ("Minibot/follow"), reutilizada
 	local selectedOwn: { id: string, kind: string }? = nil
 	local renderOwn: () -> ()
 
@@ -272,52 +289,73 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			end
 			return a.def.order < b.def.order
 		end)
+		-- Primero se decide cuál va elegido, para pintar cada tarjeta una sola vez.
 		local found = false
-		for i, group in groups do
-			local item = ownCards[i]
-			if not item then
-				item = { robot = nil, view = nil }
-				item.card = UiKit.card(ownGrid, { LayoutOrder = i }, function()
-					selectedOwn = { id = item.id, kind = item.kind }
-					renderOwn()
-				end)
-				ownCards[i] = item
-			end
-			local def, rarity = group.def, Miners.RARITY[group.def.rarity]
-			item.id, item.kind = def.id, group.kind
-			if item.robot ~= def.id then
-				item.robot = def.id
-				if item.view then
-					item.view:Destroy()
-				end
-				item.view = robotView(item.card.holder, def.id, { Size = UDim2.fromScale(1, 1) })
-			end
-			local selected = selectedOwn ~= nil and selectedOwn.id == def.id and selectedOwn.kind == group.kind
-			found = found or selected
-			item.card.frame.Visible = true
-			item.card.setRarity(rarity.color)
-			item.card.setSelected(selected)
-			item.card.name.Text = string.format("%s  Nv. %d", def.name, group.info.level)
-			item.card.badge.Text = KIND_BADGE[group.kind][1]
-			item.card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
-			item.card.badge.Visible = true
-			item.card.count.Text = "x" .. group.count
-			item.card.count.Visible = group.count > 1
+		for _, group in groups do
+			found = found or (selectedOwn ~= nil and selectedOwn.id == group.def.id and selectedOwn.kind == group.kind)
 		end
-		for i = #groups + 1, #ownCards do
-			ownCards[i].card.frame.Visible = false
-		end
-		empty.Visible = #groups == 0
 		if not found then
 			selectedOwn = if groups[1] then { id = groups[1].def.id, kind = groups[1].kind } else nil
-			if ownCards[1] and groups[1] then
-				ownCards[1].card.setSelected(true)
+		end
+		local used: { [string]: boolean } = {}
+		for i, group in groups do
+			local def, rarity = group.def, Miners.RARITY[group.def.rarity]
+			local key = def.id .. "/" .. group.kind
+			local item = ownCards[key]
+			if not item then
+				-- El robot 3D se crea una vez por tarjeta y no se rehace al cambiar el orden.
+				item = {}
+				item.card = UiKit.card(ownGrid, { LayoutOrder = i }, function()
+					selectedOwn = { id = def.id, kind = group.kind }
+					renderOwn()
+				end)
+				item.view = robotView(item.card.holder, def.id, { Size = UDim2.fromScale(1, 1) })
+				ownCards[key] = item
+			end
+			used[key] = true
+			-- Si solo cambia de puesto, basta con mover la tarjeta.
+			if item.order ~= i then
+				item.order = i
+				item.card.frame.LayoutOrder = i
+			end
+			if not item.visible then
+				item.visible = true
+				item.card.frame.Visible = true
+			end
+			local selected = selectedOwn ~= nil and selectedOwn.id == def.id and selectedOwn.kind == group.kind
+			local signature = string.format("%s|%d|%d", tostring(selected), group.info.level, group.count)
+			if item.signature ~= signature then
+				item.signature = signature
+				item.card.setRarity(rarity.color)
+				item.card.setSelected(selected)
+				item.card.name.Text = string.format("%s  Nv. %d", def.name, group.info.level)
+				item.card.badge.Text = KIND_BADGE[group.kind][1]
+				item.card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
+				item.card.badge.Visible = true
+				item.card.count.Text = "x" .. group.count
+				item.card.count.Visible = group.count > 1
 			end
 		end
+		for key, item in ownCards do
+			if not used[key] and item.visible then
+				item.visible = false
+				item.card.frame.Visible = false
+			end
+		end
+		if changed("ownEmpty", tostring(#groups == 0)) then
+			empty.Visible = #groups == 0
+		end
 		local sel = selectedOwn
+		local info = sel and quest.robots[sel.id]
+		local signature = if sel and info
+			then table.concat({ sel.id, sel.kind, info.level, info.power, tostring(info.upgradeCost), tostring(info.upgradeCost ~= nil and quest.tuercas >= info.upgradeCost) }, "|")
+			else "-"
+		if not changed("ownDetail", signature) then
+			return
+		end
 		ownDetail.box.Visible = sel ~= nil
 		if sel then
-			local def, info = Miners.byId[sel.id], quest.robots[sel.id]
+			local def = Miners.byId[sel.id]
 			local rarity = Miners.RARITY[def.rarity]
 			showRobot(ownDetail, def)
 			ownDetail.stat1.Text = NumberFormat(info.power, true)
@@ -340,17 +378,23 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	end
 
 	------------------------------------------------------------------ COMÚN
+	-- Solo con la ventana abierta; al abrirla se pinta con lo último (ver onTab).
 	local function renderHeader()
-		if state then
+		if not window.frame.Visible then
+			return
+		end
+		if state and changed("header", string.format("%s|%d|%d", tostring(state.coins), state.minerCount, state.minerSlots)) then
 			coins.Text = NumberFormat(state.coins)
 			slots.Text = string.format("Huecos %d / %d", state.minerCount, state.minerSlots)
 		end
-		if quest then
+		if quest and changed("nuts", tostring(quest.tuercas)) then
 			nuts.Text = NumberFormat(quest.tuercas)
 		end
 	end
 
+	-- La ventana llama a onTab al abrirse y al cambiar de pestaña: ahí se repinta lo que se ve.
 	window.onTab = function(index: number)
+		renderHeader()
 		if index == 1 then
 			renderBuy()
 		else
@@ -358,18 +402,28 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 	end
 
-	-- El robot de la ficha gira despacio mientras la ventana está abierta.
+	-- El robot de la ficha gira despacio mientras la ventana está abierta. Solo se escucha
+	-- PreRender (sustituto de RenderStepped, ver documentación de RunService) con la ventana a la
+	-- vista: cerrada no cuesta nada por fotograma.
 	local angle = 0
-	RunService.RenderStepped:Connect(function(dt)
-		if not window.frame.Visible then
-			return
-		end
+	local spinning: RBXScriptConnection? = nil
+	local function step(dt: number)
 		angle += dt * SPIN_SPEED
 		local d = if window.tab == 1 then buyDetail else ownDetail
 		if d.spin then
 			d.spin(angle)
 		end
-	end)
+	end
+	local function syncSpin()
+		if window.frame.Visible and not spinning then
+			spinning = RunService.PreRender:Connect(step)
+		elseif not window.frame.Visible and spinning then
+			spinning:Disconnect()
+			spinning = nil
+		end
+	end
+	window.frame:GetPropertyChangedSignal("Visible"):Connect(syncSpin)
+	syncSpin()
 
 	return {
 		frame = window.frame,

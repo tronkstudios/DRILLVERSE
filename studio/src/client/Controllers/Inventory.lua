@@ -15,6 +15,11 @@
 --
 -- La mochila necesita que el servidor mande su contenido: state.backpack, tal cual lo guarda
 -- GameService ({ ["Oro@22"] = { normal = 1, shiny = 0, value = 22 } }). Sin eso sale vacía.
+--
+-- Rendimiento: el State llega hasta 5 veces por segundo. Cerrada, la ventana solo guarda el
+-- estado y no toca la interfaz (ni siquiera cada fotograma). Abierta, cada parte (tarjeta, ficha,
+-- barra...) recuerda una firma de lo que muestra y solo se reescribe si cambia. Ver
+-- «Virtualized Lists and Large Inventories» (bóveda): no reconstruir todo en cada cambio.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -65,6 +70,16 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local tab = 1
 	local renders: { () -> () } = {}
 	local title = window.header:FindFirstChildWhichIsA("TextLabel") :: TextLabel
+
+	-- Firma de lo último pintado en cada parte: si no cambia, no se escribe nada.
+	local painted: { [string]: string } = {}
+	local function changed(slot: string, signature: string): boolean
+		if painted[slot] == signature then
+			return false
+		end
+		painted[slot] = signature
+		return true
+	end
 
 	local function robots(action: string, id: string)
 		task.spawn(function()
@@ -121,7 +136,9 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	end
 
 	-- Tarjeta de un objeto, reutilizada entre repintados (el modelo 3D se crea una sola vez).
-	local function cardFor(tabPage, key: string, build: () -> Model, facing: number?, onClick: () -> ())
+	-- Devuelve también si hay que volver a escribirla: solo cuando su firma cambia. El puesto en
+	-- la cuadrícula va aparte: si solo se mueve, se cambia LayoutOrder y nada más.
+	local function cardFor(tabPage, key: string, build: () -> Model, facing: number?, onClick: () -> (), order: number, signature: string)
 		local item = tabPage.cards[key]
 		if not item then
 			item = { card = UiKit.card(tabPage.grid, {}, onClick) }
@@ -129,12 +146,22 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			tabPage.cards[key] = item
 		end
 		item.used = true
-		item.card.frame.Visible = true
-		return item.card
+		if item.order ~= order then
+			item.order = order
+			item.card.frame.LayoutOrder = order
+		end
+		if not item.visible then
+			item.visible = true
+			item.card.frame.Visible = true
+		end
+		local bind = item.signature ~= signature
+		item.signature = signature
+		return item.card, bind
 	end
 	local function sweep(tabPage)
 		for _, item in tabPage.cards do
-			if not item.used then
+			if not item.used and item.visible then
+				item.visible = false
 				item.card.frame.Visible = false
 			end
 			item.used = false
@@ -204,27 +231,33 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 		for _, drill in Drills do
 			local id = drill.id
-			local rarity = drillRarity(id)
-			local card = cardFor(drillPage, tostring(id), function()
+			-- Primero los tuyos de mejor a peor; después los que faltan, del más cercano al más lejano.
+			local order = if id <= owned then owned - id else id
+			local signature = string.format("%s|%s", if id == owned then "E" elseif id < owned then "C" else "L", tostring(id == drillSelected))
+			local card, bind = cardFor(drillPage, tostring(id), function()
 				return Models.drillDisplay(nil, id, CFrame.new(), 1)
 			end, math.rad(-120), function()
 				drillSelected = id
 				renders[1]()
-			end)
-			-- Primero los tuyos de mejor a peor; después los que faltan, del más cercano al más lejano.
-			card.frame.LayoutOrder = if id <= owned then owned - id else id
-			card.setRarity(rarity.color)
-			card.setSelected(id == drillSelected)
-			card.setLocked(id > owned)
-			card.name.Text = drill.name
-			card.badge.Visible = id <= owned
-			card.badge.Text = if id == owned then "EQUIPADO" else "CONSEGUIDO"
-			card.badge.BackgroundColor3 = if id == owned then COLORS.green else COLORS.grey
-			card.corner.Visible = id > owned
-			card.corner.Text = NumberFormat(drill.price)
+			end, order, signature)
+			if bind then
+				card.setRarity(drillRarity(id).color)
+				card.setSelected(id == drillSelected)
+				card.setLocked(id > owned)
+				card.name.Text = drill.name
+				card.badge.Visible = id <= owned
+				card.badge.Text = if id == owned then "EQUIPADO" else "CONSEGUIDO"
+				card.badge.BackgroundColor3 = if id == owned then COLORS.green else COLORS.grey
+				card.corner.Visible = id > owned
+				card.corner.Text = NumberFormat(drill.price)
+			end
 		end
 		sweep(drillPage)
 		local drill = Drills[drillSelected :: number]
+		-- La ficha solo depende del taladro elegido, del que llevas y de si llegas al precio.
+		if not changed("drillDetail", string.format("%d|%d|%s", drill.id, owned, tostring(state.coins >= drill.price))) then
+			return
+		end
 		local rarity = drillRarity(drill.id)
 		local status = if drill.id == owned then "Es el que llevas puesto." elseif drill.id < owned then "Ya lo cambiaste por uno mejor." elseif drill.id == owned + 1 then "Es tu siguiente taladro." else "Antes tienes que conseguir los anteriores."
 		show(drillPage.detail, tostring(drill.id), drill.name, rarity.color, rarity.name, "", status, function()
@@ -334,36 +367,51 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 		for i, group in groups do
 			local def, rarity = group.def, Miners.RARITY[group.def.rarity]
-			local card = cardFor(robotPage, group.key, function()
+			local selected = robotSelected ~= nil and robotSelected.id == def.id and robotSelected.kind == group.kind
+			local isNew = robotNew.isNew(group.key)
+			local signature = string.format("%s|%d|%d|%s", tostring(selected), group.info.level, group.count, tostring(isNew))
+			local card, bind = cardFor(robotPage, group.key, function()
 				return Models.miner(def.id)
 			end, math.pi, function()
 				robotSelected = { id = def.id, kind = group.kind }
 				robotNew.seen(group.key)
 				renders[2]()
-			end)
-			card.frame.LayoutOrder = i
-			card.setRarity(rarity.color)
-			card.setSelected(robotSelected ~= nil and robotSelected.id == def.id and robotSelected.kind == group.kind)
-			card.name.Text = def.name
-			card.badge.Text = KIND_BADGE[group.kind][1]
-			card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
-			card.badge.Visible = true
-			card.corner.Text = "Nv. " .. group.info.level
-			card.corner.Visible = true
-			card.count.Text = "x" .. group.count
-			card.count.Visible = group.count > 1
-			card.dot.Visible = robotNew.isNew(group.key)
+			end, i, signature)
+			if bind then
+				card.setRarity(rarity.color)
+				card.setSelected(selected)
+				card.name.Text = def.name
+				card.badge.Text = KIND_BADGE[group.kind][1]
+				card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
+				card.badge.Visible = true
+				card.corner.Text = "Nv. " .. group.info.level
+				card.corner.Visible = true
+				card.count.Text = "x" .. group.count
+				card.count.Visible = group.count > 1
+				card.dot.Visible = isNew
+			end
 		end
 		sweep(robotPage)
-		robotPage.empty.Visible = #groups == 0
-		robotPage.empty.Text = if robotFilter == 1 then "Todavía no tienes robots. Cómpralos en la tienda de robots." else "No tienes ninguno aquí."
-		railDots[2].Visible = robotNew.any()
+		if changed("robotEmpty", string.format("%s|%d", tostring(#groups == 0), robotFilter)) then
+			robotPage.empty.Visible = #groups == 0
+			robotPage.empty.Text = if robotFilter == 1 then "Todavía no tienes robots. Cómpralos en la tienda de robots." else "No tienes ninguno aquí."
+		end
+		if changed("robotDot", tostring(robotNew.any())) then
+			railDots[2].Visible = robotNew.any()
+		end
 		local sel = robotSelected
+		local def, info = if sel then Miners.byId[sel.id] else nil, if sel then quest.robots[sel.id] else nil
+		-- La ficha: robot y situación elegidos, su nivel y potencia, y si llegan las tuercas.
+		local signature = if sel and info
+			then table.concat({ sel.id, sel.kind, info.level, info.power, tostring(info.upgradeCost), tostring(info.upgradeCost ~= nil and quest.tuercas >= info.upgradeCost) }, "|")
+			else "-"
+		if not changed("robotDetail", signature) then
+			return
+		end
 		detail.box.Visible = sel ~= nil
 		if not sel then
 			return
 		end
-		local def, info = Miners.byId[sel.id], quest.robots[sel.id]
 		local rarity = Miners.RARITY[def.rarity]
 		show(detail, def.id, def.name, rarity.color, rarity.name, Miners.ROLES[def.role].name, roleText(def), function()
 			return Models.miner(def.id)
@@ -463,30 +511,43 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			bagSelected = if list[1] then list[1].id else nil
 		end
 		for i, item in list do
-			local rarity = Minerals.RARITY[item.tier]
-			local card = cardFor(bagPage, item.id, function()
+			local isNew = bagNew.isNew(item.id)
+			local signature = string.format("%s|%d|%s", tostring(item.id == bagSelected), item.count, tostring(isNew))
+			local card, bind = cardFor(bagPage, item.id, function()
 				return MineralModels.build(item.def)
 			end, math.rad(35), function()
 				bagSelected = item.id
 				bagNew.seen(item.id)
 				renders[3]()
-			end)
-			card.frame.LayoutOrder = i
-			card.setRarity(rarity.color)
-			card.setSelected(item.id == bagSelected)
-			card.name.Text = item.id
-			card.corner.Text = "x" .. NumberFormat(item.count)
-			card.corner.Visible = true
-			card.dot.Visible = bagNew.isNew(item.id)
+			end, i, signature)
+			if bind then
+				card.setRarity(Minerals.RARITY[item.tier].color)
+				card.setSelected(item.id == bagSelected)
+				card.name.Text = item.id
+				card.corner.Text = "x" .. NumberFormat(item.count)
+				card.corner.Visible = true
+				card.dot.Visible = isNew
+			end
 		end
 		sweep(bagPage)
-		bagPage.empty.Visible = #list == 0
-		bagPage.empty.Text = "Tu mochila está vacía. ¡Sal a picar!"
-		railDots[3].Visible = bagNew.any()
-		worth.Text = NumberFormat(total, true)
+		if changed("bagEmpty", tostring(#list == 0)) then
+			bagPage.empty.Visible = #list == 0
+			bagPage.empty.Text = "Tu mochila está vacía. ¡Sal a picar!"
+		end
+		if changed("bagDot", tostring(bagNew.any())) then
+			railDots[3].Visible = bagNew.any()
+		end
+		if changed("bagWorth", tostring(total)) then
+			worth.Text = NumberFormat(total, true)
+		end
 		local used, max = state.backpackCount or 0, math.max(state.backpackCapacity or 1, 1)
-		capacity(used / max, string.format("%d / %d", used, max), if used >= max then COLORS.red elseif used / max >= FULL_WARNING then COLORS.orange else COLORS.green)
+		if changed("bagCapacity", used .. "/" .. max) then
+			capacity(used / max, string.format("%d / %d", used, max), if used >= max then COLORS.red elseif used / max >= FULL_WARNING then COLORS.orange else COLORS.green)
+		end
 		local item = bagSelected and byId[bagSelected]
+		if not changed("bagDetail", if item then string.format("%s|%d|%s", item.id, item.count, tostring(item.total)) else "-") then
+			return
+		end
 		bagPage.detail.box.Visible = item ~= nil
 		if item then
 			local rarity = Minerals.RARITY[item.tier]
@@ -516,18 +577,28 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		{ "drill", "Taladros", COLORS.blue }, { "robot", "Robots", COLORS.purple }, { "bag", "Mochila", COLORS.orange },
 	}, setTab)
 
-	-- El objeto de la ficha gira despacio mientras la ventana está abierta.
+	-- El objeto de la ficha gira despacio mientras la ventana está abierta. Solo se escucha
+	-- PreRender (sustituto de RenderStepped, ver documentación de RunService) con la ventana a la
+	-- vista: cerrada no cuesta nada por fotograma.
 	local angle = 0
-	RunService.RenderStepped:Connect(function(dt)
-		if not window.frame.Visible then
-			return
-		end
+	local spinning: RBXScriptConnection? = nil
+	local function step(dt: number)
 		angle += dt * SPIN_SPEED
 		local spin = pages[tab].detail.spin
 		if spin then
 			spin(angle)
 		end
-	end)
+	end
+	local function syncSpin()
+		if window.frame.Visible and not spinning then
+			spinning = RunService.PreRender:Connect(step)
+		elseif not window.frame.Visible and spinning then
+			spinning:Disconnect()
+			spinning = nil
+		end
+	end
+	window.frame:GetPropertyChangedSignal("Visible"):Connect(syncSpin)
+	syncSpin()
 
 	return {
 		frame = window.frame,

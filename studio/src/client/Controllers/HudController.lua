@@ -446,6 +446,26 @@ local function buildMinePanel(gui)
 	end
 end
 
+local function affordable(cost)
+	return cost and state.coins >= cost
+end
+
+local function setPrice(item, cost, color, enabled)
+	item.label.Text = cost and NumberFormat(cost) or "MÁX"
+	item.frame.BackgroundColor3 = affordable(cost) and enabled ~= false and color or COLORS.grey
+end
+
+local function renderMine()
+	ui.mine.Level.name.Text = "Nivel de mina " .. state.mine.Level + 1
+	ui.mine.Level.detail.Text = string.format("%d rocas de %s", state.mineRocks, state.mineOres)
+	ui.mine.Slots.detail.Text = string.format("%d robots a la vez", state.minerSlots)
+	ui.mine.Respawn.detail.Text = string.format("Vuelven en %.1f s", state.mineRespawn)
+	ui.mine.Escort.detail.Text = string.format("%d robots te siguen a la vez", state.maxEscorts)
+	for kind, item in ui.mine do
+		setPrice(item.button, state.mineCosts[kind], COLORS.green)
+	end
+end
+
 local function build()
 	HudLayout.start()
 	local gui = make("ScreenGui", nil, { Name = "DrillverseHUD", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
@@ -484,15 +504,6 @@ local function build()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 end
 
-local function affordable(cost)
-	return cost and state.coins >= cost
-end
-
-local function setPrice(item, cost, color, enabled)
-	item.label.Text = cost and NumberFormat(cost) or "MÁX"
-	item.frame.BackgroundColor3 = affordable(cost) and enabled ~= false and color or COLORS.grey
-end
-
 -- Lo que ya está pintado: cada dato solo se vuelve a escribir (y a animar) cuando cambia.
 -- El estado llega hasta 5 veces por segundo mientras picas y casi nunca cambia todo.
 local shown = {}
@@ -502,17 +513,6 @@ local function changed(key, value)
 	end
 	shown[key] = value
 	return true
-end
-
-local function renderMine()
-	ui.mine.Level.name.Text = "Nivel de mina " .. state.mine.Level + 1
-	ui.mine.Level.detail.Text = string.format("%d rocas de %s", state.mineRocks, state.mineOres)
-	ui.mine.Slots.detail.Text = string.format("%d robots a la vez", state.minerSlots)
-	ui.mine.Respawn.detail.Text = string.format("Vuelven en %.1f s", state.mineRespawn)
-	ui.mine.Escort.detail.Text = string.format("%d robots te siguen a la vez", state.maxEscorts)
-	for kind, item in ui.mine do
-		setPrice(item.button, state.mineCosts[kind], COLORS.green)
-	end
 end
 
 local function render()
