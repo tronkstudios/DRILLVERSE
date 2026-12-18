@@ -30,6 +30,7 @@ local NumberFormat = require(Shared.NumberFormat)
 local Formulas = require(Shared.Formulas)
 local Theme = require(script.Parent.Theme)
 local HudLayout = require(script.Parent.HudLayout)
+local Hotbar = require(script.Parent.HotbarController)
 
 local player = Players.LocalPlayer
 local COLORS = Theme.COLORS
@@ -39,7 +40,7 @@ local DropsController = {}
 
 local CARD_W, CARD_H, GAP = 168, 54, 8
 local HOLD, HOLD_RARE = 0.35, 1.8   -- segundos mínimos en pantalla (normal / con algo épico o mejor)
-local LINGER = 2.6                  -- sin rocas nuevas, la franja se va a los LINGER segundos
+local LINGER = 1.65                  -- sin rocas nuevas, la franja se va a los LINGER segundos
 local STAGGER = 0.07                -- retraso entre tarjetas al entrar
 local MAX_QUEUE = 3
 local RARE_TIER = 4
@@ -49,7 +50,11 @@ local BADGE = { ore1 = "mineralx1", ore2 = "mineralx2", ore4 = "mineralx4", shin
 local ART = { tuercas = "tuerca", ticket = "vale" }
 
 local gui, strip, row, cards = nil, nil, nil, {}
-local gift, giftScale = nil, nil
+local gift, giftScale, stripScale
+local showing = false
+local function visibility()
+	strip.Visible = showing and not HudLayout.windowOpen() and not player:GetAttribute("DescubrimientoHUD")
+end
 local queue, busy, token = {}, false, 0
 
 local function bestTier(info)
@@ -93,7 +98,12 @@ local function buildCard(index)
 	local name = Theme.text(card, "label", { Size = UDim2.new(1, -58, 0, 18), Position = UDim2.fromOffset(52, 7) })
 	local rarity = Theme.text(card, "caption", { Size = UDim2.new(1, -58, 0, 14), Position = UDim2.fromOffset(52, 25) })
 	local value = Theme.text(card, "caption", { Size = UDim2.new(1, -58, 0, 14), Position = UDim2.fromOffset(52, 38), TextColor3 = COLORS.coins })
-	return { card = card, stroke = stroke, scale = scale, gem = gem, gemStroke = gemStroke, art = art, badge = badge, name = name, rarity = rarity, value = value }
+	local count = Theme.text(card, "label", {
+		Size = UDim2.fromOffset(31, 32), Position = UDim2.fromOffset(48, 11),
+		TextXAlignment = Enum.TextXAlignment.Center, TextScaled = true, Visible = false,
+	})
+	make("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 19 }, count)
+	return { holder = holder, count = count, card = card, stroke = stroke, scale = scale, gem = gem, gemStroke = gemStroke, art = art, badge = badge, name = name, rarity = rarity, value = value }
 end
 
 local function paint(slot, info, result)
@@ -107,6 +117,8 @@ local function paint(slot, info, result)
 	slot.gem.Visible = mineral and not drawn
 	Icons.setArt(slot.badge, if mineral then BADGE[result.id] else nil)
 	slot.stroke.Color = tier.color
+	slot.count.Text = "×" .. tostring(if mineral then stored else amount)
+	slot.count.TextColor3 = if mineral and stored < amount then COLORS.bad else COLORS.text
 	slot.rarity.TextColor3 = tier.color
 	slot.rarity.Text = tier.name .. (entry and (" · " .. entry.name) or "")
 	slot.value.TextColor3 = COLORS.coins
@@ -138,7 +150,8 @@ local function show(info)
 	token += 1
 	local mine = token
 	local still = Theme.reducedMotion()
-	strip.Visible = not HudLayout.windowOpen()
+	showing = true
+	visibility()
 	-- Regalo: cerrado, se abre y después salen las tarjetas. Con «reducir movimiento», ya abierto.
 	local open = 0
 	local hasGift = prize(info)
@@ -151,7 +164,7 @@ local function show(info)
 			task.delay(open, function()
 				if token == mine then
 					Icons.setArt(gift, "regaloAbierto")
-					giftScale.Scale = 1.25
+					giftScale.Scale = 1.16
 					TweenService:Create(giftScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 				end
 			end)
@@ -179,7 +192,8 @@ local function show(info)
 	-- Sin nada más en cola, se queda un rato y se va sola.
 	task.delay(LINGER, function()
 		if token == mine and not busy then
-			strip.Visible = false
+			showing = false
+			visibility()
 		end
 	end)
 end
@@ -217,9 +231,24 @@ end
 
 ------------------------------------------------------------------ ARRANQUE
 local function place()
-	-- Encima de la barra de objetos (78 px + nombre de 24 px + margen, con su misma escala).
-	local scale = HudLayout.scale()
-	strip.Position = UDim2.new(0.5, 0, 1, -math.floor((18 + 78 + 24) * scale) - 10)
+	local view = gui.AbsoluteSize
+	local m = Hotbar.metrics(view.X, view.Y)
+	local short = m.compact or m.prizeWidth < 590
+	local width = if short then 82 else CARD_W
+	local rowWidth = Drops.ROLLS * width + (Drops.ROLLS - 1) * GAP
+	-- Reserva sitio para el regalo y para la animación en el lateral izquierdo.
+	local gutter = CARD_H + GAP + 12
+	local scale = math.min(if short then 0.81 else 1, m.prizeWidth / (rowWidth + gutter + 8))
+	stripScale.Scale = scale
+	strip.Size = UDim2.fromOffset(rowWidth, CARD_H)
+	strip.Position = UDim2.new(0.5, math.floor(math.max(0, (rowWidth + gutter * 2) * scale - m.prizeWidth) / 2), 1, -m.prizes)
+	for _, slot in cards do
+		slot.holder.Size = UDim2.fromOffset(width, CARD_H)
+		slot.name.Visible = not short
+		slot.rarity.Visible = not short
+		slot.value.Visible = not short
+		slot.count.Visible = short
+	end
 end
 
 function DropsController.start()
@@ -237,18 +266,17 @@ function DropsController.start()
 	}, row)
 	gift = Icons.art(strip, { Name = "Regalo", Size = UDim2.fromOffset(CARD_H, CARD_H), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, -GAP, 0.5, 0), Visible = false })
 	giftScale = make("UIScale", {}, gift)
-	Theme.scaled(strip, 0.5, 1.1)
+	stripScale = make("UIScale", {}, strip)
 	for i = 1, Drops.ROLLS do
 		cards[i] = buildCard(i)
 	end
-	place()
-	HudLayout.Changed:Connect(place)
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
-		if HudLayout.windowOpen() then
-			strip.Visible = false
-		end
-	end)
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.Parent = player:WaitForChild("PlayerGui")
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+	player:GetAttributeChangedSignal("DescubrimientoHUD"):Connect(visibility)
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(visibility)
+	place()
 	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Drops").OnClientEvent:Connect(push)
 end
 

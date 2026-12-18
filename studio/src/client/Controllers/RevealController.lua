@@ -15,18 +15,20 @@ local MineralModels = require(Shared.MineralModels)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 local Juice = require(script.Parent.Juice)
+local Hotbar = require(script.Parent.HotbarController)
 local SoundController = require(script.Parent.SoundController)
 
 local player = Players.LocalPlayer
 local RevealController = {}
 
-local WIDTH, HEIGHT = 330, 84
+local WIDTH, HEIGHT = 280, 64
 local HOLD = { 1.1, 1.3, 1.9, 2.3, 3, 4.5 }         -- s a la vista según la rareza
 local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85, 1.3 }     -- s de "?" antes de abrirse
 local CONFETTI = { 0, 0, 10, 16, 26, 44 }
 local MAX_QUEUE = 6
 
 local gui, queue, busy = nil, {}, false
+local compact = false
 
 -- Sonido propio si el audio lo tiene (reveal_1 ... reveal_5); si no, uno ya existente.
 local function sound(rarity)
@@ -50,7 +52,7 @@ local function confetti(color, count)
 			Position = gui.Holder.Position, BorderSizePixel = 0, ZIndex = 1,
 			BackgroundColor3 = color:Lerp(Color3.new(1, 1, 1), math.random() * 0.5), Rotation = math.random(0, 90),
 		})
-		local angle, far = math.random() * math.pi * 2, math.random(110, 230)
+		local angle, far = math.random() * math.pi * 2, math.random(42, 100)
 		tween(bit, 0.8, { Position = bit.Position + UDim2.fromOffset(math.cos(angle) * far, math.sin(angle) * far * 0.6 + 40), Rotation = math.random(180, 540), BackgroundTransparency = 1 })
 		task.delay(0.85, bit.Destroy, bit)
 	end
@@ -79,17 +81,17 @@ local function show(info)
 	local border = card:FindFirstChildOfClass("UIStroke")
 	border.LineJoinMode = Enum.LineJoinMode.Round
 	local scale = Ui.make("UIScale", card, { Scale = reduced and 1 or 0.5 })
-	local icon = Ui.make("Frame", card, { Size = UDim2.fromOffset(60, 60), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0, ZIndex = 3 })
+	local icon = Ui.make("Frame", card, { Size = UDim2.fromOffset(48, 48), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0, ZIndex = 3 })
 	Ui.make("UICorner", icon, { CornerRadius = UDim.new(0, 12) })
 	local mark = Ui.text(icon, { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), Text = "?", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4 })
-	local title = Ui.text(card, { Size = UDim2.new(1, -94, 0, 28), Position = UDim2.fromOffset(84, 8), ZIndex = 3 })
-	local detail = Ui.text(card, { Size = UDim2.new(1, -94, 0, 20), Position = UDim2.fromOffset(84, 36), ZIndex = 3 })
-	local name = Ui.text(card, { Size = UDim2.new(1, -94, 0, 16), Position = UDim2.fromOffset(84, 59), ZIndex = 3 })
+	local title = Ui.text(card, { Size = UDim2.new(1, -70, 0, 22), Position = UDim2.fromOffset(63, 3), ZIndex = 3 })
+	local detail = Ui.text(card, { Size = UDim2.new(1, -70, 0, 18), Position = UDim2.fromOffset(63, 25), ZIndex = 3 })
+	local name = Ui.text(card, { Size = UDim2.new(1, -70, 0, 16), Position = UDim2.fromOffset(63, 44), ZIndex = 3 })
 	if not reduced then
-		tween(scale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
+		tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Quad)
 	end
 
-	local wait_ = reduced and 0 or SUSPENSE[rarity]
+	local wait_ = if reduced or compact then 0 else SUSPENSE[rarity]
 	if wait_ > 0 then
 		title.Text, detail.Text = "¿Qué será?", ""
 		local stop = os.clock() + wait_
@@ -116,8 +118,8 @@ local function show(info)
 		beam(info.position, tier.color, rarity)
 	end
 	sound(rarity)
-	if not reduced and rarity >= 3 then
-		scale.Scale = 1.22
+	if not compact and not reduced and rarity >= 3 then
+		scale.Scale = 1.04
 		tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
 		local glow = Ui.make("Frame", card, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 5 })
 		Ui.make("UICorner", glow, { CornerRadius = UDim.new(0, 14) })
@@ -137,6 +139,7 @@ local function run()
 		return
 	end
 	busy = true
+	player:SetAttribute("DescubrimientoHUD", true)
 	while #queue > 0 do
 		local ok, err = pcall(show, table.remove(queue, 1))
 		if not ok then
@@ -149,6 +152,7 @@ local function run()
 		end
 	end
 	busy = false
+	player:SetAttribute("DescubrimientoHUD", nil)
 end
 
 -- Si se llena la cola, se cae la menos rara.
@@ -172,11 +176,27 @@ end
 function RevealController.start()
 	gui = Ui.make("ScreenGui", nil, { Name = "Revelacion", ResetOnSpawn = false, DisplayOrder = 8, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local holder = Ui.make("Frame", gui, {
-		Name = "Holder", Size = UDim2.fromOffset(WIDTH, HEIGHT), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.4), BackgroundTransparency = 1, Active = false,
+		Name = "Holder", Size = UDim2.fromOffset(WIDTH, HEIGHT), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1), BackgroundTransparency = 1, Active = false,
 	})
-	Ui.scaled(holder)
+	local scale = Ui.make("UIScale", holder, {})
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	local function place()
+		local view = gui.AbsoluteSize
+		local m = Hotbar.metrics(view.X, view.Y)
+		compact = m.compact
+		scale.Scale = math.min(if compact then 0.86 else 1, m.prizeWidth / (WIDTH + 16))
+		holder.Position = UDim2.new(0.5, 0, 1, -m.prizes)
+	end
+	local function visibility()
+		gui.Enabled = not player:GetAttribute("VentanaCentro")
+	end
 	gui.Parent = player:WaitForChild("PlayerGui")
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(visibility)
+	visibility()
+	place()
 	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Reveal").OnClientEvent:Connect(push)
 end
 

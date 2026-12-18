@@ -18,16 +18,69 @@ local KEYS = {
 	Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five,
 	Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine,
 }
-local SLOT = 78 -- tamaño de cada hueco
+local SLOT = 64 -- tamaño máximo de cada hueco
 local GAP = 10
 local SPIN_SPEED = 0.6 -- rad/s del objeto equipado
 
 local HotbarController = {}
 
 local player = Players.LocalPlayer
-local bar: Frame
+local bar: ScrollingFrame
 local slots = {}
 local order: { Tool } = {} -- orden fijo: el primero que llega se queda a la izquierda
+
+-- Los tres ScreenGui comparten el área útil, ya descontados los márgenes de Roblox.
+-- El joystick y el salto quedan a ambos lados de la barra. Si no caben todas
+-- las herramientas, la fila se desplaza sin reducir los botones a miniaturas.
+function HotbarController.metrics(width, height)
+	local portrait = height > width
+	local compact = width < 760 or height < 510 or portrait
+	local side = math.min(math.floor(width * 0.30), if compact then 128 else 176)
+	local size = math.clamp(math.floor(height * 0.109), 46, if compact then 54 else SLOT)
+	local bottom = if compact then 4 else 10
+	local barHeight = size + (if compact then 14 else 38)
+	local prizes = bottom + barHeight + 6
+	if portrait then
+		prizes = math.max(prizes, math.min(166, math.floor(height * 0.26)))
+	end
+	return {
+		compact = compact, size = size, bottom = bottom, height = barHeight,
+		available = math.max(size + 14, width - 2 * side),
+		prizes = prizes, prizeWidth = math.max(1, if portrait then width - 28 else width - 2 * side),
+	}
+end
+
+local function arrange()
+	local gui = bar.Parent
+	if not gui then return end
+	local view = (gui :: ScreenGui).AbsoluteSize
+	local m = HotbarController.metrics(view.X, view.Y)
+	local stride = m.size + GAP
+	local total = #order * stride + 4
+	local width = math.min(total, m.available)
+	bar.Size = UDim2.fromOffset(width, m.height)
+	bar.Position = UDim2.new(0.5, 0, 1, -m.bottom)
+	bar.CanvasSize = UDim2.fromOffset(total, 0)
+	bar.ScrollingEnabled = total > width
+	bar.ScrollBarThickness = if total > width then 3 else 0
+	local scroll = math.clamp(bar.CanvasPosition.X, 0, math.max(0, total - width))
+	for i, tool in order do
+		local slot = slots[i]
+		local x = 7 + (i - 1) * stride
+		slot.frame.Size = UDim2.fromOffset(m.size, m.size)
+		slot.frame.Position = UDim2.fromOffset(x, m.height - m.size - 7)
+		slot.key.Visible = not m.compact
+		slot.name.Visible = not m.compact and tool.Parent == player.Character
+		if tool.Parent == player.Character then
+			if x < scroll then
+				scroll = x - 7
+			elseif x + m.size + 7 > scroll + width then
+				scroll = x + m.size + 7 - width
+			end
+		end
+	end
+	bar.CanvasPosition = Vector2.new(math.max(0, scroll), 0)
+end
 
 -- Copia solo las piezas del objeto (sin scripts) para enseñarla en un ViewportFrame.
 local function preview(tool: Tool): Model
@@ -78,7 +131,7 @@ local function newSlot(index: number)
 	local holder = UiKit.new("Frame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, ZIndex = 2 }, frame)
 	local key = UiKit.label(frame, { Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(5, 3), Text = tostring(index), ZIndex = 3 })
 	local name = UiKit.label(frame, {
-		Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 0, 0, -24), Visible = false, ZIndex = 3,
+		Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, -24), Visible = false, ZIndex = 3,
 	})
 	local scale = UiKit.new("UIScale", nil, frame)
 	local slot = { frame = frame, stroke = stroke, glow = glow, holder = holder, key = key, name = name, scale = scale, tool = nil :: Tool?, spin = nil :: ((number) -> ())? }
@@ -86,10 +139,10 @@ local function newSlot(index: number)
 		toggle(index)
 	end)
 	frame.MouseEnter:Connect(function()
-		slot.name.Visible = true
+		slot.name.Visible = slot.key.Visible
 	end)
 	frame.MouseLeave:Connect(function()
-		slot.name.Visible = slot.tool ~= nil and slot.tool.Parent == player.Character
+		slot.name.Visible = slot.key.Visible and slot.tool ~= nil and slot.tool.Parent == player.Character
 	end)
 	slots[index] = slot
 	return slot
@@ -133,7 +186,7 @@ local function render()
 		slot.stroke.Color = if equipped then WHITE else COLORS.ink
 		slot.stroke.Thickness = if equipped then 4 else 3
 		slot.glow.Visible = equipped
-		TweenService:Create(slot.scale, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Scale = if equipped then 1.1 else 1 }):Play()
+		TweenService:Create(slot.scale, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Scale = if equipped then 1.035 else 1 }):Play()
 	end
 	for i = #order + 1, #slots do
 		slots[i].frame.Visible = false
@@ -141,6 +194,7 @@ local function render()
 		slots[i].holder:ClearAllChildren()
 	end
 	bar.Visible = #order > 0
+	arrange()
 end
 
 local function watch(container: Instance)
@@ -168,20 +222,20 @@ function HotbarController.start()
 	end)
 
 	local gui = UiKit.new("ScreenGui", { Name = "DrillverseHotbar", ResetOnSpawn = false, DisplayOrder = 4, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	bar = UiKit.new("Frame", {
-		Size = UDim2.fromOffset(#KEYS * (SLOT + GAP), SLOT), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18),
-		BackgroundTransparency = 1, Visible = false,
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	bar = UiKit.new("ScrollingFrame", {
+		Name = "Herramientas", AnchorPoint = Vector2.new(0.5, 1),
+		ScrollingDirection = Enum.ScrollingDirection.X, CanvasSize = UDim2.fromOffset(0, 0),
+		BorderSizePixel = 0, BackgroundTransparency = 1, Visible = false,
 	}, gui)
-	UiKit.new("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder,
-	}, bar)
-	UiKit.scaled(bar)
-	-- Con una ventana centrada abierta (tienda, cápsulas…) la barra se aparta (PanelNav).
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
+	local function visibility()
 		gui.Enabled = not player:GetAttribute("VentanaCentro")
-	end)
+	end
+	player:GetAttributeChangedSignal("VentanaCentro"):Connect(visibility)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
+	visibility()
 
 	ContextActionService:BindAction("DrillverseHotbar", function(_, inputState, input)
 		if inputState ~= Enum.UserInputState.Begin then
@@ -217,6 +271,7 @@ function HotbarController.start()
 	-- El objeto equipado gira despacio; los demás se quedan quietos.
 	local angle = 0
 	RunService.RenderStepped:Connect(function(dt)
+		if not gui.Enabled or not bar.Visible then return end
 		angle += dt * SPIN_SPEED
 		for _, slot in slots do
 			if slot.spin and slot.tool and slot.tool.Parent == player.Character then
