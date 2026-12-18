@@ -37,3 +37,20 @@ for cycle = 1, 10 do
     check()
 end
 print("Cantera: 60 reposiciones, seis posiciones distintas, sin duplicados")
+local rock = check()[1]
+local spot = rock.Position
+rock:Destroy()
+folder.ChildRemoved:Fire(rock)
+local first = W.newPlayer({position = spot + H.Vector3.new(0, 3, 0)})
+local second = W.newPlayer({position = spot + H.Vector3.new(1, 3, 0)})
+H.run(4)
+assert(#folder:GetChildren() == 5, "la roca reapareció sobre jugadores")
+first.Character.HumanoidRootPart.Position = spot + H.Vector3.new(20, 3, 0)
+H.run(1)
+assert(#folder:GetChildren() == 5, "aún queda un jugador")
+W.removePlayer(second)
+H.run(0.6)
+check()
+H.run(4)
+check()
+print("Cantera: espera a los dos jugadores y reaparece una vez al quedar libre")
