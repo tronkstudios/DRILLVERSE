@@ -30,6 +30,15 @@ ANTES = dict(
 )
 
 
+def cap_for(cfg, kind, drill):
+    step = cfg.get("per_drill", {}).get(kind)
+    return min(cfg["max_level"], step * drill) if step else cfg["max_level"]
+
+
+def next_levels(cfg, levels):
+    return {k: v if k in cfg.get("per_drill", {}) else 0 for k, v in levels.items()}
+
+
 def simulate(cfg, luck=1.0, skill=1.0, log=False):
     prices, up = cfg["prices"], cfg["up"]
     t, coins, spent_up = 0.0, 0.0, 0.0
@@ -61,7 +70,7 @@ def simulate(cfg, luck=1.0, skill=1.0, log=False):
         # ¿mejora que compense?
         best = None
         for kind in lv:
-            if lv[kind] >= cfg["max_level"]:
+            if lv[kind] >= cap_for(cfg, kind, drill):
                 continue
             c = cost(kind, drill, lv[kind])
             trial = dict(lv); trial[kind] += 1
@@ -87,7 +96,7 @@ def simulate(cfg, luck=1.0, skill=1.0, log=False):
             continue
         if nxt is None:
             # último taladro: agotar las mejoras que quedan (Mochila/Suerte incluidas)
-            rest = [(cost(k, drill, lv[k]), k) for k in lv if lv[k] < cfg["max_level"]]
+            rest = [(cost(k, drill, lv[k]), k) for k in lv if lv[k] < cap_for(cfg, k, drill)]
             if not rest:
                 maxed[drill] = t
                 break
@@ -103,9 +112,7 @@ def simulate(cfg, luck=1.0, skill=1.0, log=False):
         coins -= nxt
         drill += 1
         times[drill] = t
-        lv["Power"], lv["Speed"] = 0, 0
-        if cfg.get("reset_all", True):
-            lv["Backpack"], lv["Luck"] = 0, 0
+        lv = next_levels(cfg, lv)
         if drill <= 12:  # abre la zona nueva: encargos de la anterior y cofre
             z = drill - 2
             coins += cfg["board"](z, prices) + cfg["chest"](z, prices) * luck
@@ -115,7 +122,7 @@ def simulate(cfg, luck=1.0, skill=1.0, log=False):
 def full_upgrades_cost(cfg, drill):
     total = 0
     for kind, (pct, _, growth) in cfg["up"].items():
-        for n in range(cfg["max_level"]):
+        for n in range(cap_for(cfg, kind, drill)):
             total += math.floor(max(cfg["prices"][drill - 1], cfg["up_floor"]) * pct * growth ** n)
     return total
 

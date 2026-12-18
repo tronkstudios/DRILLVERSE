@@ -37,6 +37,25 @@ local lastHit = {}
 local lastRescue = {}
 local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
 local syncDirty = {}
+-- Solo clientes que confirman que saben reutilizar la tabla de robots.
+local robotCache = {}
+local function sameRobots(previous, current)
+	if not previous then return false end
+	for id, row in current do
+		local old = previous[id]
+		if not old then return false end
+		for field, value in row do
+			if old[field] ~= value then return false end
+		end
+		for field in old do
+			if row[field] == nil then return false end
+		end
+	end
+	for id in previous do
+		if not current[id] then return false end
+	end
+	return true
+end
 local lastSync = {}
 local minerChanged = Instance.new("BindableEvent")
 GameService.MinersChanged = minerChanged.Event
@@ -136,7 +155,18 @@ function GameService.syncNow(player)
 	end
 	syncDirty[player] = nil
 	lastSync[player] = os.clock()
-	remotes.State:FireClient(player, snapshot(data))
+	local packet = snapshot(data)
+	local cache = robotCache[player]
+	if cache then
+		local now = os.clock()
+		if now < cache.expires and sameRobots(cache.rows, packet.miners) then
+			packet.miners = nil
+		else
+			cache.rows = packet.miners
+			cache.expires = now + 5
+		end
+	end
+	remotes.State:FireClient(player, packet)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
 		stats.Monedas.Value = data.coins
@@ -660,6 +690,11 @@ function GameService.start()
 		remotes[child.Name] = child
 	end
 	GameService.remotes = remotes
+	remotes.State.OnServerEvent:Connect(function(player, mode)
+		if mode == "cacheMinersV1" and not robotCache[player] then
+			robotCache[player] = { expires = 0 }
+		end
+	end)
 
 	game:GetService("RunService").Heartbeat:Connect(flushSync)
 	remotes.Drill.OnServerEvent:Connect(onDrill)
@@ -721,6 +756,7 @@ function GameService.start()
 		lastRescue[player] = nil
 		syncDirty[player] = nil
 		lastSync[player] = nil
+		robotCache[player] = nil
 		PlotService.release(player)
 		DataService.release(player)
 	end)

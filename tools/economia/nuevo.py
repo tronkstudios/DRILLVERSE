@@ -6,6 +6,7 @@ NUEVO = dict(
     prices=[0, 60, 1500, 10000, 48000, 180000, 720000, 2400000, 8000000, 26000000, 80000000, 240000000, 750000000, 1800000000],
     # mejora = (parte del precio del taladro en el nivel 1, efecto por nivel, crecimiento por nivel)
     up=dict(Power=(0.016, 0.05, 1.20), Speed=(0.0135, 0.05, 1.20), Backpack=(0.008, 10, 1.20), Luck=(0.021, 0.001, 1.20)),
+    per_drill={"Backpack": 4, "Luck": 4},
     up_floor=150, max_level=20, base_hits=4,
     board=lambda z, p: 3 * math.floor(p[z + 1] * 0.06),   # tres encargos de nivel 1: 6 % del taladro siguiente cada uno
     chest=lambda z, p: math.floor(p[z + 1] * 0.15),        # cofre escondido: 15 %

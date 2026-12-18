@@ -75,11 +75,27 @@ local function give(player, data, reward)
 end
 
 ------------------------------------------------------------------ ESTADO PARA EL CLIENTE
+-- Fijar solo las monedas al primer acceso elegible del día. Los demás
+-- premios conservan sus reglas. Partidas antiguas se inicializan al entrar.
+local function calendarReward(data, s, index, today)
+	local reward = Enganche.resolve(data, Enganche.CALENDAR[index])
+	if reward.coins and Enganche.ready(data) and today > s.ultimo and index == s.cobrados % #Enganche.CALENDAR + 1 then
+		local quote = s.calendarCoins
+		if type(quote) ~= "table" or quote.day ~= today or quote.index ~= index or type(quote.amount) ~= "number" then
+			quote = { day = today, index = index, amount = reward.coins }
+			s.calendarCoins = quote
+		end
+		reward.coins = quote.amount
+	end
+	return reward
+end
+
 local function refreshDay(player, data)
 	local s = stateOf(data)
 	local today = Enganche.today(PremiosService.now())
 	if s.dia ~= today and Enganche.ready(data) then
 		s.dia = today
+		calendarReward(data, s, s.cobrados % #Enganche.CALENDAR + 1, today)
 		s.extra = false
 		s.lista = Enganche.deal(data, player.UserId % 1000003 + today * 31)
 		return true
@@ -91,8 +107,8 @@ local function snapshot(data)
 	local s = stateOf(data)
 	local now = PremiosService.now()
 	local days = {}
-	for i, def in Enganche.CALENDAR do
-		days[i] = Enganche.rewardText(Enganche.resolve(data, def))
+	for i in Enganche.CALENDAR do
+		days[i] = Enganche.rewardText(calendarReward(data, s, i, Enganche.today(now)))
 	end
 	local list = {}
 	for i, m in s.lista do
@@ -191,9 +207,9 @@ function actions.Cobrar(player, data)
 		return false
 	end
 	local index = s.cobrados % #Enganche.CALENDAR + 1
+	local reward = calendarReward(data, s, index, today)
 	s.ultimo = today
 	s.cobrados += 1
-	local reward = Enganche.resolve(data, Enganche.CALENDAR[index])
 	give(player, data, reward)
 	reveal(player, index == #Enganche.CALENDAR and 5 or 3, "¡Premio del día " .. index .. "!", Enganche.rewardText(reward))
 	log(player, "premio_diario", index)

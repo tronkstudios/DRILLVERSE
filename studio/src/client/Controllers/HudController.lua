@@ -303,7 +303,7 @@ local function buildSide(gui)
 	})
 	ui.side = side
 	-- Botón «Menú» para pantallas bajas.
-	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.36, 0), BackgroundColor3 = COLORS.blue, Visible = false }, "home", true, function()
+	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.36, 0), BackgroundColor3 = COLORS.blue, Visible = false }, "menu", true, function()
 		player:SetAttribute("MenuAbierto", not player:GetAttribute("MenuAbierto"))
 	end)
 	menu.label.Text = "Menú"
@@ -522,30 +522,33 @@ local function render()
 			ui.coins.Text = NumberFormat(state.coins)
 		end
 	end
-	pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state) -- «¡YA!» si ya te llega
 	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
 	local canBuy = state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and state.coins >= state.nextDrillPrice
-	ui.menuDot.Visible = canBuy
+	if changed("canBuy", canBuy) then
+		ui.menuDot.Visible = canBuy
+		pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state)
+	end
 	local ratio = state.backpackCount / math.max(state.backpackCapacity, 1)
 	local full = ratio >= 1
 	if changed("bag", state.backpackCount * 100000 + state.backpackCapacity) then
-		ui.bag.Text = if full then "LLENA" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
+		ui.bag.Text = if full then "VENDER" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
 		ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE
 		TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(ratio, 1), 1) }):Play()
 		ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif ratio >= 0.8 then COLORS.gold else COLORS.blue
+		FloatingNumbers.backpack(state.backpackCount)
 	end
-	FloatingNumbers.backpack(state.backpackCount)
 	-- Potencia: cifra corta en la banda; con multiplicador, «x1.5» al lado.
-	local powerText = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
-	if changed("power", powerText) then
-		ui.power.Text = powerText
+	if shown.power ~= state.power or shown.multiplier ~= state.multiplier then
+		shown.power, shown.multiplier = state.power, state.multiplier
+		ui.power.Text = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
 	end
 	-- Meta siguiente: nombre del taladro, barra y lo que falta.
 	local price = state.nextDrillPrice
 	ui.goal.Visible = price ~= nil and price ~= false and not HudLayout.windowOpen()
-	if price and changed("goal", state.coins .. "/" .. price) then
+	if price and (shown.goalPrice ~= price or shown.goalCoins ~= state.coins or shown.goalName ~= state.nextDrillName) then
+		shown.goalPrice, shown.goalCoins, shown.goalName = price, state.coins, state.nextDrillName
 		ui.goalName.Text = tostring(state.nextDrillName)
-		ui.setGoal(state.coins / price, if canBuy then Theme.COLORS.ok else Theme.COLORS.coins, true)
+		ui.setGoal(math.clamp(state.coins / math.max(price, 1), 0, 1), if canBuy then Theme.COLORS.ok else Theme.COLORS.coins, true)
 		ui.goalText.Text = if canBuy then "¡Cómpralo!" else "Faltan " .. NumberFormat(price - state.coins)
 		ui.goalText.TextColor3 = if canBuy then Theme.COLORS.ok else Theme.COLORS.coins
 	end
@@ -580,7 +583,18 @@ end
 
 function HudController.start(onState)
 	build()
+	local cachedMiners
 	remotes.State.OnClientEvent:Connect(function(newState)
+		if newState.miners then
+			if not cachedMiners then
+				remotes.State:FireServer("cacheMinersV1")
+			end
+			cachedMiners = newState.miners
+		elseif cachedMiners then
+			newState.miners = cachedMiners
+		else
+			return -- esperar la siguiente actualización completa
+		end
 		state = newState
 		render()
 		onState(newState)

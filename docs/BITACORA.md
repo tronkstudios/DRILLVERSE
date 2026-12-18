@@ -62,3 +62,20 @@ Claude Desktop usa Sonnet 5.5 para coordinar con esfuerzo fijo y Opus 5.5 Alto e
 - python -m unittest discover -s tests ejecutó cuatro pruebas correctas incluyendo tests/test_mochila.py y omitió viaducto por falta de Luau. tools/places.py no compiló por falta de Rojo. Sigue pendiente validar en Studio sin datos de producción.
 - Inventario local en inventario-drillverse.csv fuera de Git. 149 archivos, 94 hashes únicos, incluye capturas. Atlas sin ID en studio/src. Pendientes revisión visual y validación de carga. No publicar.
 - Próximo paso: contrastar resultados de Claude, validar lugar y revisar ventas, guardado y reconexión antes de ajustar economía. Para deshacer esta iteración basta con dejar de usar esta rama aislada.
+
+## 18 diciembre 2026 · Codex y revisión de Claude · Candidato local sobre 86187b8
+
+Los hilos de economía y QA inspeccionaron el candidato. Los cambios se guardan en codex/qa-drillverse. No se conectó Rojo ni se publicó el lugar. Mantener juntos los cambios de guardado de ambos lugares. Antes de probar, comparar una exportación reciente de cada uno. La copia de studio/src solo se aplica al candidato del instalador. Los proyectos Rojo apuntan a src, con una interfaz distinta.
+
+### Economía y experiencia
+
+- PremiosService fija las monedas de la casilla disponible al primer acceso elegible del día UTC. Verificar día 4 con taladro 4 y zona 4. Debe mostrar 3840 antes y después de comprar el siguiente taladro, pagar una vez e impedir otro cobro. Verificar reconexión y cambio de día. No se han reducido las monedas pasivas sin calibración.
+- tools/economia respeta topes de Mochila y Suerte por taladro y conserva ambas al comprar. El perfil normal NUEVO llega al 14 en 872,1 minutos y al máximo en 48,5 h. El modelo anterior estimaba 49,8 h al máximo. Se corrige la estimación, no es una medición de juego. Aún faltan perfiles diarios, calibración y medición de tiempos reales.
+- DrillShop usa bonificaciones de Upgrades, topes del servidor y precisión de centésimas. HudController limita animaciones y trabajo repetido, muestra VENDER al llenar y limita la barra de progreso. Verificar en pantalla estrecha y PC.
+- assets/icons/hud3 contiene Atlas3.png y 16 casillas RGBA. Registro en Icons.lua. Menú, velocidad y suerte incluyen versiones locales de 40 px generadas por tools/hud3.ps1 en HudPixels.lua. Probar EditableImage y alternativa sin permisos. Otros 13 diseños registrados para futuras pantallas. Sin subida ni IDs nuevos.
+
+### Red y guardado
+
+- GameService y HudController acuerdan cacheMinersV1 tras recibir el primer estado completo. Se omiten filas solo cuando la tabla entera coincide. Forzar reenvío en el siguiente estado tras 5 segundos. Verificar altas, bajas, mutaciones, seguidores y reconexión. Medir tráfico y CPU antes y después. No hay medición de FPS todavía.
+- DataService de src adopta el bloqueo del candidato de Studio. En ambos, una sesión viva impide sobrescritura y tras 12 s de espera se rechaza la entrada. Una sesión huérfana expira a los 180 s. RetentionService usa dailyStreak para evitar mezclar racha con la fecha de cápsula. El servidor sin PremiosService actualiza visto al guardar para no contar la visita al mundo abierto como ausencia. Validar viajes de ida y vuelta, cancelación, reconexión y partida antigua con almacén simulado. No probar con partidas reales.
+- python -m unittest discover -s tests comprueba simulador, recursos y estructura. Ocho correctas y viaducto omitido sin Luau. Se amplió tests/studio/prueba_monetizacion.luau, pendiente de ejecutar en una copia de Studio con almacén falso. Verificar tutorial de Bujía antes de integrar. Volver a 86187b8 en otra carpeta para comparar sin alterar la rama.

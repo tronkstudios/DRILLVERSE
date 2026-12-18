@@ -12,6 +12,10 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Drills = require(Shared.Config.Drills)
 local Upgrades = require(Shared.Config.Upgrades)
+local Formulas = require(Shared.Formulas)
+local function bonus(value)
+	return "+" .. (string.gsub(string.format("%g", value), "%.", ","))
+end
 local Icons = require(Shared.Icons)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
@@ -39,10 +43,10 @@ local C = {
 
 -- Qué se enseña de cada mejora (icono y texto del efecto por nivel).
 local UPGRADE_INFO = {
-	Power = { icon = "up", effect = "+10 % de potencia", color = Color3.fromRGB(255, 190, 50) },
-	Speed = { icon = "clock", effect = "+0,1 golpes por segundo", color = Color3.fromRGB(80, 200, 255) },
-	Backpack = { icon = "bag", effect = "+10 huecos de mochila", color = Color3.fromRGB(90, 150, 255) },
-	Luck = { icon = "gem", effect = "+0,4 % de minerales brillantes", color = Color3.fromRGB(90, 215, 95) },
+	Power = { icon = "up", effect = bonus(Upgrades.Power.perLevel * 100) .. " % de potencia", color = Color3.fromRGB(255, 190, 50) },
+	Speed = { icon = "speed", effect = bonus(Upgrades.Speed.perLevel) .. " golpes/s", color = Color3.fromRGB(80, 200, 255) },
+	Backpack = { icon = "bag", effect = bonus(Upgrades.Backpack.perLevel) .. " huecos", color = Color3.fromRGB(90, 150, 255) },
+	Luck = { icon = "luck", effect = bonus(Upgrades.Luck.perLevel * 100) .. " pp de suerte", color = Color3.fromRGB(90, 215, 95) },
 }
 
 local function new(className: string, props: { [string]: any }, parent: Instance?): any
@@ -361,16 +365,18 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end
 		currentName.Text = state.drillName
 		powerStat.Text = "Potencia " .. NumberFormat(state.power, true)
-		speedStat.Text = string.format("%.1f golpes/s", state.hitsPerSecond)
+		speedStat.Text = string.format("%.2f golpes/s", state.hitsPerSecond)
 
 		for kind, row in upgradeRows do
 			local up = Upgrades[kind]
 			local level = state.upgrades[kind] or 0
 			local cost = state.upgradeCosts[kind]
-			row.title.Text = string.format("%s  ·  Nv. %d/%d", up.name, level, up.maxLevel)
-			if row.shownLevel ~= level then -- la barra solo se anima cuando el nivel cambia
+			local cap = (state.upgradeCaps and state.upgradeCaps[kind]) or Formulas.upgradeCap(state, kind)
+			if row.shownLevel ~= level or row.shownCap ~= cap then
+				row.shownCap = cap
+				row.title.Text = string.format("%s  ·  Nv. %d/%d", up.name, level, cap)
 				row.shownLevel = level
-				TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(level / up.maxLevel, 1) }):Play()
+				TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(math.min(level / cap, 1), 1) }):Play()
 			end
 			if not cost then
 				setButton(row, if level < up.maxLevel then "Otro taladro" else "MÁXIMO", C.grey, nil)

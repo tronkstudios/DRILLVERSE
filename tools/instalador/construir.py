@@ -25,6 +25,7 @@ NUEVOS = {
     "StarterPlayer/StarterPlayerScripts/Client/Controllers/RockLabels",
     "StarterPlayer/StarterPlayerScripts/Client/Controllers/Theme",
     "ReplicatedStorage/Shared/Config/Drops",
+    "ReplicatedStorage/Shared/HudPixels",
 }
 
 

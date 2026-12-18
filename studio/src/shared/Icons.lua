@@ -11,15 +11,18 @@
 -- clock, settings, music, cart, heart, ore. Además: nut, check.
 local Sprites = require(script.Parent.IconSprites)
 
+local pixelModule = script.Parent:FindFirstChild("HudPixels")
+local previews = if pixelModule then require(pixelModule) else {}
 local Icons = {}
 
-Icons.ATLAS = { 0, 0 } -- Atlas1, Atlas2
+Icons.ATLAS = { 0, 0, 0 } -- Atlas1, Atlas2, assets/icons/hud3/Atlas3.png
 local SLOTS = {}
 for i, key in {
 	"coin", "bag", "power", "snow", "drill", "robot", "mine", "star",
 	"shop", "inventory", "squad", "capsule", "xp", "chest", "map", "sell",
 	"lock", "up", "home", "gem", "sword", "gift", "trophy", "trade",
 	"ticket", "clock", "settings", "music", "cart", "heart", "ore", "coins",
+	"close", "arrow", "route", "menu", "alert", "info", "level", "luck", "speed", "boost", "follow", "storage", "scrap", "vault", "megavein", "portal",
 } do
 	SLOTS[key] = i - 1
 end
@@ -65,6 +68,14 @@ function Icons.has(name: string): boolean
 	name = ALIAS[name] or name
 	return Sprites[name] ~= nil or SLOTS[name] ~= nil
 end
+
+-- Mientras no se haya publicado Atlas3, conservar símbolos reconocibles del pack.
+local fallback = {
+ close = "lock", arrow = "up", route = "map", menu = "home", alert = "bag",
+ info = "star", level = "xp", luck = "gem", speed = "clock", boost = "coins",
+ follow = "robot", storage = "inventory", scrap = "nut", vault = "chest",
+ megavein = "ore", portal = "map",
+}
 
 local function reduced()
 	local player = game:GetService("Players").LocalPlayer
@@ -118,6 +129,12 @@ local function contentFor(name: string, sprite): any
 		return cached
 	end
 	local ok, content = pcall(function()
+		if previews[name] then
+			local size = Vector2.new(40, 40)
+			local preview = (AssetService :: any):CreateEditableImage({ Size = size })
+			preview:WritePixelsBuffer(Vector2.zero, size, buffer.fromstring(previews[name]))
+			return (Content :: any).fromObject(preview)
+		end
 		local rows = sprite.rows
 		local n = #rows
 		local image = (AssetService :: any):CreateEditableImage({ Size = Vector2.new(n, n) })
@@ -215,15 +232,24 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		label.ScaleType = Enum.ScaleType.Fit
 		holder = label
 	else
-		local spriteName = if Sprites[name] then name else "star"
-		local content = contentFor(spriteName, Sprites[spriteName])
+		local spriteName = if Sprites[name] then name else (fallback[name] or "star")
+		local content = contentFor(if previews[name] then name else spriteName, Sprites[spriteName])
 		if content then
 			local label = Instance.new("ImageLabel")
 			label.ScaleType = Enum.ScaleType.Fit;
 			(label :: any).ImageContent = content
 			holder = label
 		else
-			holder = templateFor(spriteName, Sprites[spriteName]):Clone()
+			if previews[name] then
+				-- Sin permisos de EditableImage se mantiene el texto del botón.
+				local label = Instance.new("TextLabel")
+				label.Text = ({ menu = "≡", speed = "»", luck = "%" })[name]
+				label.TextScaled = true
+				label.TextColor3 = Color3.new(1, 1, 1)
+				holder = label
+			else
+				holder = templateFor(spriteName, Sprites[spriteName]):Clone()
+			end
 		end
 	end
 	holder.Name = "Icon"
