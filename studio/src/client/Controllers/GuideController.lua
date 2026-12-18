@@ -4,8 +4,8 @@
 --   hablar con ella → romper 5 rocas → cobrar (primer robot) → vender → comprar el Taladro de
 --   mano → abrir el Bosque de Setas → tener 3 robots. Después se esconde.
 -- Al cumplir cada paso: tarjeta en verde, sonido y aviso corto.
--- Primeros minutos (patio de inicio, StarterQuarry): UNA indicación cada vez, en pocas palabras y
--- con el control que de verdad se usa: «¡Pica esta roca!», «¡Vende aquí!», «¡Mejora tu taladro!»,
+-- Primeros minutos (cantera lateral, StarterQuarry): UNA indicación cada vez, en pocas palabras y
+-- con el control que de verdad se usa: «¡Pica aquí!», «¡Vende aquí!», «¡Compra el taladro!»,
 -- «¡Abre la segunda zona!». El sitio real se resalta (contorno) y Bujía lo dice en su bocadillo
 -- moviendo los brazos; las demás marcas de misión se atenúan hasta que sirvan. Se celebra la
 -- primera roca, las primeras monedas y el taladro nuevo. Todo avanza con lo que confirma el
@@ -142,9 +142,9 @@ end
 -- Cómo se hace cada cosa con el control que se está usando (se mira en cada refresco, así que
 -- cambia solo si el jugador pasa del ratón al mando o al dedo).
 local DEVICE = {
-	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Pisa el aro verde o pulsa E", shop = "Pisa el aro naranja o pulsa E" },
-	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Pisa el aro verde o toca el botón", shop = "Pisa el aro naranja o toca el botón" },
-	Gamepad = { pick = "Mantén RT ante la roca", sell = "Pisa el aro verde o pulsa X", shop = "Pisa el aro naranja o pulsa X" },
+	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Acércate y pulsa E", shop = "Acércate y pulsa E" },
+	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Toca el botón del puesto", shop = "Toca el botón del taller" },
+	Gamepad = { pick = "Mantén RT ante la roca", sell = "Acércate y pulsa X", shop = "Acércate y pulsa X" },
 }
 local function device()
 	local ok, name = pcall(function()
@@ -162,15 +162,8 @@ local function device()
 	return DEVICE.KeyboardAndMouse
 end
 
--- La roca del eje del patio de inicio (atributo PrimeraRoca) si está cerca; si no, la más cercana.
+-- La guía señala la roca más cercana, sin volver siempre a una posición fija.
 local function rockTarget()
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	for _, rock in CollectionService:GetTagged("Rock") do
-		if rock:GetAttribute("PrimeraRoca") and rock:IsDescendantOf(workspace) and root and (rock.Position - root.Position).Magnitude < 60 then
-			return rock
-		end
-	end
 	return nearest(rocks())
 end
 
@@ -204,10 +197,10 @@ local function objective()
 			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
 		end
 		local done = info.progress or 0
-		return key, if done == 0 then "¡Pica esta roca!" else string.format("¡Pica más rocas! %d/5", done), how.pick, progress, rockTarget(), "Rocas"
+		return key, if done == 0 then "¡Pica aquí!" else string.format("¡Sigue picando! %d/5", done), how.pick, progress, rockTarget(), "Rocas"
 	elseif info.step == 2 then
 		if state.backpackCount == 0 then
-			return key .. "p", "¡Pica rocas!", how.pick, progress, rockTarget(), "Rocas"
+			return key .. "p", "¡Pica aquí!", how.pick, progress, rockTarget(), "Rocas"
 		end
 		return key, "¡Vende aquí!", how.sell, progress, sell(), "Vender"
 	elseif info.step == 3 then
@@ -219,7 +212,7 @@ local function objective()
 			local coins = string.format("%s/%s monedas para el %s", NumberFormat(state.coins), NumberFormat(price), name)
 			return key .. (if selling then "v" else "p"), if selling then "¡Vende aquí!" else "¡Pica más rocas!", coins, math.clamp(state.coins / price, 0, 1), where, if selling then "Vender" else "Rocas"
 		end
-		return key, "¡Mejora tu taladro!", how.shop, progress, nearest(shops("Drills")), "Taller"
+		return key, "¡Compra el taladro!", how.shop, progress, nearest(shops("Drills")), "Taller"
 	elseif info.step == 4 then
 		if full then
 			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
@@ -410,12 +403,12 @@ local function buildKid()
 	-- Bocadillo de Bujía: dice lo mismo que la tarjeta, sobre su cabeza.
 	bubble = Instance.new("BillboardGui")
 	bubble.Name = "BocadilloBujia"
-	bubble.Size = UDim2.fromOffset(200, 54)
+	bubble.Size = UDim2.fromOffset(170, 42)
 	bubble.StudsOffset = Vector3.new(0, 4.8, 0) -- sobre la cabeza y bajo: a 8,5 tapaba la barra de monedas
 	bubble.MaxDistance = 90
 	-- A la izquierda de Bujía: la flecha de la roca queda a la derecha y el casco no tapa la frase.
 	-- Sin AlwaysOnTop: con él, la captura de Studio no lo muestra y no se puede comprobar que se lee.
-	bubble.SizeOffset = Vector2.new(-0.65, 0)
+	bubble.SizeOffset = Vector2.new(0, 0.6)
 	bubble.LightInfluence = 0
 	bubble.Enabled = false
 	bubble.Parent = player.PlayerGui
@@ -515,36 +508,16 @@ local function introRunning()
 	local ok, Intro = pcall(require, module)
 	return ok and type(Intro) == "table" and Intro.isRunning ~= nil and Intro.isRunning()
 end
--- Durante la guía, en la cantera de bienvenida solo se ve la barra de la roca objetivo y la de
--- las rocas ya golpeadas: tres etiquetas juntas se pisaban. Al acabar la guía, todas vuelven.
-local labelsFocused = false
-local function focusLabels(active, target)
-	if not active and not labelsFocused then
-		return
-	end
-	labelsFocused = active
-	local quarry = workspace:FindFirstChild("CanteraBienvenida")
-	for _, rock in quarry and quarry:GetChildren() or {} do
-		local gui = rock:FindFirstChild("Health")
-		if gui and gui:IsA("BillboardGui") then
-			local hp, maxHp = rock:GetAttribute("HP"), rock:GetAttribute("MaxHP")
-			local hurt = type(hp) == "number" and type(maxHp) == "number" and hp < maxHp
-			local show = not active or rock == target or hurt
-			if gui.Enabled ~= show then
-				gui.Enabled = show
-			end
-		end
-	end
-end
-
 local function kidGuide(active, head, where, place)
 	local npc = active and bujia() or nil
 	-- Bocadillo y gesto de Bujía (solo si está cerca: si no, basta la tarjeta).
 	if npc and head and not introRunning() then
+		-- El bocadillo no repite el conteo (1/5, 2/5…): ya lo llevan la tarjeta y la flecha.
+		local say = string.gsub(head, "%s*%d+/%d+$", "")
 		bubble.Adornee = npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
-		bubbleText.Text = head
-		if lastTalk ~= head then
-			lastTalk = head
+		bubbleText.Text = say
+		if lastTalk ~= say then
+			lastTalk = say
 			talkedAt = os.clock()
 			local ok, NpcAnimator = pcall(require, script.Parent:FindFirstChild("NpcAnimator"))
 			if ok and NpcAnimator and NpcAnimator.talk then
@@ -586,11 +559,8 @@ end
 local function checkCelebrations()
 	local info = quest and quest.npcs and quest.npcs.Bujia
 	if info and info.status == "active" and info.step == 1 then
-		local progress = info.progress or 0
-		if seen.progress == 0 and progress >= 1 then
-			cheer("¡Primera roca! Va a tu mochila")
-		end
-		seen.progress = progress
+		-- Sin aviso central en la primera roca: el premio (Reveal) ya la celebra y lo tapaba.
+		seen.progress = info.progress or 0
 	end
 	if state then
 		if seen.drill and state.drill > seen.drill and state.drill == 2 then
@@ -804,16 +774,15 @@ local function refresh()
 	end
 	local info = quest and quest.npcs and quest.npcs.Bujia
 	local stepText = info and info.total and string.format("%d/%d", math.max(info.step or 0, 0), info.total) or nil
-	meta.Text = (stepText and (stepText .. "  ·  ") or "") .. (place or "")
+	meta.Text = if info and info.step and info.step <= 3 then text else (stepText and (stepText .. "  ·  ") or "") .. (place or "")
 	detail.Text = text
-	detail.Visible = not HudLayout.compact() and not HudLayout.folded
+	detail.Visible = not HudLayout.compact() and not HudLayout.folded and not (info and info.step and info.step <= 3)
 	bar.Visible = progress ~= nil
 	fill.Size = UDim2.fromScale(progress or 0, 1)
 	target = where
 	local bujiaInfo = quest and quest.npcs and quest.npcs.Bujia
 	local kid = bujiaInfo ~= nil and bujiaInfo.status == "active" and bujiaInfo.step <= KID_STEPS and not onRails and not panelOpen()
 	kidGuide(kid, head, where, place)
-	focusLabels(kid, if place == "Rocas" then where else nil)
 	if (player:GetAttribute("GuiaNino") == true) ~= kid then
 		player:SetAttribute("GuiaNino", kid or nil) -- premios compactos mientras guía (QuestController)
 	end

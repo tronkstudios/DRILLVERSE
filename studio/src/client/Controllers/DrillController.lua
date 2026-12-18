@@ -115,6 +115,31 @@ local function rockUnderPointer()
 	return hit, weak, result and result.Position
 end
 
+-- Al andar cambia la cámara aunque el dedo siga quieto. Durante la primera
+-- cantera conserva el blanco elegido al pulsar. Arrastrar permite cambiar de roca.
+local selectedRock, selectedPoint, pressedAt
+local function releaseRock()
+	selectedRock, selectedPoint, pressedAt = nil, nil, nil
+end
+
+local function aimedRock(root)
+	if selectedRock then
+		if not selectedRock:IsDescendantOf(workspace) or not selectedRock:HasTag("Rock")
+			or not root or (root.Position - selectedRock.Position).Magnitude > APPROACH_RANGE
+			or (pointer - pressedAt).Magnitude > 20 or not player:GetAttribute("GuiaNino") then
+			releaseRock()
+		else
+			return selectedRock, false, selectedPoint
+		end
+	end
+	local rock, weak, position = rockUnderPointer()
+	if root and rock and position and rock:GetAttribute("Starter") and player:GetAttribute("GuiaNino")
+		and (rock.Position - root.Position).Magnitude <= APPROACH_RANGE then
+		selectedRock, selectedPoint, pressedAt = rock, position, pointer
+	end
+	return rock, weak, position
+end
+
 -- Punto de la roca que toca la herramienta: la cara que mira al personaje a la altura pulsada
 -- o, si ahí no llega (las rocas anchas no dejan acercarse más), un poco más abajo.
 local function touchPoint(rock, root, position, reach)
@@ -162,6 +187,7 @@ function DrillController.start()
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.ButtonR2 or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			holding = false
+			releaseRock()
 		end
 	end)
 
@@ -195,23 +221,19 @@ function DrillController.start()
 		local isPick = false
 		local wants = holding
 		if not tool or not wants then
+			releaseRock()
 			clickQueued = clickQueued and isPick and wants
 			stopApproach()
 			return
 		end
-		local rock, weak, position = rockUnderPointer()
 		local humanoid, root = humanoidAndRoot()
-		-- Una roca pulsada de lado o detrás no cuenta: entonces vale la que haya delante.
-		local aside = false
-		if root and rock then
-			local away = (rock.Position - root.Position) * Vector3.new(1, 0, 1)
-			local ahead = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-			local size = math.max(rock.Size.X, rock.Size.Z) / 2
-			-- (una lejana sí: el personaje anda hasta ella y llega mirándola)
-			aside = away.Magnitude > size + 1 and away.Magnitude < size + DrillAnimator.reach() + 4 and ahead.Magnitude > 0.1 and away.Unit:Dot(ahead.Unit) < TURN_COS
-		end
-		if root and (not rock or aside or (rock.Position - root.Position).Magnitude > APPROACH_RANGE) then
+		local rock, weak, position = aimedRock(root)
+		-- Un toque explícito tiene prioridad. Solo se busca delante si no se pulsó una roca.
+		if root and not rock then
 			rock, weak, position = rockInFront(root, DrillAnimator.reach())
+		elseif root and rock and (rock.Position - root.Position).Magnitude > APPROACH_RANGE then
+			stopApproach()
+			return
 		end
 		if not rock or not position or not humanoid or not root then
 			stopApproach()
@@ -243,7 +265,7 @@ function DrillController.start()
 		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 		local facing = if flat.Magnitude > 0.5 and look.Magnitude > 0.1 then flat.Unit:Dot(look.Unit) else 1
 		if facing < FRONT_COS then
-			local turn = facing > TURN_COS and humanoid.MoveDirection.Magnitude < 0.1
+			local turn = humanoid.MoveDirection.Magnitude < 0.1
 			DrillAnimator.aim(if turn then position else nil)
 			return
 		end
