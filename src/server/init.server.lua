@@ -1,5 +1,7 @@
 -- Arranque del servidor de Drillverse.
 local Services = script:WaitForChild("Services")
+local GachaService = require(Services.GachaService)
+local LegacyService = require(Services.LegacyService)
 
 local DataService = require(Services.DataService)
 local MapService = require(Services.MapService)

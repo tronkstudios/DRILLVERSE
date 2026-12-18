@@ -4,12 +4,22 @@
 --   hablar con ella → romper 5 rocas → cobrar (primer robot) → vender → comprar el Taladro de
 --   mano → abrir el Bosque de Setas → tener 3 robots. Después se esconde.
 -- Al cumplir cada paso: tarjeta en verde, sonido y aviso corto.
+-- Primeros minutos (patio de inicio, StarterQuarry): UNA indicación cada vez, en pocas palabras y
+-- con el control que de verdad se usa: «¡Pica esta roca!», «¡Vende aquí!», «¡Mejora tu taladro!»,
+-- «¡Abre la segunda zona!». El sitio real se resalta (contorno) y Bujía lo dice en su bocadillo
+-- moviendo los brazos; las demás marcas de misión se atenúan hasta que sirvan. Se celebra la
+-- primera roca, las primeras monedas y el taladro nuevo. Todo avanza con lo que confirma el
+-- servidor (misiones de Bujía y State), así que lo ya hecho no se repite.
+-- Bóveda: «Tutorial Step Design Patterns - Teach by Doing» (verbo + sitio, un puntero, Highlight
+-- con DepthMode Occluded) y «Onboarding Accessibility and Cross-Device Prompts» (texto por
+-- dispositivo, movimiento reducido, colores con forma y palabras).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PathfindingService = game:GetService("PathfindingService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
@@ -30,6 +40,9 @@ local SOFT = RGB(170, 190, 220)
 local hideTrailSoon -- se define más abajo
 
 local LAST_STEP = 5 -- después de "Ten 3 robots" ya se juega solo
+local KID_STEPS = 4 -- hasta abrir la segunda zona: bocadillo de Bujía, contorno y marcas atenuadas
+local SELL_GREEN = RGB(44, 186, 84)
+local SHOP_ORANGE = RGB(255, 140, 40)
 local DOTS = 14 -- luces del rastro
 local DOT_GAP = 5 -- studs entre luces
 local REFRESH = 0.25 -- s entre cálculos del objetivo
@@ -78,11 +91,37 @@ local function nearest(list)
 	return best
 end
 
+-- Índice de mostradores (atributo Shop) del mapa: se rellena una vez y se mantiene al cargar
+-- y descargar partes (streaming). Antes se recorría todo el mapa en cada refresco (0,25 s).
+local shopIndex = {} -- parte -> clave de tienda
+local indexedMap
+local function indexPart(item)
+	if item:IsA("BasePart") then
+		local key = item:GetAttribute("Shop")
+		if key then
+			shopIndex[item] = key
+		end
+	end
+end
+local function indexMap(map)
+	if not map or indexedMap == map then
+		return
+	end
+	indexedMap = map
+	table.clear(shopIndex)
+	for _, item in map:GetDescendants() do
+		indexPart(item)
+	end
+	map.DescendantAdded:Connect(indexPart)
+	map.DescendantRemoving:Connect(function(item)
+		shopIndex[item] = nil
+	end)
+end
 local function shops(key)
+	indexMap(workspace:FindFirstChild("Map"))
 	local found = {}
-	local map = workspace:FindFirstChild("Map")
-	for _, item in map and map:GetDescendants() or {} do
-		if item:IsA("BasePart") and item:GetAttribute("Shop") == key then
+	for item, shop in shopIndex do
+		if shop == key and item.Parent then
 			table.insert(found, item)
 		end
 	end
@@ -98,6 +137,41 @@ local function rocks(skipStarter)
 		end
 	end
 	return found
+end
+
+-- Cómo se hace cada cosa con el control que se está usando (se mira en cada refresco, así que
+-- cambia solo si el jugador pasa del ratón al mando o al dedo).
+local DEVICE = {
+	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Pisa el aro verde o pulsa E", shop = "Pisa el aro naranja o pulsa E" },
+	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Pisa el aro verde o toca el botón", shop = "Pisa el aro naranja o toca el botón" },
+	Gamepad = { pick = "Mantén RT ante la roca", sell = "Pisa el aro verde o pulsa X", shop = "Pisa el aro naranja o pulsa X" },
+}
+local function device()
+	local ok, name = pcall(function()
+		return UserInputService.PreferredInput.Name
+	end)
+	if not ok or not name then
+		local last = UserInputService:GetLastInputType()
+		name = if last == Enum.UserInputType.Touch then "Touch" elseif last.Name:find("Gamepad") then "Gamepad" else "KeyboardAndMouse"
+	end
+	if name == "Touch" then
+		return DEVICE.Touch
+	elseif name == "Gamepad" or name == "MicroGamepad" then
+		return DEVICE.Gamepad
+	end
+	return DEVICE.KeyboardAndMouse
+end
+
+-- La roca del eje del patio de inicio (atributo PrimeraRoca) si está cerca; si no, la más cercana.
+local function rockTarget()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	for _, rock in CollectionService:GetTagged("Rock") do
+		if rock:GetAttribute("PrimeraRoca") and rock:IsDescendantOf(workspace) and root and (rock.Position - root.Position).Magnitude < 60 then
+			return rock
+		end
+	end
+	return nearest(rocks())
 end
 
 ------------------------------------------------------------------ OBJETIVO ACTUAL
@@ -123,29 +197,34 @@ local function objective()
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
 	local key = "paso" .. info.step
+	local how = device()
+	-- Una sola orden, corta y con verbo; el detalle dice cómo con el control real.
 	if info.step == 1 then
 		if full then
-			return key, "Mochila llena", "Vende en un puesto de VENDER y sigue rompiendo", progress, sell(), "Vender"
+			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
 		end
-		return key, string.format("Rompe 5 rocas (%d/5)", info.progress or 0), "Mantén pulsado junto a una roca para taladrar", progress, nearest(rocks()), "Rocas"
+		local done = info.progress or 0
+		return key, if done == 0 then "¡Pica esta roca!" else string.format("¡Pica más rocas! %d/5", done), how.pick, progress, rockTarget(), "Rocas"
 	elseif info.step == 2 then
 		if state.backpackCount == 0 then
-			return key, "Llena la mochila", "Rompe rocas y luego véndelas en el puesto", progress, nearest(rocks()), "Rocas"
+			return key .. "p", "¡Pica rocas!", how.pick, progress, rockTarget(), "Rocas"
 		end
-		return key, "Vende tus minerales", "Ve al puesto de VENDER (" .. NumberFormat(info.progress or 0) .. "/" .. NumberFormat(info.goal or 0) .. " monedas)", progress, sell(), "Vender"
+		return key, "¡Vende aquí!", how.sell, progress, sell(), "Vender"
 	elseif info.step == 3 then
 		local price = state.nextDrillPrice
 		local name = state.nextDrillName or "Taladro de mano"
 		if price and state.coins < price then
-			local where = if state.backpackCount > 0 and (full or state.backpackCount * 4 >= state.backpackCapacity) then sell() else nearest(rocks())
-			return key, "Junta " .. NumberFormat(price) .. " monedas", string.format("Para el %s: rompe rocas y vende (%s/%s)", name, NumberFormat(state.coins), NumberFormat(price)), math.clamp(state.coins / price, 0, 1), where, if where and where:GetAttribute("Shop") == "Sell" then "Vender" else "Rocas"
+			local selling = state.backpackCount > 0 and (full or state.backpackCount * 4 >= state.backpackCapacity)
+			local where = if selling then sell() else rockTarget()
+			local coins = string.format("%s/%s monedas para el %s", NumberFormat(state.coins), NumberFormat(price), name)
+			return key .. (if selling then "v" else "p"), if selling then "¡Vende aquí!" else "¡Pica más rocas!", coins, math.clamp(state.coins / price, 0, 1), where, if selling then "Vender" else "Rocas"
 		end
-		return key, "Compra el " .. name, "En la tienda de Taladros de la plaza", progress, nearest(shops("Drills")), "Tienda de taladros"
+		return key, "¡Mejora tu taladro!", how.shop, progress, nearest(shops("Drills")), "Taller"
 	elseif info.step == 4 then
 		if full then
-			return key, "Mochila llena", "Vende y vuelve a la Pradera: 3 encargos abren el Bosque de Setas", progress, sell(), "Vender"
+			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
 		end
-		return key, "Abre el Bosque de Setas", "Cumple los 3 encargos de la Pradera (toca para verlos)", progress, nearest(rocks(true)), "Pradera"
+		return key, "¡Abre la segunda zona!", "Rocas de la Pradera: 3 encargos abren el Bosque de Setas", progress, nearest(rocks(true)), "Pradera"
 	elseif info.step == 5 then
 		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots de la plaza", progress, nearest(shops("Miners")), "Tienda de robots"
 	end
@@ -313,6 +392,214 @@ local function build()
 	end
 end
 
+------------------------------------------------------------------ PRIMEROS MINUTOS
+local highlight, bubble, bubbleText, banner
+local dimmed = {} -- marcas de misión atenuadas por la guía
+local equippedFor = nil -- personaje al que ya se le sacó el taladro
+local seen = { progress = nil, drill = nil, sold = false }
+
+local function buildKid()
+	-- Un solo contorno, sobre el destino de verdad (no se ve a través de paredes).
+	highlight = Instance.new("Highlight")
+	highlight.Name = "DestinoGuia"
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.FillTransparency = 0.8
+	highlight.OutlineTransparency = 0
+	highlight.Enabled = false
+	highlight.Parent = player.PlayerGui
+	-- Bocadillo de Bujía: dice lo mismo que la tarjeta, sobre su cabeza.
+	bubble = Instance.new("BillboardGui")
+	bubble.Name = "BocadilloBujia"
+	bubble.Size = UDim2.fromOffset(200, 54)
+	bubble.StudsOffset = Vector3.new(0, 4.8, 0) -- sobre la cabeza y bajo: a 8,5 tapaba la barra de monedas
+	bubble.MaxDistance = 90
+	-- A la izquierda de Bujía: la flecha de la roca queda a la derecha y el casco no tapa la frase.
+	-- Sin AlwaysOnTop: con él, la captura de Studio no lo muestra y no se puede comprobar que se lee.
+	bubble.SizeOffset = Vector2.new(-0.65, 0)
+	bubble.LightInfluence = 0
+	bubble.Enabled = false
+	bubble.Parent = player.PlayerGui
+	local back = Ui.make("Frame", bubble, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 })
+	Ui.make("UICorner", back, { CornerRadius = UDim.new(0, 14) })
+	Ui.make("UIStroke", back, { Thickness = 3, Color = BASE })
+	bubbleText = Ui.text(back, {
+		Size = UDim2.new(1, -16, 1, -8), Position = UDim2.fromOffset(8, 4), TextScaled = true, Font = Enum.Font.FredokaOne,
+		TextColor3 = BASE, TextStrokeTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, Text = "",
+	})
+	Ui.make("UITextSizeConstraint", bubbleText, { MaxTextSize = 30 })
+	-- Cartel de celebración (arriba en el centro, no se puede pulsar ni tapa los controles).
+	banner = Ui.text(gui, {
+		Name = "Celebracion", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(520, 70),
+		TextScaled = true, Font = Enum.Font.FredokaOne, TextColor3 = GLOW, TextStrokeTransparency = 0, Text = "", Visible = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	Ui.make("UITextSizeConstraint", banner, { MaxTextSize = 52 })
+	Ui.make("UIScale", banner)
+end
+
+local bannerTurn = 0
+local function cheer(text, color)
+	if not banner then
+		return
+	end
+	bannerTurn += 1
+	local turn = bannerTurn
+	banner.Text = text
+	banner.TextColor3 = color or GLOW
+	banner.Visible = true
+	SoundController.play("buy", nil, 1.1)
+	local scale = banner:FindFirstChildOfClass("UIScale")
+	if not Ui.reducedMotion() then
+		scale.Scale = 0.4
+		TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	else
+		scale.Scale = 1
+	end
+	task.delay(2.2, function()
+		if turn == bannerTurn then
+			banner.Visible = false
+		end
+	end)
+end
+
+-- Marcas «!» y «...» de los personajes: atenuadas mientras la guía lleva al jugador de la mano
+-- (un solo indicador activo); vuelven solas al acabar. Quien ya pasó esos pasos no ve nada distinto.
+local function dimMarks(on)
+	for _, model in CollectionService:GetTagged("QuestNpc") do
+		-- El bocadillo sustituye al cartel de Bujía: los dos juntos se pisaban.
+		if model:GetAttribute("NpcId") == "Bujia" then
+			local tag = model:FindFirstChild("NpcTag", true)
+			if tag and tag:IsA("BillboardGui") then
+				tag.Enabled = not on
+			end
+		end
+		local mark = model:FindFirstChild("Mark", true)
+		if mark and mark:IsA("TextLabel") then
+			if on and not dimmed[mark] then
+				dimmed[mark] = true
+				mark.TextTransparency, mark.TextStrokeTransparency = 0.85, 1
+			elseif not on and dimmed[mark] then
+				dimmed[mark] = nil
+				mark.TextTransparency, mark.TextStrokeTransparency = 0, 0
+			end
+		end
+	end
+end
+
+-- Taladro listo: al empezar, si no lleva nada en la mano, se le saca el taladro una vez por vida.
+local function readyDrill(character)
+	if not character or equippedFor == character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 or character:FindFirstChildOfClass("Tool") then
+		equippedFor = character
+		return
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	for _, tool in backpack and backpack:GetChildren() or {} do
+		if tool:IsA("Tool") and tool:GetAttribute("DrillId") then
+			humanoid:EquipTool(tool)
+			equippedFor = character
+			return
+		end
+	end
+end
+
+local lastTalk = nil
+local talkedAt = 0
+local TALK_SECONDS = 4 -- Bujía dice la orden al cambiar y calla: luego guían el contorno y la flecha
+-- Con la intro en pantalla Bujía espera: si no, decía la primera orden sin que nadie la viera.
+local function introRunning()
+	local module = script.Parent:FindFirstChild("IntroController")
+	local ok, Intro = pcall(require, module)
+	return ok and type(Intro) == "table" and Intro.isRunning ~= nil and Intro.isRunning()
+end
+-- Durante la guía, en la cantera de bienvenida solo se ve la barra de la roca objetivo y la de
+-- las rocas ya golpeadas: tres etiquetas juntas se pisaban. Al acabar la guía, todas vuelven.
+local labelsFocused = false
+local function focusLabels(active, target)
+	if not active and not labelsFocused then
+		return
+	end
+	labelsFocused = active
+	local quarry = workspace:FindFirstChild("CanteraBienvenida")
+	for _, rock in quarry and quarry:GetChildren() or {} do
+		local gui = rock:FindFirstChild("Health")
+		if gui and gui:IsA("BillboardGui") then
+			local hp, maxHp = rock:GetAttribute("HP"), rock:GetAttribute("MaxHP")
+			local hurt = type(hp) == "number" and type(maxHp) == "number" and hp < maxHp
+			local show = not active or rock == target or hurt
+			if gui.Enabled ~= show then
+				gui.Enabled = show
+			end
+		end
+	end
+end
+
+local function kidGuide(active, head, where, place)
+	local npc = active and bujia() or nil
+	-- Bocadillo y gesto de Bujía (solo si está cerca: si no, basta la tarjeta).
+	if npc and head and not introRunning() then
+		bubble.Adornee = npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
+		bubbleText.Text = head
+		if lastTalk ~= head then
+			lastTalk = head
+			talkedAt = os.clock()
+			local ok, NpcAnimator = pcall(require, script.Parent:FindFirstChild("NpcAnimator"))
+			if ok and NpcAnimator and NpcAnimator.talk then
+				NpcAnimator.talk("Bujia", 2.5)
+			end
+		end
+		bubble.Enabled = os.clock() - talkedAt < TALK_SECONDS
+	else
+		bubble.Enabled = false
+	end
+	-- Contorno sobre el destino real, del color de su símbolo.
+	if active and where and where:IsDescendantOf(workspace) then
+		local adornee = where
+		if where:IsA("BasePart") and where.Parent and where.Parent:IsA("Model") and where.Parent ~= workspace:FindFirstChild("Map") then
+			adornee = where.Parent -- el puesto o el taller entero, no solo el mostrador
+		end
+		highlight.Adornee = adornee
+		local color = if place == "Vender" then SELL_GREEN elseif place == "Taller" then SHOP_ORANGE else GLOW
+		highlight.OutlineColor, highlight.FillColor = color, color
+		highlight.Enabled = true
+	else
+		highlight.Enabled = false
+	end
+	dimMarks(active)
+end
+
+-- Celebraciones: primera roca (y lo que se recoge), primeras monedas y taladro nuevo. Salen de lo
+-- que confirma el servidor (misión de Bujía, venta y State), una vez cada una.
+local function watchCelebrations()
+	remotes:WaitForChild("Sold").OnClientEvent:Connect(function(amount)
+		local info = quest and quest.npcs and quest.npcs.Bujia
+		if not seen.sold and info and info.status == "active" and info.step <= 3 and (amount or 0) > 0 then
+			seen.sold = true
+			cheer("¡+" .. NumberFormat(amount) .. " monedas!")
+		end
+	end)
+end
+
+local function checkCelebrations()
+	local info = quest and quest.npcs and quest.npcs.Bujia
+	if info and info.status == "active" and info.step == 1 then
+		local progress = info.progress or 0
+		if seen.progress == 0 and progress >= 1 then
+			cheer("¡Primera roca! Va a tu mochila")
+		end
+		seen.progress = progress
+	end
+	if state then
+		if seen.drill and state.drill > seen.drill and state.drill == 2 then
+			cheer("¡Taladro nuevo! ¡Más potencia!", SHOP_ORANGE)
+		end
+		seen.drill = state.drill
+	end
+end
+
 local function celebrate()
 	SoundController.play("buy", nil, 1.25)
 	celebrating += 1
@@ -476,9 +763,11 @@ local function refresh()
 	local key, head, text, progress, where, place = objective()
 	local onRails = character and character:GetAttribute("OnRails")
 	gui.Enabled = key ~= nil and root ~= nil and not onRails
+	checkCelebrations()
 	if not key then
 		-- Sin paso de la guía: resumen del encargo más útil; tocar abre Misiones.
 		hideTrail()
+		kidGuide(false)
 		lastKey = nil
 		local sumHead, sumText, sumProgress = summary()
 		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen()
@@ -500,8 +789,13 @@ local function refresh()
 	if panelOpen() then
 		gui.Enabled = false -- tampoco la flecha del borde
 	end
-	if lastKey and key ~= lastKey and key ~= "llena" and lastKey ~= "llena" then
+	-- Paso de la misión cumplido (no cuenta pasar de picar a vender dentro del mismo paso).
+	local stepNow, stepBefore = key:match("^paso(%d+)"), lastKey and lastKey:match("^paso(%d+)")
+	local advanced = if stepNow and stepBefore then stepNow ~= stepBefore else key ~= lastKey
+	if lastKey and advanced and key ~= "llena" and lastKey ~= "llena" then
 		celebrate()
+	end
+	if lastKey and key ~= lastKey then
 		hideTrail() -- nada de flechas hacia el destino anterior
 	end
 	lastKey = key
@@ -516,6 +810,16 @@ local function refresh()
 	bar.Visible = progress ~= nil
 	fill.Size = UDim2.fromScale(progress or 0, 1)
 	target = where
+	local bujiaInfo = quest and quest.npcs and quest.npcs.Bujia
+	local kid = bujiaInfo ~= nil and bujiaInfo.status == "active" and bujiaInfo.step <= KID_STEPS and not onRails and not panelOpen()
+	kidGuide(kid, head, where, place)
+	focusLabels(kid, if place == "Rocas" then where else nil)
+	if (player:GetAttribute("GuiaNino") == true) ~= kid then
+		player:SetAttribute("GuiaNino", kid or nil) -- premios compactos mientras guía (QuestController)
+	end
+	if kid and place == "Rocas" then
+		readyDrill(character)
+	end
 	routeButton.Visible = target ~= nil
 	card.Abajo.Visible = bar.Visible or routeButton.Visible
 	if not root then
@@ -528,7 +832,9 @@ local function refresh()
 		else
 			box, size = target.CFrame, target.Size
 		end
-		goalAt = box.Position + Vector3.new(0, size.Y / 2 + 3, 0)
+		-- Por encima de la barra de vida de la roca (Height - Size.Y/2 + 1,4), no encima de ella.
+		local labelTop = (target:GetAttribute("Height") or 0) - size.Y / 2 + 3
+		goalAt = box.Position + Vector3.new(0, math.max(size.Y / 2 + 3, labelTop + 3), 0)
 		arrow.Parent = workspace
 		label.Enabled = true
 		local distance = (box.Position - root.Position).Magnitude
@@ -546,6 +852,8 @@ end
 
 function GuideController.start()
 	build()
+	buildKid()
+	task.spawn(watchCelebrations)
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
 		state = newState
 	end)

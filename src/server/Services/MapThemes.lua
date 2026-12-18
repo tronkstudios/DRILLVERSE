@@ -55,7 +55,7 @@ end
 
 -- En las zonas que aún no tienen el estilo natural no hay cofre: quedaban a la vista y
 -- sobraban. Cada zona recupera el suyo, escondido, al pasarla a MapNatural.
-local function chest() end
+
 
 local function giantMushroom(m, p, color, h)
 	local stem = RGB(250, 238, 214)
@@ -141,7 +141,6 @@ function T.meadow(o)
 	for i = 0, 2 do
 		box(m, 5, 4, 4, C(P(36 + i % 2 * 5, 2 + (i == 1 and 0 or i * 2), -58)), RGB(240, 200, 90), SOLID)
 	end
-	chest(o, -54, -64)
 	scatter(o, 7, 9, function(p, i) Models.tree(m, p, leaf[i % 3 + 1], o.rng) end)
 	scatter(o, 8, 5, function(p) Models.bush(m, p, leaf[1]) end)
 	scatter(o, 18, 3, function(p) Models.flower(m, p, o.rng) end)
@@ -162,7 +161,6 @@ function T.mushroom(o)
 		box(m, 2, 2, 0.8, C(at + V(x, 5, 5.6)), RGB(255, 230, 130), NEON)
 		box(m, 2.6, 1.6, 0.8, C(at + V(x * 1.4, 9.8, 9)), WHITE)
 	end
-	chest(o, -62, -40)
 	scatter(o, 9, 6, function(p, i) Models.mushroom(m, p, ({ red, violet, orange })[i % 3 + 1]) end)
 	scatter(o, 6, 9, function(p) Models.tree(m, p, RGB(60, 170, 120), o.rng) end)
 	scatter(o, 10, 3, function(p) -- hongos luminosos
@@ -190,7 +188,6 @@ function T.coral(o)
 	box(m, 7, 1.6, 7, C(top + V(0, 5.8, 0)), RGB(235, 80, 90))
 	o.reserve(50, -52, 24) Models.pool(m, P(50, 0, -54), 16, RGB(60, 220, 226), RGB(255, 236, 190))
 	coral(m, P(47, 0.2, -56), RGB(255, 110, 150))
-	chest(o, -64, -34)
 	scatter(o, 8, 9, function(p) palm(m, p) end)
 	scatter(o, 12, 4, function(p, i) coral(m, p, ({ RGB(255, 110, 150), RGB(255, 170, 70), RGB(150, 110, 255) })[i % 3 + 1]) end)
 	scatter(o, 8, 3, function(p, i) -- estrellas y conchas
@@ -228,7 +225,6 @@ function T.quarry(o)
 	box(m, 17.4, 1.4, 11.4, hut * C(0, 9.6, 0), WHITE, SOLID)
 	box(m, 4, 6.4, 0.8, hut * C(-4, 3.2, 5.2), steel)
 	box(m, 5, 3, 0.8, hut * C(3.4, 5.4, 5.2), RGB(190, 236, 255))
-	chest(o, -64, 38)
 	scatter(o, 7, 6, function(p, i) -- bloques cortados
 		box(m, 5, 4, 5, C(p + V(0, 2, 0)), RGB(176, 156, 136), SOLID)
 		if i % 2 == 0 then box(m, 3.6, 3, 3.6, C(p + V(0.5, 5.5, 0)), RGB(196, 178, 158), SOLID) end
@@ -266,7 +262,6 @@ function T.crystal(o)
 		Models.crystal(m, P(p[1], 0, p[2]), colors[i % 3 + 1], o.rng, true)
 	end
 	o.reserve(-56, 0, 20) Models.pool(m, P(-57, 0, 0), 13, RGB(90, 230, 255), rock, true)
-	chest(o, -64, -50)
 	scatter(o, 12, 6, function(p, i) Models.crystal(m, p, colors[i % 3 + 1], o.rng) end)
 	scatter(o, 8, 5, function(p, i) Models.mushroom(m, p, i % 2 == 0 and RGB(90, 230, 255) or RGB(255, 120, 220)) end)
 end
@@ -304,7 +299,6 @@ function T.mine(o)
 	box(m, 11, 8, 11, C(P(-57, 17.4, 58)), RGB(176, 118, 70), SOLID)
 	box(m, 11.8, 1, 11.8, C(P(-57, 17.4, 58)), RGB(90, 96, 124))
 	box(m, 12.6, 1.6, 12.6, C(P(-57, 22.2, 58)), RGB(116, 70, 46))
-	chest(o, -65, -18)
 	scatter(o, 9, 5, function(p) Models.crate(m, p, o.rng:NextInteger(3, 4)) end)
 	scatter(o, 6, 4, function(p) Models.barrel(m, p) end)
 	scatter(o, 6, 4, function(p) Models.lamp(m, p, lamp) end)
@@ -337,7 +331,6 @@ function T.ice(o)
 	box(m, 3, 1.6, 10.6, C(q + V(0, 12.6, 0)), RGB(255, 160, 50))
 	box(m, 10, 1.6, 9, C(q + V(0, 10.4, 0)), RGB(230, 70, 80))
 	o.reserve(50, -52, 26) Models.pool(m, P(50, 0, -54), 17, RGB(176, 234, 255), snow)
-	chest(o, -65, -38)
 	scatter(o, 12, 5, function(p, i) spike(m, p, 9 + i % 3 * 3, ice) end)
 	scatter(o, 7, 8, function(p) Models.pine(m, p, RGB(170, 220, 236)) end)
 	scatter(o, 8, 6, function(p) -- montones de nieve
@@ -374,7 +367,6 @@ function T.volcano(o)
 		hole:SetAttribute("Geyser", true)
 	end
 	o.reserve(-56, 54, 18) Models.pool(m, P(-57, 0, 55), 12, lava, basalt, true)
-	chest(o, -64, 40)
 	scatter(o, 14, 4, function(p, i) -- columnas de basalto
 		local h = o.rng:NextInteger(3, 11)
 		box(m, 3.4, h, 3.4, C(p + V(0, h / 2, 0)), light(basalt, i % 3 * 0.07), SOLID)
@@ -407,7 +399,6 @@ function T.ruins(o)
 		local top = tower(m, P(48, 0, z + (i == 1 and 0 or 6)), 7, 6, 4, 1.1, stone, light(stone, 0.2))
 		box(m, 2.2, 2, 2.2, C(top + V(0, 1, 0)), RGB(255, 206, 60), NEON)
 	end
-	chest(o, -55, 48)
 	scatter(o, 8, 5, function(p, i) column(m, p, 4 + i % 3 * 4, false) end)
 	scatter(o, 8, 5, function(p) -- cactus
 		local green = RGB(70, 170, 90)
@@ -487,7 +478,6 @@ function T.islands(o)
 		box(m, 24, 5, 14, C(a + V(0, -30, 0)), WHITE, { CastShadow = false }):SetAttribute("AllowFloating", true)
 		box(m, 14, 8, 10, C(a + V(2, -29, 0)), WHITE, { CastShadow = false })
 	end
-	chest(o, -64, 0)
 	return spots
 end
 
@@ -516,7 +506,6 @@ function T.scrap(o)
 	box(m, 4, 8, 4, C(q + V(0, 18, 0)), light(steel, 0.25))
 	box(m, 12, 3, 10, C(q + V(0, 13, 0)), dark(steel, 0.2), SOLID)
 	box(m, 7, 4, 7, C(q + V(0, 5, 0)), rust, SOLID)
-	chest(o, -65, -34)
 	scatter(o, 10, 7, function(p, i) -- montones de chatarra ordenados en cubos
 		box(m, 6, 3, 6, C(p + V(0, 1.5, 0)), i % 2 == 0 and rust or steel, SOLID)
 		box(m, 4, 3, 4, C(p + V(0.6, 4.5, -0.4)), i % 2 == 0 and dark(steel, 0.1) or light(rust, 0.15), SOLID)
@@ -552,7 +541,6 @@ function T.storm(o)
 		local arm = C(w + V(0, 29, 4)) * A(0, 0, math.rad(i * 90))
 		box(m, 2, 10, 0.6, arm * C(0, 6.5, 0), i % 2 == 0 and WHITE or light(slate, 0.5))
 	end
-	chest(o, -66, 30)
 	scatter(o, 8, 5, function(p) -- pararrayos
 		box(m, 4, 1.4, 4, C(p + V(0, 0.7, 0)), dark(slate, 0.35), SOLID)
 		box(m, 1, 14, 1, C(p + V(0, 8, 0)), RGB(196, 204, 226), SOLID)

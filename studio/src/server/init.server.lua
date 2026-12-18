@@ -25,7 +25,7 @@ GameService.start()
 local VeinService = require(Services.VeinService)
 VeinService.start(GameService) -- vetas misteriosas y revelaciones (después de las mecánicas de zona)
 local StarterQuarry = require(Services.StarterQuarry)
-StarterQuarry.start() -- rocas fáciles junto a la aparición (primer bucle sin cruzar el mapa)
+StarterQuarry.start(GameService) -- patio de inicio: cantera, VENDER y taller a la vista de la aparición
 GachaService.start(GameService) -- después de GameService: máquinas de cápsulas
 LegacyService.start(GameService) -- La Estirpe: relevo del taladro
 require(Services.PremiosService).start(GameService) -- premios del día y mina sin conexión (después de La Estirpe)

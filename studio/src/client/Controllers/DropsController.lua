@@ -217,9 +217,9 @@ end
 
 ------------------------------------------------------------------ ARRANQUE
 local function place()
-	-- Encima de la barra de objetos (78 px + margen, con su misma escala).
+	-- Encima de la barra de objetos (78 px + nombre de 24 px + margen, con su misma escala).
 	local scale = HudLayout.scale()
-	strip.Position = UDim2.new(0.5, 0, 1, -math.floor((18 + 78) * scale) - 10)
+	strip.Position = UDim2.new(0.5, 0, 1, -math.floor((18 + 78 + 24) * scale) - 10)
 end
 
 function DropsController.start()

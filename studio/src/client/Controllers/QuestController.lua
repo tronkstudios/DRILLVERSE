@@ -382,8 +382,19 @@ local function openNext()
 	local crateId, robotId = table.unpack(table.remove(queue, 1))
 	local crate, def = Quests.CRATES[crateId] or { name = "¡Nuevo robot!", color = GOLD }, Miners.byId[robotId]
 	local rarity = Miners.RARITY[def.rarity]
-	local frame = Ui.frame(crateGui, {
-		Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48),
+	-- Con la guía de los primeros minutos (GuideController pone GuiaNino) el premio sale pequeño,
+	-- a un lado y breve: la caja grande del centro tapaba el camino al VENDER.
+	local compact = player:GetAttribute("GuiaNino") == true
+	local holder
+	if compact then
+		holder = Ui.make("Frame", crateGui, {
+			Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.6, 0),
+			BackgroundTransparency = 1,
+		})
+		Ui.make("UIScale", holder, { Scale = 0.45 })
+	end
+	local frame = Ui.frame(holder or crateGui, {
+		Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, if compact then 0.5 else 0.48),
 		BackgroundColor3 = COLORS.panel,
 	})
 	Ui.scaled(frame)
@@ -400,7 +411,7 @@ local function openNext()
 	Ui.make("Frame", box, { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromScale(0, 0.4), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
 	local name = Ui.text(frame, { Size = UDim2.new(1, -20, 0, 32), Position = UDim2.fromOffset(10, 274), Text = "", TextXAlignment = Enum.TextXAlignment.Center })
 	local tag = Ui.text(frame, { Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 308), Text = "", TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = rarity.color })
-	for i = 1, 10 do
+	for i = 1, if compact then 4 else 10 do
 		box.Rotation = (i % 2 == 0 and 1 or -1) * (4 + i)
 		task.wait(0.07 + i * 0.01)
 	end
@@ -416,13 +427,16 @@ local function openNext()
 	head.TextColor3 = rarity.color
 	local spin = 0
 	local started = os.clock()
-	while os.clock() - started < 3.2 do
+	while os.clock() - started < (if compact then 1.6 else 3.2) do
 		spin += task.wait() * 1.6
 		model:PivotTo(CFrame.Angles(0, spin, 0))
 	end
 	TweenService:Create(frame, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 	task.wait(0.2)
 	frame:Destroy()
+	if holder then
+		holder:Destroy()
+	end
 	opening = false
 	openNext()
 end
