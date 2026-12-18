@@ -40,6 +40,11 @@ for _,width in {320,360,375,390,430,480,568,640,667,699,700,720,768,820,844,1024
                 else
                     assert(last <= edge-GAP+1, "Objetivo "..width)
                 end
+                HudLayout.setToast(true,58*s)
+                assert(HudLayout.toastCovers() == HudLayout.compact())
+                assert(HudLayout.toastWidth() <= HudLayout.cardWidth())
+                HudLayout.setToast(false,0)
+                assert(not HudLayout.toastCovers())
                 count+=1
             end
         end

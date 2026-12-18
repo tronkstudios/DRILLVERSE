@@ -135,6 +135,7 @@ end
 
 -- Los eventos (copos, Megaveta) se apartan si la columna los llevaría hasta el botón de saltar.
 local eventsHeight = 54
+local toastActive, toastHeight = false, 0
 local function eventsFit()
 	local card = right:FindFirstChild("Objetivo")
 	local bottom = if card and card.Visible then card.AbsolutePosition.Y + card.AbsoluteSize.Y else right.AbsolutePosition.Y
@@ -148,7 +149,9 @@ local function updateEvents()
 	if events.Visible and events.AbsoluteSize.Y > 0 then
 		eventsHeight = events.AbsoluteSize.Y
 	end
-	local show = not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen() and eventsFit()
+	-- En compacto, mientras se ve un aviso, el aviso ocupa el sitio de los eventos.
+	local toastHere = toastActive and HudLayout.compact()
+	local show = not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen() and not toastHere and eventsFit()
 	if events.Visible ~= show then
 		events.Visible = show
 	end
@@ -186,6 +189,35 @@ local function place()
 	end
 	right.Position = UDim2.new(1, -MARGIN, 0, top)
 	changed:Fire()
+end
+
+-- En compacto el aviso ocupa temporalmente el hueco de la tarjeta del objetivo (GuideController
+-- la oculta mientras tanto): así no baja hasta la cabeza del personaje ni al centro.
+function HudLayout.toastCovers()
+	return toastActive and HudLayout.compact()
+end
+
+-- Ancho del aviso: el de la tarjeta en compacto (cabe junto a la banda y a las herramientas).
+function HudLayout.toastWidth()
+	return if HudLayout.compact() then HudLayout.cardWidth() else 300
+end
+
+-- Toasts avisa de que hay un aviso a la vista (y su alto en píxeles de pantalla).
+function HudLayout.setToast(active, height)
+	if toastActive == active and toastHeight == height then
+		return
+	end
+	local covered = HudLayout.toastCovers()
+	toastActive, toastHeight = active, height or 0
+	updateEvents()
+	if HudLayout.toastCovers() ~= covered then
+		changed:Fire() -- la tarjeta del objetivo cede (o recupera) su sitio
+	end
+end
+
+-- Hasta dónde puede bajar la columna derecha sin llegar al botón de saltar (para los avisos).
+function HudLayout.columnLimit()
+	return jumpTop() - GAP
 end
 
 -- HudController registra su banda de recursos: la posición la decide place().

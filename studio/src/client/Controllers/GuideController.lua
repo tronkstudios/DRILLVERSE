@@ -758,6 +758,7 @@ local function refresh()
 		lastKey = nil
 		local sumHead, sumText, sumProgress = summary()
 		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen() and not HudLayout.menuOpen()
+			and not HudLayout.toastCovers()
 		if sumHead then
 			if celebrating == 0 then
 				title.Text = sumHead
@@ -773,6 +774,7 @@ local function refresh()
 		return
 	end
 	card.Visible = root ~= nil and not onRails and not panelOpen() and not HudLayout.menuOpen()
+		and not HudLayout.toastCovers() -- en compacto el aviso usa su hueco un momento
 	if panelOpen() then
 		gui.Enabled = false -- tampoco la flecha del borde
 	end
