@@ -100,7 +100,14 @@ end
 Enganche.MISSIONS = {
 	{ kind = "break", goals = { 35, 80, 160 }, text = function(goal) return "Rompe " .. goal .. " rocas" end },
 	{ kind = "sell", goals = { 300, 800, 1800 }, scale = power, text = function(goal) return "Gana " .. NumberFormat(goal) .. " monedas vendiendo" end },
-	{ kind = "shiny", goals = { 2, 4, 8 }, text = function(goal) return "Consigue " .. goal .. " minerales brillantes" end },
+	-- Brillante: 3 tiradas x 0,4 % = 1 de cada 84 rocas sin Suerte. La meta crece con tu probabilidad
+	-- de brillante, así dura lo mismo que «Rompe 35/80/160 rocas» (unos 3, 7 y 13 min) con o sin
+	-- Suerte. Antes (2/4/8 fijos) la difícil pedía 53 min sin Suerte y 8 min con Suerte alta.
+	{ kind = "shiny", goals = { 0.5, 1, 2 },
+		scale = function(data) -- redondeado a centésimas: 0,024 / 0,004 da 6 y no 5,999...
+			return math.max(math.floor(Formulas.shinyChance(data) / Formulas.BASE_SHINY_CHANCE * 100 + 0.5) / 100, 1)
+		end,
+		text = function(goal) return goal == 1 and "Consigue un mineral brillante" or "Consigue " .. goal .. " minerales brillantes" end },
 	{ kind = "mechanic", goals = { 1, 2, 4 },
 		scale = function(data) return Fields[math.clamp(data.zones, 1, #Fields)].missions[3].goal end,
 		text = function(goal, data) return Fields[math.clamp(data.zones, 1, #Fields)].missions[3].text .. " (" .. goal .. ")" end },
@@ -141,9 +148,15 @@ Enganche.OFFLINE = {
 	SHARE = 0.25,        -- parte de lo que gana la mina contigo dentro
 	MAX_SECONDS = 8 * 3600,
 	MIN_SECONDS = 5 * 60, -- ausencias más cortas no cuentan
-	TANK = 0.5,          -- el depósito lleno = medio taladro siguiente
+	-- El depósito lleno = un cuarto del taladro siguiente. Con 0,5 el tope solo se alcanzaba hasta
+	-- el taladro 6 (los primeros días daban el 50 % y los últimos el 27 %); con 0,25 se llena en
+	-- 3 a 8 h en todos los perfiles de tools/economia/robots.py y vale lo mismo en todo el juego.
+	TANK = 0.25,
+	TANK_ANTES = 0.5,    -- tope con el que se guardaron los depósitos anteriores: se respeta
 }
-local ORES_PER_ROCK = 4 -- como en MinerService
+-- Como en MinerService, que es lo que los robots pagan de verdad. El jugador saca 3,586 de media
+-- (Config/Drops). Si MinerService pasa a Drops, cambiar los dos a la vez.
+local ORES_PER_ROCK = 4
 local WALK_SECONDS = 2  -- de una roca a otra
 
 -- Monedas por segundo, de media, de los robots que se quedan en la mina.
@@ -174,8 +187,25 @@ function Enganche.mineRate(data)
 	return perSecond * value / total * ORES_PER_ROCK * Formulas.coinMultiplier(data)
 end
 
-function Enganche.tank(data)
-	return math.floor(Enganche.nextDrillPrice(data) * Enganche.OFFLINE.TANK)
+-- Tope en monedas. promised = parte del taladro que ya se prometió a lo guardado (premios.tope):
+-- si el tope baja, lo que ya había se cobra con el tope de entonces. Se calcula siempre sobre el
+-- taladro siguiente de AHORA, así que tras un relevo vuelve a ser pequeño.
+function Enganche.tank(data, promised)
+	local share = math.max(Enganche.OFFLINE.TANK, tonumber(promised) or 0)
+	return math.floor(Enganche.nextDrillPrice(data) * share)
+end
+
+-- Suma coins a un depósito con stored monedas guardadas bajo el tope promised.
+-- Devuelve las monedas guardadas y el tope que les corresponde. Nunca quita lo que ya había
+-- (salvo el exceso tras un relevo), y lo nuevo solo llena hasta el tope actual.
+function Enganche.fillTank(data, stored, promised, coins)
+	local kept = math.min(stored, Enganche.tank(data, promised))
+	local now = Enganche.tank(data)
+	local total = math.max(kept, math.min(kept + coins, now))
+	if total > now then
+		return total, promised
+	end
+	return total, Enganche.OFFLINE.TANK
 end
 
 -- Monedas y segundos que cuentan por una ausencia (sin sumar lo que ya hubiera).

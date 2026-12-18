@@ -9,7 +9,9 @@
 -- Nombres del pack: coin, coins, bag, power, snow, drill, robot, mine, star, shop, inventory,
 -- squad, capsule, xp, chest, map, sell, lock, up, home, gem, sword, gift, trophy, trade, ticket,
 -- clock, settings, music, cart, heart, ore. Además: nut, check.
+-- Minerales, tesoros y premios (MineralSprites): Icons.art(parent, props) + Icons.setArt(hueco, clave).
 local Sprites = require(script.Parent.IconSprites)
+local Art = require(script.Parent.MineralSprites) -- minerales, tesoros y premios (assets/icons/minerales)
 
 local pixelModule = script.Parent:FindFirstChild("HudPixels")
 local previews = if pixelModule then require(pixelModule) else {}
@@ -27,6 +29,11 @@ for i, key in {
 	SLOTS[key] = i - 1
 end
 
+-- Atlas de minerales y premios (assets/icons/minerales/Minerales1..5.png, 4x4 celdas de 256 px).
+-- Pon aquí sus números cuando los suba la cuenta dueña del juego; mientras sean 0 se pintan
+-- los mismos dibujos a 32x32 desde MineralSprites. Uso: Icons.art(...) y Icons.setArt(...).
+Icons.ART = { 0, 0, 0, 0, 0 }
+
 -- Imágenes sueltas de los iconos que el pack no trae (tuercas y visto bueno).
 Icons.IMAGES = { nut = 116259696023449, check = 114768756376610 }
 
@@ -42,6 +49,13 @@ if game:GetService("RunService"):IsClient() then
 				local uri = "rbxassetid://" .. id
 				table.insert(list, uri)
 				byId[uri] = "#atlas" .. i
+			end
+		end
+		for i, id in Icons.ART do
+			if id ~= 0 then
+				local uri = "rbxassetid://" .. id
+				table.insert(list, uri)
+				byId[uri] = "#art" .. i
 			end
 		end
 		for name, id in Icons.IMAGES do
@@ -122,6 +136,10 @@ local AssetService = game:GetService("AssetService")
 
 local editable: { [string]: any } = {} -- [nombre] = Content compartido, o false si no se puede
 local templates: { [string]: Frame } = {}
+-- Solo para la ruta sin EditableImage. Cada plantilla puede contener cientos de Frames.
+local artTemplates: { string } = {}
+local MAX_ART_TEMPLATES = 8
+local MAX_ART_PER_SLOT = 3
 
 local function contentFor(name: string, sprite): any
 	local cached = editable[name]
@@ -208,6 +226,14 @@ local function templateFor(name: string, sprite): Frame
 			x += run
 		end
 	end
+	if string.sub(name, 1, 5) == "arte:" then
+		if #artTemplates >= MAX_ART_TEMPLATES then
+			local first = table.remove(artTemplates, 1) :: string
+			templates[first]:Destroy()
+			templates[first] = nil
+		end
+		table.insert(artTemplates, name)
+	end
 	templates[name] = holder
 	return holder
 end
@@ -279,6 +305,106 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		end)
 	end
 	return holder
+end
+
+------------------------------------------------------------------ ARTE DE MINERALES Y PREMIOS
+-- Un hueco reutilizable: se crea una vez y setArt solo cambia lo que enseña. Se reutilizan los objetos más frecuentes.
+--   * con el atlas subido, una sola ImageLabel a la que se le cambia la celda;
+--   * sin atlas y con EditableImage, otra ImageLabel que comparte la imagen de cada icono;
+--   * si no, caché limitada de plantillas y copias por hueco.
+function Icons.hasArt(key: string?): boolean
+	return key ~= nil and Art.cells[key] ~= nil
+end
+
+function Icons.art(parent: Instance?, props: { [string]: any }?): Frame
+	local holder = Instance.new("Frame")
+	holder.Name = "Arte"
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	for key, value in props or {} do
+		(holder :: any)[key] = value
+	end
+	local square = Instance.new("UIAspectRatioConstraint")
+	square.Parent = holder
+	holder.Parent = parent
+	return holder
+end
+
+local function artLabel(holder: Frame, name: string): ImageLabel
+	local label = holder:FindFirstChild(name) :: ImageLabel?
+	if not label then
+		local new = Instance.new("ImageLabel")
+		new.Name = name
+		new.BackgroundTransparency = 1
+		new.BorderSizePixel = 0
+		new.Size = UDim2.fromScale(1, 1)
+		new.ScaleType = Enum.ScaleType.Fit
+		new.ZIndex = holder.ZIndex
+		new.Parent = holder
+		label = new
+	end
+	return label :: ImageLabel
+end
+
+-- Enseña el icono key en un hueco de Icons.art. Devuelve false (y lo deja vacío) si no existe.
+function Icons.setArt(holder: Frame, key: string?): boolean
+	local cell = key and Art.cells[key]
+	if holder:GetAttribute("Kind") == key and cell then
+		return true
+	end
+	holder:SetAttribute("Kind", if cell then key else nil)
+	local show: GuiObject? = nil
+	if cell then
+		local atlasId = Icons.ART[cell[1]]
+		if atlasId ~= 0 and loaded["#art" .. cell[1]] then
+			local label = artLabel(holder, "Atlas")
+			label.Image = "rbxassetid://" .. atlasId
+			label.ImageRectSize = Vector2.new(256, 256)
+			label.ImageRectOffset = Vector2.new(cell[2] % 4 * 256, math.floor(cell[2] / 4) * 256)
+			show = label
+		else
+			local content = contentFor("arte:" .. key, Art.sprites[key])
+			if content then
+				local label = artLabel(holder, "Pixeles");
+				(label :: any).ImageContent = content
+				show = label
+			else
+				local name = "Arte_" .. key
+				local frames = holder:FindFirstChild(name) :: GuiObject?
+				if not frames then
+					local copy = templateFor("arte:" .. key, Art.sprites[key]):Clone()
+					copy.Name = name
+					copy.Size = UDim2.fromScale(1, 1)
+					copy.ZIndex = holder.ZIndex
+					for _, pixel in copy:GetChildren() do
+						if pixel:IsA("GuiObject") then
+							pixel.ZIndex = holder.ZIndex
+						end
+					end
+					local count = 0
+					local oldest: Frame? = nil
+					for _, child in holder:GetChildren() do
+						if child:IsA("Frame") and string.sub(child.Name, 1, 5) == "Arte_" then
+							count += 1
+							oldest = oldest or child
+						end
+					end
+					if count >= MAX_ART_PER_SLOT and oldest then
+						oldest:Destroy()
+					end
+					copy.Parent = holder
+					frames = copy
+				end
+				show = frames
+			end
+		end
+	end
+	for _, child in holder:GetChildren() do
+		if child:IsA("GuiObject") then
+			child.Visible = child == show
+		end
+	end
+	return show ~= nil
 end
 
 return Icons

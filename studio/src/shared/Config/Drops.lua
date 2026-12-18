@@ -77,8 +77,10 @@ function Drops.pick(odds, roll)
 end
 
 -- Las tres tiradas de una roca. random() -> número de 0 a 1. Devuelve una lista de Drops.ROLLS filas.
+local common = Drops.odds(0, false)
+local private = Drops.odds(0, true)
 function Drops.roll(random, luck, inMine)
-	local odds = Drops.odds(luck, inMine)
+	local odds = if luck == 0 then (if inMine then private else common) else Drops.odds(luck, inMine)
 	local results = table.create(Drops.ROLLS)
 	for i = 1, Drops.ROLLS do
 		results[i] = Drops.pick(odds, random())
@@ -95,6 +97,17 @@ function Drops.expectedOres(luck, inMine)
 		end
 	end
 	return total * Drops.ROLLS
+end
+
+-- Se reserva sitio para brillantes de esta misma roca sin cambiar el orden de las cartas.
+function Drops.shinySlots(rolls, free)
+	local reserved = 0
+	for _, entry in rolls do
+		if entry.kind == "shiny" then
+			reserved += entry.amount
+		end
+	end
+	return math.min(reserved, math.max(free, 0))
 end
 
 return Drops

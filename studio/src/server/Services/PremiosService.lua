@@ -1,7 +1,8 @@
 -- Premios del día (calendario y 3 misiones) y depósito de la mina. Números en Config/Enganche.
 -- Todo lo decide el servidor: el cliente solo pide "Cobrar" o "Deposito" y pinta lo que recibe.
 -- Siempre se apunta el cobro ANTES de dar el premio y se guarda enseguida.
---   data.premios = { cobrados, ultimo (día UTC), dia, lista, extra, visto, deposito, segundos, mega }
+--   data.premios = { cobrados, ultimo (día UTC), dia, lista, extra, visto, deposito, segundos, mega,
+--                    tope (parte del taladro prometida a lo que hay en el depósito), calendarCoins }
 -- Remotos: RemoteFunction "Premios" (Estado, Cobrar, Deposito) y RemoteEvent "PremiosEstado".
 local AnalyticsService = game:GetService("AnalyticsService")
 local Players = game:GetService("Players")
@@ -33,6 +34,10 @@ local function stateOf(data)
 	end
 	if type(s.lista) ~= "table" then
 		s.lista = {}
+	end
+	-- Partidas de antes de bajar el tope: lo que ya estaba guardado conserva el tope de entonces.
+	if type(s.tope) ~= "number" then
+		s.tope = s.deposito > 0 and Enganche.OFFLINE.TANK_ANTES or Enganche.OFFLINE.TANK
 	end
 	return s
 end
@@ -126,7 +131,7 @@ local function snapshot(data)
 		extraTexto = Enganche.rewardText(Enganche.ALL_DONE),
 		reinicio = 86400 - now % 86400,
 		deposito = s.deposito,
-		depositoTope = Enganche.tank(data),
+		depositoTope = Enganche.tank(data, s.tope),
 		depositoSegundos = s.segundos,
 		megaHoy = s.mega == Enganche.today(now),
 	}
@@ -219,11 +224,11 @@ end
 function actions.Deposito(player, data)
 	local s = stateOf(data)
 	-- El tope se mira también aquí: tras un relevo, el taladro siguiente vuelve a ser barato.
-	local coins = math.min(s.deposito, Enganche.tank(data))
+	local coins = math.min(s.deposito, Enganche.tank(data, s.tope))
 	if coins <= 0 then
 		return false
 	end
-	s.deposito, s.segundos = 0, 0
+	s.deposito, s.segundos, s.tope = 0, 0, Enganche.OFFLINE.TANK
 	give(player, data, { coins = coins })
 	GameService.notify(player, "Tu mina te ha dado " .. NumberFormat(coins) .. " monedas")
 	log(player, "deposito_mina")
@@ -261,7 +266,7 @@ function PremiosService.arrive(player, data)
 	if s.visto > 0 then
 		local coins, seconds = Enganche.offline(data, now - s.visto)
 		if coins > 0 then
-			s.deposito = math.min(s.deposito + coins, Enganche.tank(data))
+			s.deposito, s.tope = Enganche.fillTank(data, s.deposito, s.tope, coins)
 			s.segundos = math.min(s.segundos + seconds, Enganche.OFFLINE.MAX_SECONDS)
 		end
 	end
