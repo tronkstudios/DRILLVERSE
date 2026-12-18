@@ -49,3 +49,16 @@ La vista previa anterior cubría solo los contenedores principales y omitía scr
 ## Para futuras entradas
 
 Indica fecha, motivo, decisión, rutas afectadas, pruebas ejecutadas, pendientes y cómo revertir. Para recuperar la estructura previa consulta el commit 812e72f en una carpeta separada.
+
+## 18 diciembre 2026 · Codex · Auditoría inicial del PR #3
+
+Rama local codex/qa-drillverse sobre 2fa6395. La base incluye main 9144b41 y los 11 commits del PR abierto. El repo previo c128f38 está limpio y ya forma parte de main. Esta rama sirve para comprobar el candidato, no para sincronizarlo. En studio/src frente a la carpeta externa del PC hay 105 archivos idénticos al normalizar saltos de línea, 44 modificados y 9 añadidos. El lugar activo sigue sin verificarse. No sustituir src por studio/src. Antes de integrar comprobar la exportación y la ruta de destino del instalador en una copia.
+
+Claude Desktop usa Sonnet 5.5 para coordinar con esfuerzo fijo y Opus 5.5 Alto en los dos hilos de auditoría. Diseño, arquitectura, UI y arte en espera. No activar hilos redundantes. Conservar borradores. Sin cambios de versión publicada.
+
+- python tools/economia/sim_economia.py da 24,8 y 49,8 horas para maximizar mejoras del perfil normal en ANTES y NUEVO. Son configuraciones internas, no mediciones de main y Studio.
+- python tools/economia/mochila.py lee Drops y Formulas del candidato. 20 000 viajes independientes, semilla 318, mochila inicial, zona pública sin suerte, legado ni rocas especiales. 7,341 rocas por venta (P10/50/90 de 6/7/8), frente a 6,948 al dividir capacidad por media. Un 5,384 % de las unidades no cabe. No equivale al porcentaje de monedas perdidas. GameService limita el almacenamiento por tirada. DropsController ya avisa.
+- Enganche.resolve usa el mayor entre el precio y 600 veces la potencia de zona. Con taladro 2, zona 2 y próximo precio 1500, la base es 1800. Tres misiones (288), calendario día 4 (144) y depósito lleno (750) sumarían 1182 (78,8 %). Escenario condicional, no un promedio ni un techo universal. Comprobar robots activos, tiempo fuera y estado al generar misiones antes de cambiar cifras.
+- python -m unittest discover -s tests ejecutó cuatro pruebas correctas incluyendo tests/test_mochila.py y omitió viaducto por falta de Luau. tools/places.py no compiló por falta de Rojo. Sigue pendiente validar en Studio sin datos de producción.
+- Inventario local en inventario-drillverse.csv fuera de Git. 149 archivos, 94 hashes únicos, incluye capturas. Atlas sin ID en studio/src. Pendientes revisión visual y validación de carga. No publicar.
+- Próximo paso: contrastar resultados de Claude, validar lugar y revisar ventas, guardado y reconexión antes de ajustar economía. Para deshacer esta iteración basta con dejar de usar esta rama aislada.
