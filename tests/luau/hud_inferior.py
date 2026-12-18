@@ -19,6 +19,10 @@ local Hotbar = HotbarController
 local UDim2 = {fromOffset = function(x,y) return {x=x, y=y} end,
     new = function(_,x,_,y) return {x=x, y=y} end}
 local Vector2 = {new = function(x,y) return {X=x, Y=y} end}
+local touch = false
+local Enum = {ScrollingDirection={X=1,Y=2}}
+local HudLayout = {profile=function() return {touch=touch} end, scale=function() return 1 end,
+    joystickTop=function() return 320 end, menuOpen=function() return false end, windowOpen=function() return false end}
 local player, order, slots = {Character={}}, {}, {}
 local gui = {AbsoluteSize={}}
 local bar = {Parent=gui, CanvasPosition=Vector2.new(0,0)}
@@ -59,6 +63,16 @@ for n=1,9 do
         assert(strip.Size.x/2*stripScale.Scale + strip.Position.x <= m.prizeWidth/2)
         assert(WIDTH*scale.Scale <= m.prizeWidth)
         assert(m.prizes + math.max(HEIGHT*scale.Scale, CARD_H*stripScale.Scale) <= y/2, x.."x"..y)
+        if y>x then
+            touch = true
+            arrange()
+            assert(bar.Position.y + bar.Size.y <= 310)
+            assert(bar.Position.x + bar.Size.x <= x - 254)
+            assert(last.Position.y+last.Size.y-bar.CanvasPosition.Y <= bar.Size.y)
+            assert(last.Position.y >= bar.CanvasPosition.Y)
+            touch = false
+            arrange()
+        end
         checks+=1
     end
 end

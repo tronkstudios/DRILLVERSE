@@ -29,6 +29,7 @@ local player = Players.LocalPlayer
 local HudController = {}
 local ui = { scales = {}, panels = {}, openers = {} }
 local state = nil
+local GuiService = game:GetService("GuiService")
 
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -140,11 +141,17 @@ local function scaled(frame)
 	table.insert(ui.scales, make("UIScale", frame))
 end
 
+-- Dos escalas (19-12): las piezas del HUD usan la de HudLayout (nunca menos de 1: en móvil se
+-- oculta lo secundario en vez de encoger) y las ventanas grandes, la que las hace caber enteras
+-- (520 x 420 de base más margen) sin pasar de la de siempre.
 local function updateScale()
 	local view = workspace.CurrentCamera.ViewportSize
-	local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+	local before = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+	local fits = math.min((view.X - 28) / 540, (view.Y - GuiService:GetGuiInset().Y - 16) / 440)
+	local panelScale = math.clamp(math.min(fits, math.max(before, 0.7)), 0.5, 1.25)
+	local hudScale = HudLayout.scale()
 	for _, s in ui.scales do
-		s.Scale = scale
+		s.Scale = if s.Parent and s.Parent:HasTag("PanelGrande") then panelScale else hudScale
 	end
 end
 
@@ -248,9 +255,20 @@ local function buildTop(gui)
 	end
 	local function fit()
 		local small = HudLayout.compact()
+		local width = HudLayout.bandWidth()
 		powerChip.Visible = not small
 		seps[2].Visible = not small
-		band.Size = UDim2.fromOffset(small and 290 or 392, small and 46 or 52)
+		band.Size = UDim2.fromOffset(width, small and 46 or 52)
+		-- Monedas y mochila se reparten el ancho de la banda (que se estrecha en móviles pequeños):
+		-- 22 de márgenes, 10 entre piezas y el separador de 2.
+		if small then
+			local room = width - 44
+			coinChip.Size = UDim2.fromOffset(math.floor(room * 0.46), 40)
+			bagChip.Size = UDim2.fromOffset(room - math.floor(room * 0.46), 40)
+		else
+			coinChip.Size = UDim2.fromOffset(112, 40)
+			bagChip.Size = UDim2.fromOffset(132, 40)
+		end
 	end
 	-- Meta siguiente, justo debajo de la banda: qué taladro toca y cuánto te falta. Es el dato
 	-- que más se consulta («¿cuánto me queda?») y antes había que abrir la tienda para verlo.
@@ -262,19 +280,54 @@ local function buildTop(gui)
 	Icons.new(goal, "drill", { Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
 	ui.goalName = Theme.text(goal, "caption", { Size = UDim2.new(0.5, -34, 1, 0), Position = UDim2.fromOffset(30, 0), ZIndex = 2 })
 	ui.goalText = Theme.text(goal, "caption", { Size = UDim2.new(0.25, -8, 1, 0), Position = UDim2.new(0.75, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.COLORS.coins, ZIndex = 2 })
-	local _, setGoal = Theme.bar(goal, { Size = UDim2.new(0.25, -8, 0, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), ZIndex = 2 }, Theme.COLORS.coins)
+	local goalBack, setGoal = Theme.bar(goal, { Size = UDim2.new(0.25, -8, 0, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), ZIndex = 2 }, Theme.COLORS.coins)
+	goalBack.Name = "Barra"
 	ui.goal, ui.setGoal = goal, setGoal
+	-- La meta va centrada bajo la banda (no bajo el centro de la pantalla: la banda puede ir
+	-- desplazada para no pisar la tarjeta) y tan ancha como ella, para que el nombre quepa.
+	local goalBar = goal:FindFirstChild("Barra") or nil
 	local function placeGoal()
-		goal.Position = UDim2.new(0.5, 0, 0, band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5)
-		goal.Size = UDim2.fromOffset(HudLayout.compact() and 250 or 300, 26)
+		local width = if HudLayout.compact() then HudLayout.bandWidth() else 330
+		goal.Position = UDim2.fromOffset(band.AbsolutePosition.X + band.AbsoluteSize.X / 2, band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5)
+		goal.Size = UDim2.fromOffset(width, 26)
+		-- Estrecha (móvil pequeño): sin la barra, nombre y «Faltan …» se reparten el ancho.
+		local narrow = width < 280
+		if goalBar then
+			goalBar.Visible = not narrow
+		end
+		ui.goalName.Size = UDim2.new(if narrow then 0.58 else 0.5, -34, 1, 0)
+		ui.goalText.Position = UDim2.new(if narrow then 0.58 else 0.75, 0, 0, 0)
+		ui.goalText.Size = UDim2.new(if narrow then 0.42 else 0.25, -8, 1, 0)
 	end
+	ui.goalName.TextTruncate = Enum.TextTruncate.AtEnd
 	band:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGoal)
 	band:GetPropertyChangedSignal("AbsolutePosition"):Connect(placeGoal)
 	HudLayout.Changed:Connect(fit)
 	fit()
+	HudLayout.setBand(band)
 	placeGoal()
-	local version = text(gui, { Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
+	-- La versión, discreta abajo a la derecha; en compacto se quita (ahí está el botón de saltar).
+	local version = text(gui, { Name = "Version", Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
+	local function showVersion()
+		version.Visible = not HudLayout.compact()
+	end
+	HudLayout.Changed:Connect(showVersion)
+	showVersion()
+end
+
+-- La meta se ve si hay un taladro siguiente; se aparta con una ventana abierta y, en compacto,
+-- al taladrar sin parar o con la bandeja del menú abierta.
+local function showGoal()
+	if not ui.goal then
+		return
+	end
+	local price = state and state.nextDrillPrice
+	local aside = HudLayout.compact() and (HudLayout.folded or HudLayout.menuOpen())
+	-- En pantallas muy bajas (568 x 320) la meta llegaría a la zona del joystick: se quita.
+	local band = ui.band
+	local low = band and band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5 + 26 * HudLayout.scale() > HudLayout.joystickTop()
+	ui.goal.Visible = price ~= nil and price ~= false and not HudLayout.windowOpen() and not aside and not low
 end
 
 -- Accesos a la izquierda (bóveda, "HUD Design": un carril de cuadrados iguales, 2 de ancho).
@@ -303,12 +356,13 @@ local function buildSide(gui)
 	})
 	ui.side = side
 	-- Botón «Menú» para pantallas bajas.
-	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.36, 0), BackgroundColor3 = COLORS.blue, Visible = false }, "menu", true, function()
+	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0), Position = UDim2.fromOffset(14, 8), BackgroundColor3 = COLORS.blue, Visible = false }, "menu", true, function()
 		player:SetAttribute("MenuAbierto", not player:GetAttribute("MenuAbierto"))
 	end)
 	menu.label.Text = "Menú"
 	scaled(menu.frame)
 	ui.menu = menu
+	local playerGui = player:WaitForChild("PlayerGui")
 	ui.menuDot = make("Frame", menu.frame, { Name = "Punto", Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = COLORS.red, Visible = false, ZIndex = 5 })
 	make("UICorner", ui.menuDot, { CornerRadius = UDim.new(1, 0) })
 	make("UIStroke", ui.menuDot, { Thickness = 2, Color = Color3.new(1, 1, 1) })
@@ -318,19 +372,50 @@ local function buildSide(gui)
 		local open = player:GetAttribute("MenuAbierto") == true
 		local window = HudLayout.windowOpen()
 		menu.frame.Visible = small and not window
-		grid.FillDirectionMaxCells = small and 3 or 2
+		-- En compacto, celdas de 60 (más de 48 px al tocar).
+		local cell = if small then 60 else CELL
+		grid.CellSize = UDim2.fromOffset(cell, cell)
 		if small then
-			-- Bandeja a la derecha del botón Menú, a su misma altura.
+			-- Menú arriba a la izquierda, encima de la zona del joystick (abajo a la izquierda, desde
+			-- un tercio de la altura). En horizontal la bandeja es una fila arriba, a la derecha del
+			-- botón (tapa la banda mientras está abierta); el nivel va a su lado si cabe y, si no,
+			-- debajo. En vertical el joystick queda abajo: bandeja de 3 en fondo bajo el botón.
 			local scale = HudLayout.scale()
-			local view = workspace.CurrentCamera.ViewportSize
+			local profile = HudLayout.profile()
+			local width = side.Parent.AbsoluteSize.X
+			local count = 0
+			for _, child in side:GetChildren() do
+				if child:IsA("GuiObject") and child.Visible then
+					count += 1
+				end
+			end
 			side.AnchorPoint = Vector2.new(0, 0)
-			local x = 14 + math.floor((60 + 10) * scale)
-			local y = math.floor(view.Y * 0.36 - 30 * scale)
-			side.Position = UDim2.fromOffset(x, math.max(y, 8))
+			local x, y, columns
+			if profile.portrait then
+				x, y, columns = 14, 8 + math.ceil((60 + 8) * scale), 3
+			else
+				x, y, columns = 14 + math.ceil((60 + 8) * scale), 8, math.max(count, 1)
+			end
+			grid.FillDirectionMaxCells = columns
+			local rows = math.ceil(math.max(count, 1) / columns)
+			local trayW = (columns * cell + (columns - 1) * CELL_GAP) * scale
+			local trayBottom = y + (rows * cell + (rows - 1) * CELL_GAP) * scale
+			side.Position = UDim2.fromOffset(x, y)
 			side.Visible = open and not window
-			player:SetAttribute("MenuX", x)
-			player:SetAttribute("MenuAbajo", math.max(y, 8) + side.AbsoluteSize.Y)
+			local levelBox = playerGui:FindFirstChild("DrillverseMisiones") and playerGui.DrillverseMisiones:FindFirstChild("Nivel")
+			local levelW = if levelBox and levelBox.AbsoluteSize.X > 0 then levelBox.AbsoluteSize.X else 190
+			if not profile.portrait and x + trayW + CELL_GAP + levelW <= width - 14 then
+				-- QuestController lo pone en (MenuX, MenuAbajo + 8): a la derecha de la bandeja, arriba.
+				player:SetAttribute("MenuX", math.ceil(x + trayW + CELL_GAP))
+				player:SetAttribute("MenuAbajo", 0)
+			else
+				player:SetAttribute("MenuX", x)
+				player:SetAttribute("MenuAbajo", math.ceil(trayBottom))
+			end
+			ui.band.Visible = not (open and not profile.portrait and not window)
 		else
+			grid.FillDirectionMaxCells = 2
+			ui.band.Visible = true
 			side.AnchorPoint = Vector2.new(0, 0.5)
 			side.Position = UDim2.new(0, 14, 0.5, 0)
 			-- Al taladrar sin parar el carril se aparta; vuelve al soltar.
@@ -342,11 +427,6 @@ local function buildSide(gui)
 	end
 	HudLayout.Changed:Connect(arrange)
 	player:GetAttributeChangedSignal("MenuAbierto"):Connect(arrange)
-	side:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		if HudLayout.compact() and side.Visible then
-			player:SetAttribute("MenuAbajo", side.AbsolutePosition.Y + side.AbsoluteSize.Y)
-		end
-	end)
 	ui.arrangeSide = arrange
 	ui.sideButtons = {}
 	for i, def in buttons do
@@ -360,7 +440,6 @@ local function buildSide(gui)
 	arrange()
 
 	-- Piezas de otros módulos que entran en las zonas (se buscan por nombre; si no existen, nada).
-	local playerGui = player:WaitForChild("PlayerGui")
 	task.spawn(function()
 		-- Premios (calendario, misiones de hoy y depósito): al carril, tras los accesos fijos.
 		local premios = playerGui:WaitForChild("DrillversePremios", 30)
@@ -368,6 +447,26 @@ local function buildSide(gui)
 		if corner then
 			HudLayout.adopt(corner, side, 10)
 			corner.Size = UDim2.fromOffset(CELL, CELL)
+			arrange() -- una pieza más en la bandeja
+		end
+	end)
+	task.spawn(function()
+		-- Nivel (QuestController): en compacto va en el menú, junto a la bandeja. Es una pieza del
+		-- HUD y lleva su escala (nunca menos de 1), no la de las ventanas (0,5 en un móvil).
+		local misiones = playerGui:WaitForChild("DrillverseMisiones", 30)
+		local level = misiones and misiones:WaitForChild("Nivel", 10)
+		local levelScale = level and level:FindFirstChildWhichIsA("UIScale")
+		if levelScale then
+			local function pin()
+				local want = HudLayout.scale()
+				if levelScale.Scale ~= want then
+					levelScale.Scale = want
+				end
+			end
+			levelScale:GetPropertyChangedSignal("Scale"):Connect(pin)
+			HudLayout.Changed:Connect(pin)
+			pin()
+			arrange()
 		end
 	end)
 	task.spawn(function()
@@ -468,7 +567,10 @@ end
 
 local function build()
 	HudLayout.start()
-	local gui = make("ScreenGui", nil, { Name = "DrillverseHUD", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	local gui = make("ScreenGui", nil, {
+		Name = "DrillverseHUD", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, -- zona segura explícita (muesca y botones de Roblox)
+	})
 	buildTop(gui)
 	buildSide(gui)
 	buildDrillPanel(gui)
@@ -496,12 +598,16 @@ local function build()
 	end)
 	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
 		if ui.goal then
-			ui.goal.Visible = state ~= nil and state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and not HudLayout.windowOpen()
+			showGoal()
 		end
 	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	updateScale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+	HudLayout.Changed:Connect(function()
+		updateScale()
+		showGoal()
+	end)
 end
 
 -- Lo que ya está pintado: cada dato solo se vuelve a escribir (y a animar) cuando cambia.
@@ -544,7 +650,7 @@ local function render()
 	end
 	-- Meta siguiente: nombre del taladro, barra y lo que falta.
 	local price = state.nextDrillPrice
-	ui.goal.Visible = price ~= nil and price ~= false and not HudLayout.windowOpen()
+	showGoal()
 	if price and (shown.goalPrice ~= price or shown.goalCoins ~= state.coins or shown.goalName ~= state.nextDrillName) then
 		shown.goalPrice, shown.goalCoins, shown.goalName = price, state.coins, state.nextDrillName
 		ui.goalName.Text = tostring(state.nextDrillName)

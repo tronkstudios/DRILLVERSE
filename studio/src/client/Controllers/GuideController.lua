@@ -50,6 +50,7 @@ local REFRESH = 0.25 -- s entre cálculos del objetivo
 local GuideController = {}
 local state, quest = nil, nil -- State (monedas, mochila, taladro) y QuestState (misiones)
 local gui, card, title, detail, meta, bar, fill, routeButton
+local routeHidden = false -- en compacto, al taladrar sin parar (HudLayout.folded)
 local routeOn = true -- la ruta (flecha y rastro) se puede quitar sin abrir Misiones
 local celebrating = 0 -- turno del «¡Encargo completado!»: cancela restauraciones viejas
 local arrow, label, labelText, edgeArrow
@@ -256,7 +257,10 @@ end
 
 ------------------------------------------------------------------ PANTALLA
 local function build()
-	gui = Ui.make("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "Guia", ResetOnSpawn = false, Enabled = false, DisplayOrder = 3 })
+	gui = Ui.make("ScreenGui", player:WaitForChild("PlayerGui"), {
+		Name = "Guia", ResetOnSpawn = false, Enabled = false, DisplayOrder = 3,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, -- zona segura explícita (muesca y botones de Roblox)
+	})
 	-- Tarjeta del objetivo, arriba a la derecha (HudLayout). Tocarla abre Misiones; el botón
 	-- de la ruta enciende o apaga la flecha y el rastro sin abrir nada.
 	card = Ui.make("TextButton", HudLayout.rightColumn(), {
@@ -319,11 +323,22 @@ local function build()
 		player:SetAttribute("AbrirMisiones", (player:GetAttribute("AbrirMisiones") or 0) + 1)
 	end)
 	local function compact()
-		-- Móvil: tarjeta más estrecha y sin la línea de detalle (verbo y objetivo bastan).
+		-- Móvil: tarjeta más estrecha y sin la línea de detalle (verbo y objetivo bastan). Con el
+		-- dedo, la fila de abajo y el botón de la ruta miden 44 px para tocarlos sin fallar.
 		local small = HudLayout.compact()
-		card.Size = UDim2.fromOffset(small and 240 or 300, 0)
+		local touch = HudLayout.profile().touch
+		card.Size = UDim2.fromOffset(HudLayout.cardWidth(), 0)
 		detail.Visible = not small and not HudLayout.folded
 		meta.Visible = not HudLayout.folded
+		-- Al taladrar en compacto la tarjeta se queda en título y barra (centro despejado): sin el
+		-- botón de la ruta, la fila baja a 14 px y la barra ocupa todo el ancho.
+		routeHidden = small and HudLayout.folded
+		bottom.Size = UDim2.new(1, 0, 0, if routeHidden then 14 elseif touch then 44 else 30)
+		routeButton.Size = UDim2.fromOffset(if touch then 112 else 104, if touch then 44 else 30)
+		bar.Size = UDim2.new(1, if routeHidden then 0 elseif touch then -120 else -112, 0, 10)
+		if routeHidden then
+			routeButton.Visible = false
+		end
 	end
 	HudLayout.Changed:Connect(compact)
 	compact()
@@ -524,7 +539,9 @@ local function kidGuide(active, head, where, place)
 				NpcAnimator.talk("Bujia", 2.5)
 			end
 		end
-		bubble.Enabled = os.clock() - talkedAt < TALK_SECONDS
+		-- Mientras se taladra, el bocadillo calla (la tarjeta ya dice lo mismo).
+		local drilling = player:GetAttribute("Taladrando") == true or HudLayout.folded
+		bubble.Enabled = os.clock() - talkedAt < TALK_SECONDS and not drilling
 	else
 		bubble.Enabled = false
 	end
@@ -740,7 +757,7 @@ local function refresh()
 		kidGuide(false)
 		lastKey = nil
 		local sumHead, sumText, sumProgress = summary()
-		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen()
+		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen() and not HudLayout.menuOpen()
 		if sumHead then
 			if celebrating == 0 then
 				title.Text = sumHead
@@ -755,7 +772,7 @@ local function refresh()
 		end
 		return
 	end
-	card.Visible = root ~= nil and not onRails and not panelOpen()
+	card.Visible = root ~= nil and not onRails and not panelOpen() and not HudLayout.menuOpen()
 	if panelOpen() then
 		gui.Enabled = false -- tampoco la flecha del borde
 	end
@@ -789,7 +806,7 @@ local function refresh()
 	if kid and place == "Rocas" then
 		readyDrill(character)
 	end
-	routeButton.Visible = target ~= nil
+	routeButton.Visible = target ~= nil and not routeHidden
 	card.Abajo.Visible = bar.Visible or routeButton.Visible
 	if not root then
 		return

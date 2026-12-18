@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 
 local UiKit = require(script.Parent.UiKit)
+local HudLayout = require(script.Parent.HudLayout)
 local SoundController = require(script.Parent.SoundController)
 
 local COLORS = UiKit.COLORS
@@ -50,10 +51,55 @@ function HotbarController.metrics(width, height)
 	}
 end
 
+-- En vertical Roblox reserva toda la parte inferior al joystick dinámico.
+-- Deja los huecos en una columna desplazable bajo Menú y fuera de esa franja.
+local function portraitBar(view)
+	local size = 46
+	local stride = size + GAP
+	local total = #order * stride + 4
+	local top = 8 + math.ceil(68 * HudLayout.scale())
+	local limit = math.min(HudLayout.joystickTop() - 10, view.Y * 0.53)
+	local height = math.min(total, math.max(size + 14, math.floor(limit - top)))
+	local left = math.clamp(view.X - 14 - 240 * HudLayout.scale() - 66, 0, 14)
+	bar.AnchorPoint = Vector2.zero
+	bar.Position = UDim2.fromOffset(left, top)
+	bar.Size = UDim2.fromOffset(size + 14, height)
+	bar.ScrollingDirection = Enum.ScrollingDirection.Y
+	bar.CanvasSize = UDim2.fromOffset(0, total)
+	bar.ScrollingEnabled = total > height
+	bar.ScrollBarThickness = if total > height then 3 else 0
+	local scroll = math.clamp(bar.CanvasPosition.Y, 0, math.max(0, total - height))
+	for i, tool in order do
+		local slot = slots[i]
+		local y = 7 + (i - 1) * stride
+		slot.frame.Size = UDim2.fromOffset(size, size)
+		slot.frame.Position = UDim2.fromOffset(7, y)
+		slot.key.Visible = false
+		slot.name.Visible = false
+		if tool.Parent == player.Character then
+			if y < scroll then
+				scroll = y - 7
+			elseif y + size + 7 > scroll + height then
+				scroll = y + size + 7 - height
+			end
+		end
+	end
+	bar.CanvasPosition = Vector2.new(0, math.max(0, scroll))
+end
+
 local function arrange()
 	local gui = bar.Parent
 	if not gui then return end
 	local view = (gui :: ScreenGui).AbsoluteSize
+	local vertical = view.Y > view.X and HudLayout.profile().touch
+	local screen = gui :: ScreenGui
+	screen.Enabled = not HudLayout.windowOpen() and not (vertical and HudLayout.menuOpen())
+	if vertical then
+		portraitBar(view)
+		return
+	end
+	bar.AnchorPoint = Vector2.new(0.5, 1)
+	bar.ScrollingDirection = Enum.ScrollingDirection.X
 	local m = HotbarController.metrics(view.X, view.Y)
 	local stride = m.size + GAP
 	local total = #order * stride + 4
@@ -229,13 +275,11 @@ function HotbarController.start()
 		ScrollingDirection = Enum.ScrollingDirection.X, CanvasSize = UDim2.fromOffset(0, 0),
 		BorderSizePixel = 0, BackgroundTransparency = 1, Visible = false,
 	}, gui)
-	local function visibility()
-		gui.Enabled = not player:GetAttribute("VentanaCentro")
-	end
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(visibility)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
-	visibility()
+	HudLayout.Changed:Connect(arrange)
+	player:GetAttributeChangedSignal("MenuAbierto"):Connect(arrange)
+	arrange()
 
 	ContextActionService:BindAction("DrillverseHotbar", function(_, inputState, input)
 		if inputState ~= Enum.UserInputState.Begin then
