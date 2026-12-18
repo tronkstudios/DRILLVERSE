@@ -4,8 +4,9 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('-- Generado por tools/hud3.ps1. RGBA 40x40 para EditableImage.')
 $lines.Add('return {')
-foreach ($key in 'menu','speed','luck') {
-    $source = [Drawing.Bitmap]::new("$root/assets/icons/hud3/$key.png")
+foreach ($key in 'menu','speed','luck','noticeBag','noticeGift','noticeBell','noticeWarning') {
+    $folder = if ($key -like 'notice*') { 'notices' } else { 'hud3' }
+    $source = [Drawing.Bitmap]::new("$root/assets/icons/$folder/$key.png")
     $small = [Drawing.Bitmap]::new(40,40)
     $g = [Drawing.Graphics]::FromImage($small)
     $g.InterpolationMode = 'HighQualityBicubic'

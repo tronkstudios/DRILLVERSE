@@ -266,7 +266,7 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 			(label :: any).ImageContent = content
 			holder = label
 		else
-			if previews[name] then
+			if previews[name] and not Sprites[name] then
 				-- Sin permisos de EditableImage se mantiene el texto del botón.
 				local label = Instance.new("TextLabel")
 				label.Text = ({ menu = "≡", speed = "»", luck = "%" })[name]

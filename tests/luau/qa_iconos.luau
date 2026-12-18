@@ -38,3 +38,23 @@ for _, child in slot:GetChildren() do
     assert(not child:IsA("Frame") or not child.Visible)
 end
 print(count, "cambios, un icono visible y como máximo tres copias por hueco")
+
+-- Avisos con y sin permisos de EditableImage.
+local pixels = world.require("shared/HudPixels")
+local sprites = world.require("shared/IconSprites")
+for _, key in { "noticeBag", "noticeGift", "noticeBell", "noticeWarning" } do
+    assert(icons.has(key) and #pixels[key] == 40 * 40 * 4, key)
+    local sprite = sprites[key]
+    assert(#sprite.rows == 20)
+    for _, row in sprite.rows do
+        assert(#row == 20)
+        for pos = 1, 20 do
+            local letter = row:sub(pos, pos)
+            assert(letter == "." or sprite.palette[letter], key)
+        end
+    end
+    local icon = icons.new(nil, key)
+    assert(icon:IsA("Frame") and #icon:GetChildren() > 5, key)
+    icon:Destroy()
+end
+print("4 iconos de avisos con RGBA y alternativa local")
