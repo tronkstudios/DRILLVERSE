@@ -2,6 +2,9 @@
 -- su aviso dice «Ver qué falta» en vez de «Entrar». Solo pinta: el servidor (BosqueService)
 -- decide si se entra y dice lo que falta.
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Icons"))
 
 local BosqueController = {}
 local zones = 1 -- última zona abierta (estado del servidor)
@@ -18,13 +21,7 @@ local function badge(mouth)
 	gui.MaxDistance = 220
 	gui.LightInfluence = 0
 	gui.Parent = mouth
-	local icon = Instance.new("TextLabel")
-	icon.Name = "Icono"
-	icon.Size = UDim2.new(1, 0, 0, 70)
-	icon.BackgroundTransparency = 1
-	icon.Text = "🔒"
-	icon.TextScaled = true
-	icon.Parent = gui
+	Icons.new(gui, "lock", { Name = "Icono", Size = UDim2.fromOffset(70, 70), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0) })
 	local text = Instance.new("TextLabel")
 	text.Name = "Texto"
 	text.Size = UDim2.new(1, 0, 0, 34)
@@ -49,6 +46,7 @@ local function refresh(mouth)
 	local prompt = mouth:FindFirstChildOfClass("ProximityPrompt")
 	if prompt then
 		prompt.ActionText = if open then "Entrar" else "Ver qué falta"
+		prompt.Enabled = not (open and mouth:GetAttribute("Cueva") == true) -- a las cuevas se entra andando
 	end
 end
 

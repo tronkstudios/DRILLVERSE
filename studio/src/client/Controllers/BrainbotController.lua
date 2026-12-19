@@ -16,7 +16,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Brainbots = require(Shared.Config.Brainbots)
 local Combat = require(Shared.Config.Combat)
 local BrainbotModels = require(Shared.BrainbotModels)
+local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
+local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 
 local COLORS = UiKit.COLORS
@@ -109,9 +111,12 @@ local function build()
 	local gui = UiKit.new("ScreenGui", { Name = "TallerBrainbots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
 	window = UiKit.window(gui, "Brainbots", "TALLER DE BRAINBOTS", "robot", COLORS.purple, Vector2.new(720, 560), {})
 	window.frame:AddTag("PanelGrande")
-	header.scrap = UiKit.label(window.frame, { Size = UDim2.fromOffset(200, 22), Position = UDim2.fromOffset(18, 62), TextXAlignment = LEFT })
-	header.cores = UiKit.label(window.frame, { Size = UDim2.fromOffset(200, 22), Position = UDim2.fromOffset(250, 62), TextXAlignment = LEFT })
-	header.trophies = UiKit.label(window.frame, { Size = UDim2.fromOffset(200, 22), Position = UDim2.fromOffset(480, 62), TextXAlignment = LEFT })
+	for i, names in { { "pveScrap", "scrap" }, { "pveCore", "gem" }, { "pveTrophy", "trophy" } } do
+		Ui.icon(window.frame, IconosTexto.elige(names) or "info", { Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(({ 16, 248, 478 })[i], 60) })
+	end
+	header.scrap = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(48, 62), TextXAlignment = LEFT })
+	header.cores = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(280, 62), TextXAlignment = LEFT })
+	header.trophies = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(510, 62), TextXAlignment = LEFT })
 	local list = UiKit.grid(window.frame, { Size = UDim2.new(1, -28, 1, -150), Position = UDim2.fromOffset(14, 90) }, Vector2.new(668, 104))
 	for i, def in Brainbots.List do
 		local tier = rarityOf(def)

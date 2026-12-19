@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Tutorial = require(Shared.Config.Tutorial)
 local Drills = require(Shared.Config.Drills)
+local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
 local BujiaDialogue = require(script.Parent.BujiaDialogue)
 local GuideController = require(script.Parent.GuideController)
@@ -125,7 +126,7 @@ end
 
 local function celebrateDrill(from)
 	local now, before = Drills[game_ and game_.drill or 2], Drills[from or 1]
-	Spotlight.celebrate("¡" .. now.name:upper() .. "!", "Potencia " .. NumberFormat(before.power) .. "  ▶  " .. NumberFormat(now.power))
+	Spotlight.celebrate("¡" .. now.name:upper() .. "!", "Potencia " .. NumberFormat(before.power) .. "  ▶  " .. NumberFormat(now.power), IconosTexto.elige({ string.format("drill%02d", game_ and game_.drill or 2), "drill" }))
 end
 
 -- La tienda se abre en «Comprar» mientras toca el primer taladro (lo lee DrillShop).

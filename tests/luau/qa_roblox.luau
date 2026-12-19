@@ -357,7 +357,22 @@ function I:GetAttribute(name)
 	return rawget(self, "__attrs")[name]
 end
 function I:SetAttribute(name, value)
-	rawget(self, "__attrs")[name] = value
+	local attrs = rawget(self, "__attrs")
+	local changed = attrs[name] ~= value
+	attrs[name] = value
+	local signals = rawget(self, "__attrSignals")
+	if changed and signals and signals[name] then
+		signals[name]:Fire()
+	end
+end
+function I:GetAttributeChangedSignal(name)
+	local signals = rawget(self, "__attrSignals")
+	if not signals then
+		signals = {}
+		rawset(self, "__attrSignals", signals)
+	end
+	signals[name] = signals[name] or newSignal()
+	return signals[name]
 end
 function I:GetAttributes()
 	return table.clone(rawget(self, "__attrs"))

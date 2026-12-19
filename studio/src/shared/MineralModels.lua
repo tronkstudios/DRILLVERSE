@@ -90,7 +90,7 @@ end
 function MineralModels.build(def: any): Model
 	local model = Instance.new("Model")
 	model.Name = def.id
-	local stone = def.stone or Color3.fromRGB(150, 152, 160)
+	local stone = Looks.body(def) -- la base, del propio mineral (igual que la roca)
 	local BASE = BASES[def.shape] or BASES.mound
 	BASE(model, stone, stone:Lerp(BLACK, 0.3))
 	-- El mineral, con la misma forma y acabado que en la roca: uno grande y uno o dos pequeños.

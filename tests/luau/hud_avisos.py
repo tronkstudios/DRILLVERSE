@@ -34,6 +34,7 @@ local TextService = {GetTextSize=function() return vec(100,19) end}
 local Juice = {reduced=function() return true end}
 local drawn
 local Icons = {new=function(_,name) drawn=name end}
+local IconosTexto = {texto=function(text) return if text:find("tuercas") then "nutPile" else nil end}
 local function make(_,parent,props)
     props.Parent=parent
     props.AbsolutePosition=vec(0,100)

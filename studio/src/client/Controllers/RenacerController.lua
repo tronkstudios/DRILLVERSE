@@ -10,11 +10,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rebirth = require(Shared.Config.Rebirth)
 local UiKit = require(script.Parent.UiKit)
+local Icons = require(Shared.Icons)
+local IconosTexto = require(Shared.IconosTexto)
 
 local COLORS = UiKit.COLORS
 local LEFT = Enum.TextXAlignment.Left
 local GOLD = Color3.fromRGB(255, 205, 70)
 local player = Players.LocalPlayer
+
+local PERK_ICONS = { Speed = "rbDrillSpeed", Power = "rbStrongArm", Backpack = "rbBigBag", Sell = "rbSeller", Lucky = "rbLuckNose" }
 
 local RenacerController = {}
 local remote
@@ -81,7 +85,7 @@ end
 
 local function build()
 	gui = UiKit.new("ScreenGui", { Name = "Renacer", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Renacer", "RENACER", "star", COLORS.purple, Vector2.new(620, 500), { "Renacer", "Taller" })
+	window = UiKit.window(gui, "Renacer", "RENACER", "rebirth", COLORS.purple, Vector2.new(620, 500), { "Renacer", "Taller" })
 	window.frame:AddTag("PanelGrande")
 	local page, taller = window.pages[1], window.pages[2]
 	local w = widgets
@@ -93,7 +97,7 @@ local function build()
 	UiKit.label(w.lose, { Size = UDim2.new(1, -12, 0, 24), Position = UDim2.fromOffset(8, 4), Text = "Empiezas de nuevo", TextXAlignment = LEFT, TextColor3 = Color3.fromRGB(255, 140, 140) })
 	w.keep = UiKit.box(page, { Size = UDim2.new(0.5, -6, 0, 160), Position = UDim2.new(0.5, 6, 0, 126) }, COLORS.well, 12, true)
 	UiKit.label(w.keep, { Size = UDim2.new(1, -12, 0, 24), Position = UDim2.fromOffset(8, 4), Text = "Te lo quedas", TextXAlignment = LEFT, TextColor3 = Color3.fromRGB(130, 235, 140) })
-	w.go = UiKit.button(page, { Size = UDim2.new(1, 0, 0, 56), Position = UDim2.new(0, 0, 1, -56) }, "RENACER", COLORS.green, "star", function()
+	w.go = UiKit.button(page, { Size = UDim2.new(1, 0, 0, 56), Position = UDim2.new(0, 0, 1, -56) }, "RENACER", COLORS.green, "rebirth", function()
 		if not info or not info.ok then
 			w.go.shake()
 			return
@@ -112,11 +116,13 @@ local function build()
 		render()
 	end)
 	-- Taller del Renacer
-	w.points = UiKit.label(taller, { Size = UDim2.new(1, 0, 0, 26), Text = "", TextXAlignment = LEFT })
+	Icons.new(taller, IconosTexto.elige({ "rebirthPoint", "star" }) or "star", { Size = UDim2.fromOffset(26, 26) })
+	w.points = UiKit.label(taller, { Size = UDim2.new(1, -32, 0, 26), Position = UDim2.fromOffset(32, 0), Text = "", TextXAlignment = LEFT })
 	w.perks = {}
 	for i, perk in Rebirth.PERKS do
 		local row = UiKit.box(taller, { Size = UDim2.new(1, 0, 0, 56), Position = UDim2.fromOffset(0, 32 + (i - 1) * 62) }, COLORS.row, 12)
-		local level = UiKit.label(row, { Size = UDim2.new(1, -170, 1, 0), Position = UDim2.fromOffset(12, 0), TextXAlignment = LEFT, Text = "" }, true)
+		Icons.new(row, IconosTexto.elige({ PERK_ICONS[perk.id] or perk.icon, perk.icon }) or "star", { Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0) })
+		local level = UiKit.label(row, { Size = UDim2.new(1, -220, 1, 0), Position = UDim2.fromOffset(60, 0), TextXAlignment = LEFT, Text = "" }, true)
 		local button
 		button = UiKit.button(row, { Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -5, 0.5, 0) }, "MEJORAR", COLORS.purple, nil, function()
 			if not ask("Mejorar", perk.id) then
@@ -154,7 +160,7 @@ function RenacerController.start()
 		return
 	end
 	local hud = UiKit.new("ScreenGui", { Name = "RenacerBoton", ResetOnSpawn = false, DisplayOrder = 4 }, player:WaitForChild("PlayerGui"))
-	hudButton = UiKit.button(hud, { Size = UDim2.fromOffset(170, 50), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70) }, "RENACER", COLORS.purple, "star", function()
+	hudButton = UiKit.button(hud, { Size = UDim2.fromOffset(170, 50), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70) }, "RENACER", COLORS.purple, "rebirth", function()
 		RenacerController.open()
 	end)
 	hudButton.frame.Visible = false

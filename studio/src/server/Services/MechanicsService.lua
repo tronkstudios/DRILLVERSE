@@ -97,10 +97,22 @@ end
 local marked = {}   -- [zona] = roca marcada
 local streaks = {}  -- [Player] = { n, at }
 
+local MARK_NEAR, MARK_FAR = 90, 170 -- en la Pradera abierta, la marcada sale cerca de alguien
+
+local function near(field, position, distance): boolean
+	for _, player in playersIn(field) do
+		if (player.Character.HumanoidRootPart.Position - position).Magnitude < distance then
+			return true
+		end
+	end
+	return false
+end
+
 local function mark(field)
 	local list = {}
 	for _, rock in rocksOf(field):GetChildren() do
-		if rock:HasTag("Rock") and rock ~= marked[field.id] then
+		if rock:HasTag("Rock") and rock ~= marked[field.id]
+			and (not field.area or near(field, rock:GetAttribute("SpawnPos"), MARK_NEAR)) then
 			table.insert(list, rock)
 		end
 	end
@@ -124,6 +136,13 @@ M.streak = {
 	loop = function(field)
 		while true do
 			local rock = marked[field.id]
+			if rock and rock.Parent and field.area and not near(field, rock:GetAttribute("SpawnPos"), MARK_FAR) then
+				local arrow = rock:FindFirstChild("Mark") -- se han ido todos: la flecha va con ellos
+				if arrow then
+					arrow:Destroy()
+				end
+				rock = nil
+			end
 			if not rock or not rock.Parent then
 				mark(field)
 			end

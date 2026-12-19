@@ -422,7 +422,8 @@ function MapNatural.buildField(field, chest)
 		box(model, sx, h + 0.8, sz, C(c + V(x, h / 2 - 0.4, z)), stones[n % 3 + 1], { CanCollide = true })
 		box(model, sx - 0.5, 0.2, sz - 0.5, C(c + V(x, h + 0.08, z)), light(stones[n % 3 + 1], 0.12), { CastShadow = false })
 	end
-	for i = 0, 13 do
+	local framed = field.id ~= 1 -- la Pradera va sin marco: la hierba sigue hacia fuera (PraderaPedrusca)
+	for i = 0, framed and 13 or -1 do
 		local at = -65 + i * 10
 		for _, s in { -1, 1 } do
 			curb(at, s * 71.2, 9.8, 2.4, i + (s > 0 and 1 or 0))
@@ -431,7 +432,7 @@ function MapNatural.buildField(field, chest)
 			end
 		end
 	end
-	for _, x in { -1, 1 } do
+	for _, x in framed and { -1, 1 } or {} do
 		for _, z in { -1, 1 } do -- mojones de las esquinas
 			Props.masonry(model, C(c + V(x * 71.2, 0, z * 71.2)), 3.6, 3, 3.6, 2, 2)
 			box(model, 4.2, 0.5, 4.2, C(c + V(x * 71.2, 3.2, z * 71.2)), light(stones[2], 0.1))

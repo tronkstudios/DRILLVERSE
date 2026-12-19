@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
+local Zonas = require(Shared.Zonas)
 
 local TravelService = {}
 
@@ -261,10 +262,17 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 		if not TravelService.zoneAllowed(data, target) then
 			return false, "Esa mina aún está cerrada"
 		end
-		if MapService.fieldAt(root.Position) == target then
+		-- La mina 1 es la cueva de la Pradera: se llega delante de su boca y se entra andando.
+		local mouth = Fields[target].area and MapService.mouths and MapService.mouths[target]
+		if if mouth then Zonas.inMine(target, root.Position) else MapService.fieldAt(root.Position) == target then
 			return true, "Ya estás en " .. Fields[target].name
 		end
-		goal = TravelService.zoneArrival(Fields[target], isFree, groundAt)
+		if mouth then
+			goal = mouth:GetAttribute("Salida")
+			goal = goal and CFrame.lookAt(goal.Position, Vector3.new(mouth.Position.X, goal.Position.Y, mouth.Position.Z))
+		else
+			goal = TravelService.zoneArrival(Fields[target], isFree, groundAt)
+		end
 	end
 	if not goal then
 		return false, "No se puede ir ahora"
@@ -293,7 +301,7 @@ function TravelService.start(gameService, dataService, mapService)
 				local character = player.Character
 				local root = character and character:FindFirstChild("HumanoidRootPart")
 				local field = root and MapService.fieldAt(root.Position)
-				if field and player:GetAttribute("UltimaMina") ~= field then
+				if field and Zonas.inMine(field, root.Position) and player:GetAttribute("UltimaMina") ~= field then
 					player:SetAttribute("UltimaMina", field)
 				end
 			end

@@ -386,7 +386,8 @@ function GachaController.start()
 	pityLabel = Ui.text(odds, { Size = UDim2.new(1, -16, 0, 34), Position = UDim2.fromOffset(8, 278), TextScaled = false, TextSize = 13, TextWrapped = true, TextColor3 = RGB(160, 230, 255), TextStrokeTransparency = 1 })
 
 	-- Abajo: tirar
-	walletLabel = Ui.text(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.new(0, 12, 1, -132) })
+	Ui.icon(panel, "coins", { Size = UDim2.fromOffset(22, 22), Position = UDim2.new(0, 12, 1, -133) })
+	walletLabel = Ui.text(panel, { Size = UDim2.new(1, -50, 0, 20), Position = UDim2.new(0, 38, 1, -132) })
 	messageLabel = Ui.text(panel, { Size = UDim2.new(0, 340, 0, 18), Position = UDim2.fromOffset(526, 380), TextColor3 = RGB(255, 140, 140), TextXAlignment = Enum.TextXAlignment.Center })
 	rollButtons = {}
 	for i, count in Gacha.MULTI do

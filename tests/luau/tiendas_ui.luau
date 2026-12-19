@@ -587,6 +587,9 @@ local function iconStub()
 		return f
 	end
 	Icons.has = function(name) return ICON_NAMES[name] == true end
+	-- Arte de minerales (Icons.art + setArt): un hueco que recuerda qué enseña.
+	Icons.art = function(parent, props) return Icons.new(parent, "ore", props) end
+	Icons.setArt = function(holder, key) holder:SetAttribute("Arte", key) return true end
 	return Icons
 end
 local function modelStub()

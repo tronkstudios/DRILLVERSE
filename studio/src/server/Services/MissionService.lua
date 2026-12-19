@@ -110,6 +110,7 @@ function MissionService.grantRobot(player, data, robotId, from, quiet)
 		warn("[MissionService] Robot desconocido:", robotId)
 		return
 	end
+	local isNew = not data.dex[robotId]
 	addToDex(player, data, robotId)
 	if robotId == "Minibot" and from == "quest" then
 		Onboarding.log(player, data, "first_robot")
@@ -123,11 +124,13 @@ function MissionService.grantRobot(player, data, robotId, from, quiet)
 		where = "está en tu almacén (no caben más en la mina)"
 	end
 	if not quiet then
-		remotes.RobotGot:FireClient(player, robotId, from)
-		notify(player, string.format("¡%s %s! %s", def.name, Miners.RARITY[def.rarity].name:lower(), where))
+		remotes.RobotGot:FireClient(player, robotId, from, where, isNew)
+		if not Quests.CRATES[from] then -- el de una caja lo enseña CrateOpening: el aviso destripaba la sorpresa
+			notify(player, string.format("¡%s %s! %s", def.name, Miners.RARITY[def.rarity].name:lower(), where))
+		end
 		GameService.MinersChangedFire(player)
 	end
-	return where
+	return where, isNew
 end
 
 -- Saca un robot de una caja: primero la rareza y luego uno de esa rareza de las zonas
@@ -170,8 +173,8 @@ end
 
 function MissionService.openCrate(player, data, crateId)
 	local robotId = MissionService.rollCrate(data, crateId)
-	remotes.CrateOpened:FireClient(player, crateId, robotId)
-	MissionService.grantRobot(player, data, robotId, crateId)
+	local where, isNew = MissionService.grantRobot(player, data, robotId, crateId)
+	remotes.CrateOpened:FireClient(player, crateId, robotId, where, isNew)
 end
 
 -- Premio de una misión. power = potencia de la zona del personaje (para las monedas).

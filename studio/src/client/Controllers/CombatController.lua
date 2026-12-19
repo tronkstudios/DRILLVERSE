@@ -22,6 +22,7 @@ local Telegraphs = require(CombatFolder.Telegraphs)
 local Moves = require(CombatFolder.Moves)
 local Abilities = require(CombatFolder.Abilities)
 local Poses = require(CombatFolder.Poses)
+local HudLayout = require(script.Parent.HudLayout)
 
 local player = Players.LocalPlayer
 local CombatController = {}
@@ -507,7 +508,8 @@ local function updateHud()
 	local fieldId = player:GetAttribute("CombatField") or 0
 	local tremorOn = Fields[fieldId] ~= nil and not Combat.TREMOR.disabledFields[fieldId]
 	local cinematic = player:GetAttribute("Cinematic") == true -- escenas: sin interfaz de combate
-	ui.tremor.Visible = tremorOn and not Clash.cameraBusy and not cinematic
+	-- Con una ventana abierta (Minas, Tienda...) la barra se esconde: antes se pintaba encima de su título.
+	ui.tremor.Visible = tremorOn and not Clash.cameraBusy and not cinematic and not HudLayout.windowOpen() and not HudLayout.menuOpen()
 	if tremorOn then
 		local value = remotes.Parent:GetAttribute("Tremor" .. fieldId) or 0
 		VFX.tween(ui.tremorFill, 0.3, { Size = UDim2.fromScale(value / 100, 1) })
@@ -712,6 +714,9 @@ function CombatController.start()
 		end
 	end
 
+	for _, name in { "VentanaCentro", "MenuAbierto" } do -- al momento, sin esperar al repaso
+		player:GetAttributeChangedSignal(name):Connect(updateHud)
+	end
 	task.spawn(function()
 		while true do
 			for _, other in Players:GetPlayers() do

@@ -221,7 +221,6 @@ local function buildTop(gui)
 		Name = "Recursos", Size = UDim2.fromOffset(392, 52), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
 		BackgroundColor3 = COLORS.panel, BorderSizePixel = 0,
 	})
-	band:SetAttribute("RemateNieve", true) -- el único remate de temporada del HUD (hilo de Navidad)
 	make("UICorner", band, { CornerRadius = UDim.new(0, 14) })
 	make("UIStroke", band, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	make("UIGradient", band, { Rotation = 90, Color = ColorSequence.new(RGB(255, 255, 255), RGB(200, 205, 215)) })

@@ -34,9 +34,25 @@ end
 local bellota = MapService.sellers[1]
 check(bellota and bellota:IsDescendantOf(bosque) and bellota:GetAttribute("Bellota") == true, "Don Bellota no es el vendedor de la región 1")
 
--- Bocas de mina (4), cada una con su aviso y su salida en la zona.
+-- Bocas de las minas 2 a 4 (la 1 y la 2 son cuevas; la 2 lleva barrera hasta abrirla), cada una con su aviso y su salida en la zona.
 local bocas = CollectionService:GetTagged("BocaMina")
-check(#bocas == 4, "bocas con etiqueta BocaMina: " .. #bocas .. " (esperaba 4)")
+check(#bocas == 3, "bocas con etiqueta BocaMina: " .. #bocas .. " (esperaba 3)")
+check(MapService.mouths[1] ~= nil and typeof(MapService.mouths[1]:GetAttribute("Salida")) == "CFrame", "falta la boca de la cueva de la mina 1")
+-- La Pradera abierta es la zona 1: sus rocas, su cueva y sus huecos.
+local Zonas = require(game:GetService("ReplicatedStorage").Shared.Zonas)
+for id, minimo in { 70, 45 } do
+	local zona = MapService.fields[id]
+	check(zona and zona:IsDescendantOf(bosque), "la zona " .. id .. " no es la del bosque")
+	if zona then
+		local rocas = zona.Rocks:GetChildren()
+		check(#rocas >= minimo, "rocas en la zona " .. id .. ": " .. #rocas .. " (esperaba " .. minimo .. " o más)")
+		for _, roca in rocas do
+			local en = Zonas.at(roca:GetAttribute("SpawnPos") or roca.Position)
+			check(en == id, "roca de la zona " .. id .. " fuera de ella: " .. tostring(roca.Position))
+		end
+	end
+end
+check(Zonas.at(MapService.spawnCFrame.Position) == nil, "el campamento cuenta como zona 1")
 for _, boca in bocas do
 	check(boca:FindFirstChildOfClass("ProximityPrompt") ~= nil, "boca sin aviso: " .. boca:GetFullName())
 	check(typeof(boca:GetAttribute("Salida")) == "CFrame", "boca sin CFrame de Salida: " .. boca:GetFullName())
@@ -47,7 +63,7 @@ for _, d in bosque:GetDescendants() do
 		salidas += 1
 	end
 end
-check(salidas == 4, "salidas con aviso en las zonas: " .. salidas .. " (esperaba 4)")
+check(salidas == 2, "salidas con aviso en las zonas: " .. salidas .. " (esperaba 2)")
 
 -- Caja Fuerte.
 local caja

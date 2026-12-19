@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 
 local Tutorial = require(ReplicatedStorage:WaitForChild("Shared").Config.Tutorial)
+local IconosTexto = require(ReplicatedStorage.Shared:WaitForChild("IconosTexto"))
 local NpcAnimator = require(script.Parent.NpcAnimator)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
@@ -27,6 +28,7 @@ local BujiaDialogue = {}
 BujiaDialogue.onSkip = nil
 
 local gui, box, body, skip, hint, view, camera
+local drawnFace -- cara dibujada: se ve mientras el personaje 3D no haya llegado (lejos, streaming)
 local head, lids, baseView = nil, {}, CFrame.new()
 local queue = {}
 local current = nil -- { text, mood, typing, shown, total, doneAt, life }
@@ -82,6 +84,9 @@ local function buildPortrait()
 		end
 	end
 	head.Parent = view
+	if drawnFace then
+		drawnFace.Visible = false
+	end
 	local face = head:FindFirstChild("Head", true)
 	local center, size = head:GetBoundingBox()
 	local look = face and face:IsA("BasePart") and face.CFrame.LookVector or Vector3.new(0, 0, -1)
@@ -313,6 +318,10 @@ function BujiaDialogue.start()
 	Ui.make("UIStroke", view, { Thickness = 2.5, Color = ORANGE })
 	camera = Ui.make("Camera", view, { FieldOfView = 40 })
 	view.CurrentCamera = camera
+	local face2d = IconosTexto.personaje("Bujia")
+	if face2d then
+		drawnFace = Ui.icon(view, face2d, { Name = "Cara", Size = UDim2.fromScale(0.96, 0.96), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+	end
 	body = Ui.make("TextLabel", row, {
 		Name = "Texto", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 6), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
 		Font = Enum.Font.FredokaOne, TextColor3 = WHITE, TextWrapped = true, RichText = true, Text = "", LineHeight = 1.08,

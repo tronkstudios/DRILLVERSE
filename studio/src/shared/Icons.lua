@@ -131,8 +131,8 @@ function Icons.has(name: string): boolean
 	return Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil or extraCell.normal[name] ~= nil
 end
 
--- Navidad activa (la pone navidad/Navidad.server.lua). Los iconos ya pintados no cambian al momento:
--- la versión navideña sale en los que se creen a partir de entonces.
+-- Navidad activa (la pone navidad/Navidad.server.lua). Los iconos ya pintados que tienen versión
+-- navideña se cambian solos al encenderla o apagarla (ver festive, al final de Icons.new).
 function Icons.navidad(): boolean
 	return game:GetService("ReplicatedStorage"):GetAttribute("NavidadActiva") == true
 end
@@ -370,6 +370,32 @@ local function templateFor(name: string, sprite): Frame
 	return holder
 end
 
+-- Iconos ya pintados que tienen versión navideña: cuando cambia NavidadActiva toman la imagen que
+-- les toca, así el adorno va en el propio dibujo y no hace falta poner nieve encima del botón.
+local festive: { [ImageLabel]: string } = {}
+local watching = false
+local function watchFestive(holder: ImageLabel, name: string)
+	festive[holder] = name
+	holder.Destroying:Once(function()
+		festive[holder] = nil
+	end)
+	if watching then
+		return
+	end
+	watching = true
+	game:GetService("ReplicatedStorage"):GetAttributeChangedSignal("NavidadActiva"):Connect(function()
+		for label, kind in festive do
+			local fresh = Icons.new(nil, kind)
+			if fresh:IsA("ImageLabel") then
+				label.ImageRectSize, label.ImageRectOffset = fresh.ImageRectSize, fresh.ImageRectOffset;
+				(label :: any).ImageContent = (fresh :: any).ImageContent
+				label:SetAttribute("Navidad", fresh:GetAttribute("Navidad"))
+			end
+			fresh:Destroy()
+		end
+	end)
+end
+
 function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): GuiObject
 	name = resolve(name)
 	local slot = SLOTS[name]
@@ -440,6 +466,9 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		end
 	end
 	holder.Parent = parent
+	if parent and extraCell.navidad[name] ~= nil and holder:IsA("ImageLabel") then
+		watchFestive(holder, name)
+	end
 	if parent and parent:IsA("GuiButton") then
 		local connection = parent.Activated:Connect(function()
 			Icons.pulse(holder)

@@ -20,6 +20,7 @@ local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 local Juice = require(script.Parent.Juice)
 local Icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Icons"))
+local IconosTexto = require(ReplicatedStorage.Shared:WaitForChild("IconosTexto"))
 
 local player = Players.LocalPlayer
 local Toasts = {}
@@ -201,7 +202,10 @@ local function build(text, kindName)
 	})
 	Ui.make("UICorner", tile, { CornerRadius = UDim.new(0, 8) })
 	Ui.make("UIStroke", tile, { Thickness = 2, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	Icons.new(tile, kind.icon, {
+	-- Premios y noticias enseñan su propio dibujo (monedas, tuercas, robot...); los problemas y la
+	-- mochila llena conservan el suyo, que es el que se reconoce de un vistazo.
+	local own = if kind.rank > 1 then IconosTexto.texto(text) else nil
+	Icons.new(tile, own or kind.icon, {
 		Name = "Icono", Size = UDim2.fromOffset(ICON, ICON), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundTransparency = 1, ZIndex = 2,
 	})

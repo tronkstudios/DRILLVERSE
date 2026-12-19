@@ -120,7 +120,7 @@ end
 Props.roof = roof
 
 -- Cartel colgante: tabla con marco, clavos, tejadillo y dos cadenas.
-local function hangingSign(m, cf, w, h, text)
+local function hangingSign(m, cf, w, h, text, noChains)
 	local face = box(m, w, h, 0.7, cf, WOOD[2], { Name = "Sign" })
 	box(m, w + 0.2, 0.5, 1, cf * C(0, h / 2 + 0.05, 0), light(WOOD[3], 0.12))
 	box(m, w + 0.2, 0.5, 1, cf * C(0, -h / 2 - 0.05, 0), dark(BEAM, 0.1))
@@ -128,7 +128,7 @@ local function hangingSign(m, cf, w, h, text)
 		box(m, 0.6, h + 1, 1.1, cf * C(s * (w / 2 + 0.1), 0, 0), BEAM)
 		box(m, 0.4, 0.4, 1.3, cf * C(s * (w / 2 + 0.1), h / 2 - 0.3, 0), IRON, SOFT)
 		box(m, 0.4, 0.4, 1.3, cf * C(s * (w / 2 + 0.1), -h / 2 + 0.3, 0), IRON, SOFT)
-		for i = 0, 2 do -- cadena
+		for i = 0, noChains and -1 or 2 do -- cadena
 			box(m, i % 2 == 0 and 0.5 or 0.2, 0.5, i % 2 == 0 and 0.2 or 0.5, cf * C(s * w * 0.36, h / 2 + 0.6 + i * 0.45, 0), IRON, SOFT)
 		end
 	end
@@ -406,7 +406,11 @@ local function house(m, cf, o)
 	box(m, 4, 0.7, 3.8, cf * C(-w / 2 + 5, h + 10.8, d / 4), STONE[3])
 	box(m, 2, 0.6, 1.8, cf * C(-w / 2 + 5, h + 11.4, d / 4), dark(STONE[2], 0.4))
 	-- Cartel colgado del dintel, por delante del alero, y faroles.
-	hangingSign(m, cf * C(0, h - 1.7, -d / 2 - 1.3), w * 0.46, 2.8, o.title)
+	if o.highSign then -- clavado en el alero, para que se vea la cara de quien atiende
+		hangingSign(m, cf * C(0, h + 1.5, -d / 2 - 3.2), w * 0.46, 2.8, o.title, true)
+	else
+		hangingSign(m, cf * C(0, h - 1.7, -d / 2 - 1.3), w * 0.46, 2.8, o.title)
+	end
 	for _, s in { -1, 1 } do
 		box(m, 0.4, 0.4, 1, cf * C(s * (w / 2 - 3.4), h + 0.1, -d / 2 - 0.45), IRON, SOFT)
 		lantern(m, cf * C(s * (w / 2 - 3.4), h - 4, -d / 2 - 0.6), 0.6)
@@ -503,10 +507,11 @@ end
 function Props.sellShop(parent, cf)
 	local m = newModel(parent, "Vender")
 	local roofs = { RGB(116, 124, 80), RGB(104, 112, 72), RGB(128, 137, 90) }
-	local floor = house(m, cf, { w = 22, d = 14, h = 11, title = "VENDER", roof = roofs, paint = RGB(116, 124, 80) })
+	local floor = house(m, cf, { w = 22, d = 14, h = 11, title = "VENDER", roof = roofs, paint = RGB(116, 124, 80), highSign = true })
 	local counter = addCounter(m, floor * C(0, 0, -3.4), 14)
-	-- Balanza de platillos.
-	local at = floor * C(0, 3.9, -3.4)
+	-- Balanza de platillos, a un lado: en el centro se ve la cara del vendedor.
+	local side = 4
+	local at = floor * C(side, 3.9, -3.4)
 	local brass = RGB(184, 146, 80)
 	box(m, 2, 0.4, 1.4, at * C(0, 0.2, 0), BEAM)
 	box(m, 0.4, 2.6, 0.4, at * C(0, 1.6, 0), brass)
@@ -516,7 +521,7 @@ function Props.sellShop(parent, cf)
 		box(m, 1.7, 0.25, 1.5, at * C(s * 2.2, 1.5, 0), brass)
 	end
 	box(m, 0.8, 0.8, 0.8, at * C(2.2, 2, 0), RGB(206, 168, 74))
-	box(m, 1.6, 0.4, 1.2, at * C(-5, 0.25, 0), RGB(214, 200, 168)) -- libro de cuentas
+	box(m, 1.6, 0.4, 1.2, at * C(-5 - side, 0.25, 0), RGB(214, 200, 168)) -- libro de cuentas
 	shelves(m, floor * C(0, 0, 4.4), 12, { RGB(206, 168, 74), RGB(196, 118, 78), RGB(96, 96, 102), RGB(120, 150, 140) })
 	Props.crate(m, cf * C(9.4, 0, -10.6), 3.2, RGB(206, 168, 74))
 	Props.crate(m, cf * C(12.8, 0, -8.4), 3.2, RGB(196, 118, 78))

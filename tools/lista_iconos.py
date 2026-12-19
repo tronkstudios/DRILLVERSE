@@ -400,6 +400,32 @@ for file, what, desc, deco, prio in [
     ("diaryPage.png", "Página del diario de Azadón (coleccionable)", "an old torn yellowed paper page with a tiny drawing of a pickaxe and a robot cloud, rolled at one corner", None, "baja")]:
     new(C12, file, what, desc, deco, prio, note=REG_NOTE)
 
+# ---------------------------------------------------------------- C13. Todo con icono (recompensas y diálogos, 19-12)
+C13 = "C13 Recompensas, diálogos y avisos que salían sin dibujo"
+BUST = "portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: "
+for file, what, desc, deco, prio in [
+    ("charLumi.png", "Retrato: Lumi (cuevas de amatista)", BUST + "a smiling young scientist with long purple hair, brass goggles on the forehead, a white lab coat over a dark purple shirt, holding a glowing violet crystal", None, "alta"),
+    ("charNilo.png", "Retrato: Nilo (glaciar)", BUST + "a cheerful mountain guide with blond hair under a red and white wool beanie, a light blue puffy jacket, a red scarf and a small snowflake pin", None, "alta"),
+    ("charFragua.png", "Retrato: Fragua (volcán)", BUST + "a strong friendly blacksmith with reddish-brown hair, a big moustache, dark goggles on the forehead, a brown leather apron, holding a chunky toy hammer", None, "alta"),
+    ("charDuna.png", "Retrato: Arqueóloga Duna (desierto)", BUST + "an archaeologist with dark brown hair, a sand-coloured explorer hat, a khaki vest, a teal scarf, holding a rolled treasure map", None, "alta"),
+    ("charBrisa.png", "Retrato: Pilota Brisa (islas del cielo)", BUST + "a happy aviator with long golden hair, a brown leather pilot cap with goggles, a pink jacket, a white flying scarf and a little paper pinwheel", None, "alta"),
+    ("charChatarron.png", "Retrato: Chatarrón (chatarrería)", BUST + "a big chunky friendly robot made of green and grey scrap panels, a single antenna, round glowing green eyes, holding a wrench", None, "alta"),
+    ("charVoltio.png", "Retrato: Voltio (tormenta)", BUST + "an eccentric inventor with spiky electric light-blue hair, round glasses, a dark navy coat, holding a small glowing copper coil with tiny sparks", None, "alta"),
+    ("crateChatarra.png", "Caja de robot: Caja de Chatarra", "a closed chunky square crate made of riveted rusty orange-brown metal plates, a golden band across the middle and a small robot-head emblem on the front", "lazo", "alta"),
+    ("crateEngranajes.png", "Caja de robot: Caja de Engranajes", "a closed chunky square crate made of polished steel-blue metal, golden gears on the corners, a golden band across the middle and a gear emblem on the front", "lazo", "alta"),
+    ("crateEstelar.png", "Caja de robot: Caja Estelar", "a closed chunky square crate in deep violet-blue with tiny star speckles, golden corners, a golden band across the middle and a bright star emblem on the front", "lazo", "alta"),
+    ("ecoEra.png", "Eco de la Era: moneda de La Estirpe", "a round turquoise glowing crystal token with a spiral shell shape carved in the middle and one soft ring of light around it, golden rim", None, "alta"),
+    ("lbRobots.png", "Premio del Bloque de la Suerte: Robots a tope (x2)", "two happy little robot heads side by side in a burst of yellow energy, with one big green arrow pointing up behind them", None, "alta"),
+    ("bossDown.png", "Aviso: jefe derrotado", "a big golden crown with red gems resting on a pile of grey stone cubes, with golden sparkles", None, "alta"),
+    ("comboX3.png", "Aviso: combo de minerales iguales", "three identical bright blue gems in a triangle joined by a golden curved ribbon of light, with small sparkles", None, "media"),
+    ("chargedRock.png", "Aviso: roca cargada y veta misteriosa", "a chunky grey cube rock with glowing electric yellow cracks and two small lightning bolts coming out of it", None, "media"),
+    ("meteorRain.png", "Evento: lluvia de meteoritos", "one big round purple-brown meteor with an orange and yellow flame tail falling diagonally, with two tiny meteors behind it", None, "media"),
+    ("mechaReady.png", "Aviso: tu mecha está listo", "bust of a big heroic friendly red and white toy mecha with a golden V crest, glowing cyan eyes and a drill on its shoulder", None, "media"),
+    ("mutLluvia.png", "Mutador de la Era: Lluvia de meteoritos", "three golden star coins falling like shooting stars with short orange tails", None, "media"),
+    ("mutCosecha.png", "Mutador de la Era: Buena cosecha", "a small wooden basket overflowing with colourful blocky gems, like a vegetable harvest, with one green leaf", None, "media"),
+    ("mutIngravidez.png", "Mutador de la Era: Gravedad baja", "a yellow miner boot with a small white wing floating above a little moon rock, with two light-blue curved lines under it", None, "media")]:
+    new(C13, file, what, desc, deco, prio)
+
 # ---------------------------------------------------------------- D. Minerales, tesoros y premios (ya existen)
 MS = (REPO / "studio" / "src" / "shared" / "MineralSprites.lua").read_text(encoding="utf-8")
 keys = [a or b for a, b in re.findall(r'^\t(?:\["([^"]+)"\]|(\w+)) = \{ \d, \d+ \}', MS, re.M)]

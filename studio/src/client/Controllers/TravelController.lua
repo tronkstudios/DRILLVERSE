@@ -20,6 +20,12 @@ local player = Players.LocalPlayer
 local COLORS = UiKit.COLORS
 local ROW = 60 -- alto de cada mina en la lista (más de 44 px también encogida)
 
+-- Cada mina con su paisaje (pradera, setas, coral, cantera, cristal...): zone01 a zone12.
+local function zoneIcon(id: number): string
+	local name = string.format("zone%02d", id)
+	return if Icons.has(name) then name else "zone"
+end
+
 local TravelController = {}
 
 function TravelController.create(gui: Instance, callbacks: { toast: (string) -> () })
@@ -75,7 +81,7 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 	local rows: { [number]: any } = {}
 	for _, field in Fields do
 		local id = field.id
-		local row = UiKit.button(list, { Name = "Mina" .. id, Size = UDim2.new(1, -8, 0, ROW), LayoutOrder = 100 + id }, field.name, COLORS.blue, "zone", function()
+		local row = UiKit.button(list, { Name = "Mina" .. id, Size = UDim2.new(1, -8, 0, ROW), LayoutOrder = 100 + id }, field.name, COLORS.blue, zoneIcon(id), function()
 			local zones = state and state.zones or 1
 			if id > zones then
 				rows[id].button.shake()
@@ -85,6 +91,15 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 			window.close()
 			go("Mine", id)
 		end)
+		-- El dibujo de la mina manda en la fila: grande, y el nombre a su derecha.
+		local picture = row.frame:FindFirstChild("Icon")
+		if picture then
+			picture.Size, picture.Position = UDim2.fromOffset(50, 50), UDim2.new(0, 8, 0.5, 0)
+		end
+		local title = row.frame:FindFirstChildOfClass("TextLabel")
+		if title then
+			title.Size, title.Position = UDim2.new(1, -112, 1, -14), UDim2.fromOffset(66, 7)
+		end
 		local lock = Icons.new(row.frame, "lock", { Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Visible = false, ZIndex = 3 })
 		rows[id] = { button = row, lock = lock }
 	end

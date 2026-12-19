@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LuckyBlock = require(Shared.Config.LuckyBlock)
 local Minerals = require(Shared.Config.Minerals)
+local IconosTexto = require(Shared.IconosTexto)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 
@@ -48,8 +49,9 @@ local function render()
 		local prize = row.prize
 		local tier = Minerals.RARITY[prize.rarity] or Minerals.RARITY[1]
 		local box = UiKit.box(rowsFrame, { Size = UDim2.new(1, -8, 0, 44), LayoutOrder = i }, COLORS.row, 10)
-		UiKit.label(box, { Size = UDim2.new(0.6, -12, 0, 24), Position = UDim2.fromOffset(12, 2), Text = prize.name, TextXAlignment = LEFT, TextColor3 = tier.color:Lerp(Color3.new(1, 1, 1), 0.35) })
-		UiKit.label(box, { Size = UDim2.new(0.6, -12, 0, 16), Position = UDim2.fromOffset(12, 25), Text = prize.text or "Monedas de tu planta", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
+		Ui.icon(box, IconosTexto.texto(prize.name) or prize.icon or "luck", { Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0) })
+		UiKit.label(box, { Size = UDim2.new(0.6, -52, 0, 24), Position = UDim2.fromOffset(52, 2), Text = prize.name, TextXAlignment = LEFT, TextColor3 = tier.color:Lerp(Color3.new(1, 1, 1), 0.35) })
+		UiKit.label(box, { Size = UDim2.new(0.6, -52, 0, 16), Position = UDim2.fromOffset(52, 25), Text = prize.text or "Monedas de tu planta", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
 		local found = (lucky.found or {})[prize.id] or 0
 		UiKit.label(box, { Size = UDim2.new(0.4, -16, 0, 24), Position = UDim2.new(0.6, 0, 0, 2), Text = percent(row.chance), TextXAlignment = RIGHT })
 		UiKit.label(box, { Size = UDim2.new(0.4, -16, 0, 16), Position = UDim2.new(0.6, 0, 0, 25), Text = if found > 0 then "Tienes " .. found else "", TextXAlignment = RIGHT, TextColor3 = Color3.fromRGB(120, 235, 130) }, true)
@@ -62,7 +64,7 @@ end
 
 local function build()
 	local gui = UiKit.new("ScreenGui", { Name = "BloqueSuerte", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Suerte", "BLOQUE DE LA SUERTE", "gem", COLORS.gold, Vector2.new(580, 520), {})
+	window = UiKit.window(gui, "Suerte", "BLOQUE DE LA SUERTE", IconosTexto.elige({ "luckyBlock", "gem" }), COLORS.gold, Vector2.new(580, 520), {})
 	window.frame:AddTag("PanelGrande")
 	oneInLabel = UiKit.label(window.frame, { Size = UDim2.new(1, -36, 0, 22), Position = UDim2.fromOffset(18, 62), Text = "", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
 	rowsFrame = UiKit.grid(window.frame, { Size = UDim2.new(1, -36, 0, 360), Position = UDim2.fromOffset(18, 90) }, Vector2.new(520, 44))
@@ -112,7 +114,7 @@ local function buildStrip()
 	local gui = UiKit.new("ScreenGui", { Name = "PremiosTiempo", ResetOnSpawn = false, DisplayOrder = 3 }, player:WaitForChild("PlayerGui"))
 	strip = UiKit.new("Frame", { Size = UDim2.fromOffset(210, 160), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 150), BackgroundTransparency = 1 }, gui)
 	for kind, info in LuckyBlock.BOOSTS do
-		chips[kind] = UiKit.button(strip, { Size = UDim2.fromOffset(210, 44) }, info.short, COLORS.gold, info.icon, SuerteController.open)
+		chips[kind] = UiKit.button(strip, { Size = UDim2.fromOffset(210, 44) }, info.short, COLORS.gold, IconosTexto.texto(info.name) or info.icon, SuerteController.open)
 		chips[kind].frame.Visible = false
 	end
 end

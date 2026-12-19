@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Minerals = require(Shared.Config.Minerals)
 local MineralModels = require(Shared.MineralModels)
+local IconosTexto = require(Shared.IconosTexto)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 local Juice = require(script.Parent.Juice)
@@ -115,11 +116,17 @@ local function show(info)
 	name.Text, name.TextColor3 = string.rep("★", rarity) .. "  " .. tier.name, tier.color:Lerp(Color3.new(1, 1, 1), 0.2)
 	icon.BackgroundColor3 = typeof(info.color) == "Color3" and info.color or tier.color
 	mark.Text = "★"
+	-- Premios sin mineral (monedas, tuercas, cajas, vales, Bloque de la Suerte): su dibujo.
+	local drawing = IconosTexto.texto(info.title) or IconosTexto.texto(info.text)
 	local def = type(info.ore) == "string" and MineralModels.find(info.ore)
 	if def then -- el mineral o tesoro en 3D
 		mark.Visible = false
 		icon.BackgroundColor3 = UiKit.tint(tier.color, 0.6)
 		UiKit.viewport(icon, MineralModels.build(def), { Size = UDim2.fromScale(1, 1), ZIndex = 4 }, math.rad(35))
+	elseif drawing then
+		mark.Visible = false
+		icon.BackgroundColor3 = UiKit.tint(tier.color, 0.6)
+		Ui.icon(icon, drawing, { Size = UDim2.fromOffset(42, 42), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 4 })
 	end
 	if not reduced and rarity >= 4 and typeof(info.position) == "Vector3" then
 		beam(info.position, tier.color, rarity)

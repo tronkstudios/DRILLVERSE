@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Enganche = require(Shared.Config.Enganche)
 local Icons = require(Shared.Icons)
+local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
 local IntroController = require(script.Parent.IntroController)
 local SoundController = require(script.Parent.SoundController)
@@ -44,6 +45,24 @@ local function ask(action)
 	end)
 end
 
+-- Hueco para un dibujo que cambia con el texto del premio: solo se rehace si es otro.
+local function slot(parent, props)
+	local shown, object = nil, nil
+	return function(name)
+		if name == shown then
+			return
+		end
+		shown = name
+		if object then
+			object:Destroy()
+			object = nil
+		end
+		if name then
+			object = Icons.new(parent, name, props)
+		end
+	end
+end
+
 ------------------------------------------------------------------ VENTANA
 local function buildDays(page)
 	for i = 1, 7 do
@@ -53,10 +72,10 @@ local function buildDays(page)
 			Size = UDim2.fromOffset(last and 298 or 144, 92), Position = UDim2.fromOffset(column * 154, row * 100),
 		}, COLORS.row, 12, true)
 		UiKit.label(card, { Size = UDim2.new(1, -12, 0, 22), Position = UDim2.fromOffset(6, 5), Text = "Día " .. i })
-		local text = UiKit.label(card, { Size = UDim2.new(1, -12, 0, 40), Position = UDim2.fromOffset(6, 28), TextWrapped = true, TextColor3 = COLORS.soft }, true)
+		local text = UiKit.label(card, { Size = UDim2.new(1, -56, 0, 40), Position = UDim2.fromOffset(50, 28), TextWrapped = true, TextColor3 = COLORS.soft }, true)
 		UiKit.new("UITextSizeConstraint", { MaxTextSize = 17 }, text)
 		local mark = UiKit.label(card, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 70) }, true)
-		dayCards[i] = { card = card, text = text, mark = mark, stroke = card:FindFirstChildOfClass("UIStroke") }
+		dayCards[i] = { card = card, text = text, mark = mark, stroke = card:FindFirstChildOfClass("UIStroke"), icon = slot(card, { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(6, 28) }) }
 	end
 	oddsLabel = UiKit.label(page, { Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 200), TextColor3 = COLORS.soft }, true)
 	claimButton = UiKit.button(page, { Size = UDim2.fromOffset(300, 50), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 224) }, "", COLORS.green, nil, function()
@@ -70,11 +89,15 @@ end
 local function buildMissions(page)
 	for i = 1, 3 do
 		local card = UiKit.box(page, { Size = UDim2.new(1, 0, 0, 70), Position = UDim2.fromOffset(0, (i - 1) * 78) }, COLORS.row, 12, true)
-		local text = UiKit.label(card, { Size = UDim2.new(0.62, -12, 0, 26), Position = UDim2.fromOffset(12, 7), TextXAlignment = Enum.TextXAlignment.Left })
+		local text = UiKit.label(card, { Size = UDim2.new(0.6, -50, 0, 26), Position = UDim2.fromOffset(50, 7), TextXAlignment = Enum.TextXAlignment.Left })
 		UiKit.new("UITextSizeConstraint", { MaxTextSize = 20 }, text)
-		local reward = UiKit.label(card, { Size = UDim2.new(0.38, -12, 0, 20), Position = UDim2.new(0.62, 0, 0, 10), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(255, 214, 90) }, true)
+		local reward = UiKit.label(card, { Size = UDim2.new(0.4, -42, 0, 20), Position = UDim2.new(0.6, 0, 0, 10), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(255, 214, 90) }, true)
 		local set = UiKit.bar(card, { Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 38) }, COLORS.blue)
-		missionRows[i] = { card = card, text = text, reward = reward, set = set }
+		missionRows[i] = {
+			card = card, text = text, reward = reward, set = set,
+			icon = slot(card, { Size = UDim2.fromOffset(32, 32), Position = UDim2.fromOffset(12, 3) }),
+			prize = slot(card, { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 7) }),
+		}
 	end
 	extraLabel = UiKit.label(page, { Size = UDim2.new(1, 0, 0, 22), Position = UDim2.fromOffset(0, 240) })
 	resetLabel = UiKit.label(page, { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 270), TextColor3 = COLORS.soft }, true)
@@ -129,6 +152,7 @@ local function render()
 		local taken = i < state.casilla or (state.casilla == 1 and not state.puede)
 		local now = i == state.casilla and state.puede
 		card.text.Text = state.dias[i]
+		card.icon(if taken then "check" else IconosTexto.texto(state.dias[i]) or "gift")
 		card.card.BackgroundColor3 = if now then COLORS.green elseif taken then COLORS.well else COLORS.row
 		card.stroke.Color = if now then Color3.new(1, 1, 1) else COLORS.ink
 		card.mark.Text = if now then "¡HOY!" elseif taken then "Cobrado" elseif i == state.casilla then "Mañana" else ""
@@ -143,6 +167,8 @@ local function render()
 		if mission then
 			row.text.Text = mission.text
 			row.reward.Text = mission.reward
+			row.icon(if mission.done then "questReady" else "questProgress")
+			row.prize(IconosTexto.texto(mission.reward) or "gift")
 			row.set(mission.progress / mission.goal, mission.done and "¡Hecha!" or NumberFormat(mission.progress) .. " / " .. NumberFormat(mission.goal), mission.done and COLORS.green or COLORS.blue)
 		end
 	end

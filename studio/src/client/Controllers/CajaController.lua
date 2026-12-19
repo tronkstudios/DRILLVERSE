@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CajaFuerte = require(Shared.Config.CajaFuerte)
+local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local BujiaDialogue = require(script.Parent.BujiaDialogue)
 local Spotlight = require(script.Parent.Spotlight)
@@ -50,7 +51,8 @@ local function render()
 	table.clear(rows)
 	for i, ore in info.ores or {} do
 		local row = UiKit.box(list, { Size = UDim2.new(1, -8, 0, 40), LayoutOrder = i }, COLORS.row, 10)
-		UiKit.label(row, { Size = UDim2.new(0.6, 0, 1, 0), Position = UDim2.fromOffset(12, 0), Text = string.format("%s  x%s", ore.id, NumberFormat(ore.n)), TextXAlignment = LEFT }, true)
+		Icons.setArt(Icons.art(row, { Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0) }), tostring(ore.id))
+		UiKit.label(row, { Size = UDim2.new(0.6, -36, 1, 0), Position = UDim2.fromOffset(48, 0), Text = string.format("%s  x%s", ore.id, NumberFormat(ore.n)), TextXAlignment = LEFT }, true)
 		UiKit.label(row, { Size = UDim2.new(0.4, -20, 1, 0), Position = UDim2.new(0.6, 0, 0, 0), Text = NumberFormat(math.floor(ore.coins)), TextXAlignment = RIGHT, TextColor3 = GOLD }, true)
 		table.insert(rows, row)
 	end

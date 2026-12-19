@@ -1,5 +1,31 @@
 # Bitácora técnica de DRILLVERSE
 
+## 19 de diciembre de 2026 · La Pradera Pedrusca, prado abierto con cueva
+
+Hilo del mapa, solo en archivos. Sin hornear y sin probar en Play.
+
+- Motivo: josemi jugó y vio que la Pradera seguía siendo el mismo cuadrado con decorado, que se llegaba por teletransporte y que las rocas eran un bloque pardo con el mineral por encima. El tablón de encargos pintaba un texto antiguo sobre las tarjetas.
+- Cambios: `Shared/Zonas` (nuevo) dice en qué zona está una posición y `Fields[1].area` es el prado de la región 1. `BosqueBuilder`: 18 corros de rocas, cueva de la mina 1 a la que se entra andando, tablón, Abuelo Azadón y puesto de VENDER en su boca, menos árboles, mapa como lámina para `CartelController`, y la parcela antigua se jubila con un paso a la Pradera. `Models.rock` y `MineralLooks.body`: roca entera de su mineral, sin ribete. `MapService` borra el texto provisional del tablón y `ZoneController` lo apaga si llega tarde. `MechanicsService`: la roca marcada sale cerca de un jugador.
+- Sin tocar vidas, valores, pesos de rareza ni `data`.
+- Pruebas: `minerales_aspecto` (60 rocas dibujadas) y `tiendas_ui` bien; `qa_correr` bien salvo `qa_tutorial`, que falla igual que antes. Copia previa en `snapshots/src-antes-pradera`.
+
+## 19 de diciembre de 2026 · Iconos para todo, carteles ilustrados y botones sin capa blanca
+
+Hilo de arte, sin Studio. Detalle en `studio/docs/ESTADO_DRILLVERSE.md`.
+
+- Motivo: josemi veía recompensas y diálogos sin icono, un mapa hecho con cubos y una capa blanca sobrante en los botones de Navidad.
+- Cambios: `Shared/IconosTexto` (qué dibujo toca a cada premio, aviso o personaje) conectado en 14 controladores; `CartelController`, `Shared/CartelesImagen` y `tools/carteles.py`; `Icons` cambia en vivo a la versión navideña; fuera `NieveHud`. Lista C13 con 20 dibujos nuevos.
+- Pruebas: `qa_iconos`, `carteles.py`, `hud_avisos`, `hud_superior`, `tiendas_ui`, `menu_principal` bien. `qa_tutorial` falla igual que antes. Sin probar en Play ni en móvil.
+
+## 19 de diciembre de 2026 · Apertura de las cajas de robot
+
+Hilo de menú y música, sin Studio. Imagen simulada con las piezas reales en `docs/cajas/previa-apertura.png`.
+
+- Motivo: Josemi pidió mejorar mucho la animación de las Cajas de Chatarra para que parezca que toca algo con valor. Antes era un cuadrado que giraba, sin sonido a tiempo, partículas ni cierre, y un aviso de texto decía el robot antes de abrirse.
+- Cambios: `Controllers/CrateOpening.lua` (nuevo, tiempos y cantidades en la tabla `FX`), `QuestController` lo llama, `Audio.client` deja el sonido al momento de abrirse, `MissionService` manda dónde queda el robot y si es nuevo y no avisa por texto del robot de una caja.
+- Sin tocar probabilidades, premios ni el formato de `data`.
+- Pruebas: `py tests/luau/cajas_apertura.py` (74) y `py tests/luau/qa_correr.py cajas_robot` (2), nuevas. Regresiones de audio, menú, tiendas y HUD bien. Sin probar en Studio.
+
 ## 19 de diciembre de 2026 · Economía: tablones, encargos de mineral y maestrías
 
 Hilo de economía, sin Studio. Detalle, métricas antes/después y límites en `docs/ECONOMIA_2026-12-19.md`; diff en `docs/economia_2026-12-19.diff`.

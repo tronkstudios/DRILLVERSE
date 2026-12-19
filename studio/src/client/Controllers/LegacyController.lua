@@ -106,6 +106,18 @@ local function select(cards, index)
 	end
 end
 
+-- Dibujo del talento o de la pieza en la esquina de la tarjeta; solo se rehace si cambia.
+local function paintIcon(card, name)
+	if card.iconName == name then
+		return
+	end
+	if card.icon then
+		card.icon:Destroy()
+	end
+	card.iconName = name
+	card.icon = Ui.icon(card.frame, name, { Size = UDim2.fromOffset(44, 44), Position = UDim2.fromOffset(6, 7) })
+end
+
 local function refresh()
 	if not info then
 		return
@@ -120,6 +132,7 @@ local function refresh()
 			local trait = Legacy.traitById[heir.trait]
 			card.name.Text = heir.name
 			card.sub.Text = trait.name
+			paintIcon(card, "talent" .. tostring(heir.trait))
 			card.text.Text = trait.text
 		end
 	end
@@ -131,6 +144,7 @@ local function refresh()
 			card.name.Text = Legacy.pieceById[id].name
 			card.sub.Text = level > 0 and string.format("Nivel %d  ▶  %d", level, level + 1) or "Pieza nueva"
 			card.text.Text = pieceText(id, level + 1)
+			paintIcon(card, "trait" .. tostring(id))
 		end
 	end
 	select(heirCards, choice.heir)
@@ -178,6 +192,8 @@ local function refresh()
 			refresh()
 		end)
 		label.Text = string.format("%s%s", def.name, relic.level > 0 and (" +" .. relic.level) or "")
+		Ui.icon(button, "robot", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0) })
+		label.Size, label.Position = UDim2.new(1, -42, 1, -12), UDim2.fromOffset(36, 6)
 		Ui.make("UIStroke", button, { Color = Color3.new(1, 1, 1), Thickness = choice.relic == relic.id and 4 or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	end
 
@@ -231,7 +247,7 @@ local function refresh()
 	end
 	for id, level in info.pieces do
 		local cost = Legacy.echoCost(level)
-		local _, label = Ui.button(forgeList, { Size = UDim2.fromOffset(250, 34), BackgroundColor3 = info.echoes >= cost and COLORS.green or COLORS.grey }, nil, function()
+		local forgeButton, label = Ui.button(forgeList, { Size = UDim2.fromOffset(250, 34), BackgroundColor3 = info.echoes >= cost and COLORS.green or COLORS.grey }, nil, function()
 			local ok, result = legacyRemote:InvokeServer("Forge", id)
 			if ok then
 				info = result
@@ -239,6 +255,8 @@ local function refresh()
 			end
 		end)
 		label.Text = string.format("%s nv. %d ▶ %d · %d ecos", Legacy.pieceById[id].name, level, level + 1, cost)
+		Ui.icon(forgeButton, "trait" .. tostring(id), { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0) })
+		label.Size, label.Position = UDim2.new(1, -42, 1, -12), UDim2.fromOffset(36, 6)
 	end
 	-- Cada bloque va debajo del anterior y el árbol ocupa lo que sobra: sin huecos si falta alguno.
 	local y = 0
@@ -366,8 +384,8 @@ local function card(parent, x, onClick)
 	local stroke = Ui.make("UIStroke", button, { Color = GOLD, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	local out = {
 		frame = button, stroke = stroke,
-		name = Ui.text(button, { Size = UDim2.new(1, -16, 0, 26), Position = UDim2.fromOffset(8, 6), TextColor3 = GOLD }),
-		sub = Ui.text(button, { Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 34), TextColor3 = RGB(160, 230, 255) }),
+		name = Ui.text(button, { Size = UDim2.new(1, -64, 0, 26), Position = UDim2.fromOffset(56, 6), TextColor3 = GOLD }),
+		sub = Ui.text(button, { Size = UDim2.new(1, -64, 0, 18), Position = UDim2.fromOffset(56, 34), TextColor3 = RGB(160, 230, 255) }),
 		text = Ui.text(button, { Size = UDim2.new(1, -16, 0, 40), Position = UDim2.fromOffset(8, 56), TextScaled = false, TextSize = 14, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextStrokeTransparency = 1 }),
 	}
 	button.Activated:Connect(onClick)

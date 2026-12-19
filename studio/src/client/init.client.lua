@@ -71,6 +71,7 @@ local PanelNav = require(Controllers:WaitForChild("PanelNav"))
 PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra
 local BosqueController = require(Controllers:WaitForChild("BosqueController"))
 BosqueController.start() -- candado en las bocas de mina cerradas del Bosque Pedrusco
+task.spawn(require(Controllers:WaitForChild("CartelController")).start) -- carteles con ilustración (el mapa del bosque)
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
 	BarrierController.setZones(state.zones)

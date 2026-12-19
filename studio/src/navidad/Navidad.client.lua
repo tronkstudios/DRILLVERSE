@@ -155,40 +155,8 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- NIEVE EN LOS BOTONES
-local CAPPED = { Taladros = true, Robots = true, Mina = true, Mochila = true, Tienda = true, ["Mis robots"] = true, Misiones = true }
-
-local function cap(object)
-	if object:FindFirstChild("NieveHud") then
-		return
-	end
-	local holder = Ui.make("Frame", object, { Name = "NieveHud", Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, -5), BackgroundTransparency = 1, ZIndex = 4 })
-	for _, p in { { 0.04, 0.92, 8 }, { 0.1, 0.2, 13 }, { 0.46, 0.14, 11 }, { 0.74, 0.17, 14 } } do -- capa y tres goterones
-		local bit = Ui.make("Frame", holder, { Position = UDim2.fromScale(p[1], 0), Size = UDim2.new(p[2], 0, 0, p[3]), BackgroundColor3 = RGB(244, 249, 255), BorderSizePixel = 0, ZIndex = 4 })
-		Ui.make("UICorner", bit, { CornerRadius = UDim.new(1, 0) })
-	end
-end
-
-local function snowHud(on)
-	if not on then
-		for _, d in playerGui:GetDescendants() do
-			if d.Name == "NieveHud" then
-				d:Destroy()
-			end
-		end
-		return
-	end
-	for _, d in playerGui:GetDescendants() do
-		if d:IsA("TextButton") then
-			local label = d:FindFirstChildOfClass("TextLabel")
-			if label and CAPPED[label.Text] and d.AbsoluteSize.Y > 30 and d.AbsoluteSize.X < 140 then
-				cap(d)
-			end
-		elseif d:IsA("Frame") and d.Size == UDim2.fromOffset(212, 48) and d:FindFirstChild("Icon") then -- monedas y mochila
-			cap(d)
-		end
-	end
-end
+-- Los botones del HUD ya no llevan capa blanca (josemi, 19-12): el adorno va en el propio icono,
+-- que cambia solo con NavidadActiva (Shared/Icons).
 
 ------------------------------------------------------------------ MISIÓN DE COPOS
 local folder = ReplicatedStorage:WaitForChild("Navidad")
@@ -211,7 +179,8 @@ local pill, pillLabel = Ui.button(pillHolder, { Name = "Copos", Size = UDim2.fro
 	end
 	panel.Visible = open
 end)
-pillLabel.Size, pillLabel.Position = UDim2.new(1, -14, 1, -20), UDim2.fromOffset(7, 8)
+pillLabel.Size, pillLabel.Position = UDim2.new(1, -40, 1, -20), UDim2.fromOffset(34, 8)
+Ui.icon(pill, "snow", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, -2) })
 
 local levelBox -- panel de Nivel (QuestController): en móvil está más arriba que en PC
 local function place() -- pegada a ese panel (150 de ancho y 14 de margen) a cualquier escala
@@ -241,7 +210,8 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 end)
 local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = Config.RED, BorderSizePixel = 0 })
 Ui.make("UICorner", header, { CornerRadius = UDim.new(0, 14) })
-Ui.text(header, { Size = UDim2.new(1, -80, 1, -16), Position = UDim2.fromOffset(16, 8), Text = "❄ Copos de Navidad" })
+Ui.text(header, { Size = UDim2.new(1, -116, 1, -16), Position = UDim2.fromOffset(52, 8), Text = "Copos de Navidad" })
+Ui.icon(header, "snow", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0) })
 local _, closeLabel = Ui.button(header, { Name = "Cerrar", Size = UDim2.fromOffset(38, 38), Position = UDim2.new(1, -45, 0, 6), BackgroundColor3 = RGB(120, 24, 32) }, nil, function()
 	SoundController.play("click")
 	panel.Visible = false
@@ -254,7 +224,8 @@ local rows = {}
 for i, prize in Config.REWARDS do
 	local row = Ui.frame(panel, { Size = UDim2.new(1, -28, 0, 56), Position = UDim2.fromOffset(14, 132 + (i - 1) * 64), BackgroundColor3 = Ui.COLORS.row })
 	Ui.make("UICorner", row, { CornerRadius = UDim.new(0, 10) })
-	Ui.text(row, { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(9, 10), Text = prize.icon, TextXAlignment = CENTER, TextStrokeTransparency = 1 })
+	local drawing = prize.hat and "santaHat" or prize.trail and "snowTrail" or prize.tuercas and "nutPile" or prize.tickets and "ticketStack" or "gift"
+	Ui.icon(row, drawing, { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(7, 8) })
 	Ui.text(row, { Size = UDim2.new(1, -180, 0, 23), Position = UDim2.fromOffset(54, 6), Text = prize.text })
 	local back = Ui.make("Frame", row, { Size = UDim2.new(1, -180, 0, 10), Position = UDim2.fromOffset(54, 36), BackgroundColor3 = Ui.COLORS.ink, BorderSizePixel = 0 })
 	Ui.make("UICorner", back, { CornerRadius = UDim.new(1, 0) })
@@ -283,7 +254,7 @@ function rows.render()
 	local nextPrize = Config.REWARDS[state.claimed + 1]
 	local owns = state.hat or state.trail
 	pillHolder.Visible = active or owns == true -- al acabar el evento queda para poner y quitar lo ganado
-	pillLabel.Text = not active and "❄ Navidad" or nextPrize and string.format("❄ %d / %d", state.flakes, nextPrize.flakes) or "❄ " .. state.flakes
+	pillLabel.Text = not active and "Navidad" or nextPrize and string.format("%d / %d", state.flakes, nextPrize.flakes) or tostring(state.flakes)
 	total.Text = active and string.format("Tienes %d copos  ·  hasta el %s", state.flakes, Config.FINISH_TEXT) or "El evento ha terminado"
 	help.Text = active and string.format("Las rocas con regalos dan copos, y también 1 cada %d rocas. Los premios llegan solos.", Config.ROCKS_PER_FLAKE) or "Lo que ganaste es tuyo: póntelo cuando quieras."
 	for i, prize in Config.REWARDS do
@@ -328,7 +299,6 @@ local function refresh()
 		panel.Visible = false
 	end
 	rows.render()
-	snowHud(on)
 	task.spawn(snowMap, on)
 end
 
@@ -338,7 +308,4 @@ refresh()
 for _ = 1, 8 do
 	findLevel()
 	task.wait(3)
-	if active then
-		snowHud(true)
-	end
 end

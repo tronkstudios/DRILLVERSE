@@ -220,3 +220,56 @@ assert(newIcon:IsA("ImageLabel") and newIcon:GetAttribute("Navidad") == nil, "si
 -- Un icono nuevo con el nombre de un alias antiguo (rebirth era «star») usa su propio dibujo.
 assert(icons.has("rebirth") and icons.new(nil, "rebirth"):GetAttribute("Kind") == (if extra.normal.icons.rebirth then "rebirth" else "star"))
 print(counted.normal, "iconos nuevos y", counted.navidad, "navideños de IconExtra; la Navidad solo con NavidadActiva,", writes, "imágenes")
+
+-- Ningún premio ni personaje sin dibujo (Shared/IconosTexto): todo lo que reparten las tablas.
+local porTexto = world.require("shared/IconosTexto")
+local shared = "shared/Config/"
+local Enganche, Quests, LuckyBlock = world.require(shared .. "Enganche"), world.require(shared .. "Quests"), world.require(shared .. "LuckyBlock")
+local premios = 0
+local function con(name, what)
+    assert(name and icons.has(name), "sin icono: " .. what)
+    premios += 1
+end
+for _, reward in { { coins = 5 }, { tuercas = 5 }, { tickets = 1 }, { tickets = 2 }, { coins = 1, tuercas = 1 }, { crate = "Chatarra" }, Enganche.ALL_DONE } do
+    con(porTexto.texto(Enganche.rewardText(reward)), Enganche.rewardText(reward))
+end
+for id in Quests.CRATES do
+    con(porTexto.caja(id), id)
+    con(porTexto.texto(Quests.CRATES[id].name), id)
+end
+for _, reward in { { robot = "x" }, { slot = 1 }, { tickets = 1 }, { tuercas = 1 }, { coins = 1 } } do
+    con(porTexto.premio(reward), next(reward))
+end
+for _, prize in LuckyBlock.PRIZES do
+    con(porTexto.texto(prize.name), prize.name)
+end
+for _, text in {
+    "¡Misión del día!", "¡Las 3 misiones de hoy!", "¡Premio del día 3!", "¡Megaveta rota!", "¡Veta misteriosa!", "¡Nivel 4! Tu taladro pega un 6 % más",
+    "¡Nuevo taladro: Barrena!", "¡Zona abierta: Pradera!", "¡Cofre escondido! +20 monedas", "¡Racha de 5! Valor x3", "¡Roca cargada! Valor x3",
+    "+12 chatarra · +1 núcleo", "¡Trofeo nuevo: Seta! +5 % de daño", "¡Gran Hongo derrotado! +50 monedas", "¡Caja Fuerte vendida! +50 monedas",
+    "¡Robot Dorado conseguido!", "¡Un hueco más para tus robots!", "¡Lluvia de meteoritos! Monedas x2 durante 30 segundos",
+} do
+    con(porTexto.texto(text), text)
+end
+con(porTexto.personaje("Bujia"), "cara de Bujía")
+local sinCara = {}
+for _, npc in Quests.NPCS do
+    if not porTexto.personaje(npc.id) then
+        table.insert(sinCara, npc.id)
+    end
+end
+print(premios, "premios y avisos con su dibujo; personajes aún sin retrato:", table.concat(sinCara, ", "))
+
+-- Un icono pintado antes de la Navidad se cambia solo al encenderla y vuelve al apagarla.
+world2.service("ReplicatedStorage"):SetAttribute("NavidadActiva", false)
+local vivo = icons2.new(Instance.new("Frame"), name)
+local antes = vivo.ImageContent
+assert(vivo:GetAttribute("Navidad") == nil)
+world2.service("ReplicatedStorage"):SetAttribute("NavidadActiva", true)
+assert(vivo:GetAttribute("Navidad") == true and vivo.ImageContent == xmasIcon.ImageContent, "el icono ya pintado se viste de Navidad")
+world2.service("ReplicatedStorage"):SetAttribute("NavidadActiva", false)
+assert(vivo:GetAttribute("Navidad") == nil and vivo.ImageContent == antes, "y vuelve al de siempre")
+-- Los botones del HUD que llevaban capa blanca tienen todos su icono navideño.
+for _, key in { "drill", "sell", "zone", "robot", "bag", "mine", "gem", "coin" } do
+    assert(extra.navidad.icons[key], "botón del HUD sin adorno navideño: " .. key)
+end

@@ -193,6 +193,21 @@ function Looks.stone(variant: number): BasePart
 	return raw(if variant % 2 == 0 then "roca" else "roca2")
 end
 
+-- Cuerpo de la roca: el mismo mineral, un punto más oscuro que sus cristales para que destaquen.
+-- Devuelve color, material y reflejo. Los comunes, mates; los metales, metal; las gemas, pulidas.
+function Looks.body(def: any): (Color3, Enum.Material, number)
+	local look = LOOKS[def.id] or {}
+	local finish = if byId[def.id] then Looks.finish(def.id) else 3
+	local _, _, value = def.color:ToHSV()
+	local color = if value < 0.3 then def.color:Lerp(WHITE, 0.12) else def.color:Lerp(BLACK, 0.24)
+	if look.metal and finish >= 3 then
+		return color, Enum.Material.Metal, 0.06
+	elseif finish <= 1 then
+		return color, Enum.Material.Slate, 0
+	end
+	return color, Enum.Material.SmoothPlastic, if finish >= 4 then 0.06 else 0
+end
+
 -- Escala la pieza para que su lado más largo mida `size`.
 local function fit(part: BasePart, size: number)
 	local s = part.Size

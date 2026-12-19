@@ -55,14 +55,7 @@ on("Renacido", function(who, _times)
 		SoundController.play("rebirth")
 	end
 end)
-on("CrateOpened", function(_, robotId)
-	reveal(robotId)
-end)
-on("RobotGot", function(robotId, from)
-	if from == "quest" or from == "mythic" then
-		reveal(robotId)
-	end
-end)
+-- Las cajas y los robots de regalo suenan al abrirse (CrateOpening), no al llegar el aviso.
 -- Las tarjetas salen una a una; las épicas o mejores esperan más (mismos tiempos que GachaController).
 on("GachaResult", function(_, results)
 	for _, result in results do

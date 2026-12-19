@@ -26,6 +26,13 @@ local Fields = {
 	-------------------------------------------------------------- Región 1: Superficie
 	{
 		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 8, -350), entry = "E",
+		-- La Pradera de verdad: el prado abierto de la región 1 (BosqueBuilder), sin el campamento ni
+		-- el Bosque Salvaje. mine = la cueva de Monte Pedrusco. center es la parcela antigua. Ver Zonas.
+		area = {
+			center = V(2000, 4, -100), half = V(490, 0, 490),
+			holes = { { center = V(2000, 4, -100), r = 110 }, { center = V(2000, 4, 260), r = 150 } },
+			mine = { center = V(2155, 4, 48), r = 72 },
+		},
 		ground = RGB(98, 204, 66), accent = RGB(255, 190, 40), soil = RGB(156, 104, 62), stone = RGB(150, 152, 162),
 		mechanic = "streak", hint = "Rompe la roca marcada antes de 8 segundos para subir la racha",
 		rocks = {
@@ -39,6 +46,11 @@ local Fields = {
 	},
 	{
 		name = "Bosque de Setas", region = 1, requiredPower = 3, theme = "mushroom", center = V(160, 2, -350), entry = "W",
+		-- El bosque de setas de verdad: el noreste de la región 1, alrededor de Monte Seta. Ver Zonas.
+		area = {
+			center = V(2255, 4, -402), half = V(235, 0, 188),
+			mine = { center = V(2240, 4, -372), r = 76 },
+		},
 		ground = RGB(64, 168, 108), accent = RGB(240, 70, 90), soil = RGB(118, 80, 62), stone = RGB(120, 112, 128),
 		mechanic = "spores", hint = "Algunas rocas sueltan esporas: brotan mini rocas muy fáciles",
 		rocks = {

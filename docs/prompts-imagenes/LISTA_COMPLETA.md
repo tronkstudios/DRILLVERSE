@@ -2,7 +2,7 @@
 
 19-12-2026. Generado con `py tools/lista_iconos.py` (no lo edites a mano: si cambia algo, se vuelve a generar).
 
-**En total: 327 imágenes nuevas y 154 versiones de Navidad.** Las 146 que ya existen se listan al final para que sepas que no hay que repetirlas.
+**En total: 347 imágenes nuevas y 157 versiones de Navidad.** Las 146 que ya existen se listan al final para que sepas que no hay que repetirlas.
 
 ## Cómo hacerlo
 
@@ -601,6 +601,35 @@ Prioridad: alta, baja, media.
 
 Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y pega «Christmas version of the attached icon; add <adorno>.» con el adorno de la columna Navidad.
 
+## C13 Recompensas, diálogos y avisos que salían sin dibujo
+
+Prioridad: alta, media.
+
+| Archivo | Qué es / uso | Tamaño | Navidad | Prompt (pegar tras el bloque de estilo) |
+|---|---|---|---|---|
+| `charLumi.png` | Retrato: Lumi (cuevas de amatista) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: a smiling young scientist with long purple hair, brass goggles on the forehead, a white lab coat over a dark purple shirt, holding a glowing violet crystal. |
+| `charNilo.png` | Retrato: Nilo (glaciar) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: a cheerful mountain guide with blond hair under a red and white wool beanie, a light blue puffy jacket, a red scarf and a small snowflake pin. |
+| `charFragua.png` | Retrato: Fragua (volcán) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: a strong friendly blacksmith with reddish-brown hair, a big moustache, dark goggles on the forehead, a brown leather apron, holding a chunky toy hammer. |
+| `charDuna.png` | Retrato: Arqueóloga Duna (desierto) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: an archaeologist with dark brown hair, a sand-coloured explorer hat, a khaki vest, a teal scarf, holding a rolled treasure map. |
+| `charBrisa.png` | Retrato: Pilota Brisa (islas del cielo) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: a happy aviator with long golden hair, a brown leather pilot cap with goggles, a pink jacket, a white flying scarf and a little paper pinwheel. |
+| `charChatarron.png` | Retrato: Chatarrón (chatarrería) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: a big chunky friendly robot made of green and grey scrap panels, a single antenna, round glowing green eyes, holding a wrench. |
+| `charVoltio.png` | Retrato: Voltio (tormenta) | 1024 × 1024 | no | Icon: portrait bust inside a round golden medallion frame, exactly like the other character portraits (charBujia, charAzadon), blocky toy character: an eccentric inventor with spiky electric light-blue hair, round glasses, a dark navy coat, holding a small glowing copper coil with tiny sparks. |
+| `crateChatarra.png` | Caja de robot: Caja de Chatarra | 1024 × 1024 | sí: `navidad/crateChatarra.png`, lazo | Icon: a closed chunky square crate made of riveted rusty orange-brown metal plates, a golden band across the middle and a small robot-head emblem on the front. |
+| `crateEngranajes.png` | Caja de robot: Caja de Engranajes | 1024 × 1024 | sí: `navidad/crateEngranajes.png`, lazo | Icon: a closed chunky square crate made of polished steel-blue metal, golden gears on the corners, a golden band across the middle and a gear emblem on the front. |
+| `crateEstelar.png` | Caja de robot: Caja Estelar | 1024 × 1024 | sí: `navidad/crateEstelar.png`, lazo | Icon: a closed chunky square crate in deep violet-blue with tiny star speckles, golden corners, a golden band across the middle and a bright star emblem on the front. |
+| `ecoEra.png` | Eco de la Era: moneda de La Estirpe | 1024 × 1024 | no | Icon: a round turquoise glowing crystal token with a spiral shell shape carved in the middle and one soft ring of light around it, golden rim. |
+| `lbRobots.png` | Premio del Bloque de la Suerte: Robots a tope (x2) | 1024 × 1024 | no | Icon: two happy little robot heads side by side in a burst of yellow energy, with one big green arrow pointing up behind them. |
+| `bossDown.png` | Aviso: jefe derrotado | 1024 × 1024 | no | Icon: a big golden crown with red gems resting on a pile of grey stone cubes, with golden sparkles. |
+| `comboX3.png` | Aviso: combo de minerales iguales | 1024 × 1024 | no | Icon: three identical bright blue gems in a triangle joined by a golden curved ribbon of light, with small sparkles. |
+| `chargedRock.png` | Aviso: roca cargada y veta misteriosa | 1024 × 1024 | no | Icon: a chunky grey cube rock with glowing electric yellow cracks and two small lightning bolts coming out of it. |
+| `meteorRain.png` | Evento: lluvia de meteoritos | 1024 × 1024 | no | Icon: one big round purple-brown meteor with an orange and yellow flame tail falling diagonally, with two tiny meteors behind it. |
+| `mechaReady.png` | Aviso: tu mecha está listo | 1024 × 1024 | no | Icon: bust of a big heroic friendly red and white toy mecha with a golden V crest, glowing cyan eyes and a drill on its shoulder. |
+| `mutLluvia.png` | Mutador de la Era: Lluvia de meteoritos | 1024 × 1024 | no | Icon: three golden star coins falling like shooting stars with short orange tails. |
+| `mutCosecha.png` | Mutador de la Era: Buena cosecha | 1024 × 1024 | no | Icon: a small wooden basket overflowing with colourful blocky gems, like a vegetable harvest, with one green leaf. |
+| `mutIngravidez.png` | Mutador de la Era: Gravedad baja | 1024 × 1024 | no | Icon: a yellow miner boot with a small white wing floating above a little moon rock, with two light-blue curved lines under it. |
+
+Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y pega «Christmas version of the attached icon; add <adorno>.» con el adorno de la columna Navidad.
+
 ## D. Minerales, tesoros y premios: ya existen (no repetir)
 
 Las 80 existen en `qa-clasica/assets/icons/minerales/Minerales1-5.png` (estilo pixel-arte) y se ven en el juego. Las rocas en 3D las está mejorando otro hilo. No hace falta versión de Navidad. Solo si quieres rehacerlas todas, avísame y preparo sus prompts.
@@ -631,5 +660,6 @@ Piedra, Arcilla, Carbón, Cobre, Oro, Musgorita, Corteza, Esporita, Jade, Seta l
 | C10 Logros | 14 | 0 |
 | C11 Mejoras con dibujo propio | 10 | 8 |
 | C12 Regiones, mapa y Caja Fuerte | 30 | 4 |
+| C13 Recompensas, diálogos y avisos que salían sin dibujo | 20 | 3 |
 | D. Minerales, tesoros y premios: ya existen (no repetir) | 0 | 0 |
-| **Total** | **327** | **154** |
+| **Total** | **347** | **157** |

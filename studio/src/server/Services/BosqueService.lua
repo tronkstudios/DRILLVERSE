@@ -1,5 +1,7 @@
 -- Bosque Pedrusco en marcha (región 1; lo construye BosqueBuilder en modo edición).
---   * Boca de cada mina (etiqueta BocaMina, atributo Mina = n): su aviso «Entrar», o pisar el
+--   * Las minas 1 y 2 son cuevas de la región: se entra andando, sin viaje. La 2 tiene barrera y un
+--     aviso que dice qué falta hasta que la abres.
+--   * Boca de las minas 3 y 4 (etiqueta BocaMina, atributo Mina = n): su aviso «Entrar», o pisar el
 --     túnel, lleva dentro de la mina n, que hoy es la zona n de siempre (TravelService, con las
 --     mismas reglas: abierta, a pie y un viaje cada pocos segundos). Si está cerrada, el aviso
 --     dice qué falta.
@@ -53,6 +55,10 @@ local function enter(player: Player, id: number, quiet: boolean?)
 		GameService.notify(player, locked)
 		return
 	end
+	local mouth = MapService.mouths[id]
+	if mouth and mouth:GetAttribute("Cueva") then
+		return -- abierta y con cueva: se entra andando
+	end
 	local ok, text = TravelService.request(player, "Mine", id)
 	if text and not (quiet and not ok) then
 		GameService.notify(player, text)
@@ -87,6 +93,15 @@ function BosqueService.start(gameService, dataService, mapService, travelService
 	local bosque = MapService.bosque
 	if not bosque then
 		return false
+	end
+	-- La parcela antigua de la zona 1 está cerrada: su puerta trae a la Pradera de verdad.
+	for _, pad in CollectionService:GetTagged("PasoPradera") do
+		pad.Touched:Connect(function(hit)
+			local player = Players:GetPlayerFromCharacter(hit.Parent)
+			if player then
+				leave(player, pad)
+			end
+		end)
 	end
 	local mouths = {}
 	for _, d in bosque:GetDescendants() do

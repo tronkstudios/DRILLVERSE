@@ -2,7 +2,7 @@
 --   * Botón "Misiones" con la lista de lo que te pide cada personaje, tu progreso y el premio.
 --   * Marca sobre cada personaje: "!" misión nueva, "?" premio listo, "..." en curso.
 --   * Diálogo al hablar con un personaje.
---   * Apertura de cajas de robot con el robot que sale y su rareza.
+--   * Las cajas de robot se abren en CrateOpening.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,9 +12,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Quests = require(Shared.Config.Quests)
 local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
-local Models = require(Shared.Models)
+local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
+local CrateOpening = require(script.Parent.CrateOpening)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -32,7 +33,7 @@ local function npcName(npc)
 	end
 	return Legacy.descendant(npc.name, state and state.era or 0)
 end
-local panel, list, tuercasLabel, dialog, dialogText, crateGui
+local panel, list, tuercasLabel, dialog, dialogText
 local levelLabel, levelBar, levelNote
 local rows = {}
 
@@ -93,14 +94,35 @@ end
 ------------------------------------------------------------------ LISTA DE MISIONES
 local function newRow(index)
 	local row = { frame = Ui.frame(list, { Size = UDim2.new(1, -14, 0, 76), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
-	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 4), TextColor3 = GOLD })
-	row.text = Ui.text(row.frame, { Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 25), TextWrapped = true })
-	local back = Ui.make("Frame", row.frame, { Size = UDim2.new(1, -96, 0, 9), Position = UDim2.fromOffset(8, 47), BackgroundColor3 = COLORS.panel, BorderSizePixel = 0 })
+	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 20), Position = UDim2.fromOffset(58, 4), TextColor3 = GOLD })
+	row.text = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 18), Position = UDim2.fromOffset(58, 25), TextWrapped = true })
+	local back = Ui.make("Frame", row.frame, { Size = UDim2.new(1, -146, 0, 9), Position = UDim2.fromOffset(58, 47), BackgroundColor3 = COLORS.panel, BorderSizePixel = 0 })
 	row.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
 	row.count = Ui.text(row.frame, { Size = UDim2.new(0, 80, 0, 15), Position = UDim2.new(1, -86, 0, 44), TextXAlignment = Enum.TextXAlignment.Right })
-	row.reward = Ui.text(row.frame, { Size = UDim2.new(1, -16, 0, 14), Position = UDim2.fromOffset(8, 59), TextColor3 = GOLD, TextStrokeTransparency = 1 })
+	row.reward = Ui.text(row.frame, { Size = UDim2.new(1, -84, 0, 14), Position = UDim2.fromOffset(76, 59), TextColor3 = GOLD, TextStrokeTransparency = 1 })
 	rows[index] = row
 	return row
+end
+
+-- Cara de quien la encarga a la izquierda y dibujo del premio: solo se rehacen si cambian.
+local function paintRowIcons(row, face, prize)
+	if row.faceName ~= face then
+		if row.face then
+			row.face:Destroy()
+		end
+		row.faceName = face
+		row.face = Ui.icon(row.frame, face, { Name = "Cara", Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0) })
+	end
+	if row.prizeName ~= prize then
+		if row.prize then
+			row.prize:Destroy()
+			row.prize = nil
+		end
+		row.prizeName = prize
+		if prize then
+			row.prize = Ui.icon(row.frame, prize, { Name = "Premio", Size = UDim2.fromOffset(17, 17), Position = UDim2.fromOffset(57, 57) })
+		end
+	end
 end
 
 local ORDER = { ready = 1, new = 2, active = 3 }
@@ -130,6 +152,8 @@ local function refreshList()
 		local info, npc = item.info, item.npc
 		row.frame.LayoutOrder = i
 		row.frame.Visible = true
+		local prize = if info.status == "new" then nil elseif info.reward then IconosTexto.premio(info.reward) elseif npc.repeatable then IconosTexto.texto("tuercas") else nil
+		paintRowIcons(row, IconosTexto.personaje(npc.id) or "questAvailable", prize)
 		if info.status == "new" then
 			row.name.Text = npcName(npc) .. "  ·  ¡tiene algo para ti!"
 			row.text.Text = "Ve a hablar con " .. npcName(npc)
@@ -172,6 +196,7 @@ local NpcAnimator = require(script.Parent.NpcAnimator)
 
 local talk = { npcId = nil, pages = {}, page = 0, typing = false, token = 0 }
 local portraitBase = CFrame.new()
+local drawnFace = nil -- cara en 2D cuando no hay modelo 3D que copiar
 local portraitView, portraitCamera, portraitModel, nameTab, nameLabel, pageLabel, nextHint, accent
 local nextArrow, nextClose
 
@@ -203,7 +228,12 @@ local function setPortrait(npcId)
 	end
 	local model = NpcAnimator.find(npcId)
 	local headGroup = model and model:FindFirstChild("Head")
-	if not headGroup then
+	if drawnFace then
+		drawnFace:Destroy()
+		drawnFace = nil
+	end
+	if not headGroup then -- personaje lejos o sin cargar: su cara dibujada, nunca un hueco
+		drawnFace = Ui.icon(portraitView, IconosTexto.personaje(npcId) or "talk", { Name = "Cara", Size = UDim2.fromScale(0.9, 0.9), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 		return
 	end
 	local clone = headGroup:Clone()
@@ -385,76 +415,6 @@ local function buildDialog(gui)
 	end)
 end
 
------------------------------------------------------------------- CAJAS
-local queue, opening = {}, false
-
-local function openNext()
-	if opening or #queue == 0 then
-		return
-	end
-	opening = true
-	local crateId, robotId = table.unpack(table.remove(queue, 1))
-	local crate, def = Quests.CRATES[crateId] or { name = "¡Nuevo robot!", color = GOLD }, Miners.byId[robotId]
-	local rarity = Miners.RARITY[def.rarity]
-	-- Con la guía de los primeros minutos (GuideController pone GuiaNino) el premio sale pequeño,
-	-- a un lado y breve: la caja grande del centro tapaba el camino al VENDER.
-	local compact = player:GetAttribute("GuiaNino") == true
-	local holder
-	if compact then
-		holder = Ui.make("Frame", crateGui, {
-			Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.6, 0),
-			BackgroundTransparency = 1,
-		})
-		Ui.make("UIScale", holder, { Scale = 0.45 })
-	end
-	local frame = Ui.frame(holder or crateGui, {
-		Size = UDim2.fromOffset(340, 360), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, if compact then 0.5 else 0.48),
-		BackgroundColor3 = COLORS.panel,
-	})
-	Ui.scaled(frame)
-	local head = Ui.text(frame, { Size = UDim2.new(1, -20, 0, 34), Position = UDim2.fromOffset(10, 8), Text = crate.name, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = GOLD })
-	local view = Ui.make("ViewportFrame", frame, {
-		Size = UDim2.fromOffset(260, 220), Position = UDim2.fromOffset(40, 48), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0,
-		Ambient = RGB(200, 200, 210), LightColor = Color3.new(1, 1, 1), LightDirection = Vector3.new(-1, -1, -1),
-	})
-	local camera = Ui.make("Camera", view, {})
-	view.CurrentCamera = camera
-	-- La caja tiembla un momento y luego aparece el robot.
-	local box = Ui.make("Frame", view, { Size = UDim2.fromOffset(110, 110), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = crate.color, BorderSizePixel = 0, Rotation = 0 })
-	Ui.make("UIStroke", box, { Thickness = 5, Color = COLORS.ink })
-	Ui.make("Frame", box, { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromScale(0, 0.4), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
-	local name = Ui.text(frame, { Size = UDim2.new(1, -20, 0, 32), Position = UDim2.fromOffset(10, 274), Text = "", TextXAlignment = Enum.TextXAlignment.Center })
-	local tag = Ui.text(frame, { Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 308), Text = "", TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = rarity.color })
-	for i = 1, if compact then 4 else 10 do
-		box.Rotation = (i % 2 == 0 and 1 or -1) * (4 + i)
-		task.wait(0.07 + i * 0.01)
-	end
-	box:Destroy()
-	local model = Models.miner(robotId)
-	model:PivotTo(CFrame.new())
-	model.Parent = view
-	local _, size = model:GetBoundingBox()
-	local distance = size.Magnitude * 0.85 + 1
-	camera.CFrame = CFrame.lookAt(Vector3.new(distance * 0.5, distance * 0.35, -distance), Vector3.zero)
-	name.Text = def.name
-	tag.Text = rarity.name .. " · " .. Miners.ROLES[def.role].name
-	head.TextColor3 = rarity.color
-	local spin = 0
-	local started = os.clock()
-	while os.clock() - started < (if compact then 1.6 else 3.2) do
-		spin += task.wait() * 1.6
-		model:PivotTo(CFrame.Angles(0, spin, 0))
-	end
-	TweenService:Create(frame, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-	task.wait(0.2)
-	frame:Destroy()
-	if holder then
-		holder:Destroy()
-	end
-	opening = false
-	openNext()
-end
-
 ------------------------------------------------------------------ ARRANQUE
 function QuestController.start()
 	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseMisiones", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
@@ -543,8 +503,7 @@ function QuestController.start()
 	-- Diálogo abajo, en el centro.
 	buildDialog(gui)
 
-	crateGui = Ui.make("ScreenGui", nil, { Name = "DrillverseCajas", ResetOnSpawn = false, DisplayOrder = 10 })
-	crateGui.Parent = player:WaitForChild("PlayerGui")
+	CrateOpening.start() -- cajas de robot y robots de regalo
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(newState)
@@ -561,17 +520,6 @@ function QuestController.start()
 	remotes:WaitForChild("LevelUp").OnClientEvent:Connect(function()
 		levelBar.BackgroundColor3 = GOLD
 		TweenService:Create(levelBar, TweenInfo.new(1.2), { BackgroundColor3 = RGB(120, 200, 255) }):Play()
-	end)
-	remotes:WaitForChild("CrateOpened").OnClientEvent:Connect(function(crateId, robotId)
-		table.insert(queue, { crateId, robotId })
-		task.spawn(openNext)
-	end)
-	-- Los robots que da un personaje se enseñan igual que los de las cajas.
-	remotes:WaitForChild("RobotGot").OnClientEvent:Connect(function(robotId, from)
-		if from == "quest" or from == "mythic" then
-			table.insert(queue, { from, robotId })
-			task.spawn(openNext)
-		end
 	end)
 	CollectionService:GetInstanceAddedSignal("QuestNpc"):Connect(paintNpc)
 end

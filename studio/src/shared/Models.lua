@@ -533,13 +533,13 @@ local ROCK_SHAPES = {
 	},
 	geode = {
 		height = 1.35, radius = 0.95,
-		blocks = { { 1.4, 0.3, 1.3, 0, 0.15, 0 }, { 1.3, 1.15, 0.35, 0, 0.6, 0.5 }, { 0.35, 0.85, 1, 0.58, 0.45, 0.05 }, { 0.35, 0.7, 1, -0.58, 0.4, 0.05 }, { 0.8, 0.3, 0.5, 0, 1.25, 0.45 } },
+		blocks = { { 1.15, 0.3, 1.1, 0, 0.15, 0, 12 }, { 1.3, 1.15, 0.35, 0, 0.6, 0.5 }, { 0.35, 0.85, 1, 0.58, 0.45, 0.05 }, { 0.35, 0.7, 1, -0.58, 0.4, 0.05 }, { 0.8, 0.3, 0.5, 0, 1.25, 0.45 } },
 		inner = { 0.82, 0.22, 0.85, 0, 0.36, -0.05 },
 		anchors = { { 0, 0.92, 0.02 }, { -0.24, 0.48, -0.12 }, { 0.26, 0.48, -0.16 }, { 0, 0.8, 0.32 }, { 0.3, 0.75, 0.3 } },
 	},
 	slab = {
 		height = 1.05, radius = 1.05,
-		blocks = { { 1.8, 0.4, 1.35, 0, 0.2, 0 }, { 1.3, 0.35, 1.05, 0.12, 0.57, 0.06 }, { 0.8, 0.3, 0.65, -0.1, 0.89, 0.1 } },
+		blocks = { { 1.35, 0.42, 1.1, 0, 0.21, 0, 8 }, { 1.2, 0.36, 0.95, 0.1, 0.57, 0.05, -10 }, { 0.8, 0.3, 0.65, -0.1, 0.89, 0.1, 14 }, { 0.75, 0.34, 0.7, 0.66, 0.17, 0.3, 34 }, { 0.7, 0.3, 0.62, -0.66, 0.15, -0.32, 22 } },
 		anchors = { { -0.1, 1.04, 0.1 }, { 0.6, 0.76, -0.2 }, { -0.68, 0.41, -0.4 }, { 0.1, 0.55, -0.5 }, { -0.5, 0.76, 0.3 } },
 	},
 	stack = {
@@ -549,12 +549,12 @@ local ROCK_SHAPES = {
 	},
 	arch = {
 		height = 1.9, radius = 1.05,
-		blocks = { { 1.8, 0.2, 0.9, 0, 0.1, 0 }, { 0.48, 1.3, 0.6, -0.62, 0.8, 0 }, { 0.48, 1.3, 0.6, 0.62, 0.8, 0 }, { 1.85, 0.42, 0.68, 0, 1.6, 0 } },
+		blocks = { { 1.1, 0.2, 0.7, 0, 0.1, 0, 10 }, { 0.48, 1.3, 0.6, -0.62, 0.8, 0 }, { 0.48, 1.3, 0.6, 0.62, 0.8, 0 }, { 1.85, 0.42, 0.68, 0, 1.6, 0 } },
 		anchors = { { 0, 1.84, 0 }, { 0, 0.24, 0 }, { -0.62, 0.9, -0.32 }, { 0.62, 0.6, -0.32 } },
 	},
 	cluster = {
 		height = 1.9, radius = 0.85,
-		blocks = { { 1.15, 0.4, 1.15, 0, 0.2, 0 }, { 0.6, 0.3, 0.6, 0.6, 0.15, -0.3 } },
+		blocks = { { 0.95, 0.4, 0.95, 0, 0.2, 0, 15 }, { 0.6, 0.3, 0.6, 0.6, 0.15, -0.3, 40 }, { 0.55, 0.34, 0.55, -0.5, 0.17, 0.4, 25 } },
 		anchors = {},
 	},
 }
@@ -564,17 +564,20 @@ local ROCK_SHAPES = {
 function Models.rock(def, tier, position, scale)
 	local shape = ROCK_SHAPES[def.shape] or ROCK_SHAPES.mound
 	local s = (3.4 + math.min(tier * 0.15, 1.5) + math.random(0, 2) * 0.4) * (scale or 1)
-	local stone = def.stone or RGB(150, 152, 160)
-	local base = C(position) * A(0, RAD(math.random(0, 3) * 90), 0)
+	-- Encargo de Josemi (19-12): la roca entera es de su mineral. Antes era un bloque de piedra
+	-- parda con el mineral solo por encima y un ribete oscuro debajo que parecía una peana.
+	local stone, stuff, shine = Looks.body(def)
+	local base = C(position) * A(0, RAD(math.random(0, 23) * 15), 0)
 	local glow = (def.rare or def.glow) and NEON or nil
 	local rock
 	for i, b in shape.blocks do
-		local tone = i == 1 and stone or (i % 2 == 0 and light(stone, 0.1) or dark(stone, 0.12))
+		local tone = i == 1 and stone or (i % 2 == 0 and light(stone, 0.12) or dark(stone, 0.12))
 		local part = Looks.stone(i) -- bloque con las aristas rotas
 		part.Size = Vector3.new(s * b[1], s * b[2], s * b[3])
 		part.CFrame = base * C(s * b[4], s * b[5], s * b[6]) * A(0, RAD(b[7] or 0), 0)
 		part.Color = tone
-		part.Material = Enum.Material.SmoothPlastic
+		part.Material = stuff
+		part.Reflectance = shine
 		part.CanCollide, part.CanTouch, part.CastShadow = true, true, true
 		part.Name = "Piedra"
 		part:SetAttribute("Stone", true)
@@ -584,9 +587,7 @@ function Models.rock(def, tier, position, scale)
 			rock.Name = "Rock"
 		end
 	end
-	-- Ribete oscuro en la base, para que la silueta se lea de lejos.
 	local first = shape.blocks[1]
-	box(rock, s * first[1] + 0.3, 0.35, s * first[3] + 0.3, base * C(0, 0.17, 0), dark(stone, 0.45), { CastShadow = false })
 	-- Épico y legendario: aro brillante del color de la rareza asomando por debajo del ribete.
 	local wide = math.max(first[1], first[3]) * s + 3.2
 	Looks.ring(rock, def.id, base, wide, wide)

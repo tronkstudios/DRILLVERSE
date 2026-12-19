@@ -20,7 +20,7 @@ PvE (PveCamp ×4, PveSafeSpawn, BrainbotTaller) y personaje dentro del bosque.
 | 3 | VENDER (botón del HUD) | Viaja junto a Don Bellota; vender cobra y vuelan las monedas. |
 | 4 | TALADROS (botón del HUD) | Viaja al Taller de Bujía; la tienda se abre y deja comprar. |
 | 5 | Caminar a la boca 1 | El camino de tierra y los postes llevan a la boca; la flecha de la guía apunta a ella. |
-| 6 | Entrar a la mina 1 | El aviso «Entrar» o pisar dentro del túnel lleva a la Pradera Pedrusca. |
+| 6 | Entrar a la mina 1 | Es una cueva: se entra andando, sin aviso ni teletransporte, y dentro se pica. Al salir del campamento, el panel dice «Pradera Pedrusca» y hay corros de rocas por el prado. |
 | 7 | Salir | El arco «AL BOSQUE» de la zona devuelve delante de la boca 1. |
 | 8 | Boca 2 sin abrir | Candado «CERRADA»; el aviso dice qué falta. No deja entrar. |
 | 9 | Caja Fuerte | La puerta abre la pantalla de la Caja Fuerte. |

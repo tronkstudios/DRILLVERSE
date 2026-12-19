@@ -10,10 +10,10 @@ local Fields = require(Shared.Config.Fields)
 local Quests = require(Shared.Config.Quests)
 local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
+local Zonas = require(Shared.Zonas)
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 
-local HALF = 70 -- media anchura de una zona
 local RGB = Color3.fromRGB
 local GOLD, GREEN, WHITE = RGB(255, 214, 90), RGB(120, 255, 140), Color3.new(1, 1, 1)
 local player = Players.LocalPlayer
@@ -138,11 +138,19 @@ end
 
 local boards = {} -- [cara del tablón] = { gui, cards, header, footer }
 
-local function buildBoard(face)
-	local old = face:FindFirstChild("List")
-	if old then
-		old.Enabled = false -- el texto que trae el mapa se cambia por las tarjetas
+-- El texto que trae el mapa se cambia por las tarjetas. Con el mapa cargando por trozos, la lista
+-- puede llegar después que el tablón: por eso también se apaga al llegar.
+local function hideList(child)
+	if child.Name == "List" and child:IsA("SurfaceGui") then
+		child.Enabled = false
 	end
+end
+
+local function buildBoard(face)
+	for _, child in face:GetChildren() do
+		hideList(child)
+	end
+	face.ChildAdded:Connect(hideList)
 	local gui = Ui.make("SurfaceGui", face, {
 		Name = "Encargos", Face = Enum.NormalId.Front, SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
 		PixelsPerStud = 40, LightInfluence = 0, ResetOnSpawn = false,
@@ -195,16 +203,6 @@ function ZoneController.render(newState)
 	refreshAll()
 end
 
-local function zoneAt(position)
-	for id, field in Fields do
-		local offset = position - field.center
-		if math.abs(offset.X) < HALF and math.abs(offset.Z) < HALF and math.abs(offset.Y) < 60 then
-			return id
-		end
-	end
-	return nil
-end
-
 function ZoneController.start()
 	panel = Ui.frame(nil, {
 		Name = "Zona", Size = UDim2.fromOffset(HudLayout.cardWidth(), 170),
@@ -236,7 +234,7 @@ function ZoneController.start()
 		while true do
 			task.wait(0.4)
 			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-			local zone = root and zoneAt(root.Position)
+			local zone = root and Zonas.at(root.Position)
 			if zone ~= current then
 				current = zone
 				refreshPanel()

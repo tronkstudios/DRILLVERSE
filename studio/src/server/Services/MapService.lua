@@ -8,6 +8,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
+local Zonas = require(Shared.Zonas)
 local MapBuilder = require(script.Parent.MapBuilder)
 
 local V, RGB = Vector3.new, Color3.fromRGB
@@ -23,6 +24,7 @@ MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners); el
 MapService.shopCounters = {} -- todos los mostradores de tienda: { key, part } (plaza y Bosque)
 MapService.sellPads = {}   -- básculas de suelo donde se vende al pisar
 MapService.bosque = nil    -- Workspace.Map.Bosque (región 1, BosqueBuilder), si está horneado
+MapService.mouths = {}     -- [mina] = pieza «Boca» de la región 1 (atributo Salida = dónde se llega)
 MapService.sellers = {}    -- [región] = mostrador de su vendedor (región 1: Don Bellota)
 MapService.sellPoints = {} -- mostradores donde se vende
 MapService.sellPad = nil
@@ -183,13 +185,7 @@ end
 
 -- Devuelve el id de la zona en la que está una posición (o nil).
 function MapService.fieldAt(position)
-	for _, field in Fields do
-		local d = position - field.center
-		if math.abs(d.X) <= MapBuilder.HALF and math.abs(d.Z) <= MapBuilder.HALF and math.abs(d.Y) < 60 then
-			return field.id
-		end
-	end
-	return nil
+	return Zonas.at(position)
 end
 
 ------------------------------------------------------------------ MONTAJE
@@ -199,7 +195,7 @@ end
 
 -- Localiza en el mapa guardado las piezas que usa el juego.
 local function link(map)
-	for _, list in { MapService.sellers, MapService.shops, MapService.shopCounters, MapService.sellPads, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
+	for _, list in { MapService.mouths, MapService.sellers, MapService.shops, MapService.shopCounters, MapService.sellPads, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
 		table.clear(list)
 	end
 	local bosque = map:FindFirstChild("Bosque")
@@ -223,6 +219,14 @@ local function link(map)
 				table.insert(MapService.chests, d)
 			elseif d:GetAttribute("Leaderboard") then
 				MapService.boards[d:GetAttribute("Leaderboard")] = d
+			elseif d.Name == "Boca" and d:GetAttribute("Mina") then
+				MapService.mouths[d:GetAttribute("Mina")] = d
+			elseif d:GetAttribute("Missions") then
+				-- El texto provisional del tablón se pintaba encima de las tarjetas del cliente.
+				local list = d:FindFirstChild("List")
+				if list then
+					list:Destroy()
+				end
 			elseif d.Name == "SellPad" then
 				table.insert(MapService.sellPads, d)
 				if not MapService.sellPad or (bosque and d:IsDescendantOf(bosque)) then
@@ -240,7 +244,11 @@ local function link(map)
 				prompt = d:FindFirstChild("UpgradeCounter", true):FindFirstChildOfClass("ProximityPrompt"),
 			}
 		elseif d:IsA("Model") and d:GetAttribute("FieldId") then
-			MapService.fields[d:GetAttribute("FieldId")] = d
+			-- La Pradera abierta de la región 1 gana a la parcela antigua de la zona 1.
+			local id = d:GetAttribute("FieldId")
+			if not MapService.fields[id] or (bosque and d:IsDescendantOf(bosque)) then
+				MapService.fields[id] = d
+			end
 		end
 	end
 end

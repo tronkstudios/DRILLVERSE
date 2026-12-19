@@ -224,7 +224,7 @@ local function confetti(center, count)
 end
 
 -- Cartel con estirar y encoger. No captura clics y se va solo.
-function Spotlight.celebrate(title, detail)
+function Spotlight.celebrate(title, detail, icon)
 	if not gui then
 		return
 	end
@@ -241,6 +241,9 @@ function Spotlight.celebrate(title, detail)
 	local scale = Ui.make("UIScale", card, { Scale = if reduced then fit else fit * 0.3 })
 	Ui.text(card, { Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 10), Text = title, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
 	Ui.text(card, { Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 54), Text = detail or "", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
+	if icon then -- dibujo montado sobre el borde de arriba: no quita sitio al texto
+		Ui.icon(card, icon, { Name = "Dibujo", Size = UDim2.fromOffset(72, 72), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, 14), ZIndex = 12 })
+	end
 	SoundController.play("reveal_3")
 	if not reduced then
 		-- Primero se aplasta a lo ancho, luego se estira a lo alto y se asienta.
