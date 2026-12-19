@@ -58,3 +58,41 @@ for _, key in { "noticeBag", "noticeGift", "noticeBell", "noticeWarning" } do
     icon:Destroy()
 end
 print("4 iconos de avisos con RGBA y alternativa local")
+
+-- Iconos de hud3 y de Atlas4 (tools/iconos_generados.py): cada uno con su propio sprite de 24x24,
+-- sin caer en el dibujo de otro (antes «close» salía como candado e «info» como estrella).
+local own = {
+    "close", "arrow", "route", "menu", "alert", "info", "level", "luck", "speed", "boost", "follow",
+    "storage", "scrap", "vault", "megavein", "portal", "talk", "sound", "unlock", "zone", "tap", "comfort", "soundOff",
+}
+for _, key in own do
+    local sprite = sprites[key]
+    assert(sprite and #sprite.rows == 24, key)
+    local opaque = 0
+    for _, row in sprite.rows do
+        assert(#row == 24, key)
+        for pos = 1, 24 do
+            local letter = row:sub(pos, pos)
+            assert(letter == "." or sprite.palette[letter], key)
+            if letter ~= "." then
+                opaque += 1
+            end
+        end
+    end
+    assert(opaque > 24 * 24 * 0.25, key .. ": casi vacío")
+    assert(icons.has(key), key)
+    local icon = icons.new(nil, key)
+    assert(icon:GetAttribute("Kind") == key, key)
+    assert(icon:IsA("Frame") and #icon:GetChildren() > 5, key)
+    icon:Destroy()
+end
+print(#own, "iconos de hud3 y Atlas4 con sprite propio")
+
+-- Nombres en otra forma: «Coin» (tienda de taladros) y los alias en español.
+for name, want in { Coin = "coin", sound_off = "soundOff", hablar = "talk", sonido = "sound", zona = "zone", tocar = "tap" } do
+    local icon = icons.new(nil, name)
+    assert(icon:GetAttribute("Kind") == want, name)
+    icon:Destroy()
+end
+assert(icons.has("Coin") and not icons.has("noExiste"))
+print("alias y mayúsculas resueltos")

@@ -9,6 +9,9 @@
 -- Nombres del pack: coin, coins, bag, power, snow, drill, robot, mine, star, shop, inventory,
 -- squad, capsule, xp, chest, map, sell, lock, up, home, gem, sword, gift, trophy, trade, ticket,
 -- clock, settings, music, cart, heart, ore. Además: nut, check.
+-- hud3 (Atlas3): close, arrow, route, menu, alert, info, level, luck, speed, boost, follow, storage,
+-- scrap, vault, megavein, portal. Atlas4 (assets/icons/generados): talk, sound, unlock, zone, tap,
+-- comfort, soundOff. Todos con sprite propio en IconSprites (tools/iconos_generados.py).
 -- Minerales, tesoros y premios (MineralSprites): Icons.art(parent, props) + Icons.setArt(hueco, clave).
 local Sprites = require(script.Parent.IconSprites)
 local Art = require(script.Parent.MineralSprites) -- minerales, tesoros y premios (assets/icons/minerales)
@@ -17,7 +20,7 @@ local pixelModule = script.Parent:FindFirstChild("HudPixels")
 local previews = if pixelModule then require(pixelModule) else {}
 local Icons = {}
 
-Icons.ATLAS = { 0, 0, 0 } -- Atlas1, Atlas2, assets/icons/hud3/Atlas3.png
+Icons.ATLAS = { 0, 0, 0, 0 } -- Atlas1, Atlas2, assets/icons/hud3/Atlas3.png, assets/icons/generados/Atlas4.png
 local SLOTS = {}
 for i, key in {
 	"coin", "bag", "power", "snow", "drill", "robot", "mine", "star",
@@ -25,6 +28,9 @@ for i, key in {
 	"lock", "up", "home", "gem", "sword", "gift", "trophy", "trade",
 	"ticket", "clock", "settings", "music", "cart", "heart", "ore", "coins",
 	"close", "arrow", "route", "menu", "alert", "info", "level", "luck", "speed", "boost", "follow", "storage", "scrap", "vault", "megavein", "portal",
+	-- Atlas4 (tools/iconos_generados.py): hablar, sonido, candado abierto, entrada de mina, «toca aquí»,
+	-- comodidad y sonido apagado.
+	"talk", "sound", "unlock", "zone", "tap", "comfort", "soundOff",
 } do
 	SLOTS[key] = i - 1
 end
@@ -76,14 +82,29 @@ if game:GetService("RunService"):IsClient() then
 end
 
 -- Nombres antiguos o de otros módulos que usan un dibujo del pack.
-local ALIAS = { rebirth = "star", tuercas = "nut", quest = "star", inventario = "inventory" }
+local ALIAS = {
+	rebirth = "star", tuercas = "nut", quest = "star", inventario = "inventory",
+	Coin = "coin", sound_off = "soundOff", mute = "soundOff", sfx = "sound",
+	hablar = "talk", sonido = "sound", desbloquear = "unlock", zona = "zone", tocar = "tap", comodidad = "comfort",
+}
 
-function Icons.has(name: string): boolean
+-- Un nombre desconocido se prueba en minúsculas («Coin» → «coin») antes de caer en la estrella.
+local function resolve(name: string): string
 	name = ALIAS[name] or name
-	return Sprites[name] ~= nil or SLOTS[name] ~= nil
+	if Sprites[name] == nil and SLOTS[name] == nil and previews[name] == nil then
+		local lower = string.lower(name)
+		name = ALIAS[lower] or lower
+	end
+	return name
 end
 
--- Mientras no se haya publicado Atlas3, conservar símbolos reconocibles del pack.
+function Icons.has(name: string): boolean
+	name = resolve(name)
+	return Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil
+end
+
+-- Último recurso si faltara un sprite: hoy los 16 de hud3 tienen el suyo en IconSprites
+-- (tools/iconos_generados.py), así que una X ya no sale como candado.
 local fallback = {
  close = "lock", arrow = "up", route = "map", menu = "home", alert = "bag",
  info = "star", level = "xp", luck = "gem", speed = "clock", boost = "coins",
@@ -239,7 +260,7 @@ local function templateFor(name: string, sprite): Frame
 end
 
 function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): GuiObject
-	name = ALIAS[name] or name
+	name = resolve(name)
 	local slot = SLOTS[name]
 	local atlasIndex = slot and 1 + math.floor(slot / 16)
 	local atlasId = atlasIndex and Icons.ATLAS[atlasIndex]
