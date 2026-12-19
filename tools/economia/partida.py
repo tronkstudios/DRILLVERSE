@@ -8,6 +8,8 @@ Uso:
   py tools/economia/partida.py --runs 40 --hours 4
   py tools/economia/partida.py --src C:/otra/src  otra copia del código (para comparar antes/después)
   py tools/economia/partida.py --guardar fichero.txt   guarda las líneas SIM en bruto
+  py tools/economia/partida.py --sin-suerte      sin Bloque de la Suerte (para medir lo que aporta)
+  py tools/economia/partida.py --renacer --hours 16   renace en cuanto puede y sigue jugando
 """
 import argparse
 import os
@@ -24,6 +26,10 @@ sys.path.insert(0, str(ROOT / "tests" / "luau"))
 PERFILES = ["nuevo", "medio", "avanzado", "malasuerte"]
 
 
+LUCKY = True
+REBIRTH = False
+
+
 def run_all(src, runs, hours, only=None):
     """Un proceso por perfil, a la vez (cada partida deja tareas vivas en el doble: así va lineal)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +43,7 @@ def run_all(src, runs, hours, only=None):
 def run(src, runs, hours, only=None):
     import qa_correr
     qa_correr.SRC = pathlib.Path(src).resolve()
-    cfg = f"SIM_CFG = {{ runs = {runs}, hours = {hours}{', only = %r' % only if only else ''} }}\n".replace("'", '"')
+    cfg = f"SIM_CFG = {{ runs = {runs}, hours = {hours}, lucky = {'true' if LUCKY else 'false'}, rebirth = {'true' if REBIRTH else 'false'}{', only = %r' % only if only else ''} }}\n".replace("'", '"')
     program = qa_correr.sources_table() + (ROOT / "tests/luau/qa_roblox.luau").read_text(encoding="utf-8")
     program += "\n" + cfg + (ROOT / "tools/economia/partida.luau").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as folder:
@@ -104,6 +110,9 @@ def summary(rows, title):
         for z in range(2, 13):
             if any(f"zones{z}" in r for r in rs):
                 line(f"zona {z}", f"zones{z}")
+        for n in range(1, 10):
+            if any(f"renacer{n}" in r for r in rs):
+                line(f"renacer {n}", f"renacer{n}")
         med = [q([r.get(f"drills{d}") for r in rs if r.get(f"drills{d}") is not None], .5) for d in range(2, 15)]
         gaps = [(d + 3, b - a) for d, (a, b) in enumerate(zip(med, med[1:])) if a is not None and b is not None]
         if gaps:
@@ -125,6 +134,14 @@ def summary(rows, title):
         print("  de dónde salen las monedas: " + ", ".join(f"{k[4:]} {v/ganado:.0%}" for k, v in tot.items() if k.startswith("src_")))
         gasto = sum(v for k, v in tot.items() if k.startswith("gasto_")) or 1
         print("  en qué se gastan: " + ", ".join(f"{k[6:]} {v/gasto:.0%}" for k, v in tot.items() if k.startswith("gasto_")))
+        if any(r.get("bloques") for r in rs):
+            horas = statistics.mean(r["t"] for r in rs) / 3600 or 1
+            premios = sorted({k for r in rs for k in r if k.startswith("premio_")})
+            print(f"  Bloque de la Suerte: {statistics.mean(r.get('bloques', 0) for r in rs) / horas:.1f} por hora; "
+                  + ", ".join(f"{k[7:]} {statistics.mean(r.get(k, 0) for r in rs):.1f}" for k in premios))
+            print("  premios de tiempo activos: " + ", ".join(
+                f"{k[7:]} {statistics.mean(r.get(k, 0) for r in rs) / statistics.mean(r['t'] for r in rs):.1%}"
+                for k in ("tiempo_ores", "tiempo_speed", "tiempo_robots")))
         print(f"  al acabar: taladro {q([r['taladro'] for r in rs], .5):.0f}, zona {q([r['zonas'] for r in rs], .5):.0f}, tiempo {fmt_t(q([r['t'] for r in rs], .5))}, rocas {q([r['rocas'] for r in rs], .5):.0f}")
 
 
@@ -137,7 +154,12 @@ def main():
     ap.add_argument("--perfil")
     ap.add_argument("--guardar")
     ap.add_argument("--titulo", default="")
+    ap.add_argument("--sin-suerte", action="store_true")
+    ap.add_argument("--renacer", action="store_true")
     a = ap.parse_args()
+    global LUCKY, REBIRTH
+    LUCKY = not a.sin_suerte
+    REBIRTH = a.renacer
     rows, raw = run_all(a.src, a.runs, a.hours, a.perfil)
     if a.guardar:
         pathlib.Path(a.guardar).write_text("\n".join(l for l in raw.splitlines() if l.startswith("SIM ")), encoding="utf-8")

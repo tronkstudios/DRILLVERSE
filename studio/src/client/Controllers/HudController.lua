@@ -15,6 +15,7 @@ local DrillShop = require(script.Parent.DrillShop)
 local RobotShop = require(script.Parent.RobotShop)
 local RobuxShop = require(script.Parent.RobuxShop)
 local TravelController = require(script.Parent.TravelController)
+local Motion = require(script.Parent.Motion)
 local Inventory = require(script.Parent.Inventory)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
@@ -127,8 +128,10 @@ local function showPanel(key)
 			if not p.Visible then
 				ui.openers[name]()
 			end
-		else
-			p.Visible = name == key
+		elseif name == key then
+			p.Visible = true
+		elseif p.Visible then
+			Motion.exit(p) -- la que se cierra sale rápida, sin rebote
 		end
 	end
 end

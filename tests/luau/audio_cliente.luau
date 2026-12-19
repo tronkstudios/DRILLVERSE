@@ -45,6 +45,7 @@ end
 local V3 = {}
 V3.__index = function(t, k) if k == "Magnitude" then return math.sqrt(t.X ^ 2 + t.Y ^ 2 + t.Z ^ 2) end return V3[k] end
 V3.__sub = function(a, b) return setmetatable({ X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z }, V3) end
+V3.__add = function(a, b) return setmetatable({ X = a.X + b.X, Y = a.Y + b.Y, Z = a.Z + b.Z }, V3) end
 local Vector3 = { new = function(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V3) end }
 local Color3 = { fromRGB = function(r, g, b) return { r = r, g = g, b = b, ToHex = function() return string.format("%02x%02x%02x", r, g, b) end } end,
 }
@@ -86,6 +87,11 @@ local function newInstance(class)
 	function o:GetAttribute(k) return self.attrs and self.attrs[k] end
 	function o:WaitForChild(n) return self.children[n] end
 	function o:FindFirstChild(n) return self.children[n] end
+	if class == "BindableEvent" then
+		local listeners = {}
+		o.Event = { Connect = function(_, f) table.insert(listeners, f) return { Disconnect = function() end } end }
+		function o:Fire(...) for _, f in listeners do f(...) end end
+	end
 	if class == "Sound" then
 		o.Volume, o.PlaybackSpeed, o.IsPlaying, o.TimePosition, o.TimeLength, o.IsLoaded, o.Looped = 0.5, 1, false, 0, 1.0, true, false
 		o.plays, o.stops, o.token = 0, 0, 0
@@ -461,6 +467,45 @@ anyPlaying = 0
 for _, s in created do if s.IsPlaying and (s.Name == "Musica1" or s.Name == "Musica2" or s.Name == "Ambiente1" or s.Name == "Ambiente2") then anyPlaying += 1 end end
 check(anyPlaying >= 2, "al activar el sonido vuelven música y ambiente (" .. anyPlaying .. ")")
 
+-- Escena del menú principal: manda sobre la zona; al quitarla vuelve la del sitio.
+MusicController.setScene("menu")
+advance(3)
+local cm, sm = MusicController.current()
+check(cm == "menu", "con la escena «menu» suena la música del menú (" .. tostring(cm) .. ")")
+check(sm and sm.IsPlaying and sm.SoundId == "rbxassetid://" .. Assets.Music.menu[1][1], "la pista del menú es la de Assets.Music.menu")
+local ambOn = 0
+for _, s in created do if s.IsPlaying and (s.Name == "Ambiente1" or s.Name == "Ambiente2") and s.Volume > 0.01 then ambOn += 1 end end
+advance(3)
+ambOn = 0
+for _, s in created do if s.IsPlaying and (s.Name == "Ambiente1" or s.Name == "Ambiente2") then ambOn += 1 end end
+check(ambOn == 0, "en el menú no suena el ambiente de la zona (" .. ambOn .. ")")
+MusicController.setScene(nil)
+advance(4)
+check(select(1, MusicController.current()) == "meadow", "al pulsar JUGAR vuelve la música de la zona")
+
+-- Región: en el Bosque, fuera de las zonas, suena la del bosque; una zona manda sobre la región.
+root.Position = Assets.MusicRegions[1].center + Vector3.new(30, 2, 30)
+advance(12)
+check(select(1, MusicController.current()) == "bosque", "en el campamento del Bosque suena la región (" .. tostring(select(1, MusicController.current())) .. ")")
+root.Position = Vector3.new(0, 0, 0)
+advance(12)
+check(select(1, MusicController.current()) == "hub", "fuera del Bosque y de las zonas vuelve la plaza (" .. tostring(select(1, MusicController.current())) .. ")")
+-- El menú sin silencio entre vueltas: la pista termina y vuelve a entrar enseguida.
+MusicController.setScene("menu")
+advance(3)
+local _, menuSnd = MusicController.current()
+menuSnd.TimePosition = (menuSnd.TimeLength or 120) - 1
+advance(4)
+local _, menuSnd2 = MusicController.current()
+check(menuSnd2 and menuSnd2.IsPlaying, "la música del menú vuelve a empezar sin silencio largo")
+MusicController.setScene(nil)
+advance(4)
+for id, list in Assets.Music do
+	for _, track in list do
+		check(type(track[1]) == "number" and track[1] > 0 and type(track[2]) == "number", "pista válida en " .. id)
+	end
+end
+
 ------------------------------------------------------------------ AUDIOSETTINGS
 print("== AudioSettings")
 local callbacks = {}
@@ -514,6 +559,23 @@ check(Sound.audible("sfx") == false, "Silenciar todo calla efectos y música")
 callbacks.Silenciar.cb()
 advance(0.2)
 check(Sound.audible("sfx") == true, "Activar sonido los devuelve")
+-- Botones de sí/no del menú principal.
+local changes = 0
+AudioSettings.Changed:Connect(function() changes += 1 end)
+local before = Sound.getVolume("music")
+AudioSettings.toggle("music")
+check(Sound.getVolume("music") == 0 and not AudioSettings.isOn("music"), "menú: apagar la música la deja a 0")
+check(changes >= 1, "menú: avisa del cambio para pintar la X")
+AudioSettings.toggle("music")
+check(math.abs(Sound.getVolume("music") - before) < 1e-6 and AudioSettings.isOn("music"), "menú: encenderla devuelve el volumen de antes")
+AudioSettings.toggle("sfx")
+check(not AudioSettings.isOn("sfx") and AudioSettings.isOn("music"), "menú: apagar efectos no toca la música")
+callbacks.Silenciar.cb()
+AudioSettings.toggle("sfx")
+check(AudioSettings.isOn("sfx") and Sound.audible("sfx"), "menú: encender efectos quita «silenciar todo»")
+local savedBefore = #saved
+advance(1.2)
+check(#saved > savedBefore, "menú: los cambios se guardan como los del panel")
 
 ------------------------------------------------------------------ AUDIOAJUSTES (servidor)
 print("== AudioAjustes server")

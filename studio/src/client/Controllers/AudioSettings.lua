@@ -17,11 +17,15 @@ local rows = {}
 local icon, muteLabel, muteButton, panel
 local soundIcon, muteIcon -- dibujos «sound» y «soundOff» de Icons (sin Ui.icon, el texto de antes)
 local saveId, touched, dirty = 0, false, false
+local remembered = { music = 0.7, sfx = 0.9 } -- volumen al que vuelve un botón de sí/no del menú principal
+local changed = Instance.new("BindableEvent")
+AudioSettings.Changed = changed.Event -- avisa al menú principal para que pinte sus botones
 
 local function apply()
 	SoundController.setVolume("music", state.music)
 	SoundController.setVolume("sfx", state.sfx)
 	SoundController.setVolume("master", if state.muted then 0 else 1)
+	changed:Fire()
 	for key, row in rows do
 		local filled = math.floor(state[key] * STEPS + 0.5)
 		for i, cell in row.cells do
@@ -35,6 +39,9 @@ local function apply()
 	elseif icon then
 		icon.Text = if state.muted then "X" else "♪"
 		icon.TextColor3 = if state.muted then RED else WHITE
+	end
+	if not muteLabel then
+		return -- aún sin panel (el menú principal puede cambiar el sonido antes de start)
 	end
 	muteLabel.Text = if state.muted then "Activar sonido" else "Silenciar todo"
 	muteButton.BackgroundColor3 = if state.muted then GREEN else RED
@@ -92,6 +99,29 @@ local function setOpen(open: boolean)
 	if not open and dirty then
 		save(true)
 	end
+end
+
+-- Para el menú principal: ¿se oye la música / los efectos?
+function AudioSettings.isOn(key: string): boolean
+	return not state.muted and (state[key] or 0) > 0
+end
+
+-- Botón de sí/no del menú principal (key = "music" o "sfx"). Apagar deja ese volumen a 0 y
+-- recuerda el de antes; encender lo devuelve y quita «silenciar todo». Se guarda como el panel.
+function AudioSettings.toggle(key: string)
+	if state[key] == nil then
+		return
+	end
+	if AudioSettings.isOn(key) then
+		remembered[key] = state[key]
+		state[key] = 0
+	else
+		state[key] = if state[key] > 0 then state[key] else remembered[key]
+		state.muted = false
+	end
+	apply()
+	save()
+	SoundController.play("click")
 end
 
 function AudioSettings.start()

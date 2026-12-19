@@ -266,8 +266,25 @@ for file, what, desc in [
     ("hologram.png", "Holograma del robot", "a translucent cyan robot head made of scan lines"),
     ("silo.png", "Silo de minerales (robots de granja)", "a small round farm silo filled with colourful blocky gems"),
     ("forgive.png", "Perdonar", "two hands shaking, with a small heart"),
-    ("loot.png", "Saquear la mochila", "an open red backpack with gems falling out and a small hand grabbing one")]:
-    new(C5, file, what, desc, "nieve" if file.startswith(("mode", "pilot")) else None, "media", note="propuesta sin aprobar")
+    ("loot.png", "Saquear la mochila", "an open red backpack with gems falling out and a small hand grabbing one"),
+    # PvE implementado el 19-12 (Config/Pve, Config/Brainbots, BrainbotController): lo que pinta y aún no tiene icono.
+    ("pveScrap.png", "Chatarra salvaje (botín del PvE, para mejorar Brainbots)", "a small pile of bent metal plates, springs and bolts with a sparkle"),
+    ("pveCore.png", "Núcleo de criatura (élites y jefes; mejora final del Brainbot)", "a glowing orange hexagonal energy core inside a little metal cage"),
+    ("pveTrophy.png", "Trofeo de bicho (álbum: +2 % de daño por especie)", "a small bronze cup with a cube crab silhouette on it"),
+    ("pveTrophyShiny.png", "Trofeo brillante (bicho brillante, 2 %)", "a small gold cup with a cube crab silhouette and rainbow sparkles"),
+    ("pveElite.png", "Bicho élite (marca sobre el nombre)", "a bold gold star badge with a tiny angry eyebrow"),
+    ("pveBoss.png", "Jefe del campamento (aviso y mapa)", "a red round badge with a small gold crown on a crab claw"),
+    ("pveHunt.png", "Cacería: oleadas en el campamento", "a horn instrument blowing with three small wave lines"),
+    ("pveShieldBuff.png", "Escudo de la Gallina Bobina sobre un aliado", "a cyan bubble shield with a small coil spark on top"),
+    ("pveSafe.png", "Punto seguro: vuelves aquí al caer, sin perder nada", "a green round pad with a small heart and an up arrow"),
+    ("bbWorkshop.png", "Taller de Brainbots (cartel y botón de la tienda)", "a small workshop with a wrench sign and a cube robot head in the window"),
+    ("bbSpecial.png", "Especial del Brainbot (botón R / Y)", "a cube robot fist glowing with a purple star burst"),
+    ("bbUpgrade.png", "Mejorar Brainbot", "a cube robot head with a green up arrow and a small bolt"),
+    ("bbPaint.png", "Pintura de Brainbot (premio del jefe)", "a paint bucket with a crab-shell pattern drip"),
+    ("pinPveCamp.png", "Chincheta del mapa: campamento de bichos", "a round orange map pin with a small cube crab inside")]:
+    new(C5, file, what, desc, "nieve" if file.startswith(("mode", "pilot", "bbWorkshop", "bbSpecial")) else None,
+        "alta" if file.startswith(("pveScrap", "pveCore", "bbWorkshop", "bbSpecial", "pinPveCamp")) else "media",
+        note="PvE implementado en archivos, sin probar en Studio" if file.startswith(("pve", "bb", "pinPve")) else "propuesta sin aprobar")
 
 C6 = "C6 Historia y personajes"
 for file, name, desc in [
@@ -347,6 +364,41 @@ for file, what, desc in [
     new(C11, file, what, desc, "nieve", "alta")
 for file, what, desc in [("skinNeon.png", "Broca Neón", "a drill bit glowing cyan neon"), ("skinPionera.png", "Broca Pionera", "a golden pioneer drill bit with a tiny flag")]:
     new(C11, file, what, desc, None, "baja", note="aspectos de pago: solo si se aprueba la tienda")
+
+C12 = "C12 Regiones, mapa y Caja Fuerte"
+REG_NOTE = "propuesta sin aprobar (docs/regiones/PLAN.md)"
+for file, what, desc, deco, prio in [
+    ("regionBosque.png", "Insignia de la región 1: Bosque Pedrusco (mapa del mundo)", "a round region badge showing a cosy green forest of blocky oak and pine trees with a giant old oak in the middle and a grey rocky mountain behind it with a small mine entrance", None, "alta"),
+    ("regionSetas.png", "Insignia de la región 2: Valle de las Setas Gigantes", "a round region badge showing a valley of giant glowing blue and pink mushrooms as tall as houses, with a small purple crystal mountain and a smoking blocky volcano behind", None, "alta"),
+    ("regionTormenta.png", "Insignia de la región 3: Tierras de la Tormenta", "a round region badge showing sand dunes with a broken sandstone pillar, a small floating rock island above, and a dark purple storm cloud with a yellow lightning bolt over a peak", None, "alta"),
+    ("regionDone.png", "Región terminada", "the same round region badge shape with a big green check mark, a small gold crown on top and gold sparkles", None, "media"),
+    ("regionBook.png", "Libro de la región (objetivos para pasar a la siguiente)", "a thick green leather adventure book with a small gold leaf emblem on the cover, a red ribbon bookmark and a tiny pickaxe tucked in its strap", "acebo", "alta"),
+    ("pinMine.png", "Chincheta del mapa: boca de mina", "a round brown map pin with a small wooden mine entrance in a grey mountain inside", None, "alta"),
+    ("pinCamp.png", "Chincheta del mapa: campamento de la región", "a round green map pin with a small campfire and a tent inside", None, "alta"),
+    ("pinSeller.png", "Chincheta del mapa: vendedor", "a round green map pin with a small gold coin and a market stall awning inside", None, "alta"),
+    ("pinVault.png", "Chincheta del mapa: Caja Fuerte", "a round dark blue map pin with a small round steel vault door with a gold handle inside", None, "alta"),
+    ("pinRobots.png", "Chincheta del mapa: tus robots trabajando en esa mina", "a round light blue map pin with a small friendly robot head wearing a mining helmet inside", None, "media"),
+    ("pinNpc.png", "Chincheta del mapa: personaje con misión", "a round orange map pin with a big bold white exclamation mark inside", None, "media"),
+    ("pinBoss.png", "Chincheta del mapa: jefe de la región", "a round red map pin with a small grumpy stone cube face with a tiny crown inside", None, "media"),
+    ("pinPve.png", "Chincheta del mapa: zona de bichos (PvE)", "a round purple map pin with two small crossed wooden swords and a paw print inside", None, "media"),
+    ("waypoint.png", "Poste de viaje descubierto (viajar desde el mapa)", "a wooden signpost with a glowing cyan crystal on top and a short swirl of blue teleport sparkles", "luces", "alta"),
+    ("waypointOff.png", "Poste de viaje sin descubrir", "the same wooden signpost with a dull grey crystal on top, no sparkles, slightly desaturated", None, "media"),
+    ("travelBack.png", "Botón «Volver» después de vender", "a big glossy blue curved arrow turning back towards a small mine entrance, with a short swirl of blue teleport sparkles", "nieve", "alta"),
+    ("vaultOres.png", "La Caja Fuerte de minerales (reserva de los robots)", "a huge chunky steel safe with a round vault door half open, a gold wheel handle, and glowing colourful gems and ore chunks spilling out", "lazo", "alta"),
+    ("vaultDeposit.png", "Aviso: un robot ha guardado minerales en la Caja Fuerte", "a small mine cart full of colourful gems rolling into a round steel vault door, with a green plus sparkle", None, "alta"),
+    ("vaultFull.png", "Aviso: Caja Fuerte llena", "the chunky steel safe so full of gems that the door bulges, with a small yellow warning dot", None, "media"),
+    ("robotAssign.png", "Dejar un robot trabajando en esta mina", "a friendly blue robot with a mining helmet walking into a wooden mine entrance, with a small green arrow pointing in", None, "alta"),
+    ("charBellota.png", "Retrato: Don Bellota (vendedor del Bosque)", "portrait bust of a short cheerful shopkeeper wearing a big acorn-shaped hat and a green apron, holding a gold coin, squirrel-like bushy eyebrows", None, "media"),
+    ("charChampi.png", "Retrato: Champi (vendedor del Valle)", "portrait bust of a small friendly mushroom person with a wide blue glowing spotted cap and a tiny shop counter, sleepy smile", None, "baja"),
+    ("charPila.png", "Retrato: Pila (vendedora de las Tierras de la Tormenta)", "portrait bust of a small cute robot shaped like a yellow and black battery, with a little lightning bolt on the chest and big round eyes", None, "baja"),
+    ("charTrufa.png", "Retrato: Doña Trufa (Monte Seta)", "portrait bust of a kind old lady with a red spotted mushroom hat and a little basket of glowing spores", None, "media"),
+    ("charPercebe.png", "Retrato: Capitán Percebe (Cascada del Lago)", "portrait bust of a jolly lake captain with a blue sailor cap, a big moustache and a pearl in his hand", None, "media"),
+    ("charBarreno.png", "Retrato: Barreno (Cantera del Roble)", "portrait bust of a strong quarry worker with an orange hard hat, a half-burnt rolled map under the arm and a big drill on the shoulder", None, "media"),
+    ("bossCantero.png", "Jefe del Bosque: Gran Cantero", "a huge grumpy blocky stone golem made of mossy granite cubes, with glowing amber eyes and small trees growing on its shoulders", None, "media"),
+    ("bossMagma.png", "Jefe del Valle: Rey Magma", "a big grumpy blocky golem of black obsidian with glowing orange lava cracks and a small lava crown", None, "baja"),
+    ("heartPiece.png", "Trozo del corazón de Nubarrón (premio de cada jefe)", "a glowing light blue heart-shaped gem piece with a jagged edge and tiny storm cloud swirls inside", None, "baja"),
+    ("diaryPage.png", "Página del diario de Azadón (coleccionable)", "an old torn yellowed paper page with a tiny drawing of a pickaxe and a robot cloud, rolled at one corner", None, "baja")]:
+    new(C12, file, what, desc, deco, prio, note=REG_NOTE)
 
 # ---------------------------------------------------------------- D. Minerales, tesoros y premios (ya existen)
 MS = (REPO / "studio" / "src" / "shared" / "MineralSprites.lua").read_text(encoding="utf-8")

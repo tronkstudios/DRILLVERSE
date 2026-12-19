@@ -10,6 +10,7 @@ local Icons = require(Shared.Icons)
 local SoundController = require(script.Parent.SoundController)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
+local Motion = require(script.Parent.Motion)
 
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -167,15 +168,9 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 		new("UITextSizeConstraint", { MaxTextSize = 24 }, label)
 	end
 	label.Text = text
+	-- Pulsar: aplasta y vuelve con rebote (Motion.press; quieto con «reducir movimiento»).
 	local scale = new("UIScale", nil, button)
-	button.MouseButton1Down:Connect(function()
-		TweenService:Create(scale, TweenInfo.new(0.06), { Scale = 0.94 }):Play()
-	end)
-	local function up()
-		TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	end
-	button.MouseButton1Up:Connect(up)
-	button.MouseLeave:Connect(up)
+	Motion.press(button, scale)
 	button.Activated:Connect(function()
 		SoundController.play("click")
 		onClick()
@@ -398,6 +393,7 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(175, 182, 200)) }, frame)
 	-- Cabe entera en la pantalla real (móvil en horizontal incluido), no solo por regla de tres.
 	local pop = UiKit.scaled(frame, size)
+	frame:SetAttribute("AnimaSola", true) -- entra con su propio rebote (open): PanelNav no la anima
 	local header = UiKit.box(frame, { Size = UDim2.new(1, 0, 0, 54) }, color, 18)
 	Icons.new(header, icon, { Size = UDim2.fromOffset(62, 62), Position = UDim2.fromOffset(6, -12), ZIndex = 3 })
 	UiKit.label(header, { Size = UDim2.new(0.5, -80, 1, -16), Position = UDim2.fromOffset(76, 8), Text = title, TextXAlignment = Enum.TextXAlignment.Left })
@@ -417,10 +413,12 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 			window.onTab(index)
 		end
 	end
+	-- Cerrar: sale más rápida que entra y sin rebote (Motion.exit); abrir anula una salida en curso.
 	local function close()
-		frame.Visible = false
+		Motion.exit(frame)
 	end
 	local function open(index: number?)
+		Motion.cancel(frame)
 		frame.Visible = true
 		-- Aparece con un pequeño rebote.
 		pop:SetAttribute("Pop", 0.86)

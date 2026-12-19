@@ -17,11 +17,34 @@ local NEAR_SPAWN = 16 -- si aparece lejos (otro sistema lo movió), no se toca
 
 local function findSpawn(): SpawnLocation?
 	local map = Workspace:FindFirstChild("Map")
+	-- Con el Bosque Pedrusco se aparece en su campamento (BosqueBuilder).
+	local bosque = map and map:FindFirstChild("Bosque")
+	local camp = bosque and bosque:FindFirstChild("AparicionBosque", true)
+	if camp and camp:IsA("SpawnLocation") then
+		return camp
+	end
 	local plaza = map and map:FindFirstChild("Plaza")
 	return plaza and plaza:FindFirstChildOfClass("SpawnLocation") or nil
 end
 
+-- Con la intro o el menú principal en pantalla la cámara es suya: se espera a que se pulse JUGAR.
+local function waitForMenu()
+	local module = script.Parent:FindFirstChild("IntroController")
+	local ok, Intro = pcall(require, module)
+	if not ok or type(Intro) ~= "table" or not Intro.isRunning then
+		return
+	end
+	local from = os.clock()
+	while Intro.started and not Intro.started() and os.clock() - from < 5 do
+		task.wait(0.1)
+	end
+	while Intro.isRunning() do
+		task.wait(0.1)
+	end
+end
+
 local function place(character: Model)
+	waitForMenu()
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 	local spawn = findSpawn()

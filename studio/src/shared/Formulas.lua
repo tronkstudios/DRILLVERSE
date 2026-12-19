@@ -10,6 +10,8 @@ local Drops = require(Shared.Config.Drops)
 local Gacha = require(Shared.Config.Gacha)
 local Legacy = require(Shared.Config.Legacy)
 local Products = require(Shared.Config.Products)
+local Rebirth = require(Shared.Config.Rebirth)
+local LuckyBlock = require(Shared.Config.LuckyBlock)
 
 local Formulas = {}
 
@@ -30,6 +32,20 @@ end
 function Formulas.power(data)
 	local legacy = Legacy.effects(data)
 	return Formulas.basePower(data) * (1 + Formulas.roleBonus(data, "mecanico", true) / 100) * Formulas.levelBonus(data) * legacy.power / legacy.hardness
+		* Rebirth.mult(data, "Power") * Formulas.prismPower(data)
+end
+
+-- Taladro Prisma del Bloque de la Suerte: +10 % de potencia para siempre. Como Brazo fuerte, no
+-- cuenta para las puertas (basePower): ayuda a picar, no salta plantas.
+function Formulas.prismPower(data)
+	local lucky = data.lucky
+	local owned = type(lucky) == "table" and type(lucky.owned) == "table" and lucky.owned.TaladroPrisma
+	return if owned then 1 + LuckyBlock.byId.TaladroPrisma.power else 1
+end
+
+-- Lo que paga de más el renacer al vender (mochila y Caja Fuerte). Ver Config/Rebirth.
+function Formulas.sellBonus(data)
+	return Rebirth.sellBonus(data)
 end
 
 ------------------------------------------------------------------ NIVEL DE JUGADOR
@@ -62,10 +78,11 @@ end
 
 function Formulas.hitsPerSecond(data)
 	return (Formulas.BASE_HITS_PER_SECOND + Upgrades.Speed.perLevel * data.upgrades.Speed) * Legacy.effects(data).speed
+		* Rebirth.mult(data, "Speed") * LuckyBlock.boost(data, "speed")
 end
 
 function Formulas.backpackCapacity(data)
-	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack) * Legacy.effects(data).backpack)
+	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack) * Legacy.effects(data).backpack * Rebirth.mult(data, "Backpack"))
 end
 
 -- Suerte de las tiradas de roca (Config/Drops): puntos que se suman a las filas «lucky».
@@ -126,8 +143,13 @@ function Formulas.boardLevel(data, fieldId, index)
 end
 
 -- Meta del nivel level (1 = el primero) del encargo index de la zona.
-function Formulas.boardGoal(fieldId, index, level)
+-- data (opcional): si ya terminó esta planta en una vida anterior, el nivel 1 pide la mitad
+-- («Ya conoces la planta», Config/Rebirth). Sin data, la meta normal.
+function Formulas.boardGoal(fieldId, index, level, data)
 	local base = Fields[fieldId].missions[index].goal
+	if level == 1 and data and Rebirth.known(data, fieldId) then
+		base = math.max(1, math.ceil(base * Rebirth.KNOWN_GOAL))
+	end
 	-- Al menos una más por nivel: con metas pequeñas (la geoda gigante pide 1) el redondeo repetía
 	-- la misma meta en dos niveles seguidos y se cobraban casi gratis.
 	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base + level - 1)

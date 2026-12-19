@@ -28,14 +28,22 @@ local StarterQuarry = require(Services.StarterQuarry)
 StarterQuarry.start() -- cantera lateral de la plaza original
 GachaService.start(GameService) -- después de GameService: máquinas de cápsulas
 LegacyService.start(GameService) -- La Estirpe: relevo del taladro
+require(Services.RebirthService).start(GameService, require(Services.MissionService), require(Services.PlotService), MapService) -- renacer y Taller del Renacer
 require(Services.PremiosService).start(GameService) -- premios del día y mina sin conexión (después de La Estirpe)
 require(Services.MegavetaService).start(GameService) -- roca gigante de todo el servidor, cada 10 minutos
 require(Services.TravelService).start(GameService, DataService, MapService) -- botones TALADROS, VENDER y MINAS del HUD
+-- Bosque Pedrusco (región 1): bocas de las minas, salidas y puerta de la Caja Fuerte.
+local bosqueOk, bosqueError = pcall(require(Services.BosqueService).start, GameService, DataService, MapService, require(Services.TravelService), require(Services.CajaFuerteService))
+if not bosqueOk then
+	warn("[Drillverse] BosqueService no ha arrancado:", bosqueError)
+end
 local PortalService = require(Services.PortalService)
 PortalService.start() -- puerta al mundo abierto (necesita DataService y el mapa)
 local RailsService = require(Services.RailsService)
 RailsService.start() -- vagonetas (necesita el mapa y la carpeta Remotes de GameService)
 CombatService.start() -- necesita el mapa y los remotos de GameService
+require(Services.BrainbotService).start(GameService, CombatService, DataService) -- Brainbots: comprar, mejorar y pilotar
+require(Services.PveService).start(GameService, CombatService, DataService) -- PvE: bichos de los campamentos (PveCamp)
 local MechaService = require(Services.MechaService)
 MechaService.start()
 MonetizationService.start()

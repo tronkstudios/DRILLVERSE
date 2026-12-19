@@ -26,7 +26,13 @@ function Abilities.styleOf(character: Model?)
 	if character then
 		for _, item in character:GetChildren() do
 			if item:IsA("Tool") and item:GetAttribute("DrillId") then
-				return CombatFormulas.drillStyle(item:GetAttribute("DrillId")), true
+				local style = CombatFormulas.drillStyle(item:GetAttribute("DrillId"))
+				-- Pilotando un Brainbot, R es su especial (el atributo lo pone el servidor).
+				local override = character:GetAttribute("BrainbotAbility")
+				if type(override) == "string" and Combat.Abilities[override] then
+					return setmetatable({ ability = override }, { __index = style }), true
+				end
+				return style, true
 			end
 		end
 	end
@@ -509,13 +515,14 @@ local POSE = {
 
 local function onAbilityFx(who: Player, abilityName: string, origin: Vector3, dir: Vector3, points)
 	local def = Combat.Abilities[abilityName]
-	local effect = effects[abilityName]
+	-- Las especiales de los Brainbots reutilizan el efecto de una habilidad (def.fx).
+	local effect = effects[abilityName] or (def and def.fx and effects[def.fx])
 	if typeof(who) ~= "Instance" or not who:IsA("Player") or not def or not effect
 		or typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
 		return
 	end
 	local style = Abilities.styleOf(who.Character)
-	Poses.play(who.Character, POSE[abilityName] or "Point")
+	Poses.play(who.Character, POSE[abilityName] or POSE[def.fx] or "Point")
 	VFX.sound("Clash", origin)
 	effect(who, def, origin, dir, type(points) == "table" and points or {}, style.energy)
 end
@@ -551,7 +558,7 @@ function Abilities.use()
 	if def.dash then
 		local dir = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 		local time = 0.3
-		local windup = IMPACT[style.ability] or 0
+		local windup = IMPACT[style.ability] or IMPACT[def.fx] or 0
 		task.delay(windup, function()
 			if not root.Parent then
 				return
@@ -644,7 +651,8 @@ local STROKE = Color3.fromRGB(40, 26, 20)
 
 local function drawIcon(canvas: Frame, name: string, energy: Color3)
 	canvas:ClearAllChildren()
-	local spec = ICONS[name]
+	local def = Combat.Abilities[name]
+	local spec = ICONS[name] or (def and def.fx and ICONS[def.fx])
 	if not spec then
 		return
 	end

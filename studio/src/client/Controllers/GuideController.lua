@@ -24,6 +24,7 @@ local UserInputService = game:GetService("UserInputService")
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 local Quests = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Quests"))
+local Fields = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Fields"))
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
 
@@ -190,7 +191,7 @@ local function objective()
 		return head or "¡Toca VENDER!", "El botón VENDER te lleva al puesto"
 	end
 	if info.status == "new" then
-		return "hablar", "Habla con la Jefa Bujía", "Está en la plaza: te dará tu primera misión", nil, bujia(), "Jefa Bujía"
+		return "hablar", "Habla con la Jefa Bujía", "Está en el campamento: te dará tu primera misión", nil, bujia(), "Jefa Bujía"
 	elseif info.status == "ready" then
 		return "cobrar" .. info.step, "Habla con la Jefa Bujía", "¡Encargo cumplido! Te espera tu premio", 1, bujia(), "Jefa Bujía"
 	elseif info.status ~= "active" or info.step > LAST_STEP then
@@ -725,6 +726,42 @@ local function pointEdge(goal)
 end
 
 -- ¿Hay alguna ventana grande abierta? (tienda, robots, mochila, misiones…)
+-- En el Bosque Pedrusco (región 1, BosqueBuilder) las minas están dentro de las montañas: si
+-- el destino está en una mina y el jugador anda por el bosque, la guía señala la boca de esa
+-- mina (o la de la mina 1 si el destino no está en ninguna).
+local function inBosque(position)
+	local map = workspace:FindFirstChild("Map")
+	local bosque = map and map:FindFirstChild("Bosque")
+	local origin, half = bosque and bosque:GetAttribute("Origin"), bosque and bosque:GetAttribute("Half")
+	if typeof(origin) ~= "Vector3" or type(half) ~= "number" then
+		return false
+	end
+	return math.abs(position.X - origin.X) <= half and math.abs(position.Z - origin.Z) <= half
+end
+
+local function viaBosque(root, where)
+	if not root or not where or not where:IsDescendantOf(workspace) or not inBosque(root.Position) then
+		return where
+	end
+	local at = if where:IsA("Model") then where:GetPivot().Position else where.Position
+	if inBosque(at) then
+		return where
+	end
+	local mine = 1
+	for id, field in Fields do
+		local d = at - field.center
+		if math.abs(d.X) <= 70 and math.abs(d.Z) <= 70 then
+			mine = id
+		end
+	end
+	for _, mouth in CollectionService:GetTagged("BocaMina") do
+		if mouth:GetAttribute("Mina") == mine and mouth:IsDescendantOf(workspace) then
+			return mouth
+		end
+	end
+	return where
+end
+
 local function panelOpen()
 	if player:GetAttribute("OpenPanel") then
 		return true
@@ -741,6 +778,7 @@ local function refresh()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local key, head, text, progress, where, place = objective()
+	where = viaBosque(root, where)
 	local onRails = character and character:GetAttribute("OnRails")
 	gui.Enabled = key ~= nil and root ~= nil and not onRails
 	if not key then

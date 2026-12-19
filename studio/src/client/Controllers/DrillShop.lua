@@ -33,6 +33,7 @@ local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
+local Motion = require(script.Parent.Motion)
 
 local DrillShop = {}
 
@@ -244,6 +245,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	stroke(frame, 4)
 	local fit = new("UIScale", {}, frame)
 	shop.frame = frame
+	frame:SetAttribute("AnimaSola", true) -- entra con su propio rebote: PanelNav no la anima
 	-- Dos versiones dentro del mismo marco (el HUD y el tutorial solo conocen «DrillShop»):
 	--   Completa: 660 x 440 escalada para caber (PC, tableta).
 	--   Compacta: a tamaño real, llena la pantalla y se desplaza (móvil), ver más abajo.
@@ -265,7 +267,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	-- La X va en la esquina, sobresaliendo como en los simuladores clásicos: 56 x 56 (antes 42 x 42),
 	-- unos 45 píxeles en un móvil en horizontal. Sobresale 10, menos que el margen de Ui.fitScale.
 	local fullClose, closeText = juicyButton(full, { Name = "Cerrar", Size = UDim2.fromOffset(56, 56), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 10, 0, -10), BackgroundColor3 = C.red, ZIndex = 5 }, nil, function()
-		frame.Visible = false
+		Motion.exit(frame) -- sale rápida, sin rebote
 	end, 28)
 	closeText.Text = "X"
 	closeText.ZIndex = 6
@@ -498,7 +500,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		Icons.new(wallet2, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
 		compact.wallet = label(wallet2, { Size = UDim2.new(1, -46, 1, -12), Position = UDim2.fromOffset(38, 6), TextColor3 = C.gold, MaxTextSize = 22, Text = "0" })
 		local closeButton, closeLabel = juicyButton(root, { Name = "CerrarCompacta", Size = UDim2.fromOffset(COMPACT_BAR, COMPACT_BAR), BackgroundColor3 = C.red }, nil, function()
-			frame.Visible = false
+			Motion.exit(frame)
 		end, 26)
 		closeLabel.Text = "X"
 		compact.close = closeButton
@@ -1029,6 +1031,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
+			Motion.cancel(frame) -- si se estaba cerrando, manda esta apertura
 			local goal = applyLayout()
 			-- La pestaña de arranque: la que pide el tutorial (AbrirEn) o, si ya puedes pagar el
 			-- taladro siguiente, «Comprar»; si no, la que tenías.

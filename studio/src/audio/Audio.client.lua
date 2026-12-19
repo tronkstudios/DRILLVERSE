@@ -49,6 +49,12 @@ end
 on("LevelUp", function()
 	SoundController.play("level_up")
 end)
+-- Renacer: solo suena en quien renace (los demás reciben el aviso de texto).
+on("Renacido", function(who, _times)
+	if who == Players.LocalPlayer then
+		SoundController.play("rebirth")
+	end
+end)
 on("CrateOpened", function(_, robotId)
 	reveal(robotId)
 end)
@@ -107,8 +113,13 @@ task.spawn(function()
 	end
 end)
 
--- La música entra cuando acaba la intro, nunca encima.
-while IntroController.isRunning() do
+-- La música entra cuando acaban los logos, nunca encima. Si hay menú principal, suena la del menú
+-- (MainMenu pide la escena "menu") y al pulsar JUGAR se funde con la del sitio.
+local waitedFrom = os.clock()
+while not (IntroController.started and IntroController.started()) and os.clock() - waitedFrom < 5 do
+	task.wait(0.1) -- la intro la lanza otro script, que puede arrancar después de este
+end
+while if IntroController.inLogos then IntroController.inLogos() else IntroController.isRunning() do
 	task.wait(0.25)
 end
 MusicController.start()

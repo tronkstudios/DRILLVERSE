@@ -6,6 +6,9 @@
 --     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
 --   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
 --   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
+--   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > zona > región (el
+--     Bosque, Assets.MusicRegions) > plaza. La región es el fondo: al salir de una mina o zona vuelve
+--     la del bosque, no la de la plaza.
 --   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
 --     y al volver el volumen siguen por donde iban. Lo mismo con el ambiente y los efectos.
 local Players = game:GetService("Players")
@@ -30,6 +33,8 @@ local zone: number? = nil
 local ambience
 local insideAt = 0 -- última vez que estabas dentro de la zona actual
 local bossField: number? = nil
+local scene: string? = nil -- "menu" mientras está el menú principal
+local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
 
 local function insideZone(id: number, position: Vector3, extra: number): boolean
 	local offset = position - Fields[id].center
@@ -52,6 +57,21 @@ local function currentZone(): number?
 		end
 	end
 	return if zone and os.clock() - insideAt < LEAVE_WAIT then zone else nil
+end
+
+-- Región en la que estás (fuera de las zonas): la caja de Assets.MusicRegions que te contiene.
+local function currentRegion(): string?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return nil
+	end
+	for _, region in Assets.MusicRegions or {} do
+		local offset = root.Position - region.center
+		if math.abs(offset.X) < region.half and math.abs(offset.Z) < region.half and math.abs(offset.Y) < (region.height or 400) then
+			return region.context
+		end
+	end
+	return nil
 end
 
 local function fade(deck, volume: number, seconds: number)
@@ -146,12 +166,16 @@ local function step()
 		setPaused(beds[i], not ambienceOn)
 	end
 	zone = currentZone()
-	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else "hub"
+	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else currentRegion() or "hub"
 	if not Assets.Music[wanted] then
 		wanted = "hub"
 	end
+	local isScene = scene ~= nil and Assets.Music[scene] ~= nil
+	if isScene then
+		wanted = scene :: string
+	end
 	local isBoss = wanted == "boss"
-	ambience(if isBoss then nil else wanted)
+	ambience(if isBoss or isScene then nil else wanted)
 	if not musicOn then
 		return -- con la música en 0 no se cambia de pista: al subirla sigue por donde iba
 	end
@@ -160,7 +184,9 @@ local function step()
 	end
 	local deck = decks[active]
 	if wanted ~= context then
-		local seconds = if isBoss or (context and context:find("boss", 1, true)) then BOSS_FADE else FADE
+		local seconds = if isBoss or (context and context:find("boss", 1, true)) then BOSS_FADE
+			elseif isScene then SCENE_FADE
+			else FADE
 		if context then
 			if silenceUntil == 0 and deck.sound.IsPlaying then
 				place[context].time = deck.sound.TimePosition
@@ -186,8 +212,18 @@ local function step()
 	if ending or failed then
 		place[wanted] = { index = place[wanted].index % #listOf(wanted) + 1, time = 0 }
 		stopDeck(deck, FADE)
-		silenceUntil = os.clock() + FADE + (if isBoss then 0 else Assets.MUSIC_SILENCE)
+		silenceUntil = os.clock() + FADE + (if isBoss or isScene then 0 else Assets.MUSIC_SILENCE)
 	end
+end
+
+-- Escena que manda sobre todo lo demás (el menú principal pone "menu"; nil la quita y vuelve la
+-- música del sitio con el fundido normal). Se puede llamar antes de start.
+function MusicController.setScene(name: string?)
+	scene = name
+end
+
+function MusicController.scene(): string?
+	return scene
 end
 
 -- Contexto que suena y su Sound (para pruebas).

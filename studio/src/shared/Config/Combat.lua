@@ -26,6 +26,10 @@ return {
 	FIELD_HALF_SIZE = 62,      -- los enemigos no salen de su zona (media anchura 70, con margen)
 	ENGAGED_SECONDS = 45,      -- solo persiguen a quien ha taladrado o atacado hace poco (los AFK con mineros están a salvo)
 	ATTACK_RANGE = 7.5,
+	-- Fichas de ataque (nota de la bóveda «Squad AI - Attack Tokens»): como mucho estos enemigos
+	-- pueden estar cargando o golpeando a la vez al mismo jugador. Los demás le rondan.
+	-- Los jefes no cuentan ni gastan ficha.
+	MAX_ATTACKERS = 3,
 	WINDUP_TIME = 0.75,        -- el enemigo "carga" el taladro (se ve brillar en rojo)
 	STRIKE_TIME = 0.3,
 	RECOVER_TIME = 0.9,
@@ -194,6 +198,9 @@ return {
 		Volley = { minRange = 9, range = 46, windup = 1.1, strike = 0.25, recover = 1.3, damage = 0.7, speed = 55, cooldown = 8, count = 5, spread = 14 },
 		-- Se entierra y sale justo debajo de ti.
 		Burrow = { minRange = 10, range = 45, windup = 1.7, dig = 0.6, strike = 0.35, recover = 1.2, damage = 1.4, radius = 5, unblockable = true, cooldown = 7 },
+		-- Mecha encendida: corre hacia ti, se infla (círculo NARANJA) y explota. Si lo derribas
+		-- antes, no explota y cobras la baja; si explota, desaparece sin premio.
+		Fuse   = { range = 7.5, windup = 1.1, strike = 0.2, recover = 0.1, damage = 1.8, radius = 8, unblockable = true, selfDestruct = true },
 	},
 	REFLECT_DAMAGE = 0.3,      -- una broca devuelta con una parada quita esta parte de la vida (y aturde)
 	REFLECT_DAMAGE_BOSS = 0.02,
@@ -211,7 +218,13 @@ return {
 		Brute    = { title = "Pisón", hp = 2.4, speed = 0.7, size = 1.45, reward = 2.2, poise = true, attacks = { "Slam", "Thrust" } },
 		Burrower = { title = "Topo", hp = 0.8, reward = 1.3, attacks = { "Burrow", "Thrust" } },
 		Shield   = { title = "Blindado", hp = 1.3, speed = 0.9, reward = 1.6, frontArmor = 0.8, attacks = { "Spin", "Thrust" } },
+		-- Explosivo (PvE): poca vida, corre mucho y se inmola. Pregunta: «¿sabes salir a tiempo?».
+		Exploder = { title = "Petardo", hp = 0.5, speed = 1.6, size = 0.8, reward = 0.6, attacks = { "Fuse" } },
+		-- Apoyo (PvE): se queda atrás y pone escudo a un aliado. Pregunta: «¿derribas primero al que ayuda?».
+		Support  = { title = "Bobina", hp = 0.8, speed = 0.9, reward = 1.2, keepAway = 18, support = true, attacks = { "Jab" } },
 	},
+	-- Escudo que pone un Apoyo a un aliado cercano: quita `reduction` del daño durante `duration` s.
+	SUPPORT = { range = 30, duration = 4, cooldown = 6, reduction = 0.6 },
 	-- Tipos de enemigo que viven en cada zona: todas tienen varios desde el
 	-- principio y cada una su mezcla propia. El primero es el más habitual.
 	Rosters = {
@@ -355,6 +368,19 @@ return {
 		Whirl  = { name = "Torbellino",       icon = "GIRO", cooldown = 9,  shape = "circle", radius = 12, mult = 1.1, stagger = 0.4, ticks = 3, interval = 0.3 },
 		Laser  = { name = "Rayo Perforador",  icon = "LÁSER", cooldown = 9,  shape = "line", length = 60, width = 4, mult = 3.2, stagger = 0.6 },
 		Giga   = { name = "Giga Taladro",     icon = "GIGA", cooldown = 12, shape = "line", length = 34, width = 12, mult = 5, stagger = 1.2, dash = 26 },
+
+		-- Especiales de los Brainbots (Config/Brainbots). fx = efecto del cliente que reutiliza
+		-- (Combat/Abilities). shieldTime = s sin recibir daño al lanzarlo. Su daño ya lleva la
+		-- potencia del Brainbot (rareza, nivel y modo) por CombatService.setModifier.
+		BB_Redoble     = { name = "Redoble",          icon = "PUM",    fx = "Quake",  cooldown = 7,  shape = "circle", radius = 9,  mult = 0.9, stagger = 1.0, ticks = 3, interval = 0.35 },
+		BB_Tenaza      = { name = "Tenaza",           icon = "PINZA",  fx = "Charge", cooldown = 7,  shape = "line", length = 14, width = 6, mult = 2.0, stagger = 0.8, dash = 8 },
+		BB_Tostadas    = { name = "Lluvia de tostadas", icon = "TOSTA", fx = "Whirl", cooldown = 9,  shape = "circle", radius = 14, mult = 0.7, stagger = 0.3, ticks = 4, interval = 0.3 },
+		BB_Siesta      = { name = "Siesta blindada",  icon = "SIESTA", fx = "Quake",  cooldown = 10, shape = "circle", radius = 8,  mult = 2.2, stagger = 1.2, shieldTime = 2 },
+		BB_Barrena     = { name = "Barrena",          icon = "BROCA",  fx = "Charge", cooldown = 8,  shape = "line", length = 26, width = 6, mult = 2.6, stagger = 0.6, dash = 22 },
+		BB_Jazz        = { name = "Solo de jazz",     icon = "JAZZ",   fx = "Laser",  cooldown = 9,  shape = "line", length = 30, width = 10, mult = 1.8, stagger = 1.0 },
+		BB_Tobogan     = { name = "Tobogán helado",   icon = "HIELO",  fx = "Charge", cooldown = 8,  shape = "line", length = 24, width = 7, mult = 2.2, stagger = 1.0, dash = 20 },
+		BB_Quiquiriqui = { name = "Quiquiriquí eléctrico", icon = "QUIQUI", fx = "Chain", cooldown = 8, shape = "chain", range = 26, count = 4, mult = 2.0, stagger = 1.2 },
+		BB_Pizza       = { name = "Pizza giratoria",  icon = "PIZZA",  fx = "Whirl",  cooldown = 10, shape = "circle", radius = 13, mult = 1.6, stagger = 0.5, ticks = 3, interval = 0.3 },
 	},
 	ABILITY_PVP_MULT = 0.6, -- las habilidades pegan menos a otros jugadores
 	ENEMY_ENERGY = Color3.fromRGB(255, 95, 45),   -- energía del enemigo si su broca no tiene color (naranja rojizo)

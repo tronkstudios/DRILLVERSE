@@ -141,7 +141,8 @@ local function hide(item, thenNext)
 	if Juice.reduced() then
 		frame:Destroy()
 	else
-		local out = TweenService:Create(frame, TweenInfo.new(0.2), { Position = UDim2.new(1, WIDTH + 30, 0, 0) })
+		-- Salida más rápida que la entrada (0,18) y acelerando, sin rebote (bóveda, «UI Motion»).
+		local out = TweenService:Create(frame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(1, WIDTH + 30, 0, 0) })
 		out:Play()
 		out.Completed:Once(function()
 			frame:Destroy()

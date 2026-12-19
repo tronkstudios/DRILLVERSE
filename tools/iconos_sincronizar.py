@@ -7,6 +7,8 @@ Reglas (no se pierde nada):
   - Si el destino ya existe con los mismos bytes, no hace nada.
   - Si existe y es DISTINTO (p. ej. un Sismo repetido), no lo sobrescribe: deja el nuevo en
     assets/icons/chatgpt/pendientes/<carpeta>/<nombre> para revisarlo a mano.
+  - Excepción: si el que hay está marcado como DUDOSO en docs/prompts-imagenes/revision.json, el nuevo
+    es la versión regenerada que se esperaba: entra, y el dudoso se guarda en anteriores/<carpeta>/.
   - Ignora archivos que aún se estén escribiendo (modificados hace menos de 15 s) o que no se puedan abrir.
 
 Uso:  py tools/iconos_sincronizar.py [origen]      (origen por defecto: la carpeta de Codex de Josemi)
@@ -24,8 +26,14 @@ from PIL import Image
 REPO = Path(__file__).resolve().parents[1]
 DEST = REPO / "assets" / "icons" / "chatgpt"
 LISTA = REPO / "docs" / "prompts-imagenes" / "lista_iconos.json"
+REVISION = REPO / "docs" / "prompts-imagenes" / "revision.json"
 DEFAULT = Path.home() / "Documents" / "Codex" / "2026-12-19" / "new-chat" / "outputs"
 SETTLE = 15  # s
+
+
+def sha(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
 def wanted() -> dict[str, set[str]]:
@@ -38,6 +46,7 @@ def wanted() -> dict[str, set[str]]:
 def main():
     src = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
     want = wanted()
+    hold = json.loads(REVISION.read_text(encoding="utf-8")) if REVISION.exists() else {}
     copied, same, pending, ignored, busy = [], 0, [], [], []
     now = time.time()
     for folder in ("normal", "navidad"):
@@ -55,14 +64,22 @@ def main():
                 busy.append(f"{folder}/{path.name}")
                 continue
             target = DEST / folder / path.name
+            mark = hold.get(f"{folder}/{path.name}")
+            if target.exists() and mark and mark["sha"] == sha(target) and not filecmp.cmp(path, target, shallow=False):
+                keep = DEST / "anteriores" / folder / f"{path.stem}-{time.strftime('%H%M%S')}.png"
+                keep.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(target, keep)
+                shutil.copy2(path, target)
+                copied.append(f"{folder}/{path.name} (regenerado; el dudoso, en anteriores/)")
+                continue
             if target.exists():
                 if filecmp.cmp(path, target, shallow=False):
                     same += 1
                     continue
-                hold = DEST / "pendientes" / folder / path.name
-                if not (hold.exists() and filecmp.cmp(path, hold, shallow=False)):
-                    hold.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(path, hold)
+                spare = DEST / "pendientes" / folder / path.name
+                if not (spare.exists() and filecmp.cmp(path, spare, shallow=False)):
+                    spare.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, spare)
                     pending.append(f"{folder}/{path.name}")
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -2,11 +2,13 @@
 -- jugador al sitio de verdad y allí usa el mostrador como siempre, en vez de comprar o vender
 -- desde un menú en cualquier parte.
 --   * TALADROS: delante de la tienda de taladros de la plaza. Si ya está al lado, la abre.
---   * VENDER: teletransporte directo delante del puesto de VENDER de la zona donde está (o el
+--   * VENDER: en la región 1, delante de Don Bellota (campamento del Bosque Pedrusco). Si no,
+--     teletransporte directo delante del puesto de VENDER de la zona donde está (o el
 --     más cercano que tenga abierto), también con la mochila vacía. Si ya está al lado, vende ahí
 --     mismo con la venta de siempre (GameService.sell, una sola vez: sin doble cobro). La guía ya
 --     no pinta flecha, rastro ni contorno verde hasta el puesto: basta con tocar VENDER.
 --   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada.
+--   * CAJA (kind "Caja"): delante de la puerta más cercana de tu Caja Fuerte; si ya estás al lado, se abre.
 -- El servidor decide todo: jugador vivo y a pie, destino que existe y que ya tiene abierto,
 -- y un viaje cada COOLDOWN segundos. No toca la economía ni el tutorial: sus pasos dependen de
 -- lo que el jugador hace (romper, vender, comprar), no de dónde está.
@@ -24,7 +26,7 @@ TravelService.COOLDOWN = 2.5 -- segundos entre viajes de un mismo jugador
 TravelService.NEAR = 22 -- a menos de esto del mostrador no hace falta viajar
 TravelService.STAND = 6 -- studs delante del borde del mostrador donde aparece el jugador
 TravelService.HALF = 70 -- media anchura de una zona (MapBuilder.HALF)
-TravelService.KINDS = { Drills = true, Sell = true, Mine = true }
+TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Caja = true }
 
 -- Bandas de las tres regiones a lo largo del mapa (las mismas que MapService.rescueCFrame).
 local REGION_Z = { -720, -1500 }
@@ -67,8 +69,14 @@ function TravelService.placeAllowed(data, position: Vector3, fieldAt: (Vector3) 
 	return first ~= nil and (first == 1 or TravelService.zoneAllowed(data, first))
 end
 
--- Puesto de VENDER al que ir: uno de la zona donde está; si no hay, el más cercano permitido.
-function TravelService.pickSell(data, from: Vector3, points: { BasePart }, fieldAt: (Vector3) -> number?): BasePart?
+-- Puesto de VENDER al que ir. Si su región tiene vendedor (sellers[región], como Don Bellota en
+-- el campamento del Bosque, región 1), ese. Si no, uno de la zona donde está; y si no hay, el
+-- más cercano permitido.
+function TravelService.pickSell(data, from: Vector3, points: { BasePart }, fieldAt: (Vector3) -> number?, sellers: { [number]: BasePart }?): BasePart?
+	local seller = sellers and sellers[TravelService.regionOf(from)]
+	if seller and seller.Parent then
+		return seller
+	end
 	local here = fieldAt(from)
 	local best, bestDistance, bestHere = nil, math.huge, false
 	for _, point in points do
@@ -218,7 +226,7 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 		end
 		goal = TravelService.standNear(counter, isFree, groundAt)
 	elseif kind == "Sell" then
-		local point = TravelService.pickSell(data, root.Position, MapService.sellPoints, MapService.fieldAt)
+		local point = TravelService.pickSell(data, root.Position, MapService.sellPoints, MapService.fieldAt, MapService.sellers)
 		local empty = (data.backpackCount or 0) <= 0 and next(data.backpack or {}) == nil
 		if not empty then
 			-- Al lado de un puesto: vende ahí mismo (misma venta y mismos avisos de siempre).
@@ -236,6 +244,18 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 			return false, "No hay ningún puesto de VENDER abierto cerca"
 		end
 		goal = TravelService.standNear(point, isFree, groundAt)
+	elseif kind == "Caja" then
+		-- CAJA: a tu Caja Fuerte (CajaFuerteService). Si ya estás al lado, se abre.
+		local CajaFuerteService = require(script.Parent.CajaFuerteService)
+		local part = CajaFuerteService.accessPart(player)
+		if not part then
+			return false, "Aún no tienes Caja Fuerte"
+		end
+		if CajaFuerteService.atDoor(player) then
+			CajaFuerteService.open(player)
+			return true, nil
+		end
+		goal = TravelService.standNear(part, isFree, groundAt)
 	else
 		local target = if zone ~= nil then zone else player:GetAttribute("UltimaMina") or 1
 		if not TravelService.zoneAllowed(data, target) then

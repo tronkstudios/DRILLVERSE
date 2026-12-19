@@ -1,6 +1,7 @@
 -- Robots mineros. Por defecto pican sin parar en la mina privada de su dueño, esté
 -- donde esté. Los que él elige (data.followers) le siguen en formación, pican las rocas
--- de la zona en la que esté y le ayudan en los combates. Lo que rompen son monedas.
+-- de la zona en la que esté y le ayudan en los combates. Lo que rompen va a la Caja Fuerte
+-- (CajaFuerteService): minerales con su valor, que el jugador vende allí o en un vendedor.
 --
 -- API para el combate (la usa CombatService; MinerService no reparte daño a enemigos):
 --   getFollowers(player)              -> { { id, model, power }, ... }
@@ -23,6 +24,7 @@ local PlotService = require(script.Parent.PlotService)
 local GameService = require(script.Parent.GameService)
 local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
+local CajaFuerteService = require(script.Parent.CajaFuerteService)
 
 local ORES_PER_ROCK = 4  -- media de minerales por roca (3 a 5)
 local MINE_SPEED = 13    -- studs por segundo en la mina
@@ -199,7 +201,8 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 			if rock:GetAttribute("Giant") then -- la geoda gigante reparte su propio premio
 				MechanicsService.broken(player, data, rock, def, value)
 			else
-				GameService.addCoins(player, data, value * ORES_PER_ROCK)
+				-- A la Caja Fuerte, no a monedas: el jugador la vende allí (Config/CajaFuerte).
+				CajaFuerteService.deposit(player, data, def, value, ORES_PER_ROCK)
 			end
 			squad.dirty = squad.dirty or now
 		end

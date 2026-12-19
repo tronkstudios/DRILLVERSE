@@ -1,7 +1,8 @@
 -- Recompensa visible en la interfaz (guía, secciones 3 y 5; bóveda: "numbers rising every
 -- few seconds", "always show the next purchase with its price"):
 --   * El contador de monedas sube rodando y da un pequeño salto al ganar.
---   * Al vender, el importe comparte espacio con el saldo. En PC vuelan monedas al contador.
+--   * Al vender, el importe comparte espacio con el saldo y vuelan monedas desde el jugador al
+--     contador (también en móvil, menos monedas).
 --   * Cuando ya te llega para el siguiente taladro, el botón de Taladros late y lo dice.
 -- Con "reducir movimiento" (ajuste de Roblox o atributo ReducedMotion del jugador) no hay
 -- vuelos ni saltos: solo el número y el aviso.
@@ -14,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local SoundController = require(script.Parent.SoundController)
+local Motion = require(script.Parent.Motion)
 
 local player = Players.LocalPlayer
 local Juice = {}
@@ -103,25 +105,51 @@ function Juice.sold(box, amount, compact)
 			balance.Position = UDim2.new(0, 38, 0.5, 0)
 		end
 	end)
-	if compact or Juice.reduced() then
+	if Juice.reduced() then
+		-- Sin vuelo: el contador cambia de color un momento (bóveda, «reduced motion»).
+		local before = balance.TextColor3
+		balance.TextColor3 = Color3.fromRGB(127, 245, 157)
+		task.delay(0.35, function()
+			if balance.Parent then
+				balance.TextColor3 = before
+			end
+		end)
 		return
 	end
-	-- Lluvia de monedas hacia el contador: más monedas cuanto más vendes (con tope).
-	local count = math.clamp(math.floor(math.log10(math.max(amount, 1)) * 4) + 4, 4, MAX_COINS)
-	local target = box.AbsolutePosition + box.AbsoluteSize * Vector2.new(0.12, 0.5)
+	-- Lluvia de monedas desde el jugador (donde está el puesto) hasta el contador: más monedas
+	-- cuanto más vendes, con tope (menos en móvil, para ir a 60 fps). El vuelo dura según la raíz
+	-- de la distancia (Motion.flyTime) y nada captura toques.
+	local count = math.clamp(math.floor(math.log10(math.max(amount, 1)) * 4) + 4, 4, if compact then 6 else MAX_COINS)
+	local target = box.AbsolutePosition + box.AbsoluteSize * Vector2.new(0.12, 0.5) - gui.AbsolutePosition
 	local origin = Vector2.new(target.X, target.Y + 90)
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if camera and root then
+		local point, onScreen = camera:WorldToViewportPoint(root.Position + Vector3.new(0, 2, 0))
+		if onScreen then
+			origin = Vector2.new(point.X, point.Y) - gui.AbsolutePosition
+		end
+	end
+	local flight = Motion.flyTime((origin - target).Magnitude)
 	for i = 1, count do
-		task.delay((i - 1) * 0.04, function()
+		task.delay((i - 1) * 0.035, function()
 			local coin = Icons.new(gui, "coin", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 49 })
-			local spread = Vector2.new(math.random(-90, 90), math.random(-30, 40))
+			if coin:IsA("GuiObject") then
+				coin.Active = false
+			end
+			local spread = Vector2.new(math.random(-70, 70), math.random(-50, 20))
 			coin.Position = UDim2.fromOffset(origin.X, origin.Y)
-			local out = TweenService:Create(coin, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(origin.X + spread.X, origin.Y + spread.Y) })
+			local out = TweenService:Create(coin, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(origin.X + spread.X, origin.Y + spread.Y) })
 			out:Play()
 			out.Completed:Wait()
-			local fly = TweenService:Create(coin, TweenInfo.new(0.45 + math.random() * 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.fromOffset(target.X, target.Y), Size = UDim2.fromOffset(20, 20) })
+			local fly = TweenService:Create(coin, TweenInfo.new(flight + math.random() * 0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.fromOffset(target.X, target.Y), Size = UDim2.fromOffset(20, 20) })
 			fly:Play()
 			fly.Completed:Wait()
 			coin:Destroy()
+			if i == count then
+				punch(box, 0.12) -- el contador recibe la última moneda
+			end
 			if i % 3 == 0 then
 				SoundController.play("click", nil, 1.4 + math.random() * 0.4)
 			end

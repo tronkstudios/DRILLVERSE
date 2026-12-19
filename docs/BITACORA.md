@@ -149,3 +149,22 @@ Pruebas: `py tests/luau/qa_correr.py iconos` pasa; `py tools/iconos_hd.py --chec
 Cambio: `tools/iconos_entrantes.py` integra los PNG de `assets/icons/chatgpt/{normal,navidad}` en `Shared/IconExtra.lua` (64 px) y en `IconSprites` (24 px, solo iconos nuevos); `Icons` pinta la versión navideña solo con `NavidadActiva`. `qa_roblox` expone `W.G` para poder poner dobles de globales (Content, Vector2) en una prueba.
 Motivo: Josemi genera las imágenes él mismo (sin gastar créditos) y quiere las de Navidad aparte, activas solo durante el evento.
 Pruebas: `qa_iconos` pasa; suite completa sin fallos nuevos (`qa_tutorial` ya fallaba). No probado en Play.
+
+## 19-12-2026 · Plan de regiones (diseño)
+
+Cambio: `docs/regiones/PLAN.md` (nuevo) y sección C12 «Regiones, mapa y Caja Fuerte» en `tools/lista_iconos.py`; regenerados `docs/prompts-imagenes/LISTA_COMPLETA.md` y `lista_iconos.json` (30 iconos nuevos, 4 de Navidad).
+Motivo: josemi quiere regiones grandes y ambientadas con minas dentro de montañas, robots que farmean, vendedor por región, mapa y lore.
+Pruebas: `py tools/lista_iconos.py` sin errores; el diff de la lista solo cambia la sección C12 y los totales. No hay código de juego.
+
+## 19-12-2026 · PvE del Bosque y Brainbots pilotables (archivos, sin Studio)
+
+Cambio: bichos del Bosque en campamentos que despiertan al acercarte (7 especies y el jefe Rey Pinzón), cacerías con oleadas, botín de chatarra y núcleos con seguro, trofeos por especie, y 9 Brainbots que se compran con monedas, se mejoran y se pilotan con 3 modos. Nuevos `Config/Pve`, `Config/Brainbots`, `PveFormulas`, `BrainbotModels`, `PveService`, `BrainbotService`, `BrainbotController`; cambios en `CombatService`, `Config/Combat`, `EnemyModels`, `Combat/Abilities` y los dos `init`. Detalle en `docs/combate-robots/IMPLEMENTACION.md`. PvP sin tocar.
+Motivo: josemi aprobó el PvE primero, sin perder nada al caer, y Brainbots con nombres y diseños propios (puntos 7, 9 y 10 de la propuesta).
+Pruebas: `qa_brainbots` 14 bien, `qa_pve` 10 bien, `qa_combate_pve` 6 bien (encontró que la Seta Petardo nunca llegaba a explotar; arreglado). Suite completa: solo falla `qa_tutorial`, que ya fallaba. `py tools/economia/sim_pve.py`: cazar paga el 38 % de picar; una hora de caza da unas 770 de chatarra y 1 núcleo. `qa_roblox`: `Color3:Lerp` y `GetPivot` tras `PivotTo`. 14 iconos nuevos en la sección C5 de la lista. No probado en Studio, Play, móvil ni mando.
+
+## 19-12-2026 · Menú principal, música de menú y por región, sonido de renacer (archivos, sin Studio)
+
+Cambio: nuevo menú principal (`Controllers/MainMenu`, `Config/Menu`) que sale tras los logos y espera a JUGAR; `IntroController.play` hace logos y menú y mantiene `isRunning` hasta JUGAR (nuevos `inLogos` y `started`); `FirstView` espera al menú; `MusicController.setScene` y región Bosque (`Assets.MusicRegions`) con prioridad escena > jefe > zona > región > plaza; `Assets.Music.menu` y `.bosque` (y en Navidad) con pistas que ya estaban; `AudioSettings.toggle/isOn/Changed` para los botones del menú; sonido `rebirth` (lo lanza `Audio.client` con `Renacido`); cascabeles en `rebirth` y `unlock`; huecos `Assets.Propios` para IDs del dueño. Detalle y decisiones en `docs/musica/MENU_Y_NAVIDAD.md`.
+Motivo: josemi pidió menú principal (no existía) y música de verdad, pensado para un niño de 5 años, con ambiente navideño, consultando a ChatGPT.
+Pruebas: nuevo `tests/luau/menu_principal.py` 47 bien; `audio_cliente` 152 bien (antes 107); `tiendas_ui` 342, `paneles_audio`, `hud_superior`, `hud_inferior`, `hud_avisos` bien; `qa_correr` solo con el fallo viejo de `qa_tutorial`; selene sin avisos en los archivos tocados. No probado en Studio, Play, móvil ni mando.
+

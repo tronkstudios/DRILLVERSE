@@ -13,6 +13,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local Motion = require(script.Parent.Motion)
 local PanelNav = {}
 local CLOSE_ACTION = "DrillverseCerrarVentana"
 
@@ -47,7 +48,7 @@ end
 
 local function closeAll()
 	for _, panel in openPanels() do
-		panel.Visible = false
+		Motion.exit(panel) -- sale rápida y sin rebote; la orden más nueva manda
 	end
 	if player:GetAttribute("OpenPanel") then
 		player:SetAttribute("OpenPanel", nil)
@@ -100,7 +101,13 @@ local function refresh()
 		local loose = panel.Parent == screen or (panel.Parent ~= nil and panel.Parent.Parent == screen and string.find(panel.Parent.Name, "^Desplazar") ~= nil)
 		if screen and loose and not panel:GetAttribute("Lateral") and not panel:GetAttribute("SinFondo") then
 			dim[screen] = true
-			backdropFor(screen).Visible = true
+			local backdrop = backdropFor(screen)
+			if not backdrop.Visible then
+				-- El fondo se funde (nunca se escala) con el mismo tiempo que entra la ventana.
+				backdrop.BackgroundTransparency = 1
+				backdrop.Visible = true
+				Motion.fade(backdrop, 0.6, Motion.ENTER)
+			end
 		end
 	end
 	for screen, backdrop in backdrops do
@@ -149,6 +156,9 @@ local function watch(panel)
 	panel:GetPropertyChangedSignal("Visible"):Connect(function()
 		if panel.Visible and panel:GetAttribute("AnimarEntrada") then
 			popIn(panel)
+		elseif panel.Visible and not panel:GetAttribute("AnimaSola") then
+			-- Las demás ventanas grandes entran todas igual: crecen desde 0,92 con rebote suave.
+			Motion.enter(panel)
 		end
 		refresh()
 		if panel.Visible and usingGamepad() then

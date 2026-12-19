@@ -1,0 +1,210 @@
+-- Bloque de la Suerte en pantalla (reglas en Config/LuckyBlock; el servidor, LuckyService, decide
+-- cuándo sale y qué da). Aquí solo se dibuja:
+--   * el bloque: colores de arcoíris que cambian y un «¡Rómpelo!» que bota encima del tuyo;
+--   * la tabla de premios con su probabilidad real (la misma con la que tira el servidor), cada
+--     cuántas rocas sale y cuánto falta para el seguro;
+--   * los premios de tiempo activos (Lluvia de minerales, Taladro turbo, Robots a tope) con lo
+--     que les queda. Solo bajan mientras juegas.
+-- La tarjeta del premio la enseña RevealController (Reveal con kind = "lucky").
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local LuckyBlock = require(Shared.Config.LuckyBlock)
+local Minerals = require(Shared.Config.Minerals)
+local Ui = require(script.Parent.Ui)
+local UiKit = require(script.Parent.UiKit)
+
+local COLORS = UiKit.COLORS
+local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+local player = Players.LocalPlayer
+
+local SuerteController = {}
+local state = nil
+local window, rowsFrame, oneInLabel, setPity
+local strip, chips = nil, {}
+local boostsLeft, boostsAt = {}, 0
+local blocks = {} -- [bloque] = cartel
+
+local function percent(chance)
+	local text = string.format("%.2f", chance * 100):gsub("0+$", ""):gsub("%.$", "")
+	return text .. " %"
+end
+
+------------------------------------------------------------------ TABLA
+local function render()
+	if not window or not state then
+		return
+	end
+	for _, child in rowsFrame:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local lucky = state.lucky or {}
+	local odds = LuckyBlock.odds(state, state.zones or 1)
+	for i, row in odds do
+		local prize = row.prize
+		local tier = Minerals.RARITY[prize.rarity] or Minerals.RARITY[1]
+		local box = UiKit.box(rowsFrame, { Size = UDim2.new(1, -8, 0, 44), LayoutOrder = i }, COLORS.row, 10)
+		UiKit.label(box, { Size = UDim2.new(0.6, -12, 0, 24), Position = UDim2.fromOffset(12, 2), Text = prize.name, TextXAlignment = LEFT, TextColor3 = tier.color:Lerp(Color3.new(1, 1, 1), 0.35) })
+		UiKit.label(box, { Size = UDim2.new(0.6, -12, 0, 16), Position = UDim2.fromOffset(12, 25), Text = prize.text or "Monedas de tu planta", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
+		local found = (lucky.found or {})[prize.id] or 0
+		UiKit.label(box, { Size = UDim2.new(0.4, -16, 0, 24), Position = UDim2.new(0.6, 0, 0, 2), Text = percent(row.chance), TextXAlignment = RIGHT })
+		UiKit.label(box, { Size = UDim2.new(0.4, -16, 0, 16), Position = UDim2.new(0.6, 0, 0, 25), Text = if found > 0 then "Tienes " .. found else "", TextXAlignment = RIGHT, TextColor3 = Color3.fromRGB(120, 235, 130) }, true)
+	end
+	local oneIn = math.floor((state.luckyOneIn or LuckyBlock.ONE_IN) + 0.5)
+	oneInLabel.Text = string.format("Sale 1 de cada %d rocas. Gratis: solo se gana picando.", oneIn)
+	local since = lucky.since or 0
+	setPity(since / LuckyBlock.PITY, string.format("Seguro: sale sí o sí antes de %d rocas más", math.max(LuckyBlock.PITY - since, 1)))
+end
+
+local function build()
+	local gui = UiKit.new("ScreenGui", { Name = "BloqueSuerte", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
+	window = UiKit.window(gui, "Suerte", "BLOQUE DE LA SUERTE", "gem", COLORS.gold, Vector2.new(580, 520), {})
+	window.frame:AddTag("PanelGrande")
+	oneInLabel = UiKit.label(window.frame, { Size = UDim2.new(1, -36, 0, 22), Position = UDim2.fromOffset(18, 62), Text = "", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
+	rowsFrame = UiKit.grid(window.frame, { Size = UDim2.new(1, -36, 0, 360), Position = UDim2.fromOffset(18, 90) }, Vector2.new(520, 44))
+	local layout = rowsFrame:FindFirstChildOfClass("UIGridLayout")
+	if layout then
+		layout:Destroy()
+	end
+	UiKit.new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, rowsFrame)
+	setPity = UiKit.bar(window.frame, { Size = UDim2.new(1, -36, 0, 30), Position = UDim2.new(0, 18, 1, -48) }, COLORS.gold)
+end
+
+function SuerteController.open()
+	if not window then
+		build()
+	end
+	render()
+	window.open()
+end
+
+------------------------------------------------------------------ PREMIOS DE TIEMPO
+local function clock(seconds)
+	seconds = math.max(math.floor(seconds), 0)
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local function renderStrip()
+	if not strip then
+		return
+	end
+	local now = os.clock()
+	local index = 0
+	for kind, info in LuckyBlock.BOOSTS do
+		local left = (boostsLeft[kind] or 0) - (now - boostsAt)
+		local chip = chips[kind]
+		if left > 0 then
+			index += 1
+			chip.frame.Visible = true
+			chip.frame.Position = UDim2.fromOffset(0, (index - 1) * 50)
+			chip.setText(info.short .. "  " .. clock(left))
+		else
+			chip.frame.Visible = false
+		end
+	end
+end
+
+local function buildStrip()
+	local gui = UiKit.new("ScreenGui", { Name = "PremiosTiempo", ResetOnSpawn = false, DisplayOrder = 3 }, player:WaitForChild("PlayerGui"))
+	strip = UiKit.new("Frame", { Size = UDim2.fromOffset(210, 160), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 150), BackgroundTransparency = 1 }, gui)
+	for kind, info in LuckyBlock.BOOSTS do
+		chips[kind] = UiKit.button(strip, { Size = UDim2.fromOffset(210, 44) }, info.short, COLORS.gold, info.icon, SuerteController.open)
+		chips[kind].frame.Visible = false
+	end
+end
+
+------------------------------------------------------------------ EL BLOQUE EN EL MUNDO
+local function decorate(block)
+	if blocks[block] or not block:IsA("BasePart") then
+		return
+	end
+	local mine = block:GetAttribute("OwnerId") == player.UserId
+	-- Cartel tocable (en PlayerGui con Adornee, para que el botón funcione): abre la tabla.
+	local sign = Instance.new("BillboardGui")
+	sign.Name = "Rompelo"
+	sign.Adornee = block
+	sign.Size = UDim2.fromOffset(170, 48)
+	sign.StudsOffset = Vector3.new(0, 6.5, 0)
+	sign.AlwaysOnTop = true
+	sign.MaxDistance = 140
+	sign.Active = true
+	sign.Enabled = mine
+	local text = Instance.new("TextButton")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextScaled = true
+	text.Text = "¡Rómpelo!  ?"
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.TextStrokeTransparency = 0
+	text.Activated:Connect(SuerteController.open)
+	text.Parent = sign
+	sign.Parent = player:WaitForChild("PlayerGui")
+	blocks[block] = sign
+	block.AncestryChanged:Connect(function()
+		if not block.Parent then
+			blocks[block] = nil
+			sign:Destroy()
+		end
+	end)
+	-- El primer bloque de tu vida: la tabla se enseña sola una vez (qué es y qué puede dar).
+	if mine and state and state.lucky and (state.lucky.opened or 0) == 0 and not SuerteController.shownOnce then
+		SuerteController.shownOnce = true
+		task.delay(0.8, SuerteController.open)
+	end
+end
+
+local stripClock = 0
+local function animate(dt)
+	local t = os.clock()
+	local reduced = Ui.reducedMotion and Ui.reducedMotion()
+	for block, sign in blocks do
+		if block.Parent and not reduced then
+			block.Color = Color3.fromHSV((t * 0.25 + block.Position.X * 0.01) % 1, 0.65, 1)
+			sign.StudsOffset = Vector3.new(0, 6.5 + math.sin(t * 4) * 0.4, 0)
+		end
+	end
+	stripClock += dt
+	if stripClock >= 0.5 then
+		stripClock = 0
+		renderStrip()
+	end
+end
+
+function SuerteController.start()
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	buildStrip()
+	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
+		if type(newState) ~= "table" then
+			return
+		end
+		state = newState
+		boostsLeft, boostsAt = table.clone(type(state.boosts) == "table" and state.boosts or {}), os.clock()
+		renderStrip()
+		if window and window.frame.Visible then
+			render()
+		end
+	end)
+	remotes.OpenShop.OnClientEvent:Connect(function(key)
+		if key == "Suerte" then
+			SuerteController.open()
+		end
+	end)
+	task.spawn(function()
+		local folder = workspace:WaitForChild("BloquesSuerte", 60)
+		if not folder then
+			return
+		end
+		for _, block in folder:GetChildren() do
+			decorate(block)
+		end
+		folder.ChildAdded:Connect(decorate)
+	end)
+	RunService.RenderStepped:Connect(animate)
+end
+
+return SuerteController

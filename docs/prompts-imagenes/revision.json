@@ -1,0 +1,32 @@
+{
+ "normal/floor08.png": {
+  "motivo": "velo semitransparente alrededor (fondo sucio) y el dibujo toca el borde de arriba",
+  "pedir": "Leave at least 12% empty margin on every side, real fully transparent background, no glow or haze around the object.",
+  "sha": "7a748c4c26ad9cbd"
+ },
+ "normal/fxTapRipple.png": {
+  "motivo": "anillos finos y grises: a tamaño HUD casi no se ven",
+  "pedir": "2 or 3 thick concentric rings in pure white, same thickness as fxRing, no grey, no glow.",
+  "sha": "150187cbb06c6cd9"
+ },
+ "navidad/next.png": {
+  "motivo": "el triángulo sale deformado (bulto arriba a la izquierda)",
+  "pedir": "Same clean yellow play triangle as normal/next.png, only add the Christmas detail; keep the triangle shape exactly.",
+  "sha": "92ef326c5cdaeeff"
+ },
+ "normal/buttonGreen.png": {
+  "motivo": "quedan rayas oscuras en el centro (restos de texto borrado)",
+  "pedir": "Clean glossy surface with nothing in the middle: no text, no marks, no smudges.",
+  "sha": "d2aaa40aa4aa56fd"
+ },
+ "normal/cardRarity4.png": {
+  "motivo": "mancha gris dentro del marco",
+  "pedir": "Inside of the frame must be a clean flat dark fill, no strokes or smudges.",
+  "sha": "d93fc042adbbb4c0"
+ },
+ "normal/toast.png": {
+  "motivo": "franja blanca cortada en el extremo izquierdo",
+  "pedir": "Symmetric pill, both ends identical, highlight only on the top edge.",
+  "sha": "25878884e8414fae"
+ }
+}

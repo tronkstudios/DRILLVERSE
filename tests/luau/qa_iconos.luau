@@ -97,11 +97,32 @@ end
 assert(icons.has("Coin") and not icons.has("noExiste"))
 print("alias y mayúsculas resueltos")
 
--- Copia nítida de 64x64 (IconHD): cada icono se descodifica entero, con esquinas transparentes
--- y algo de dibujo opaco. Sin EditableImage (este doble) Icons sigue usando los sprites.
+-- Copia nítida de 128x128 (IconHD): base64(zstd(paleta + índices)) que abre EncodingService.
+-- El doble no sabe zstd: devuelve una paleta (0 = transparente, 1 = opaco) y un cuadro con borde
+-- transparente, y comprueba que recibe el texto del icono. Los datos REALES los descomprime y
+-- comprueba `py tools/iconos_hd.py --check` y `py tools/iconos_entrantes.py --check`.
 local hd = world.require("shared/IconHD")
+assert(hd.size == 128 and hd.format == "zstd")
+local function fakeEncoding(w, n)
+    local encoding = w.service("EncodingService")
+    function encoding:Base64Decode(input)
+        assert(type(input) == "buffer" and buffer.len(input) > 40)
+        return input
+    end
+    function encoding:DecompressBuffer(input, algorithm)
+        assert(type(input) == "buffer" and algorithm == Enum.CompressionAlgorithm.Zstd)
+        local raw = buffer.create(1024 + n * n)
+        buffer.writeu32(raw, 4, 0xFF2040E0)
+        for y = 4, n - 5 do
+            buffer.fill(raw, 1024 + y * n + 4, 1, n - 8)
+        end
+        return raw
+    end
+end
+fakeEncoding(world, hd.size)
 local decoded = 0
-for name in hd.icons do
+for name, entry in hd.icons do
+    assert(type(entry) == "string" and #entry > 100, name)
     local pixels = icons.hdPixels(name)
     assert(pixels and buffer.len(pixels) == hd.size * hd.size * 4, name)
     local n = hd.size
@@ -122,11 +143,12 @@ assert(decoded >= 61 and icons.hdPixels("noExiste") == nil)
 local fallbackIcon = icons.new(nil, "close")
 assert(fallbackIcon:IsA("Frame") and fallbackIcon:GetAttribute("Kind") == "close")
 fallbackIcon:Destroy()
-print(decoded, "iconos nítidos de 64x64 descodificados; sin EditableImage se usan los sprites")
+print(decoded, "iconos nítidos de 128x128; sin EditableImage se usan los sprites")
 
 -- Iconos entregados por Josemi (assets/icons/chatgpt, tools/iconos_entrantes.py → IconExtra).
--- normal: iconos nuevos con copia de 64x64 y sprite de respaldo. navidad: solo con NavidadActiva.
+-- normal: iconos nuevos con copia de 128x128 y sprite de respaldo. navidad: solo con NavidadActiva.
 local extra = world.require("shared/IconExtra")
+assert(extra.size == hd.size and extra.format == "zstd")
 local function checkPixels(name, set)
     local pixels = icons.hdPixels(name, set)
     local n = extra.size
@@ -175,6 +197,7 @@ end
 -- Los módulos ven los globales de su mundo (world2.G), no los de este archivo.
 world2.G.Content = { fromObject = function(object) return { object = object } end }
 world2.G.Vector2 = { zero = { X = 0, Y = 0 }, new = function(x, y) return { X = x, Y = y } end }
+fakeEncoding(world2, extra.size)
 local icons2 = world2.require("shared/Icons")
 local name = extra.navidad.order[1]
 local normalIcon = icons2.new(nil, name)

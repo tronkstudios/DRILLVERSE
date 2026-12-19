@@ -26,6 +26,10 @@ local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
 local SellLogic = require(script.Parent.SellLogic)
 local VeinService = require(script.Parent.VeinService)
+local LuckyService = require(script.Parent.LuckyService)
+local CajaFuerteService = require(script.Parent.CajaFuerteService)
+local Rebirth = require(Shared.Config.Rebirth)
+local LuckyBlock = require(Shared.Config.LuckyBlock)
 
 local MAX_DRILL_DISTANCE = 20
 local HIT_TOLERANCE = 0.8
@@ -148,6 +152,14 @@ local function snapshot(data)
 		skin = data.skin,
 		dropLuck = Formulas.dropLuck(data), -- para enseñar las probabilidades reales de las tres tiradas
 		upgradeCaps = upgradeCaps,
+		-- Renacer, Bloque de la Suerte y Caja Fuerte (docs/minas-interiores, docs/regiones)
+		rebirth = Rebirth.state(data),
+		sellBonus = Formulas.sellBonus(data),
+		rebirthReady = (Rebirth.ready(data)),
+		boosts = data.boosts,
+		lucky = LuckyBlock.state(data),
+		luckyOneIn = LuckyBlock.oneIn(data.zones, Rebirth.mult(data, "Lucky")),
+		caja = CajaFuerteService.summary(data),
 	}
 end
 
@@ -220,6 +232,16 @@ function GameService.damageRock(rock, damage, player)
 	if not rock.Parent or not rock:HasTag("Rock") then
 		return nil
 	end
+	if rock:GetAttribute("Lucky") then -- Bloque de la Suerte: sin mecánicas, vetas ni parcela
+		local hp = (rock:GetAttribute("HP") or 0) - damage
+		if hp > 0 then
+			rock:SetAttribute("HP", hp)
+			MapService.updateRockLabel(rock)
+			return nil
+		end
+		rock:RemoveTag("Rock")
+		return MapService.defOf(rock), 0
+	end
 	local ice = rock:GetAttribute("Ice") or 0
 	if ice > 0 then -- primero hay que romper el hielo
 		ice = math.max(ice - damage, 0)
@@ -257,8 +279,13 @@ end
 
 -- Guarda en la mochila lo que suelta una roca que acaba de romper el jugador.
 function GameService.collect(player, data, rock, def, value)
+	if rock:GetAttribute("Lucky") then
+		LuckyService.open(player, data, rock)
+		return
+	end
 	local fieldId = rock:GetAttribute("FieldId")
 	data.rocksBroken += 1
+	LuckyService.rockBroken(player, data, rock) -- puede salir un Bloque de la Suerte
 	Onboarding.log(player, data, "first_rock")
 	VeinService.collected(player, data, rock) -- muchas rocas sin veta: esta esconde una
 	local multiplier = MechanicsService.broken(player, data, rock, def, value)
@@ -283,6 +310,7 @@ function GameService.collect(player, data, rock, def, value)
 	-- TRES tiradas independientes por roca (Config/Drops). Cada una da algo y las tres se
 	-- enseñan al jugador (remoto "Drops" -> DropsController), quepan o no en la mochila.
 	local shown = table.create(Drops.ROLLS)
+	local oreBoost = LuckyBlock.boost(data, "ores")
 	local rolls = Drops.roll(function()
 		return dropRng:NextNumber()
 	end, Formulas.dropLuck(data), inMine)
@@ -291,6 +319,10 @@ function GameService.collect(player, data, rock, def, value)
 		local amount = entry.amount
 		if i == 1 and entry.kind == "ore" then
 			amount += legacy.extraOres -- pieza de La Estirpe: minerales de más en la primera tirada
+		end
+		if entry.kind == "ore" and oreBoost > 1 then -- premio «Lluvia de minerales» (+50 %)
+			local extra = amount * (oreBoost - 1)
+			amount += math.floor(extra) + (dropRng:NextNumber() < extra % 1 and 1 or 0)
 		end
 		local result = { id = entry.id, kind = entry.kind, tier = entry.tier, amount = amount, stored = amount }
 		if entry.kind == "ore" or entry.kind == "shiny" then
@@ -400,9 +432,10 @@ local function onDrill(player, rock, weakHit)
 	end
 	local fieldId = rock:GetAttribute("FieldId")
 	local ownerId = rock:GetAttribute("OwnerId")
+	local lucky = rock:GetAttribute("Lucky") == true
 	if ownerId then
 		if ownerId ~= player.UserId then
-			GameService.notify(player, "Esta mina es de otro jugador")
+			GameService.notify(player, if lucky then "Este Bloque de la Suerte es de otro jugador" else "Esta mina es de otro jugador")
 			return
 		end
 	elseif not Formulas.fieldUnlocked(data, fieldId) then
@@ -411,7 +444,7 @@ local function onDrill(player, rock, weakHit)
 	end
 	-- Mochila llena: el taladro no pica (antes rompía la roca y tiraba lo que soltaba). Un aviso
 	-- cada FULL_NOTICE_GAP segundos como mucho, aunque se mantenga pulsado.
-	if data.backpackCount >= Formulas.backpackCapacity(data) then
+	if not lucky and data.backpackCount >= Formulas.backpackCapacity(data) then
 		if now - (fullNotice[player] or -math.huge) >= FULL_NOTICE_GAP then
 			fullNotice[player] = now
 			GameService.notify(player, "¡Mochila llena! Pulsa VENDER para vaciarla")
@@ -519,6 +552,8 @@ local function nearSellSpot(player)
 	return false
 end
 
+GameService.nearSellSpot = nearSellSpot -- la Caja Fuerte también se vende junto a un vendedor
+
 -- Devuelve true y las monedas cobradas, o false y el motivo (clave de SELL_TEXT o "busy").
 local function trySell(player)
 	local data = DataService.get(player)
@@ -553,7 +588,7 @@ local function trySell(player)
 	end
 	local paid = 0
 	if sale.total > 0 then
-		local ok, result = pcall(GameService.addCoins, player, data, sale.total)
+		local ok, result = pcall(GameService.addCoins, player, data, sale.total * Formulas.sellBonus(data))
 		if not ok then
 			SellLogic.restore(data, sale) -- el pago falló: la mochila vuelve entera
 			warn("[Venta] no se pudo pagar, mochila devuelta:", player.UserId, result)
@@ -862,6 +897,9 @@ function GameService.start()
 			end
 			GameService.syncNow(player)
 			MissionService.syncNow(player)
+			if CajaFuerteService.resume then
+				CajaFuerteService.resume(player) -- tutorial de la Caja Fuerte a medias
+			end
 		end
 	end)
 
@@ -871,10 +909,21 @@ function GameService.start()
 
 	MissionService.start(GameService)
 	MechanicsService.start(GameService)
+	LuckyService.start(GameService)
+	CajaFuerteService.start(GameService)
 
 	-- Tiendas de la plaza, puestos de venta de las regiones y cofres.
-	for key, counter in MapService.shops do
-		counter:FindFirstChildOfClass("ProximityPrompt").Triggered:Connect(function(player)
+	-- Todas las tiendas (plaza y campamento del Bosque), no solo la que usan los viajes.
+	local counters = MapService.shopCounters
+	if not counters or #counters == 0 then
+		counters = {}
+		for key, part in MapService.shops do
+			table.insert(counters, { key = key, part = part })
+		end
+	end
+	for _, shop in counters do
+		local key = shop.key
+		shop.part:FindFirstChildOfClass("ProximityPrompt").Triggered:Connect(function(player)
 			remotes.OpenShop:FireClient(player, key)
 		end)
 	end
@@ -886,8 +935,8 @@ function GameService.start()
 			openChest(player, chest)
 		end)
 	end
-	if MapService.sellPad then
-		GameService.bindSellPoint(MapService.sellPad)
+	for _, pad in MapService.sellPads or { MapService.sellPad } do
+		GameService.bindSellPoint(pad)
 	end
 
 	-- Puesto de mejoras de cada mina: solo para su dueño.
@@ -925,6 +974,7 @@ function GameService.start()
 		lastSync[player] = nil
 		robotCache[player] = nil
 		readySent[player] = nil
+		LuckyService.release(player) -- antes de guardar: un bloque sin romper vuelve la próxima vez
 		PlotService.release(player)
 		DataService.release(player)
 	end)

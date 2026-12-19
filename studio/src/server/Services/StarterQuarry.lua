@@ -82,9 +82,19 @@ function StarterQuarry.start()
 	if (folder and folder.Parent) or not StarterQuarry.ENABLED or not Fields[StarterQuarry.FIELD] then
 		return
 	end
+	-- Con el Bosque Pedrusco horneado (región 1), la cantera está en su campamento, junto a la
+	-- aparición (BosqueBuilder.QUARRY, con su valla y su cartel ya horneados).
+	local map = Workspace:FindFirstChild("Map")
+	local bosque = map and map:FindFirstChild("Bosque")
+	if bosque then
+		StarterQuarry.SPOTS = require(script.Parent.BosqueBuilder).QUARRY
+	end
 	-- El recinto de cubos (suelo, muro, cartel, caminos a VENDER y TALADROS). Si fallara, la
 	-- cantera sigue funcionando sin decorado.
-	local ok, err = pcall(Decor.build)
+	local ok, err = true, nil
+	if not bosque then
+		ok, err = pcall(Decor.build)
+	end
 	if not ok then
 		warn("[StarterQuarry] decorado:", err)
 	end
@@ -92,7 +102,9 @@ function StarterQuarry.start()
 	local Senderos = require(script.Parent.MapSenderos)
 	ok, err = pcall(function()
 		Senderos.build()
-		Senderos.orientSpawn(Decor.FIRST_SPOT)
+		if not bosque then
+			Senderos.orientSpawn(Decor.FIRST_SPOT)
+		end
 	end)
 	if not ok then
 		warn("[StarterQuarry] senderos:", err)

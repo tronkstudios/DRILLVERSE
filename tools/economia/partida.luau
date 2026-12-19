@@ -8,6 +8,13 @@
 -- Qué es modelo (supuestos, ver PERFILES): el tiempo de andar, de ir a vender y de volver; qué
 -- roca elige el jugador (al azar con los pesos de la zona); la mecánica de cada zona (cada roca
 -- tiene MECH de probabilidad de sumar 1 a su encargo «mechanic»); MechanicsService paga x1.
+-- Bloque de la Suerte (LuckyService real): sale con su probabilidad y su seguro, el jugador lo rompe
+-- en cuanto sale y sus premios son los de verdad (monedas, prisma, premios de tiempo, únicos).
+-- «Robots a tope» dobla aquí lo que pagan los robots (en el juego lo guardan en la Caja Fuerte con el
+-- mismo valor). SIM_CFG.lucky = false lo apaga para comparar (partida.py --sin-suerte).
+-- Renacer (SIM_CFG.rebirth, partida.py --renacer): en cuanto puede, renace con RebirthService.reset
+-- (el reinicio real) y gasta los puntos del Taller en este orden: Buen vendedor, Taladro veloz,
+-- Brazo fuerte, Mochila grande, Olfato de la suerte. Sigue jugando hasta el tiempo máximo.
 local CFG = SIM_CFG or {}
 local RUNS = CFG.runs or 20
 local HORIZON = (CFG.hours or 8) * 3600 -- tiempo activo máximo por partida
@@ -95,13 +102,20 @@ local function simulate(profile, seed)
 	local Mine = W.require("shared/Config/Mine")
 	local Quests = W.require("shared/Config/Quests")
 	local Enganche = W.require("shared/Config/Enganche")
+	local LuckyBlock = W.require("shared/Config/LuckyBlock")
+	local LuckyService = W.require("server/Services/LuckyService")
+	local Rebirth = W.require("shared/Config/Rebirth")
+	local RebirthService = W.require("server/Services/RebirthService")
+	LuckyBlock.ENABLED = CFG.lucky ~= false
+	LuckyService.rng = Random.new(seed * 131 + 3)
 	local M = W.Missions
 	local player, data = W.join({ userId = 9000 + seed, position = H.Vector3.new(78, 5, 8) })
 	local rng = Random.new(seed * 31 + 7)
 
 	local t = 0
-	local ev = { drills = { [1] = 0 }, zones = { [1] = 0 } }
-	local src = { venta = 0, misiones = 0, vetas = 0, cofres = 0, robots = 0, personajes = 0 }
+	local ev = { drills = { [1] = 0 }, zones = { [1] = 0 }, renacer = {} }
+	local src = { venta = 0, misiones = 0, vetas = 0, cofres = 0, robots = 0, personajes = 0, suerte = 0 }
+	local boostTime = { ores = 0, speed = 0, robots = 0 }
 	local boardCoins = 0
 	local realBoard = Formulas.boardReward
 	Formulas.boardReward = function(fieldId, level)
@@ -126,13 +140,18 @@ local function simulate(profile, seed)
 	end
 	local function advance(dt)
 		t += dt
+		for kind in boostTime do
+			if (tonumber(data.boosts[kind]) or 0) > 0 then
+				boostTime[kind] += math.min(dt, data.boosts[kind])
+			end
+		end
 		H.run(dt) -- el reloj del doble va con el de la partida (esperas entre ventas, autoguardado)
 		local z = data.zones
 		zoneIncome[z] = zoneIncome[z] or { coins = 0, time = 0 }
 		zoneIncome[z].time += dt
 		-- Robots de la mina mientras juegas (Enganche.mineRate: la fórmula que valida robots.py).
 		if next(data.miners) then
-			mineCarry += Enganche.mineRate(data) * dt
+			mineCarry += Enganche.mineRate(data) * LuckyBlock.boost(data, "robots") * dt
 			if mineCarry >= 1 then
 				local before = data.coins
 				local whole = math.floor(mineCarry)
@@ -345,7 +364,8 @@ local function simulate(profile, seed)
 
 	local mechClock, lastRockT = 0, 0
 	onZone()
-	while t < HORIZON and data.drill < #Drills do
+	local PERK_ORDER = { "Sell", "Speed", "Power", "Backpack", "Lucky" }
+	while t < HORIZON and (data.drill < #Drills or CFG.rebirth) do
 		local field, index, def, inPlaza = pickRock()
 		local hits = math.ceil(def.hp / Formulas.power(data))
 		advance(hits / Formulas.hitsPerSecond(data) + profile.walk)
@@ -383,6 +403,17 @@ local function simulate(profile, seed)
 			end
 		end
 		lastRockT = t
+		-- Bloque de la Suerte: si ha salido, lo rompe (aguanta como el épico de la zona).
+		local block = LuckyService.blockOf(player)
+		if block then
+			advance(math.ceil(block:GetAttribute("HP") / Formulas.power(data)) / Formulas.hitsPerSecond(data) + profile.walk)
+			before = data.coins
+			local blockDef, blockValue = W.GS.damageRock(block, 1e12, player)
+			if blockDef then
+				W.GS.collect(player, data, block, blockDef, blockValue)
+			end
+			credit("suerte", before)
+		end
 		talkAll()
 		if data.backpackCount >= Formulas.backpackCapacity(data) then
 			sell()
@@ -393,6 +424,23 @@ local function simulate(profile, seed)
 			shopping()
 		end
 		if data.zones ~= zonesBefore or not ev.zones[data.zones] then
+			onZone()
+		end
+		if CFG.rebirth and (Rebirth.ready(data)) then
+			if data.backpackCount > 0 then
+				sell()
+			end
+			local n = RebirthService.reset(data)
+			ev.renacer[n] = t
+			local r = data.rebirth
+			for _, id in PERK_ORDER do
+				local perk = Rebirth.perkById[id]
+				while r.points > 0 and (r.perks[id] or 0) < perk.max do
+					r.perks[id] = (r.perks[id] or 0) + 1
+					r.points -= 1
+				end
+			end
+			table.clear(opened)
 			onZone()
 		end
 	end
@@ -411,6 +459,7 @@ local function simulate(profile, seed)
 		ev = ev, src = src, spent = spent, perZone = perZone, rocks = rocks, t = t,
 		firstLoop = firstLoop, talkErrors = talkErrors, drill = data.drill, zones = data.zones, coins = data.coins,
 		lifetime = data.lifetimeEarned, upgrades = table.clone(data.upgrades), miners = Formulas.minerCount(data),
+		lucky = table.clone(data.lucky.found), opened = data.lucky.opened, boostTime = boostTime,
 	}
 end
 
@@ -445,6 +494,13 @@ for _, block in out do
 		end
 		for z, v in r.perZone do
 			table.insert(parts, string.format("mpm%d=%.2f", z, v))
+		end
+		table.insert(parts, "bloques=" .. (r.opened or 0))
+		for id, n in r.lucky or {} do
+			table.insert(parts, "premio_" .. id .. "=" .. n)
+		end
+		for kind, v in r.boostTime or {} do
+			table.insert(parts, string.format("tiempo_%s=%.0f", kind, v))
 		end
 		if r.firstLoop then
 			table.insert(parts, "venta1_monedas=" .. r.firstLoop.coins)

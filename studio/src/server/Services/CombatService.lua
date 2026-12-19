@@ -51,6 +51,31 @@ local bossStarted = Instance.new("BindableEvent")
 local bossDefeated = Instance.new("BindableEvent")
 CombatService.BossStarted = bossStarted.Event     -- (fieldId, modelo)
 CombatService.BossDefeated = bossDefeated.Event   -- (fieldId, { jugadores que participaron }, modelo)
+local bossPhase = Instance.new("BindableEvent")
+CombatService.BossPhase = bossPhase.Event         -- (modelo, fase) en el servidor, p. ej. para refuerzos del PvE
+
+------------------------------------------------------------------ MODIFICADORES (Brainbots, trofeos)
+-- Otro sistema (BrainbotService) puede cambiar cuánto pega y cuánto recibe un jugador:
+--   CombatService.setModifier(function(player, enemyModel?) return { dealt, taken, reach } end)
+-- dealt = x daño que hace, taken = x daño que recibe de los enemigos, reach = studs de alcance
+-- extra del golpe. Sin modificador (o si falla) todo queda como siempre.
+local modifier = nil
+function CombatService.setModifier(fn)
+	modifier = fn
+end
+local function modOf(player: Player, model: Model?)
+	if not modifier then
+		return nil
+	end
+	local ok, result = pcall(modifier, player, model)
+	if ok and type(result) == "table" then
+		return result
+	end
+	if not ok then
+		warn("[CombatService] modificador:", result)
+	end
+	return nil
+end
 
 ------------------------------------------------------------------ ROBOTS ACOMPAÑANTES
 -- Enganche opcional con MinerService (robots que siguen al jugador): ayudan en
@@ -377,6 +402,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	local lookField = Fields[fieldId or 1]
 	-- En las zonas, cada tipo lleva su nombre: "Embestidor de la Pradera".
 	local zoned = not boss and look.zone ~= nil and arch.title ~= nil
+	local plain = look.plain == true -- nombre propio tal cual (bichos del PvE), sin el del tipo
 	look = {
 		name = boss and boss.name or (zoned and (arch.title .. " " .. look.zone)) or look.name,
 		kind = kind,
@@ -384,6 +410,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 		size = (look.size or 5) * (arch.size or 1) * (mod and mod.size or 1) * (boss and Combat.BOSS.size or 1),
 		body = look.body or (lookField and (lookField.stone or lookField.ground)) or Color3.fromRGB(120, 120, 140),
 		accent = look.accent or (lookField and lookField.accent) or Color3.fromRGB(255, 220, 90),
+		species = look.species, -- piezas propias de un bicho del PvE (EnemyModels)
 	}
 
 	local model = EnemyModels.enemy(look, elite == true)
@@ -406,6 +433,9 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 		poise = arch.poise == true or (mod ~= nil and mod.poise == true),
 		frontArmor = arch.frontArmor,
 		keepAway = arch.keepAway,
+		support = arch.support == true,
+		nextSupport = 0,
+		shieldUntil = 0,
 		strafe = math.random() < 0.5 and -1 or 1,
 		enrageAt = mod and mod.enrageAt,
 		enrageTempo = mod and mod.enrageTempo or 1,
@@ -452,7 +482,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	enemy.hp = enemy.maxHp
 
 	local title = boss and ("JEFE " .. look.name)
-		or ((enemy.elite and "ÉLITE " or "") .. look.name .. ((arch.title and not zoned) and " " .. arch.title or "") .. (mod and " " .. mod.title or ""))
+		or ((enemy.elite and "ÉLITE " or "") .. look.name .. ((arch.title and not zoned and not plain) and " " .. arch.title or "") .. (mod and " " .. mod.title or ""))
 	model:SetAttribute("EnemyName", title)
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("Boss", boss ~= nil)
@@ -491,6 +521,14 @@ function CombatService.spawnEnemy(fieldId: number, position: Vector3?, options)
 	local opts = table.clone(options or {})
 	opts.fieldId = fieldId
 	return CombatService.spawnEnemyAt(clampToField(fieldId, pos), opts)
+end
+
+-- Quita un enemigo sin premio ni remate (p. ej. un campamento del PvE que se duerme).
+function CombatService.despawnEnemy(model: Model)
+	local enemy = enemies[model]
+	if enemy and enemy.state ~= "Dying" then
+		removeEnemy(enemy)
+	end
 end
 
 function CombatService.enemyCount(fieldId: number?): number
@@ -697,6 +735,7 @@ local function nextPhase(enemy, now: number)
 		setState(enemy, "Roar", Combat.BOSS.roarTime)
 	end
 	remotes.Boss:FireAllClients("phase", enemy.fieldId, enemy.model, enemy.phase)
+	bossPhase:Fire(enemy.model, enemy.phase)
 	local adds = boss.adds and boss.adds[enemy.phase - 1]
 	if adds and enemy.fieldId then
 		spawnSquad(enemy.fieldId, adds, Vector3.new(enemy.pos.X, enemy.groundY, enemy.pos.Z) + enemy.look * (enemy.size + 8), false)
@@ -716,6 +755,17 @@ hurtEnemy = function(enemy, damage: number, player: Player?, step: number?, opti
 		return "immune"
 	end
 	local flag = nil
+	if player then
+		local mods = modOf(player, enemy.model)
+		if mods and type(mods.dealt) == "number" and mods.dealt == mods.dealt and mods.dealt > 0 then
+			damage *= mods.dealt
+		end
+	end
+	-- Escudo de un Apoyo cercano (Gallina Bobina): quita parte del daño mientras dure.
+	if now < (enemy.shieldUntil or 0) then
+		damage *= 1 - Combat.SUPPORT.reduction
+		flag = "armored"
+	end
 	-- Escudo: de frente casi no entra daño, salvo golpe fuerte o enemigo aturdido.
 	if enemy.frontArmor and player and step ~= 3 and enemy.state ~= "Stagger" and not (options and options.pierce) then
 		local root = rootOf(player)
@@ -1369,7 +1419,14 @@ local function onAbility(player: Player)
 		return
 	end
 	local style = CombatFormulas.drillStyle(tool:GetAttribute("DrillId"))
-	local def = Combat.Abilities[style.ability]
+	local abilityName = style.ability
+	-- Pilotando un Brainbot, R lanza su especial (el atributo lo pone BrainbotService en el servidor).
+	local character = player.Character
+	local override = character and character:GetAttribute("BrainbotAbility")
+	if type(override) == "string" and Combat.Abilities[override] then
+		abilityName = override
+	end
+	local def = Combat.Abilities[abilityName]
 	if not def or now - (ps.lastAbility or -math.huge) < def.cooldown * 0.95 then
 		return
 	end
@@ -1377,7 +1434,10 @@ local function onAbility(player: Player)
 	if def.dash then
 		ps.invulnUntil = math.max(ps.invulnUntil, now + 0.5) -- no te pegan mientras embistes
 	end
-	CombatService.useAbility(player, style.ability)
+	if def.shieldTime then
+		ps.invulnUntil = math.max(ps.invulnUntil, now + def.shieldTime)
+	end
+	CombatService.useAbility(player, abilityName)
 end
 
 -- Esquiva: un paso rápido con un instante de invulnerabilidad.
@@ -1663,7 +1723,8 @@ local function onAttack(player: Player, move, arg)
 	ps.lastActive = now
 	remotes.Swing:FireAllClients(player, step)
 
-	local enemy = findTarget(player, root)
+	local mods = modOf(player, nil)
+	local enemy = findTarget(player, root, mods and tonumber(mods.reach) or nil)
 	local rival, rivalDistance = findPvpTarget(player, root, now)
 	if rival and (not enemy or rivalDistance < (enemy.pos - flat(root.Position)).Magnitude - enemy.size / 2) then
 		pvpAttack(player, rival, now, step)
@@ -1772,6 +1833,10 @@ local function hitPlayer(source, from: Vector3, player: Player, mult: number, un
 	local root = rootOf(player) :: BasePart
 	local humanoid = humanoidOf(player) :: Humanoid
 	local damage = CombatFormulas.enemyDamage(source.level, CombatService.playerLevel(player)) * mult
+	local mods = modOf(player, source.model)
+	if mods and type(mods.taken) == "number" and mods.taken == mods.taken and mods.taken >= 0 then
+		damage *= mods.taken
+	end
 	local guard = nil
 	if not unblockable then
 		guard = guardResult(player, Vector3.new(from.X, root.Position.Y, from.Z), now, false)
@@ -1964,8 +2029,44 @@ local function beginAttack(enemy, name: string, now: number)
 	end
 end
 
+-- Fichas de ataque: ¿cuántos enemigos (sin contar jefes) están cargando o golpeando ya a este jugador?
+local function attackersOn(target: Player, except): number
+	local count = 0
+	for _, other in enemies do
+		if other ~= except and not other.boss and other.target == target and (other.state == "Windup" or other.state == "Strike") then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Apoyo: pone escudo al aliado más cercano que no lo tenga.
+local function supportAlly(enemy, now: number)
+	local def = Combat.SUPPORT
+	enemy.nextSupport = now + def.cooldown
+	local best, bestDistance = nil, def.range
+	for _, other in enemies do
+		if other ~= enemy and not other.support and other.state ~= "Dying" and other.state ~= "Rising" and now >= (other.shieldUntil or 0) then
+			local distance = (other.pos - enemy.pos).Magnitude
+			if distance <= bestDistance then
+				best, bestDistance = other, distance
+			end
+		end
+	end
+	if best then
+		best.shieldUntil = now + def.duration
+		best.model:SetAttribute("Shielded", true)
+		enemy.model:SetAttribute("SupportLink", best.model.Name)
+		enemy.model:SetAttribute("SupportAt", now)
+	end
+end
+
 local function updateEnemy(enemy, dt: number, now: number)
 	local state = enemy.state
+	if enemy.shieldUntil > 0 and now >= enemy.shieldUntil then
+		enemy.shieldUntil = 0
+		enemy.model:SetAttribute("Shielded", false)
+	end
 	if state == "Dying" or state == "Clash" then
 		return
 	end
@@ -1999,9 +2100,16 @@ local function updateEnemy(enemy, dt: number, now: number)
 			local distance = toTarget.Magnitude
 			local dir = unitOr(toTarget, enemy.look)
 			enemy.look = unitOr(enemy.look:Lerp(dir, math.min(dt * 8, 1)), dir)
-			local attackName = not stateOf(target).clash and chooseAttack(enemy, distance, now) or nil
+			if enemy.support and now >= enemy.nextSupport then
+				supportAlly(enemy, now)
+			end
+			-- Sin ficha libre (ya le atacan MAX_ATTACKERS), ronda en vez de atacar.
+			local hasToken = enemy.boss ~= nil or attackersOn(target, enemy) < Combat.MAX_ATTACKERS
+			local attackName = hasToken and not stateOf(target).clash and chooseAttack(enemy, distance, now) or nil
 			if attackName then
 				beginAttack(enemy, attackName, now)
+			elseif not hasToken and distance <= (Combat.ATTACK_RANGE + size / 2) * 1.6 then
+				moveEnemy(enemy, dir:Cross(UP) * enemy.strafe, enemy.speed * dt * 0.4, now)
 			else
 				local step = enemy.speed * dt
 				local keep = enemy.keepAway
@@ -2134,6 +2242,10 @@ local function updateEnemy(enemy, dt: number, now: number)
 				local radius = def.radius + size / 2
 				if areaHit(enemy, enemy.pos, radius, def.damage, def.unblockable, now) then
 					parried(enemy)
+				elseif def.selfDestruct then
+					-- Se inmola: desaparece sin premio (nadie lo ha derribado).
+					enemy.model:SetAttribute("Exploded", true)
+					killEnemy(enemy, nil)
 				elseif def.afterRadius then
 					local wide = def.afterRadius + size / 2
 					enemy.after = { at = now + def.afterDelay, center = enemy.pos, radius = wide, mult = def.damage }

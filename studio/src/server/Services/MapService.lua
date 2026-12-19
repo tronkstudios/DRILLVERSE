@@ -19,7 +19,11 @@ MapService.PLOT_FLOOR = 0.6
 MapService.spawnCFrame = CFrame.new(0, 6, 62) -- en la plaza, mirando al norte
 -- Borde de entrada de la parcela de mechas, a la altura del suelo y mirando hacia dentro.
 MapService.MOUNTAIN_ORIGIN = CFrame.new(MapBuilder.LAND.edge)
-MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners)
+MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners); el del Bosque si lo hay
+MapService.shopCounters = {} -- todos los mostradores de tienda: { key, part } (plaza y Bosque)
+MapService.sellPads = {}   -- básculas de suelo donde se vende al pisar
+MapService.bosque = nil    -- Workspace.Map.Bosque (región 1, BosqueBuilder), si está horneado
+MapService.sellers = {}    -- [región] = mostrador de su vendedor (región 1: Don Bellota)
 MapService.sellPoints = {} -- mostradores donde se vende
 MapService.sellPad = nil
 MapService.water = {}      -- mar y playa: devuelven al jugador a tierra
@@ -195,22 +199,35 @@ end
 
 -- Localiza en el mapa guardado las piezas que usa el juego.
 local function link(map)
-	for _, list in { MapService.shops, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
+	for _, list in { MapService.sellers, MapService.shops, MapService.shopCounters, MapService.sellPads, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
 		table.clear(list)
 	end
+	local bosque = map:FindFirstChild("Bosque")
+	MapService.bosque = bosque
 	for _, d in map:GetDescendants() do
 		if d:IsA("BasePart") then
 			local shop = d:GetAttribute("Shop")
 			if shop == "Sell" then
 				table.insert(MapService.sellPoints, d)
+				if d:GetAttribute("Bellota") then
+					MapService.sellers[1] = d
+				end
 			elseif shop then
-				MapService.shops[shop] = d
+				table.insert(MapService.shopCounters, { key = shop, part = d })
+				-- Los viajes y la guía van a la tienda del campamento del Bosque, si existe.
+				local current = MapService.shops[shop]
+				if not current or not (bosque and current:IsDescendantOf(bosque)) then
+					MapService.shops[shop] = d
+				end
 			elseif d:GetAttribute("Chest") then
 				table.insert(MapService.chests, d)
 			elseif d:GetAttribute("Leaderboard") then
 				MapService.boards[d:GetAttribute("Leaderboard")] = d
 			elseif d.Name == "SellPad" then
-				MapService.sellPad = d
+				table.insert(MapService.sellPads, d)
+				if not MapService.sellPad or (bosque and d:IsDescendantOf(bosque)) then
+					MapService.sellPad = d
+				end
 			elseif d.Name == "Water" or d.Name == "Beach" then
 				table.insert(MapService.water, d)
 			end
@@ -240,6 +257,12 @@ function MapService.start()
 		warn(string.format("[MapService] el mapa guardado es la versión %s y el código la %d: hay que hornearlo de nuevo en modo edición", tostring(map:GetAttribute("Version")), MapService.VERSION))
 	end
 	link(map)
+	-- Con el Bosque horneado se aparece (y se vuelve al caer o renacer) en su campamento.
+	local spawn = MapService.bosque and MapService.bosque:FindFirstChild("AparicionBosque", true)
+	if spawn then
+		MapService.spawnCFrame = CFrame.new(spawn.Position + V(0, 4, 0)) * spawn.CFrame.Rotation
+		RESCUE[1].cf = MapService.spawnCFrame
+	end
 end
 
 return MapService

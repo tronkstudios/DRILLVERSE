@@ -46,7 +46,7 @@ Icons.IMAGES = { nut = 116259696023449, check = 114768756376610 }
 -- Iconos que Josemi entrega en assets/icons/chatgpt (tools/iconos_entrantes.py, Shared/IconExtra):
 -- normal = iconos nuevos; navidad = versión navideña, solo con ReplicatedStorage.NavidadActiva.
 -- Atlas de 16 celdas en assets/icons/chatgpt/listos/AtlasExtra<n>.png y AtlasNavidad<n>.png: pon
--- aquí sus números, en orden, cuando los suba la cuenta dueña. Mientras falten, copia de 64x64.
+-- aquí sus números, en orden, cuando los suba la cuenta dueña. Mientras falten, copia de 128x128.
 Icons.ATLAS_EXTRA = {}
 Icons.ATLAS_NAVIDAD = {}
 local extraModule = script.Parent:FindFirstChild("IconExtra")
@@ -228,59 +228,33 @@ local function contentFor(name: string, sprite): any
 	return editable[name]
 end
 
--- Copia nítida de 64x64 (Shared/IconHD, tools/iconos_hd.py) de los mismos atlas de 256 px. Se pinta
+-- Copia nítida de 128x128 (Shared/IconHD, tools/iconos_hd.py) de los mismos atlas de 256 px. Se pinta
 -- antes que los sprites de 24x24, que ampliados a 36-72 px se veían pixelados. Necesita EditableImage;
 -- si el juego no lo permite se prueba una sola vez y se sigue con los sprites.
 local hdModule = script.Parent:FindFirstChild("IconHD")
 local HD = if hdModule then require(hdModule) :: any else nil
 local hdContent: { [string]: any } = {}
 local hdBlocked = false
-local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local FROM64 = {}
-for i = 1, 64 do
-	FROM64[string.byte(BASE64, i)] = i - 1
-end
-
-local function fromBase64(text: string): buffer
-	local pad = if string.sub(text, -2) == "==" then 2 elseif string.sub(text, -1) == "=" then 1 else 0
-	local size = #text // 4 * 3 - pad
-	local out = buffer.create(size)
-	local at = 0
-	for i = 1, #text, 4 do
-		local a, b, c, d = string.byte(text, i, i + 3)
-		local n = FROM64[a] * 262144 + FROM64[b] * 4096 + (FROM64[c] or 0) * 64 + (FROM64[d] or 0)
-		buffer.writeu8(out, at, n // 65536)
-		if at + 1 < size then
-			buffer.writeu8(out, at + 1, n // 256 % 256)
-		end
-		if at + 2 < size then
-			buffer.writeu8(out, at + 2, n % 256)
-		end
-		at += 3
-	end
-	return out
-end
+local EncodingService = game:GetService("EncodingService")
 
 -- Píxeles RGBA de un icono de IconHD, o de IconExtra con set = "normal" o "navidad"
--- (también lo usa la prueba qa_iconos).
+-- (también lo usa la prueba qa_iconos). Cada entrada es base64(zstd(paleta de 256 colores RGBA
+-- + un índice por píxel)); EncodingService lo abre en código nativo.
 function Icons.hdPixels(name: string, set: string?): buffer?
 	local source = if set then Extra and Extra[set] else HD
 	local entry = source and source.icons[name]
 	if not entry then
 		return nil
 	end
-	local palette, runs = fromBase64(entry.p), fromBase64(entry.d)
 	local n = if set then Extra.size else HD.size
+	local encoding = EncodingService :: any
+	local packed = encoding:Base64Decode(buffer.fromstring(entry))
+	local raw = encoding:DecompressBuffer(packed, Enum.CompressionAlgorithm.Zstd)
+	assert(buffer.len(raw) == 1024 + n * n, name)
 	local pixels = buffer.create(n * n * 4)
-	local at = 0
-	for k = 0, buffer.len(runs) - 2, 2 do
-		local color = buffer.readu32(palette, buffer.readu8(runs, k + 1) * 4)
-		for _ = 1, buffer.readu8(runs, k) do
-			buffer.writeu32(pixels, at, color)
-			at += 4
-		end
+	for i = 0, n * n - 1 do
+		buffer.writeu32(pixels, i * 4, buffer.readu32(raw, buffer.readu8(raw, 1024 + i) * 4))
 	end
-	assert(at == n * n * 4, name)
 	return pixels
 end
 
@@ -308,7 +282,7 @@ local function contentHD(name: string, set: string?): any
 	return content
 end
 
--- Icono de IconExtra (set "normal" o "navidad"): del atlas subido si carga, si no la copia de 64x64.
+-- Icono de IconExtra (set "normal" o "navidad"): del atlas subido si carga, si no la copia de 128x128.
 local function extraLabel(name: string, set: string): ImageLabel?
 	local cell = extraCell[set][name]
 	if cell == nil then

@@ -6,7 +6,8 @@ Qué hace con cada archivo:
   2. Lo recorta por lo opaco y lo centra en 256 px con 12 px de aire: assets/icons/chatgpt/listos/<juego>/<clave>.png.
   3. Monta atlas de 4x4 celdas para subir algún día (listos/AtlasExtra<n>.png y listos/AtlasNavidad<n>.png). Sus
      números van en Icons.ATLAS_EXTRA y Icons.ATLAS_NAVIDAD; mientras estén a 0 no se usan.
-  4. Escribe studio/src/shared/IconExtra.lua con la copia nítida de 64x64 (mismo formato que IconHD) y el orden
+  4. Escribe studio/src/shared/IconExtra.lua con la copia nítida de 128x128 (mismo formato que IconHD, reducida
+     directamente desde el PNG de 1024 px) y el orden
      de celdas de cada atlas.
   5. Para los iconos NUEVOS de normal/ añade un sprite de 24x24 a IconSprites (respaldo sin EditableImage).
 
@@ -37,6 +38,38 @@ BEGIN = "\t-- >>> iconos_entrantes.py: no editar a mano (py tools/iconos_entrant
 END = "\t-- <<< iconos_entrantes.py"
 SETS = ("normal", "navidad")
 EDGE = 2  # px: un dibujo a menos de esto del borde del PNG está cortado
+REVISION = REPO / "docs" / "prompts-imagenes" / "revision.json"
+REVISION_MD = REPO / "docs" / "prompts-imagenes" / "REVISION.md"
+VISTOS = REPO / "docs" / "prompts-imagenes" / "vistos.json"  # {"normal/x.png": sha}: revisados a ojo
+
+
+def seen() -> dict:
+    return json.loads(VISTOS.read_text(encoding="utf-8")) if VISTOS.exists() else {}
+
+
+def sha(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def held() -> dict:
+    """Iconos dudosos en la revisión visual: {"normal/x.png": {"motivo": ..., "sha": ...}}. Se quedan fuera
+    mientras el PNG sea el mismo; si Josemi lo regenera (otro sha), vuelve a entrar y se revisa otra vez."""
+    return json.loads(REVISION.read_text(encoding="utf-8")) if REVISION.exists() else {}
+
+
+def frame_check(path: Path, expected: str) -> tuple[list[str], list[str]]:
+    """Marcos 9-slice (sección B7): no son iconos cuadrados; se comprueba su tamaño y transparencia."""
+    errors, warnings = [], []
+    im = Image.open(path)
+    w, h = (int(v) for v in expected.replace("×", "x").split("x"))
+    if im.mode != "RGBA":
+        errors.append("sin canal alfa")
+    if abs(im.width / im.height - w / h) > 0.03:
+        errors.append(f"proporción distinta: {im.width}x{im.height}, se pidió {w}x{h}")
+    elif im.size != (w, h):
+        warnings.append(f"{im.width}x{im.height}; se pidió {w}x{h} (se reescala)")
+    return errors, warnings
 
 
 def existing_keys() -> set[str]:
@@ -55,7 +88,8 @@ def without_magenta(im: Image.Image) -> Image.Image:
     def clamp(v: float) -> int:
         return max(0, min(255, round(v)))
     out = []
-    for r, g, b, a in im.getdata():
+    raw = im.tobytes()
+    for r, g, b, a in (raw[i:i + 4] for i in range(0, len(raw), 4)):
         dist = max(255 - r, g, 255 - b)  # 0 = magenta puro
         if dist < 40:
             out.append((0, 0, 0, 0))
@@ -64,8 +98,7 @@ def without_magenta(im: Image.Image) -> Image.Image:
             out.append((clamp((r - 255 * (1 - k)) / k), clamp(g / k), clamp((b - 255 * (1 - k)) / k), clamp(a * k)))
         else:
             out.append((r, g, b, a))
-    clean = Image.new("RGBA", im.size)
-    clean.putdata(out)
+    clean = Image.frombytes("RGBA", im.size, bytes(v for px in out for v in px))
     return clean
 
 
@@ -90,7 +123,7 @@ def frame(im: Image.Image) -> Image.Image:
     return cell
 
 
-def inspect(path: Path) -> tuple[list[str], list[str]]:
+def inspect(path: Path, fx: bool = False) -> tuple[list[str], list[str]]:
     """(errores que impiden usarlo, avisos)."""
     errors, warnings = [], []
     im = Image.open(path)
@@ -109,6 +142,9 @@ def inspect(path: Path) -> tuple[list[str], list[str]]:
     if not box:
         errors.append("está vacío")
         return errors, warnings
+    veil = im.split()[3].resize((256, 256)).tobytes()
+    if not fx and sum(1 for v in veil if 0 < v <= 40) > len(veil) * 0.15:
+        errors.append("velo semitransparente alrededor del dibujo (fondo sucio)")
     sides = [("izquierdo", box[0] <= EDGE), ("superior", box[1] <= EDGE),
              ("derecho", box[2] >= w - EDGE), ("inferior", box[3] >= h - EDGE)]
     cut = [name for name, hit in sides if hit]
@@ -123,14 +159,33 @@ def collect():
     for item in lista:
         by_file.setdefault(item["file"], []).append(item)
     known = existing_keys()
+    hold = held()
+    looked = seen()
+    unseen = []
+    frames = {}
     cells = {s: {} for s in SETS}
+    sharp = {s: {} for s in SETS}  # copia de 128 px reducida desde el original
     report = []
     for s in SETS:
         folder = IN / s
         for path in sorted(folder.glob("*.png")) if folder.exists() else []:
             items = by_file.get(path.name, [])
             key = path.stem
-            errors, warnings = inspect(path)
+            mark = hold.get(f"{s}/{path.name}")
+            dudoso = bool(mark and mark["sha"] == sha(path))
+            if any(i["section"].startswith("B7") for i in items):
+                errors, warnings = frame_check(path, items[0]["size"])
+                if dudoso:
+                    errors.append("DUDOSO en la revisión visual: " + mark["motivo"])
+                report.append((s, path.name, errors, warnings))
+                if not errors and looked.get(f"{s}/{path.name}") != sha(path):
+                    unseen.append(f"{s}/{path.name}")
+                elif not errors:
+                    frames[path.name] = (path, items[0]["size"])
+                continue
+            errors, warnings = inspect(path, fx=key.startswith("fx"))
+            if dudoso:
+                errors.append("DUDOSO en la revisión visual: " + mark["motivo"])
             if not items:
                 errors.append("no está en LISTA_COMPLETA.md (revisa el nombre, distingue mayúsculas)")
             elif any(i["section"].startswith("D") for i in items):
@@ -142,20 +197,26 @@ def collect():
             if s == "navidad" and not errors and key not in known and not (IN / "normal" / path.name).exists():
                 errors.append("versión navideña de un icono nuevo cuya versión normal aún no está en normal/")
             report.append((s, path.name, errors, warnings))
+            if not errors and looked.get(f"{s}/{path.name}") != sha(path):
+                unseen.append(f"{s}/{path.name}")
+                continue
             if not errors:
-                cells[s][key] = frame(load(path)[0])
-    return cells, report
+                im = load(path)[0]
+                cells[s][key] = frame(im)
+                sharp[s][key] = hd.reduce(hd.framed(im))
+    return cells, sharp, frames, report, unseen
 
 
-def render(cells) -> str:
+def render(cells, sharp) -> str:
     lines = [
         "-- GENERADO por tools/iconos_entrantes.py a partir de assets/icons/chatgpt: no editar a mano.",
         "-- normal  = iconos nuevos (no están en los atlas 1-4).",
         "-- navidad = versión navideña; Icons la usa solo con ReplicatedStorage.NavidadActiva == true.",
         "-- order = celda de cada icono en listos/AtlasExtra<n>.png y listos/AtlasNavidad<n>.png (16 por atlas).",
-        "-- p = paleta RGBA en base64; d = RLE (cuenta, índice) en base64; 64x64 como IconHD.",
+        f"-- {hd.N}x{hd.N} como IconHD: base64(zstd(paleta RGBA de 256 colores + un índice por píxel)).",
         "return {",
         f"\tsize = {hd.N},",
+        '\tformat = "zstd",',
     ]
     for s in SETS:
         names = list(cells[s])
@@ -163,8 +224,7 @@ def render(cells) -> str:
         lines.append("\t\torder = { " + ", ".join(f'"{n}"' for n in names) + (" }," if names else "},"))
         lines.append("\t\ticons = {")
         for name in names:
-            p, d = hd.encode(cells[s][name])
-            lines.append(f'\t\t\t{name} = {{ p = "{p}", d = "{d}" }},')
+            lines.append(f'\t\t\t{name} = "{hd.encode(sharp[s][name])}",')
         lines.append("\t\t},")
         lines.append("\t},")
     lines += ["}", ""]
@@ -190,13 +250,49 @@ def with_block(text: str, block: str) -> str:
     return tail[:-1].rstrip() + "\n" + block + "\n}\n"
 
 
+def write_revision_md():
+    """REVISION.md: la lista legible de revision.json, para que Josemi sepa qué regenerar."""
+    hold = held()
+    lines = ["# Revisión visual de los iconos", "",
+             "Generado por `py tools/iconos_entrantes.py` desde `revision.json`. Estos PNG NO están en el juego hasta que",
+             "se regeneren con el mismo nombre: en cuanto llega uno distinto, vuelve a entrar y se revisa otra vez.", ""]
+    if not hold:
+        lines.append("Ninguno dudoso.")
+    else:
+        lines += ["| Archivo | Motivo | Qué pedir al regenerarlo |", "|---|---|---|"]
+        for name, mark in sorted(hold.items()):
+            lines.append(f"| `{name}` | {mark['motivo']} | {mark.get('pedir', '')} |")
+    REVISION_MD.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
 def main():
     check = "--check" in sys.argv
-    cells, report = collect()
+    if "--marcar-vistos" in sys.argv:
+        # Tras mirar la hoja de py tools/iconos_hoja.py --nuevos: lo que salió en ella, pasa las comprobaciones
+        # y no está en revision.json queda como revisado y entra en el juego.
+        cells, sharp, frames, report, unseen = collect()
+        looked = seen()
+        bad = {f"{s}/{n}" for s, n, errors, _ in report if errors}
+        shown_file = OUT / "nuevos.json"
+        shown = json.loads(shown_file.read_text(encoding="utf-8")) if shown_file.exists() else {}
+        for name in unseen:
+            # Solo lo que salió en la última hoja --nuevos y no ha cambiado desde entonces.
+            if name not in bad and shown.get(name) == sha(IN / name):
+                looked[name] = sha(IN / name)
+        VISTOS.write_text(json.dumps(looked, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"{sum(1 for n in unseen if looked.get(n) == sha(IN / n))} marcados como revisados")
+    cells, sharp, frames, report, unseen = collect()
+    if unseen:
+        print(f"SIN REVISAR A OJO (aún no entran): {len(unseen)}: " + ", ".join(unseen))
     for s, name, errors, warnings in report:
-        state = "NO SE USA" if errors else "ok"
+        state = "NO SE USA" if errors else "sin revisar" if f"{s}/{name}" in unseen else "ok"
         print(f"{s}/{name}: {state}" + "".join(f"\n   - {m}" for m in errors + warnings))
-    text = render(cells)
+    text = render(cells, sharp)
+    problems = [m for s in SETS for name, code in re.findall(r'\t\t\t(\w+) = "([^"]+)"', text[text.index(f"\t{s} = {{"):].split("\n\t},")[0])
+                for m in hd.verify(f"{s}/{name}", code, 0.01 if name.startswith("fx") else 0.2)]  # efectos: trazos finos
+    if problems:
+        print("\n".join(problems))
+        sys.exit(1)
     sprites_text = SPRITES.read_text(encoding="utf-8")
     sprites_new = with_block(sprites_text, sprites_block(cells))
     if check:
@@ -205,6 +301,18 @@ def main():
         sys.exit(0 if ok else 1)
 
     LUA.write_text(text, encoding="utf-8", newline="\n")
+    marcos = OUT / "marcos"
+    marcos.mkdir(parents=True, exist_ok=True)
+    for old in marcos.glob("*.png"):
+        if old.name not in frames:
+            old.unlink()
+    for name, (path, expected) in frames.items():
+        w, h = (int(v) for v in expected.replace("×", "x").split("x"))
+        im = Image.open(path).convert("RGBA")
+        if im.size != (w, h):
+            im = im.convert("RGBa").resize((w, h), Image.LANCZOS).convert("RGBA")
+        im.save(marcos / name)
+    write_revision_md()
     SPRITES.write_text(sprites_new, encoding="utf-8", newline="\n")
     for s in SETS:
         folder = OUT / s
@@ -224,7 +332,7 @@ def main():
                 atlas.alpha_composite(cells[s][name], (i % 4 * 256, i // 4 * 256))
             atlas.save(OUT / f"Atlas{label}{k // 16 + 1}.png")
 
-    # Revisión: cada icono a 64 (lo que pinta el juego), 48 y 32 px, sobre panel oscuro y claro; 8 por fila.
+    # Revisión: cada icono a 64, 48 y 32 px (reducido desde la copia de 128), sobre panel oscuro y claro; 8 por fila.
     every = [(s, n) for s in SETS for n in cells[s]]
     if every:
         cols = min(8, len(every))
@@ -234,11 +342,11 @@ def main():
             x0, y0 = i % cols * 170, i // cols * 240
             sheet.paste((58, 66, 88, 255), (x0 + 2, y0 + 2, x0 + 168, y0 + 118))
             sheet.paste((235, 238, 245, 255) if s == "normal" else (250, 228, 228, 255), (x0 + 2, y0 + 118, x0 + 168, y0 + 234))
-            entry = re.search(rf'\t\t\t{name} = {{ p = "([^"]+)", d = "([^"]+)" }}', text[text.index(f"\t{s} = {{"):])
-            small = hd.decode(entry[1], entry[2])
+            entry = re.search(rf'\t\t\t{name} = "([^"]+)"', text[text.index(f"\t{s} = {{"):])
+            small = hd.decode(entry[1])
             for y in (y0 + 26, y0 + 142):
                 x = x0 + 6
-                sheet.alpha_composite(small, (x, y))
+                sheet.alpha_composite(small.resize((64, 64), Image.LANCZOS), (x, y))
                 sheet.alpha_composite(small.resize((48, 48), Image.LANCZOS), (x + 70, y + 8))
                 sheet.alpha_composite(small.resize((32, 32), Image.LANCZOS), (x + 124, y + 16))
         sheet.convert("RGB").save(OUT / "revision.png")

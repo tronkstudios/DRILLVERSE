@@ -33,9 +33,22 @@ local HOT_ORANGE = RGB(255, 150, 40)
 local HOT_RED = RGB(200, 40, 20)
 
 local T = Config.Times
-local running = false
-local finished = Instance.new("BindableEvent")
-IntroController.Finished = finished.Event
+local running = false -- intro o menú principal en pantalla
+local logos = false -- solo la intro de logos (la música espera a que acabe)
+local menuPending = false -- tras los logos viene el menú: el CoreGui sigue apagado
+local finished = Instance.new("BindableEvent") -- acaban los logos
+local closed = Instance.new("BindableEvent") -- acaban logos y menú: empieza el juego
+IntroController.Finished = closed.Event
+local lastSkipped = false
+local started = false -- play() ya ha empezado (o no había nada que enseñar)
+
+-- Menú principal (Controllers/MainMenu): opcional, si falta el módulo se entra directo al juego.
+local function mainMenu()
+	local module = script.Parent:FindFirstChild("MainMenu")
+	local ok, MainMenu = pcall(require, module)
+	local usable = ok and type(MainMenu) == "table" and MainMenu.enabled and MainMenu.enabled() and not MainMenu.used()
+	return if usable then MainMenu else nil
+end
 
 -- ------------------------------------------------------------------ Utilidades
 
@@ -601,9 +614,10 @@ local function run()
 		end
 		inputConnection:Disconnect()
 		stopLoops()
-		setCoreGui(true)
+		if not menuPending then
+			setCoreGui(true)
+		end
 		gui:Destroy()
-		running = false
 		finished:Fire(skipping >= 0)
 	end
 
@@ -855,31 +869,63 @@ local function run()
 	end
 end
 
--- Reproduce la intro y espera a que acabe. Devuelve true si se saltó.
+-- Reproduce la intro y luego el menú principal, y espera a que el jugador pulse JUGAR.
+-- Devuelve true si se saltó la intro.
 function IntroController.play(): boolean
-	if not Config.Enabled or (RunService:IsStudio() and not Config.PlayInStudio) then
+	local introOn = Config.Enabled and not (RunService:IsStudio() and not Config.PlayInStudio)
+	local menu = mainMenu()
+	if not introOn and not menu then
+		started = true
 		return false
 	end
 	if running then
-		return IntroController.Finished:Wait()
+		closed.Event:Wait()
+		return lastSkipped
 	end
 	running = true
-	local skipped = false
-	local conn = IntroController.Finished:Once(function(value)
-		skipped = value
-	end)
-	local ok, err = pcall(run)
-	if not ok then
-		warn("[Intro] Error, se salta la intro:", err)
-		conn:Disconnect()
-		setCoreGui(true)
-		local leftover = Players.LocalPlayer:FindFirstChild("PlayerGui") and Players.LocalPlayer.PlayerGui:FindFirstChild("DrillverseIntro")
-		if leftover then
-			leftover:Destroy()
+	logos = introOn
+	started = true
+	menuPending = menu ~= nil
+	-- El menú se monta ya, tapado por el negro de la intro: al abrirse se ve el menú y no el HUD.
+	if menu then
+		local ok, err = pcall(menu.prepare)
+		if not ok then
+			warn("[Menú] Error al preparar el menú, se entra directo:", err)
+			pcall(menu.abort)
+			menu, menuPending = nil, false
 		end
-		running = false
-		return true
 	end
+	local skipped = false
+	if introOn then
+		logos = true
+		local conn = finished.Event:Once(function(value)
+			skipped = value
+		end)
+		local ok, err = pcall(run)
+		if not ok then
+			warn("[Intro] Error, se salta la intro:", err)
+			conn:Disconnect()
+			local leftover = Players.LocalPlayer:FindFirstChild("PlayerGui") and Players.LocalPlayer.PlayerGui:FindFirstChild("DrillverseIntro")
+			if leftover then
+				leftover:Destroy()
+			end
+			skipped = true
+		end
+		logos = false
+	end
+	if menu then
+		setCoreGui(false)
+		local ok, err = pcall(menu.waitForPlay)
+		if not ok then
+			warn("[Menú] Error, se cierra el menú:", err)
+			pcall(menu.abort)
+		end
+	end
+	menuPending = false
+	setCoreGui(true)
+	running = false
+	lastSkipped = skipped
+	closed:Fire(skipped)
 	return skipped
 end
 
@@ -893,8 +939,20 @@ function IntroController.start(onFinished)
 	end)
 end
 
+-- true mientras la intro o el menú principal están en pantalla (el juego aún no ha empezado).
 function IntroController.isRunning(): boolean
 	return running
+end
+
+-- true solo mientras se ven los logos (la música de menú entra al acabar).
+function IntroController.inLogos(): boolean
+	return logos
+end
+
+-- true en cuanto la intro (o el menú) ha arrancado: otros scripts esperan a esto antes de mirar
+-- inLogos o isRunning, porque pueden arrancar antes que el script que lanza la intro.
+function IntroController.started(): boolean
+	return started
 end
 
 return IntroController

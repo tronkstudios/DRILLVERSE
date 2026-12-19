@@ -33,6 +33,18 @@ local RevealController = require(Controllers:WaitForChild("RevealController"))
 RevealController.start() -- tarjeta de premios sorpresa y minerales nuevos
 local LuckPanel = require(Controllers:WaitForChild("LuckPanel"))
 LuckPanel.start() -- panel de Tesoros con las probabilidades (se abre desde la Mochila)
+-- Renacer, Caja Fuerte y Bloque de la Suerte (docs/minas-interiores, docs/regiones). Esperan a sus
+-- remotos en su propio hilo: si el servidor aún no los tiene, el resto del arranque no se para.
+for _, name in { "RenacerController", "RenacerFx", "CajaController", "SuerteController" } do
+	task.spawn(function()
+		local ok, err = pcall(function()
+			require(Controllers:WaitForChild(name)).start()
+		end)
+		if not ok then
+			warn("[" .. name .. "]", err)
+		end
+	end)
+end
 CombatController.start()
 SquadController.start()
 ZoneController.start()
@@ -54,11 +66,15 @@ local AmbientLife = require(Controllers:WaitForChild("AmbientLife"))
 AmbientLife.start() -- mariposas, luciérnagas, hojas que caen y brillo del agua
 local PremiosController = require(Controllers:WaitForChild("PremiosController"))
 PremiosController.start() -- premios del día, mina sin conexión y aviso de la Megaveta
+task.spawn(require(Controllers:WaitForChild("BrainbotController")).start) -- sin bloquear el arranque: taller de Brainbots, botón MODO y botín del PvE
 local PanelNav = require(Controllers:WaitForChild("PanelNav"))
 PanelNav.start() -- mando: selecciona el primer botón al abrir una ventana y B la cierra
+local BosqueController = require(Controllers:WaitForChild("BosqueController"))
+BosqueController.start() -- candado en las bocas de mina cerradas del Bosque Pedrusco
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
 	BarrierController.setZones(state.zones)
+	BosqueController.setZones(state.zones)
 	SquadController.render(state)
 	ZoneController.render(state)
 end)

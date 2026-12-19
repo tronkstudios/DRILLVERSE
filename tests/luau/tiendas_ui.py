@@ -19,7 +19,8 @@ SRC = ROOT / "studio" / "src"
 HERE = ROOT / "tests" / "luau"
 LUAU = shutil.which("luau")
 SERVER = ["TravelService"]
-CLIENT = ["DrillShop", "RobotShop", "RobuxShop", "Inventory", "LuckPanel", "HudLayout", "ZoneController", "TravelController", "UiKit", "Ui", "Theme", "PanelNav"]
+CLIENT = ["DrillShop", "RobotShop", "RobuxShop", "Inventory", "LuckPanel", "HudLayout", "ZoneController", "TravelController", "Motion", "Juice", "RenacerFx", "UiKit", "Ui", "Theme", "PanelNav",
+          "RenacerController", "CajaController", "SuerteController"]
 
 
 def long_string(text: str) -> str:

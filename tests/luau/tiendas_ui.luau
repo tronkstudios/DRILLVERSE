@@ -21,6 +21,12 @@ V2.__add = function(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
 V2.__sub = function(a, b) return Vector2.new(a.X - b.X, a.Y - b.Y) end
 V2.__mul = function(a, b) if type(b) == "number" then return Vector2.new(a.X * b, a.Y * b) end return Vector2.new(a.X * b.X, a.Y * b.Y) end
 V2.__eq = function(a, b) return a.X == b.X and a.Y == b.Y end
+V2.__index = function(v, k)
+	if k == "Magnitude" then
+		return math.sqrt(v.X * v.X + v.Y * v.Y)
+	end
+	return rawget(V2, k)
+end
 Vector2 = { new = function(x, y) return setmetatable({ X = x or 0, Y = y or 0 }, V2) end }
 Vector2.zero = Vector2.new(0, 0)
 
@@ -112,11 +118,12 @@ function task.spawn(f, ...)
 	end
 	return co
 end
+-- Cada tarea en su propia corrutina (como en Roblox): así puede esperar (Wait, task.wait).
 function task.defer(f, ...)
-	table.insert(deferred, { f, table.pack(...) })
+	table.insert(deferred, { function(...) task.spawn(f, ...) end, table.pack(...) })
 end
 function task.delay(t, f, ...)
-	table.insert(delayed, { clock + (t or 0), f, table.pack(...) })
+	table.insert(delayed, { clock + (t or 0), function(...) task.spawn(f, ...) end, table.pack(...) })
 end
 function task.wait(t)
 	-- Dentro de una tarea: se duerme y advance() la despierta cuando toca.
@@ -181,10 +188,33 @@ local function newSignal()
 		end
 		return connection
 	end
-	signal.Once = signal.Connect
+	function signal:Once(fn)
+		local connection
+		connection = self:Connect(function(...)
+			connection.Disconnect()
+			fn(...)
+		end)
+		return connection
+	end
+	signal.waiting = {}
+	function signal:Wait()
+		local co = coroutine.running()
+		table.insert(self.waiting, co)
+		return coroutine.yield()
+	end
 	function signal:Fire(...)
 		for _, h in table.clone(self.handlers) do
 			h(...)
+		end
+		local waiting = self.waiting
+		self.waiting = {}
+		for _, co in waiting do
+			if coroutine.status(co) == "suspended" then
+				local ok, err = coroutine.resume(co, ...)
+				if not ok then
+					error(err)
+				end
+			end
 		end
 	end
 	return signal
@@ -201,7 +231,7 @@ local IS = {
 local EVENTS = {
 	Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true,
 	MouseButton1Click = true, SelectionGained = true, SelectionLost = true, InputBegan = true, InputEnded = true,
-	Changed = true, OnClientEvent = true, Event = true,
+	Changed = true, OnClientEvent = true, Event = true, ChildAdded = true, AncestryChanged = true,
 }
 local DEFAULTS = {
 	Visible = true, ZIndex = 1, BackgroundTransparency = 0, Rotation = 0, Text = "", LayoutOrder = 0,
@@ -435,6 +465,10 @@ local SCREEN = Vector2.new(812, 375)
 local TOUCH = 44 -- blanco táctil mínimo, en píxeles reales
 local camera = make("Camera")
 camera.ViewportSize = SCREEN
+-- Proyección de mentira: el mundo (x, z) cae en el centro de la pantalla.
+camera.WorldToViewportPoint = function(_, position)
+	return Vector3.new(SCREEN.X / 2 + position.X, SCREEN.Y / 2, 0), true
+end
 workspace = make("Folder")
 workspace.CurrentCamera = camera
 
@@ -456,14 +490,37 @@ function robotsRemote:InvokeServer(...)
 end
 robotsRemote.Parent = remotesFolder
 
+TWEENS = setmetatable({}, { __mode = "k" })
 local services = {
 	RunService = { RenderStepped = newSignal(), PreRender = newSignal(), Heartbeat = newSignal(), IsStudio = function() return false end },
-	TweenService = { Create = function(_, object, _, goal)
-		return { Play = function()
+	-- Pone el valor final al empezar (las pruebas miran el resultado) y avisa Completed al acabar
+	-- su tiempo; si otra animación toma la misma propiedad antes, esta acaba como Cancelled.
+	TweenService = { Create = function(_, object, info, goal)
+		local tween = { Completed = newSignal(), PlaybackState = Enum.PlaybackState.Begin }
+		local function finish(state)
+			if tween.PlaybackState == Enum.PlaybackState.Begin or tween.PlaybackState == Enum.PlaybackState.Playing then
+				tween.PlaybackState = state
+				tween.Completed:Fire(state)
+			end
+		end
+		function tween.Play()
+			TWEENS[object] = TWEENS[object] or {}
 			for k, v in goal do
+				local old = TWEENS[object][k]
+				if old and old ~= tween then
+					old.cancelled(Enum.PlaybackState.Cancelled)
+				end
+				TWEENS[object][k] = tween
 				object[k] = v
 			end
-		end, Cancel = function() end }
+			tween.PlaybackState = Enum.PlaybackState.Playing
+			task.delay(type(info) == "table" and info[1] or 0.2, finish, Enum.PlaybackState.Completed)
+		end
+		tween.cancelled = finish
+		function tween.Cancel()
+			finish(Enum.PlaybackState.Cancelled)
+		end
+		return tween
 	end },
 	Players = { LocalPlayer = player, PlayerRemoving = newSignal(), GetPlayers = function() return { player } end },
 	GuiService = {
@@ -547,6 +604,7 @@ local function modelStub()
 	}
 end
 local sounds = {}
+BUJIA_SAID, SPOTLIGHT = {}, {}
 local STUBS = {
 	["shared/Icons"] = iconStub,
 	["shared/Models"] = modelStub,
@@ -555,6 +613,13 @@ local STUBS = {
 	end,
 	["client/Controllers/SoundController"] = function()
 		return { play = function(name) table.insert(sounds, name) end }
+	end,
+	-- Bujía y el foco del tutorial: solo se apunta lo que se les pide (CajaController).
+	["client/Controllers/BujiaDialogue"] = function()
+		return { start = function() end, say = function(lines) table.insert(BUJIA_SAID, lines) end }
+	end,
+	["client/Controllers/Spotlight"] = function()
+		return { show = function(key) table.insert(SPOTLIGHT, key) return true end }
 	end,
 }
 
@@ -1212,6 +1277,7 @@ for _, phone in PHONES do
 	check(name .. ": en Mejorar la página del botón de comprar no se ve (el tutorial señala la pestaña)", not page.Parent.Visible)
 
 	x.Activated:Fire()
+	advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 	check(name .. ": la X cierra", not frame.Visible)
 end
 
@@ -1334,6 +1400,7 @@ local header = window:FindFirstChildWhichIsA("Frame")
 problems = overlapsIn(header)
 check("cabecera de robots sin solapes", #problems == 0, table.concat(problems, "; "))
 window:FindFirstChild("Cerrar").Activated:Fire()
+advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 check("la X cierra la ventana", not window.Visible)
 
 for _, phone in PHONES do
@@ -1411,6 +1478,7 @@ for _, phone in PHONES do
 	end
 	check(name .. ": «DEJAR EN LA MINA» pide SetFollower", follow ~= nil and #requests == 1 and requests[1][1] == "SetFollower")
 	robotCompact:FindFirstChild("CerrarCompacta").Activated:Fire()
+	advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 	check(name .. ": la X cierra", not window.Visible)
 end
 setScreen(Vector2.new(1280, 720))
@@ -1432,6 +1500,7 @@ check("con una ventana centrada abierta hay fondo para cerrar", backdrop ~= nil 
 check("el fondo queda por debajo de todo", backdrop and backdrop.ZIndex < 0 and backdrop.Selectable == false)
 check("VentanaCentro se pone", player:GetAttribute("VentanaCentro") == true)
 backdrop.Activated:Fire()
+advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 check("tocar fuera cierra la ventana", not frame.Visible)
 check("y quita el fondo y VentanaCentro", not backdrop.Visible and player:GetAttribute("VentanaCentro") == nil)
 frame:SetAttribute("Lateral", true)
@@ -1467,6 +1536,7 @@ local function scrollWindowChecks(label, frameOf, openIt, screens)
 			check(label .. " en " .. name .. ": X fija visible de 48 px dentro de la pantalla", fixed.Visible and w >= TOUCH and x + w <= size.X and y >= 0)
 			check(label .. " en " .. name .. ": el lienzo abarca la ventana entera", holder.CanvasSize.X.Offset >= f.Size.X.Offset * s and holder.CanvasSize.Y.Offset >= f.Size.Y.Offset * s)
 			fixed.Activated:Fire()
+			advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 			check(label .. " en " .. name .. ": la X fija cierra y se va con el marco", not f.Visible and not holder.Visible and not fixed.Visible)
 		end
 	end
@@ -1848,6 +1918,339 @@ for _, phone in PHONES do
 	minesFrame.Visible = false
 end
 setScreen(Vector2.new(812, 375))
+
+------------------------------------------------------------------ RENACER, CAJA FUERTE Y BLOQUE
+print("Renacer, Caja Fuerte y Bloque de la Suerte")
+local function remoteFunction(name, handler)
+	local remote = make("RemoteFunction")
+	remote.Name = name
+	function remote:InvokeServer(...)
+		return handler(...)
+	end
+	remote.Parent = remotesFolder
+	return remote
+end
+local function remoteEvent(name)
+	local remote = remotesFolder:FindFirstChild(name) or make("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotesFolder
+	return remote
+end
+local StateRemote = remoteEvent("State")
+local CajaTuto = remoteEvent("CajaFuerteTuto")
+local bloques = make("Folder")
+bloques.Name = "BloquesSuerte"
+bloques.Parent = workspace
+local Rebirth = load("shared/Config/Rebirth")
+local LuckyBlock = load("shared/Config/LuckyBlock")
+local rebirthCalls = {}
+local rebirthInfo = {
+	ok = true, goal = 4, done = 4, goalName = "Cantera Honda", regionName = "Bosque Pedrusco", number = 1, points = 1,
+	sellNow = 1, sellAfter = 1.5, lose = { "Monedas", "Taladro y sus mejoras" }, keep = { "Robots y tu mina" },
+	count = 0, pointsLeft = 2, best = 0, perks = { Speed = 0, Power = 10, Backpack = 0, Sell = 0, Lucky = 0 },
+}
+remoteFunction("Renacer", function(action, arg)
+	table.insert(rebirthCalls, { action, arg })
+	return true, rebirthInfo
+end)
+local cajaCalls = {}
+local cajaInfo = { coins = 120, units = 12, capacity = 500, full = false, pay = 180, near = true, tuto = 3, sold = 0,
+	ores = { { id = "Piedra", n = 10, coins = 50 }, { id = "Cobre", n = 2, coins = 70 } } }
+remoteFunction("CajaFuerte", function(action)
+	table.insert(cajaCalls, action)
+	return true, cajaInfo
+end)
+local okUi, errUi = pcall(function()
+	load("client/Controllers/RenacerController").start()
+	load("client/Controllers/CajaController").start()
+	load("client/Controllers/SuerteController").start()
+end)
+check("los tres controladores arrancan sin errores", okUi, tostring(errUi))
+local renacer = load("client/Controllers/RenacerController")
+local caja = load("client/Controllers/CajaController")
+local suerte = load("client/Controllers/SuerteController")
+local function windowNamed(name)
+	for _, d in playerGui:GetDescendants() do
+		if d.__props.ClassName == "Frame" and d.Name == name then
+			return d
+		end
+	end
+	return nil
+end
+local function buttonByText(root, text)
+	for _, b in buttonsOf(root) do
+		if textOf(b) == text then
+			return b
+		end
+	end
+	return nil
+end
+local function bigButtons(label, frame)
+	for _, phone in PHONES do
+		setScreen(phone[2])
+		flush()
+		local s = scaleOf(frame)
+		local small = {}
+		for _, b in buttonsOf(frame) do
+			local _, _, w, h = rect(b)
+			if math.min(w, h) * s < TOUCH - 0.5 then
+				table.insert(small, string.format("%s %.0fx%.0f", textOf(b), w * s, h * s))
+			end
+		end
+		check(label .. " en " .. phone[1] .. ": botones de 44 px reales o más", #small == 0, table.concat(small, "; "))
+	end
+	setScreen(Vector2.new(812, 375))
+end
+-- Botón RENACER del HUD: aparece al estar listo y abre la ventana una vez sola.
+local state = { zones = 4, rebirthReady = false, lucky = LuckyBlock.state({}), boosts = {}, luckyOneIn = 200, caja = cajaInfo }
+StateRemote.OnClientEvent:Fire(state)
+local hudButton = windowNamed("RENACER")
+local rebirthHud
+for _, gui in playerGui.__children do
+	if gui.Name == "RenacerBoton" then
+		rebirthHud = gui
+	end
+end
+local hudRenacer = rebirthHud and buttonsOf(rebirthHud)[1]
+check("sin terminar la región no hay botón RENACER", rebirthHud ~= nil and (hudRenacer == nil or not hudRenacer.Visible))
+state.rebirthReady = true
+StateRemote.OnClientEvent:Fire(state)
+advance(2)
+local rWindow = windowNamed("Renacer")
+check("al terminar la región se abre sola la ventana del Renacer", rWindow ~= nil and rWindow.Visible)
+check("pide al servidor la información", #rebirthCalls >= 1 and rebirthCalls[#rebirthCalls][1] == "Info")
+local go = rWindow and buttonByText(rWindow, "RENACER")
+check("botón RENACER verde en la ventana", go ~= nil)
+if go then
+	rebirthCalls = {}
+	go.Activated:Fire()
+	flush()
+	local asked = false
+	for _, c in rebirthCalls do
+		asked = asked or c[1] == "Renacer"
+	end
+	check("el primer toque solo pide confirmación", not asked and buttonByText(rWindow, "¿SEGURO? TOCA OTRA VEZ") ~= nil)
+	buttonByText(rWindow, "¿SEGURO? TOCA OTRA VEZ").Activated:Fire()
+	flush()
+	advance(0.2) -- la ventana sale animada en 0,14 s (Motion.exit)
+	asked = false
+	for _, c in rebirthCalls do
+		asked = asked or c[1] == "Renacer"
+	end
+	check("el segundo toque renace y cierra", asked and not rWindow.Visible)
+end
+renacer.open(2)
+flush()
+check("Taller: la mejora al máximo dice MÁXIMO", rWindow and buttonByText(rWindow, "MÁXIMO") ~= nil)
+local mejorar = rWindow and buttonByText(rWindow, "MEJORAR")
+if mejorar then
+	rebirthCalls = {}
+	mejorar.Activated:Fire()
+	check("MEJORAR pide «Mejorar» con su id", #rebirthCalls >= 1 and rebirthCalls[1][1] == "Mejorar" and Rebirth.perkById[rebirthCalls[1][2]] ~= nil)
+end
+if rWindow then
+	renacer.open(1)
+	bigButtons("ventana del Renacer", rWindow)
+	renacer.open(2)
+	bigButtons("Taller del Renacer", rWindow)
+	rWindow.Visible = false
+end
+-- Caja Fuerte
+OpenShop.OnClientEvent:Fire("Caja", cajaInfo)
+flush()
+local cWindow = windowNamed("Caja")
+check("OpenShop «Caja» abre la Caja Fuerte", cWindow ~= nil and cWindow.Visible)
+local sellAll = cWindow and buttonByText(cWindow, "VENDER TODO")
+check("con botón VENDER TODO marcado para el tutorial", sellAll ~= nil and sellAll:GetAttribute("Tutorial") == "venderTodo")
+if sellAll then
+	cajaCalls = {}
+	sellAll.Activated:Fire()
+	check("VENDER TODO pide «Vender»", cajaCalls[1] == "Vender")
+	bigButtons("Caja Fuerte", cWindow)
+	cWindow.Visible = false
+end
+CajaTuto.OnClientEvent:Fire(4, { done = "sell", target = "venderTodo", goal = "Toca VENDER TODO" }, { { "¡Eso lo compro yo!", "alegre" } })
+advance(1)
+check("el tutorial de la Caja habla y señala VENDER TODO", #BUJIA_SAID >= 1 and SPOTLIGHT[#SPOTLIGHT] == "venderTodo")
+-- Bloque de la Suerte
+suerte.open()
+flush()
+local sWindow = windowNamed("Suerte")
+check("la tabla del Bloque de la Suerte se abre", sWindow ~= nil and sWindow.Visible)
+local shownPrizes = 0
+for _, d in sWindow and sWindow:GetDescendants() or {} do
+	if d.__props.ClassName == "TextLabel" and string.find(tostring(d.Text), "%%$") then
+		shownPrizes += 1
+	end
+end
+check("enseña el porcentaje de cada premio", shownPrizes == #LuckyBlock.PRIZES, tostring(shownPrizes))
+if sWindow then
+	bigButtons("Bloque de la Suerte", sWindow)
+	sWindow.Visible = false
+end
+state.boosts = { ores = 300 }
+StateRemote.OnClientEvent:Fire(state)
+advance(1)
+local chip
+for _, gui in playerGui.__children do
+	if gui.Name == "PremiosTiempo" then
+		for _, b in buttonsOf(gui) do
+			chip = b
+		end
+	end
+end
+check("premio de tiempo activo a la vista con lo que queda", chip ~= nil and string.find(textOf(chip), "minerales") ~= nil, chip and textOf(chip) or "")
+
+------------------------------------------------------------------ MOVIMIENTO (Motion, Juice, RenacerFx)
+print("Movimiento · lenguaje común (Motion)")
+local Motion = load("client/Controllers/Motion")
+local UiKit = load("client/Controllers/UiKit")
+local COLORS = UiKit.COLORS
+local mGui = newGui()
+local function panelWithScale(base)
+	local f = make("Frame")
+	f.Size = UDim2.fromOffset(300, 200)
+	f.Visible = false
+	f.Parent = mGui
+	local s = make("UIScale")
+	s.Scale = base
+	s:SetAttribute("Base", base)
+	s.Parent = f
+	return f, s
+end
+check("salida más rápida que la entrada, y ambas cortas", Motion.EXIT < Motion.ENTER and Motion.ENTER <= 0.3 and Motion.EXIT <= 0.18)
+local f1, s1 = panelWithScale(0.8)
+Motion.enter(f1)
+check("entrar: visible desde el primer fotograma (se puede tocar ya)", f1.Visible)
+advance(0.3)
+check("entrar: acaba en su escala de reposo (la de la ventana)", math.abs(s1.Scale - 0.8) < 1e-6, tostring(s1.Scale))
+Motion.exit(f1)
+check("salir: sigue visible mientras sale", f1.Visible)
+advance(0.2)
+check("salir: se oculta al acabar y recupera su escala", not f1.Visible and math.abs(s1.Scale - 0.8) < 1e-6)
+-- Diez toques seguidos: manda el último.
+for i = 1, 10 do
+	if i % 2 == 1 then
+		Motion.enter(f1)
+	else
+		Motion.exit(f1)
+	end
+	advance(0.03)
+end
+advance(0.3)
+check("diez toques seguidos acabando en cerrar: cerrada", not f1.Visible)
+for i = 1, 9 do
+	if i % 2 == 1 then
+		Motion.enter(f1)
+	else
+		Motion.exit(f1)
+	end
+	advance(0.03)
+end
+advance(0.3)
+check("nueve toques seguidos acabando en abrir: abierta", f1.Visible)
+Motion.exit(f1)
+Motion.cancel(f1)
+advance(0.3)
+check("una salida anulada (se vuelve a abrir) no oculta", f1.Visible)
+player:SetAttribute("ReducedMotion", true)
+Motion.exit(f1)
+check("reducir movimiento: cerrar es inmediato", not f1.Visible)
+Motion.enter(f1)
+check("reducir movimiento: abrir sin escala", f1.Visible and math.abs(s1.Scale - 0.8) < 1e-6)
+player:SetAttribute("ReducedMotion", nil)
+check("vuelo: el tiempo crece con la raíz de la distancia, entre 0,15 y 0,45 s",
+	Motion.flyTime(0) == 0.15 and Motion.flyTime(10000) == 0.45 and Motion.flyTime(400) < Motion.flyTime(1600) and Motion.flyTime(1600) < 2 * Motion.flyTime(400))
+
+-- Botón con rebote (UiKit.button usa Motion.press).
+local pressed = UiKit.button(mGui, { Size = UDim2.fromOffset(120, 50) }, "OK", COLORS.green, nil, function() end)
+local pressScale = pressed.frame:FindFirstChildOfClass("UIScale")
+pressed.frame.MouseButton1Down:Fire()
+check("pulsar: el botón se aplasta a 0,94", math.abs(pressScale.Scale - 0.94) < 1e-6)
+pressed.frame.MouseButton1Up:Fire()
+check("soltar: vuelve a 1 con rebote", math.abs(pressScale.Scale - 1) < 1e-6)
+player:SetAttribute("ReducedMotion", true)
+pressed.frame.MouseButton1Down:Fire()
+check("reducir movimiento: pulsar no mueve el botón", math.abs(pressScale.Scale - 1) < 1e-6)
+player:SetAttribute("ReducedMotion", nil)
+
+-- Ventana de UiKit: cerrar y abrir enseguida no la deja cerrada.
+local w2 = UiKit.window(mGui, "Prueba", "PRUEBA", "star", COLORS.blue, Vector2.new(400, 300), {})
+w2.open()
+w2.close()
+w2.open()
+advance(0.3)
+check("ventana: cerrar y volver a abrir enseguida la deja abierta", w2.frame.Visible)
+w2.close()
+advance(0.3)
+check("ventana: cerrar la oculta tras la salida", not w2.frame.Visible)
+
+print("Movimiento · venta con monedas volando (Juice.sold)")
+local Juice = load("client/Controllers/Juice")
+local coinBox = make("Frame")
+coinBox.Size = UDim2.fromOffset(112, 40)
+coinBox.Position = UDim2.fromOffset(400, 10)
+coinBox.Parent = mGui
+local valor = make("TextLabel")
+valor.Name = "Valor"
+valor.TextColor3 = Color3.new(1, 1, 1)
+valor.Parent = coinBox
+local function coinsOnScreen()
+	local n = 0
+	for _, c in mGui.__children do
+		if c.Name == "Icono_coin" then
+			n += 1
+		end
+	end
+	return n
+end
+Juice.sold(coinBox, 1500, true)
+advance(0.5)
+local flying = coinsOnScreen()
+check("móvil: también vuelan monedas, pocas (como mucho 6)", flying >= 1 and flying <= 6, tostring(flying))
+check("el importe «+1.5K» sale junto al saldo", findText(coinBox, "+1.5K") ~= nil)
+advance(2)
+check("las monedas desaparecen al llegar (no se quedan en pantalla)", coinsOnScreen() == 0)
+player:SetAttribute("ReducedMotion", true)
+Juice.sold(coinBox, 300, false)
+advance(0.1)
+check("reducir movimiento: sin vuelo, el saldo cambia de color", coinsOnScreen() == 0 and valor.TextColor3 ~= Color3.new(1, 1, 1))
+advance(0.5)
+check("y vuelve a su color", valor.TextColor3 == Color3.new(1, 1, 1))
+player:SetAttribute("ReducedMotion", nil)
+
+print("Movimiento · fiesta del Renacer (RenacerFx)")
+local RenacerFx = load("client/Controllers/RenacerFx")
+RenacerFx.play(3)
+local fiesta = playerGui:FindFirstChild("RenacerFiesta")
+check("renacer: cartel «¡RENACISTE!» con «Renacido x3»", fiesta and fiesta.Enabled and findText(fiesta, "¡RENACISTE!") ~= nil and findText(fiesta, "Renacido x3") ~= nil)
+local stars = 0
+for _, c in fiesta.__children do
+	if c.Name == "Icono_star" then
+		stars += 1
+	end
+end
+check("renacer: corona de estrellas", stars >= 8, tostring(stars))
+local blocking = false
+for _, d in fiesta:GetDescendants() do
+	if d:IsA("GuiButton") or (d:IsA("GuiObject") and d.Active) then
+		blocking = true
+	end
+end
+check("renacer: nada captura toques (se puede seguir jugando)", not blocking)
+advance(2.2)
+check("renacer: se va solo en menos de 2,2 s", not fiesta.Enabled and #fiesta.__children == 0)
+player:SetAttribute("ReducedMotion", true)
+RenacerFx.play(4)
+stars = 0
+for _, c in fiesta.__children do
+	if c.Name == "Icono_star" then
+		stars += 1
+	end
+end
+check("renacer con «reducir movimiento»: cartel sin estrellas ni destello", findText(fiesta, "Renacido x4") ~= nil and stars == 0)
+advance(2.2)
+player:SetAttribute("ReducedMotion", nil)
 
 ------------------------------------------------------------------ ICONOS
 local missing = {}

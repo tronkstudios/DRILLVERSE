@@ -488,7 +488,7 @@ local function advanceBoard(player, data, fieldId, index, amount)
 	local progress = data.missions[key][index] + amount
 	while true do
 		local level = data.boardLevels[key][index] + 1
-		local goal = Formulas.boardGoal(fieldId, index, level)
+		local goal = Formulas.boardGoal(fieldId, index, level, data)
 		if progress < goal then
 			break
 		end

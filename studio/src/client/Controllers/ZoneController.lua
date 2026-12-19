@@ -34,7 +34,7 @@ local function describe(field, index)
 	local levels = quest and quest.boardLevels[key]
 	local progressList = quest and quest.missions[key]
 	local level = (levels and levels[index] or 0) + 1
-	local goal = Formulas.boardGoal(field.id, index, level)
+	local goal = Formulas.boardGoal(field.id, index, level, gameState)
 	local text
 	if mission.kind == "break" then
 		text = string.format("Rompe %d rocas", goal)

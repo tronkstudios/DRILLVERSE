@@ -168,6 +168,19 @@ CombatService.setEnabled(player, bool)        -- apágalo mientras el jugador va
 CombatService.EnemyKilled:Connect(function(player, info) end)   -- info = { model, fieldId, level, elite, reward, position }
 CombatService.PlayerDefeated:Connect(function(player, enemyModel) end)
 CombatService.QuakeStarted:Connect(function(fieldId, cantidad) end)
+
+-- Añadido para el PvE y los Brainbots (19-12-2026, docs/combate-robots/IMPLEMENTACION.md):
+CombatService.despawnEnemy(model)             -- lo quita sin premio ni remate (campamento que se duerme)
+CombatService.setModifier(function(player, enemyModel?) return { dealt, taken, reach } end)
+--   multiplica el daño que haces (dealt) y el que recibes (taken) y suma alcance (reach).
+--   Lo usa BrainbotService. Si la función falla o devuelve nil, todo va como siempre.
+CombatService.BossPhase:Connect(function(model, fase) end)      -- refuerzos del jefe en PvE
+--   options.look.species = "crab" | "crabKing" | "boar" | "bee" | "turtle" | "mole" | "mushroom" | "hen"
+--   options.look.plain = true: el nombre se pinta tal cual, sin el sufijo del tipo
+--   Tipos nuevos: Exploder (ataque Fuse: explota en área y desaparece sin premio; si lo derribas antes, paga)
+--   y Support (se queda atrás y pone escudo a un aliado: -60 % de daño durante 4 s).
+--   Combat.MAX_ATTACKERS = 3: los demás rondan hasta que queda una ficha libre (los jefes no cuentan).
+--   Atributo BrainbotAbility en el personaje: R lanza esa habilidad en vez de la del taladro.
 ```
 
 ### Piloto eyectado de un mecha

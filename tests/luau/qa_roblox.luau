@@ -192,7 +192,10 @@ function CF:PointToObjectSpace(v) return v - self.Position end
 function CF:ToWorldSpace(c) return c end
 
 local Color3 = {}
-function Color3.new(r, g, b) return { R = r or 0, G = g or 0, B = b or 0, __kind = "Color3" } end
+local C3 = {}
+C3.__index = C3
+function Color3.new(r, g, b) return setmetatable({ R = r or 0, G = g or 0, B = b or 0, __kind = "Color3" }, C3) end
+function C3:Lerp(o, t) return Color3.new(self.R + (o.R - self.R) * t, self.G + (o.G - self.G) * t, self.B + (o.B - self.B) * t) end
 function Color3.fromRGB(r, g, b) return Color3.new((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end
 function Color3.fromHSV(h, s, v) return Color3.new(h, s, v) end
 
@@ -482,7 +485,10 @@ function I:PivotTo(cf)
 end
 function I:GetPivot()
 	local root = self:FindFirstChild("HumanoidRootPart")
-	return CFrame.new(root and root.Position or rawget(self, "Position") or Vector3.zero)
+	if root then
+		return CFrame.new(root.Position)
+	end
+	return rawget(self, "__pivot") or CFrame.new(rawget(self, "Position") or Vector3.zero)
 end
 -- Remotos y eventos: lo que se envía a clientes queda en WORLD.sent.
 local SENT = {}

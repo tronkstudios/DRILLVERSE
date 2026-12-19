@@ -266,6 +266,76 @@ local function avenue(folder)
 	model.Parent = folder
 end
 
+-- Bosque Pedrusco (región 1, BosqueBuilder): abeto grande con regalos en el campamento,
+-- muñeco de nieve junto a la aparición, guirnalda y bastones en cada boca de mina y nieve
+-- amontonada. Se pone y se quita con el resto del decorado (Modo del script Navidad).
+local function bosque(folder)
+	local map = workspace:FindFirstChild("Map")
+	local root = map and map:FindFirstChild("Bosque")
+	local services = game:GetService("ServerScriptService"):FindFirstChild("Server")
+	services = services and services:FindFirstChild("Services")
+	local builder = services and services:FindFirstChild("BosqueBuilder")
+	if not root or not builder then
+		return
+	end
+	local B = require(builder)
+	local terrainOnly = RaycastParams.new()
+	terrainOnly.FilterType = Enum.RaycastFilterType.Include
+	terrainOnly.FilterDescendantsInstances = { workspace.Terrain }
+	local function soil(p)
+		local hit = workspace:Raycast(V(p.X, p.Y + 60, p.Z), V(0, -120, 0), terrainOnly)
+		return hit and hit.Position or nil
+	end
+	local model = Instance.new("Model")
+	model.Name = "Bosque"
+	local at = soil(B.plaza(-40, -14))
+	if at and free(at, 12) then
+		local big = tree(model, at, 24, 12, 6)
+		local lamp = Instance.new("PointLight")
+		lamp.Color, lamp.Range, lamp.Brightness = Config.GOLD, 28, 0.8
+		lamp.Parent = big:FindFirstChild("Bombilla")
+		local colors = { Config.RED, Color3.fromRGB(70, 130, 220), Config.GREEN, WHITE }
+		for i, p in { { 5, 5.5 }, { 1.5, 7 }, { -4, 6 }, { 7, 1 } } do
+			gift(model, C(at + V(p[1], 0, p[2])) * A(0, math.rad(i * 37), 0), 1.6 + i % 3 * 0.5, colors[i % 4 + 1], i % 4 == 3 and Config.RED or Config.GOLD)
+		end
+	end
+	local man = soil(B.plaza(20, 76))
+	if man then
+		snowman(model, CFrame.lookAt(man, V(B.SPAWN.X, man.Y, B.SPAWN.Z)))
+	end
+	local sign = soil(B.plaza(-18, 80))
+	if sign then
+		Models.postSign(model, CFrame.lookAt(sign, V(B.SPAWN.X, sign.Y, B.SPAWN.Z)), 13, 4, "¡Feliz Navidad!", Config.RED)
+	end
+	-- Bocas de mina: guirnalda de poste a poste, bastones a los lados y nieve al pie.
+	for _, mouth in root:GetDescendants() do
+		if mouth:IsA("BasePart") and mouth.Name == "Boca" then
+			local cf = mouth.CFrame * C(0, -7.5, -1.5)
+			garland(model, (cf * C(-8.6, 15, -1.4)).Position, (cf * C(8.6, 15, -1.4)).Position, 1.8)
+			for _, x in { -11.5, 11.5 } do
+				local cane = soil((cf * C(x, 0, -3)).Position)
+				if cane then
+					candyCane(model, CFrame.lookAt(cane, cane + cf.LookVector))
+				end
+				local pile = soil((cf * C(x * 1.2, 0, -8)).Position)
+				if pile then
+					drift(model, pile, 4, x)
+				end
+			end
+		end
+	end
+	-- Nieve amontonada por el campamento.
+	local rng = Random.new(25)
+	for _ = 1, 14 do
+		local a, r = rng:NextNumber(0, math.pi * 2), rng:NextNumber(30, 90)
+		local p = soil(B.ORIGIN + V(math.cos(a) * r, 0, math.sin(a) * r))
+		if p and free(p, 5) then
+			drift(model, p, rng:NextNumber(3, 6), a)
+		end
+	end
+	model.Parent = folder
+end
+
 function Decorado.build()
 	local folder = Instance.new("Folder")
 	folder.Name = "DecoradoNavidad"
@@ -273,6 +343,10 @@ function Decorado.build()
 	ground.FilterDescendantsInstances = { workspace.Map }
 	plaza(folder)
 	avenue(folder)
+	local ok, err = pcall(bosque, folder)
+	if not ok then
+		warn("[Navidad] decorado del Bosque:", err)
+	end
 	for _, field in Fields do
 		gate(folder, field)
 		inside(folder, field)

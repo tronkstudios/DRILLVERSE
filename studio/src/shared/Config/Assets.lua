@@ -75,6 +75,15 @@ Assets.Sounds = {
 	reveal_4 = { duck = 4.5, gap = 1, layers = { { takes = { { 1844584698, 0.34, 1 } }, volume = 0.7, vary = 0 }, { takes = SLAM, volume = 0.5, speed = 0.7, vary = 0 } } },
 	reveal_5 = { duck = 7, gap = 2, layers = { { takes = { { 1840078221, 0, 1 } }, volume = 0.6, vary = 0, cut = 7 }, { takes = SLAM, volume = 0.8, speed = 0.55, vary = 0 }, { takes = SHIMMER, volume = 0.8, vary = 0, delay = 0.25 } } },
 	level_up = { duck = 2.5, gap = 1, layers = { { takes = STINGER, volume = 0.75, vary = 0 }, { takes = DING, volume = 0.45, speed = 1.5, vary = 0, delay = 0.14 } } },
+	-- Renacer: tres notas que suben (do, mi, sol: +0, +4 y +7 semitonos) cada 110 ms y un destello largo.
+	-- Distinto de subir de nivel (que es rápido): suena a transformación. Lo lanza Audio.client con Renacido.
+	rebirth = { duck = 3, gap = 2, layers = {
+		{ takes = DING, volume = 0.45, speed = 1, vary = 0 },
+		{ takes = DING, volume = 0.45, speed = 1.26, vary = 0, delay = 0.11 },
+		{ takes = DING, volume = 0.5, speed = 1.5, vary = 0, delay = 0.22 },
+		{ takes = SHIMMER, volume = 0.6, vary = 0, delay = 0.22, cut = 1.6 },
+		{ takes = WEIGHT, volume = 0.5, speed = 0.5, vary = 0, delay = 0.22, cut = 0.4 },
+	} },
 }
 
 Assets.STREAK_SECONDS = 9 -- segundos entre roturas para que la racha siga subiendo de nota
@@ -98,6 +107,16 @@ Assets.Music = {
 	scrap = { { 1846492153, 0.23 }, { 1840841624, 0.23 } }, -- Rusty Robot, The Urban Machine (A)
 	storm = { { 1836321188, 0.45 }, { 1837134720, 0.95 } }, -- Systematization, The Magical Forest 2
 	boss = { { 1837839596, 0.5 } }, -- Fate of the Guardians (percusión)
+	-- Menú principal (escena): una pista alegre que no es la de la plaza. Sin silencio entre vueltas.
+	-- Cuando exista el tema propio de DRILLVERSE (docs/musica/INVESTIGACION.md, prompt 1), su ID va aquí.
+	menu = { { 1846818766, 0.29 } }, -- Happy Whistling (la misma ganancia medida que en la pradera)
+	-- Región 1, el Bosque Pedrusco (fuera de las zonas): suena en el campamento y entre las montañas.
+	bosque = { { 9039848948, 0.37 }, { 1837134419, 0.57 } }, -- Sunny Countryside, The Magical Forest
+}
+-- Regiones con música propia, como cajas: { contexto, centro, mitad del lado, alto }. Una zona de
+-- Config/Fields o un jefe mandan sobre la región. El Bosque copia BosqueBuilder.ORIGIN y HALF.
+Assets.MusicRegions = {
+	{ context = "bosque", center = Vector3.new(2000, 4, -100), half = 512, height = 400 },
 }
 -- NAVIDAD. Villancicos instrumentales por zona; suenan mientras NavidadActiva esté encendida.
 -- Si una zona no está aquí, sigue con la música normal.
@@ -116,6 +135,8 @@ Assets.MusicNavidad = {
 	scrap = { { 9046738456, 0.15 }, { 1842988053, 0.17 } }, -- Santa's Workshop, We Wish You a Merry Christmas (EDM)
 	storm = { { 1848059091, 0.49 }, { 1842987938, 0.14 } }, -- Cascanueces: Danza rusa, Joy to the World (EDM)
 	boss = { { 1842669520, 0.22 } }, -- Rock Out Christmas (instrumental)
+	menu = { { 9038470423, 0.21 } }, -- Santa's Sleigh
+	bosque = { { 1843278650, 0.23 }, { 1838667061, 0.24 } }, -- Christmas Ukulele, Jingle Bells (instrumental)
 }
 
 -- AMBIENTE de fondo de cada zona: { id, volumen, velocidad }. Va muy por debajo de la música y los golpes.
@@ -133,6 +154,7 @@ Assets.Ambience = {
 	islands = { 9112832297, 2.0, 1 }, -- pájaros de montaña
 	scrap = { 9112839511, 0.1, 1 }, -- maquinaria
 	storm = { 9112852458, 5, 1 }, -- lluvia
+	bosque = { 9112835068, 4.8, 1 }, -- pájaros (el mismo de la pradera)
 }
 
 -- Capa festiva que se suma a estos sonidos en Navidad.
@@ -144,8 +166,38 @@ Assets.SoundsNavidad = {
 	reveal_4 = { { takes = SLEIGH, volume = 1, cut = 1.6 } },
 	reveal_5 = { { takes = SLEIGH, volume = 1.1, cut = 2.2 } },
 	streak_big = { { takes = SLEIGH, volume = 0.9, cut = 1 } },
+	rebirth = { { takes = SLEIGH, volume = 1, delay = 0.22, cut = 1.6 } },
+	unlock = { { takes = SLEIGH, volume = 0.6, delay = 0.1, cut = 0.8 } }, -- tintineo al abrir una mina o zona
 }
 Assets.Sounds.flake = { gap = 0.25, layers = { { takes = SLEIGH, volume = 0.6, speed = 1.2, cut = 0.5 }, { takes = DING, volume = 0.22, speed = 1.5, vary = 0.02, cut = 0.5 } } } -- copo de la misión
+-- SONIDOS Y MÚSICA PROPIOS (huecos para el dueño). Deja 0 mientras no haya audio subido: suena lo de
+-- arriba. Con un ID, ese sonido pasa a ser solo ese audio (volumen en la segunda casilla) y la música
+-- del menú lo pone primero. Búsquedas y prompts sugeridos en docs/musica/MENU_Y_NAVIDAD.md.
+Assets.Propios = {
+	sounds = {
+		rebirth = { 0, 0.6 }, -- renacer (transformación, 2 s)
+		reveal_5 = { 0, 0.6 }, -- legendario (descubrimiento, 2 s)
+		sell = { 0, 0.7 }, -- venta (monedas en cascada, 1,5 s)
+		unlock = { 0, 0.6 }, -- mina o zona nueva (3 s)
+		level_up = { 0, 0.6 }, -- jingle corto de victoria (1,2 s)
+	},
+	music = {
+		menu = { 0, 0.25 }, -- tema propio de DRILLVERSE para el menú
+		menuNavidad = { 0, 0.25 }, -- el mismo tema en versión navideña
+	},
+}
+for name, own in Assets.Propios.sounds do
+	if own[1] ~= 0 and Assets.Sounds[name] then
+		Assets.Sounds[name].layers = { { takes = { { own[1], 0, 1 } }, volume = own[2], vary = 0 } }
+	end
+end
+if Assets.Propios.music.menu[1] ~= 0 then
+	table.insert(Assets.Music.menu, 1, Assets.Propios.music.menu)
+end
+if Assets.Propios.music.menuNavidad[1] ~= 0 then
+	table.insert(Assets.MusicNavidad.menu, 1, Assets.Propios.music.menuNavidad)
+end
+
 Assets.MUSIC_SILENCE = 5 -- segundos de descanso entre pistas de la misma zona
 
 -- Qué material suena con cada mineral: stone, crystal, ice, metal, lava o cosmic.

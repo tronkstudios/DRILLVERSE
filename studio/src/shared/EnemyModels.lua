@@ -524,8 +524,68 @@ function EnemyModels.enemy(look, elite: boolean?)
 			on(dome, "front", "Body", 0.5 * g, 0.05 * g, 0.12 * g, 0, -0.055 * g, color)
 		end
 	end
+	-- Bichos del PvE (Config/Pve, campo decor): piezas propias en vez del tocado de zona.
+	-- Todo va sobre la cabeza (crown) o la espalda, para no chocar con los brazos.
+	local function species(decor: string)
+		if decor == "crab" or decor == "crabKing" then
+			for _, side in { -1, 1 } do
+				local stalk = hat(0.08, 0.3, 0.08, side * 0.22, 0.1, dark)
+				hat(0.16, 0.16, 0.16, 0, 0, WHITE, nil, stalk)
+				on(crown, "front", "Body", 0.22 * g, 0.16 * g, 0.12 * g, side * 0.3 * g, -0.1 * g, accent) -- pinza
+			end
+			if decor == "crabKing" then
+				local shell = on(torso, "back", "Body", 0.9, 0.6, 0.2, 0, 0.05, accent:Lerp(BLACK, 0.2))
+				on(shell, "back", "Body", 0.4, 0.3, t, 0, 0, GOLD, METAL) -- tuerca gigante
+			end
+		elseif decor == "boar" then
+			for _, side in { -1, 1 } do
+				hat(0.14, 0.18, 0.1, side * 0.3, 0.2, dark) -- orejas
+				on(crown, "front", "Body", 0.08 * g, 0.2 * g, 0.08 * g, side * 0.25 * g, -0.3 * g, BONE) -- colmillos
+			end
+			hat(0.1, 0.16, 0.6, 0, 0, dark:Lerp(BLACK, 0.3)) -- cresta de cerdas
+			local toaster = on(torso, "back", "Body", 0.6, 0.4, 0.2, 0, 0.1, STEEL, METAL) -- tostadora a la espalda
+			on(toaster, "top", "Body", 0.4, 0.06, 0.1, 0, 0, RGB(230, 170, 90)) -- tostada
+		elseif decor == "bee" then
+			for _, side in { -1, 1 } do
+				local wing = hat(0.5, 0.06, 0.34, side * 0.28, 0.1, RGB(220, 245, 255), Enum.Material.Glass)
+				wing.part.Transparency = 0.35
+				local antenna = hat(0.05, 0.3, 0.05, side * 0.12, -0.2, BLACK)
+				hat(0.1, 0.1, 0.1, 0, 0, accent, nil, antenna)
+			end
+			for i = -1, 1 do
+				on(torso, "back", "Body", 1, 0.12, t, 0, i * 0.25, accent) -- rayas
+			end
+		elseif decor == "turtle" then
+			local shell = on(torso, "back", "Body", 0.95, 0.75, 0.3, 0, 0, accent, METAL) -- yunque
+			on(shell, "top", "Body", 1.15, 0.1, 0.4, 0, 0, accent:Lerp(WHITE, 0.2), METAL)
+			hat(0.3, 0.1, 0.3, 0, 0, body:Lerp(WHITE, 0.15))
+		elseif decor == "mole" then
+			local lamp = hat(0.4, 0.12, 0.4, 0, 0, RGB(245, 200, 50))
+			on(lamp, "front", "Body", 0.14 * g, 0.1 * g, 0.06 * g, 0, 0, accent, NEON) -- chispas
+		elseif decor == "mushroom" then
+			local stem = hat(0.3, 0.3, 0.3, 0, 0, RGB(240, 230, 210))
+			local cap = hat(1, 0.3, 1, 0, 0, accent, nil, stem)
+			for _, sx in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					hat(0.18, 0.06, 0.18, sx * 0.25, sz * 0.25, WHITE, nil, cap)
+				end
+			end
+			local fuse = hat(0.06, 0.2, 0.06, 0, 0, dark, nil, cap) -- mecha
+			hat(0.1, 0.1, 0.1, 0, 0, RGB(255, 230, 90), NEON, fuse)
+		elseif decor == "hen" then
+			for i = -1, 1 do
+				hat(0.1, 0.2 - math.abs(i) * 0.06, 0.12, i * 0.1, 0, RGB(255, 120, 110)) -- cresta
+			end
+			on(crown, "front", "Body", 0.2 * g, 0.12 * g, 0.16 * g, 0, -0.15 * g, RGB(255, 200, 60)) -- pico
+			local coil = on(torso, "back", "Body", 0.3, 0.6, 0.3, 0, 0, STEEL, METAL) -- bobina
+			on(coil, "top", "Body", 0.2, 0.2, 0.2, 0, 0, accent, NEON)
+		end
+	end
+
 	local theme = look.theme
-	if not useTheme then
+	if look.species then
+		species(look.species)
+	elseif not useTheme then
 		-- el jefe lleva corona
 	elseif theme == 1 then -- Pradera: mechón de hierba
 		local green = RGB(110, 200, 80)

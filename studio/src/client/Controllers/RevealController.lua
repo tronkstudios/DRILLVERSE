@@ -1,7 +1,7 @@
 -- Momento de revelación: enseña en grande lo que acaba de dar el servidor (remoto "Reveal" de
 -- VeinService): vetas misteriosas, minerales nuevos, raros del álbum y brillantes.
---   * Cuanto más raro, más espectáculo: común = tarjeta corta; raro o mejor = primero tiembla
---     un "?" y luego se abre con destello y confeti del color de la rareza.
+--   * Cuanto más raro, más espectáculo: común = tarjeta corta; raro o mejor = la rareza sube
+--     peldaño a peldaño desde Común y luego se abre con destello y confeti de su color.
 --   * Una a la vez, en cola. No tapa el centro ni captura clics: se puede seguir picando.
 --   * La rareza va escrita, no solo en color. Con movimiento reducido no hay temblor ni destello.
 local Players = game:GetService("Players")
@@ -93,13 +93,20 @@ local function show(info)
 
 	local wait_ = if reduced or compact then 0 else SUSPENSE[rarity]
 	if wait_ > 0 then
+		-- Subida de rareza: la tarjeta sube peldaño a peldaño (Común, Poco común...) hasta la de
+		-- verdad, con su color, sus estrellas y un golpecito y un tono más agudo en cada uno.
+		-- Es el mismo rato de suspense de antes (SUSPENSE), repartido entre los peldaños.
 		title.Text, detail.Text = "¿Qué será?", ""
-		local stop = os.clock() + wait_
-		while os.clock() < stop do
-			card.Rotation = math.random(-3, 3)
-			task.wait(0.04)
+		local step = math.max(wait_ / rarity, 0.1)
+		for rung = 1, rarity - 1 do
+			local level = Minerals.RARITY[rung]
+			border.Color = level.color
+			name.Text, name.TextColor3 = string.rep("★", rung) .. "  " .. level.name .. "...", level.color:Lerp(Color3.new(1, 1, 1), 0.2)
+			scale.Scale = 1.05
+			tween(scale, step * 0.8, { Scale = 1 }, Enum.EasingStyle.Back)
+			SoundController.play("click", nil, 0.9 + rung * 0.15)
+			task.wait(step)
 		end
-		card.Rotation = 0
 	end
 
 	border.Color = tier.color
@@ -129,7 +136,8 @@ local function show(info)
 	-- Con más en cola, cada una se ve menos rato.
 	task.wait(HOLD[rarity] * (#queue > 1 and 0.6 or 1))
 	if not reduced then
-		tween(scale, 0.16, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In).Completed:Wait()
+		-- Salida más rápida que la entrada y sin rebote hacia atrás (bóveda, «UI Motion»).
+		tween(scale, 0.14, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Wait()
 	end
 	card:Destroy()
 end

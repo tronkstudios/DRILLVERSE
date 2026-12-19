@@ -2,7 +2,7 @@
 
 19-12-2026. Generado con `py tools/lista_iconos.py` (no lo edites a mano: si cambia algo, se vuelve a generar).
 
-**En total: 283 imágenes nuevas y 148 versiones de Navidad.** Las 146 que ya existen se listan al final para que sepas que no hay que repetirlas.
+**En total: 327 imágenes nuevas y 154 versiones de Navidad.** Las 146 que ya existen se listan al final para que sepas que no hay que repetirlas.
 
 ## Cómo hacerlo
 
@@ -382,7 +382,7 @@ Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y p
 
 ## C5 Robots de combate, PvE y PvP
 
-Prioridad: media.
+Prioridad: alta, media.
 
 | Archivo | Qué es / uso | Tamaño | Navidad | Prompt (pegar tras el bloque de estilo) |
 |---|---|---|---|---|
@@ -419,6 +419,20 @@ Prioridad: media.
 | `silo.png` | Silo de minerales (robots de granja) *propuesta sin aprobar* | 1024 × 1024 | no | Icon: a small round farm silo filled with colourful blocky gems. |
 | `forgive.png` | Perdonar *propuesta sin aprobar* | 1024 × 1024 | no | Icon: two hands shaking, with a small heart. |
 | `loot.png` | Saquear la mochila *propuesta sin aprobar* | 1024 × 1024 | no | Icon: an open red backpack with gems falling out and a small hand grabbing one. |
+| `pveScrap.png` | Chatarra salvaje (botín del PvE, para mejorar Brainbots) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a small pile of bent metal plates, springs and bolts with a sparkle. |
+| `pveCore.png` | Núcleo de criatura (élites y jefes; mejora final del Brainbot) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a glowing orange hexagonal energy core inside a little metal cage. |
+| `pveTrophy.png` | Trofeo de bicho (álbum: +2 % de daño por especie) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a small bronze cup with a cube crab silhouette on it. |
+| `pveTrophyShiny.png` | Trofeo brillante (bicho brillante, 2 %) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a small gold cup with a cube crab silhouette and rainbow sparkles. |
+| `pveElite.png` | Bicho élite (marca sobre el nombre) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a bold gold star badge with a tiny angry eyebrow. |
+| `pveBoss.png` | Jefe del campamento (aviso y mapa) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a red round badge with a small gold crown on a crab claw. |
+| `pveHunt.png` | Cacería: oleadas en el campamento *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a horn instrument blowing with three small wave lines. |
+| `pveShieldBuff.png` | Escudo de la Gallina Bobina sobre un aliado *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a cyan bubble shield with a small coil spark on top. |
+| `pveSafe.png` | Punto seguro: vuelves aquí al caer, sin perder nada *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a green round pad with a small heart and an up arrow. |
+| `bbWorkshop.png` | Taller de Brainbots (cartel y botón de la tienda) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | sí: `navidad/bbWorkshop.png`, nieve | Icon: a small workshop with a wrench sign and a cube robot head in the window. |
+| `bbSpecial.png` | Especial del Brainbot (botón R / Y) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | sí: `navidad/bbSpecial.png`, nieve | Icon: a cube robot fist glowing with a purple star burst. |
+| `bbUpgrade.png` | Mejorar Brainbot *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a cube robot head with a green up arrow and a small bolt. |
+| `bbPaint.png` | Pintura de Brainbot (premio del jefe) *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a paint bucket with a crab-shell pattern drip. |
+| `pinPveCamp.png` | Chincheta del mapa: campamento de bichos *PvE implementado en archivos, sin probar en Studio* | 1024 × 1024 | no | Icon: a round orange map pin with a small cube crab inside. |
 
 Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y pega «Christmas version of the attached icon; add <adorno>.» con el adorno de la columna Navidad.
 
@@ -548,6 +562,45 @@ Prioridad: alta, baja.
 
 Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y pega «Christmas version of the attached icon; add <adorno>.» con el adorno de la columna Navidad.
 
+## C12 Regiones, mapa y Caja Fuerte
+
+Prioridad: alta, baja, media.
+
+| Archivo | Qué es / uso | Tamaño | Navidad | Prompt (pegar tras el bloque de estilo) |
+|---|---|---|---|---|
+| `regionBosque.png` | Insignia de la región 1: Bosque Pedrusco (mapa del mundo) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round region badge showing a cosy green forest of blocky oak and pine trees with a giant old oak in the middle and a grey rocky mountain behind it with a small mine entrance. |
+| `regionSetas.png` | Insignia de la región 2: Valle de las Setas Gigantes *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round region badge showing a valley of giant glowing blue and pink mushrooms as tall as houses, with a small purple crystal mountain and a smoking blocky volcano behind. |
+| `regionTormenta.png` | Insignia de la región 3: Tierras de la Tormenta *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round region badge showing sand dunes with a broken sandstone pillar, a small floating rock island above, and a dark purple storm cloud with a yellow lightning bolt over a peak. |
+| `regionDone.png` | Región terminada *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: the same round region badge shape with a big green check mark, a small gold crown on top and gold sparkles. |
+| `regionBook.png` | Libro de la región (objetivos para pasar a la siguiente) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | sí: `navidad/regionBook.png`, acebo | Icon: a thick green leather adventure book with a small gold leaf emblem on the cover, a red ribbon bookmark and a tiny pickaxe tucked in its strap. |
+| `pinMine.png` | Chincheta del mapa: boca de mina *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round brown map pin with a small wooden mine entrance in a grey mountain inside. |
+| `pinCamp.png` | Chincheta del mapa: campamento de la región *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round green map pin with a small campfire and a tent inside. |
+| `pinSeller.png` | Chincheta del mapa: vendedor *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round green map pin with a small gold coin and a market stall awning inside. |
+| `pinVault.png` | Chincheta del mapa: Caja Fuerte *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round dark blue map pin with a small round steel vault door with a gold handle inside. |
+| `pinRobots.png` | Chincheta del mapa: tus robots trabajando en esa mina *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round light blue map pin with a small friendly robot head wearing a mining helmet inside. |
+| `pinNpc.png` | Chincheta del mapa: personaje con misión *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round orange map pin with a big bold white exclamation mark inside. |
+| `pinBoss.png` | Chincheta del mapa: jefe de la región *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round red map pin with a small grumpy stone cube face with a tiny crown inside. |
+| `pinPve.png` | Chincheta del mapa: zona de bichos (PvE) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a round purple map pin with two small crossed wooden swords and a paw print inside. |
+| `waypoint.png` | Poste de viaje descubierto (viajar desde el mapa) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | sí: `navidad/waypoint.png`, luces | Icon: a wooden signpost with a glowing cyan crystal on top and a short swirl of blue teleport sparkles. |
+| `waypointOff.png` | Poste de viaje sin descubrir *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: the same wooden signpost with a dull grey crystal on top, no sparkles, slightly desaturated. |
+| `travelBack.png` | Botón «Volver» después de vender *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | sí: `navidad/travelBack.png`, nieve | Icon: a big glossy blue curved arrow turning back towards a small mine entrance, with a short swirl of blue teleport sparkles. |
+| `vaultOres.png` | La Caja Fuerte de minerales (reserva de los robots) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | sí: `navidad/vaultOres.png`, lazo | Icon: a huge chunky steel safe with a round vault door half open, a gold wheel handle, and glowing colourful gems and ore chunks spilling out. |
+| `vaultDeposit.png` | Aviso: un robot ha guardado minerales en la Caja Fuerte *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a small mine cart full of colourful gems rolling into a round steel vault door, with a green plus sparkle. |
+| `vaultFull.png` | Aviso: Caja Fuerte llena *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: the chunky steel safe so full of gems that the door bulges, with a small yellow warning dot. |
+| `robotAssign.png` | Dejar un robot trabajando en esta mina *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a friendly blue robot with a mining helmet walking into a wooden mine entrance, with a small green arrow pointing in. |
+| `charBellota.png` | Retrato: Don Bellota (vendedor del Bosque) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a short cheerful shopkeeper wearing a big acorn-shaped hat and a green apron, holding a gold coin, squirrel-like bushy eyebrows. |
+| `charChampi.png` | Retrato: Champi (vendedor del Valle) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a small friendly mushroom person with a wide blue glowing spotted cap and a tiny shop counter, sleepy smile. |
+| `charPila.png` | Retrato: Pila (vendedora de las Tierras de la Tormenta) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a small cute robot shaped like a yellow and black battery, with a little lightning bolt on the chest and big round eyes. |
+| `charTrufa.png` | Retrato: Doña Trufa (Monte Seta) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a kind old lady with a red spotted mushroom hat and a little basket of glowing spores. |
+| `charPercebe.png` | Retrato: Capitán Percebe (Cascada del Lago) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a jolly lake captain with a blue sailor cap, a big moustache and a pearl in his hand. |
+| `charBarreno.png` | Retrato: Barreno (Cantera del Roble) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: portrait bust of a strong quarry worker with an orange hard hat, a half-burnt rolled map under the arm and a big drill on the shoulder. |
+| `bossCantero.png` | Jefe del Bosque: Gran Cantero *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a huge grumpy blocky stone golem made of mossy granite cubes, with glowing amber eyes and small trees growing on its shoulders. |
+| `bossMagma.png` | Jefe del Valle: Rey Magma *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a big grumpy blocky golem of black obsidian with glowing orange lava cracks and a small lava crown. |
+| `heartPiece.png` | Trozo del corazón de Nubarrón (premio de cada jefe) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: a glowing light blue heart-shaped gem piece with a jagged edge and tiny storm cloud swirls inside. |
+| `diaryPage.png` | Página del diario de Azadón (coleccionable) *propuesta sin aprobar (docs/regiones/PLAN.md)* | 1024 × 1024 | no | Icon: an old torn yellowed paper page with a tiny drawing of a pickaxe and a robot cloud, rolled at one corner. |
+
+Versión de Navidad de esta sección: chat de Navidad, adjunta el PNG normal y pega «Christmas version of the attached icon; add <adorno>.» con el adorno de la columna Navidad.
+
 ## D. Minerales, tesoros y premios: ya existen (no repetir)
 
 Las 80 existen en `qa-clasica/assets/icons/minerales/Minerales1-5.png` (estilo pixel-arte) y se ven en el juego. Las rocas en 3D las está mejorando otro hilo. No hace falta versión de Navidad. Solo si quieres rehacerlas todas, avísame y preparo sus prompts.
@@ -570,12 +623,13 @@ Piedra, Arcilla, Carbón, Cobre, Oro, Musgorita, Corteza, Esporita, Jade, Seta l
 | C2 Minas dentro de la montaña | 19 | 5 |
 | C3 Renacer | 9 | 8 |
 | C4 Bloque de la Suerte | 24 | 1 |
-| C5 Robots de combate, PvE y PvP | 33 | 13 |
+| C5 Robots de combate, PvE y PvP | 47 | 15 |
 | C6 Historia y personajes | 8 | 8 |
 | C7 Taladros (los 14) | 14 | 4 |
 | C8 La Estirpe (rasgos, talentos y mutadores) | 20 | 0 |
 | C9 Avisos nuevos | 10 | 10 |
 | C10 Logros | 14 | 0 |
 | C11 Mejoras con dibujo propio | 10 | 8 |
+| C12 Regiones, mapa y Caja Fuerte | 30 | 4 |
 | D. Minerales, tesoros y premios: ya existen (no repetir) | 0 | 0 |
-| **Total** | **283** | **148** |
+| **Total** | **327** | **154** |

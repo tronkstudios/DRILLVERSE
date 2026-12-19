@@ -378,6 +378,10 @@ local LOOK = {
 		outfit = "coat", coat = RGB(40, 42, 70), pose = "rest", prop = "coil", glow = RGB(120, 220, 255), glasses = true },
 	Chispa = { robot = true, hat = "antenna", shirt = RGB(90, 230, 255), pants = RGB(70, 76, 110),
 		pose = "wave", prop = "orb", glow = RGB(90, 230, 255) },
+	-- Don Bellota, el vendedor del Bosque Pedrusco (PLAN de regiones §1.2): gorro marrón de
+	-- bellota, delantal verde de tendero, bigote y su cesta. No da misiones: vende en su puesto.
+	Bellota = { hat = "beanie", skin = 3, hair = RGB(110, 70, 40), shirt = RGB(236, 214, 170), pants = RGB(96, 70, 50),
+		outfit = "apron", apron = RGB(90, 140, 70), pose = "wave", prop = "basket", mustache = true },
 }
 
 ------------------------------------------------------------------ CUERPO HUMANO
@@ -706,8 +710,14 @@ local POSES = {
 local QuestNpcs = {}
 QuestNpcs.LOOK = LOOK
 
+-- Personajes que no dan misiones (solo están en su sitio): sin aviso de «Hablar».
+QuestNpcs.EXTRA = {
+	Bellota = { id = "Bellota", name = "Don Bellota", color = RGB(150, 100, 56) },
+}
+
 function QuestNpcs.build(parent, cf, npcId)
-	local npc = Quests.byId[npcId]
+	local npc = Quests.byId[npcId] or QuestNpcs.EXTRA[npcId]
+	local extra = Quests.byId[npcId] == nil
 	local look = LOOK[npcId]
 		or { hat = "helmet", skin = 1, shirt = npc.color, pants = RGB(60, 60, 80), outfit = "vest", vest = dark(npc.color, 0.3), pose = "rest", prop = "pickaxe" }
 	local m = Instance.new("Model")
@@ -795,13 +805,18 @@ function QuestNpcs.build(parent, cf, npcId)
 	name.TextStrokeTransparency = 0.2
 	name.Parent = tag
 
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Hablar"
-	prompt.ObjectText = npc.name
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = body
+	local prompt = if extra then nil else Instance.new("ProximityPrompt")
+	if extra then
+		mark.Visible = false
+	end
+	if prompt then
+		prompt.ActionText = "Hablar"
+		prompt.ObjectText = npc.name
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 12
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = body
+	end
 
 	m.PrimaryPart = body
 	m:SetAttribute("NpcId", npcId)

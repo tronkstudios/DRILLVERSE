@@ -90,6 +90,14 @@ local function defaultData()
 		enemiesBeaten = 0,   -- para el combate
 		doubleCoins = false,
 		receipts = {},       -- compras de Robux ya entregadas
+		-- Renacer (Config/Rebirth): renaceres, puntos sin gastar, mejoras del Taller y planta más
+		-- honda terminada en una vida anterior. Partidas viejas: todo a cero, no cambia nada.
+		rebirth = { count = 0, points = 0, best = 0, at = 0, perks = { Speed = 0, Power = 0, Backpack = 0, Sell = 0, Lucky = 0 } },
+		-- Bloque de la Suerte (Config/LuckyBlock): seguro, abiertos, premios únicos y bloques pendientes.
+		lucky = { since = 0, opened = 0, waiting = 0, owned = {}, found = {} },
+		boosts = {},         -- premios de tiempo del Bloque de la Suerte: [tipo] = segundos que quedan
+		-- Caja Fuerte (Config/CajaFuerte): lo que guardan los robots, vendido, paso del tutorial.
+		silo = { ores = {}, count = 0, sold = 0, tuto = 0 },
 		saveId = 0,          -- sube en cada guardado: el place de llegada espera al último
 	}
 end
