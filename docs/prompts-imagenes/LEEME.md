@@ -1,5 +1,7 @@
 # Prompts de imágenes para ChatGPT (HUD, menús, avisos, tiendas y premios)
 
+> **19-12: la lista buena es [LISTA_COMPLETA.md](LISTA_COMPLETA.md)** (todas las imágenes que necesita el juego, una a una, con versión de Navidad y carpeta de destino `assets/icons/chatgpt/normal` y `assets/icons/chatgpt/navidad`). Este LEEME y las hojas 02-08 quedan como origen de las descripciones.
+
 19-12-2026. Todo lo que le falta a la interfaz de DRILLVERSE, en prompts listos para pegar en ChatGPT. Cada hoja da 16 imágenes en una sola petición (4 × 4 celdas de 256 px), con el mismo formato que los atlas que ya tiene el juego.
 
 ## Cómo usarlo

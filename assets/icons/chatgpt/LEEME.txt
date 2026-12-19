@@ -1,0 +1,3 @@
+Deja aquí los PNG con el nombre exacto de docs/prompts-imagenes/LISTA_COMPLETA.md.
+normal/  = versión de siempre
+navidad/ = versión de Navidad (mismo nombre de archivo)

@@ -96,3 +96,30 @@ for name, want in { Coin = "coin", sound_off = "soundOff", hablar = "talk", soni
 end
 assert(icons.has("Coin") and not icons.has("noExiste"))
 print("alias y mayúsculas resueltos")
+
+-- Copia nítida de 64x64 (IconHD): cada icono se descodifica entero, con esquinas transparentes
+-- y algo de dibujo opaco. Sin EditableImage (este doble) Icons sigue usando los sprites.
+local hd = world.require("shared/IconHD")
+local decoded = 0
+for name in hd.icons do
+    local pixels = icons.hdPixels(name)
+    assert(pixels and buffer.len(pixels) == hd.size * hd.size * 4, name)
+    local n = hd.size
+    for _, at in { 0, (n - 1) * 4, (n * (n - 1)) * 4, (n * n - 1) * 4 } do
+        assert(buffer.readu8(pixels, at + 3) == 0, name .. ": esquina opaca")
+    end
+    local solid = 0
+    for at = 3, buffer.len(pixels) - 1, 4 do
+        if buffer.readu8(pixels, at) > 200 then
+            solid += 1
+        end
+    end
+    assert(solid > n * n * 0.2, name .. ": casi vacío")
+    assert(icons.has(name), name)
+    decoded += 1
+end
+assert(decoded >= 61 and icons.hdPixels("noExiste") == nil)
+local fallbackIcon = icons.new(nil, "close")
+assert(fallbackIcon:IsA("Frame") and fallbackIcon:GetAttribute("Kind") == "close")
+fallbackIcon:Destroy()
+print(decoded, "iconos nítidos de 64x64 descodificados; sin EditableImage se usan los sprites")

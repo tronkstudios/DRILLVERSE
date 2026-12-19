@@ -197,6 +197,82 @@ local function contentFor(name: string, sprite): any
 	return editable[name]
 end
 
+-- Copia nítida de 64x64 (Shared/IconHD, tools/iconos_hd.py) de los mismos atlas de 256 px. Se pinta
+-- antes que los sprites de 24x24, que ampliados a 36-72 px se veían pixelados. Necesita EditableImage;
+-- si el juego no lo permite se prueba una sola vez y se sigue con los sprites.
+local hdModule = script.Parent:FindFirstChild("IconHD")
+local HD = if hdModule then require(hdModule) :: any else nil
+local hdContent: { [string]: any } = {}
+local hdBlocked = false
+local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local FROM64 = {}
+for i = 1, 64 do
+	FROM64[string.byte(BASE64, i)] = i - 1
+end
+
+local function fromBase64(text: string): buffer
+	local pad = if string.sub(text, -2) == "==" then 2 elseif string.sub(text, -1) == "=" then 1 else 0
+	local size = #text // 4 * 3 - pad
+	local out = buffer.create(size)
+	local at = 0
+	for i = 1, #text, 4 do
+		local a, b, c, d = string.byte(text, i, i + 3)
+		local n = FROM64[a] * 262144 + FROM64[b] * 4096 + (FROM64[c] or 0) * 64 + (FROM64[d] or 0)
+		buffer.writeu8(out, at, n // 65536)
+		if at + 1 < size then
+			buffer.writeu8(out, at + 1, n // 256 % 256)
+		end
+		if at + 2 < size then
+			buffer.writeu8(out, at + 2, n % 256)
+		end
+		at += 3
+	end
+	return out
+end
+
+-- Píxeles RGBA de un icono de IconHD (también lo usa la prueba qa_iconos).
+function Icons.hdPixels(name: string): buffer?
+	local entry = HD and HD.icons[name]
+	if not entry then
+		return nil
+	end
+	local palette, runs = fromBase64(entry.p), fromBase64(entry.d)
+	local n = HD.size
+	local pixels = buffer.create(n * n * 4)
+	local at = 0
+	for k = 0, buffer.len(runs) - 2, 2 do
+		local color = buffer.readu32(palette, buffer.readu8(runs, k + 1) * 4)
+		for _ = 1, buffer.readu8(runs, k) do
+			buffer.writeu32(pixels, at, color)
+			at += 4
+		end
+	end
+	assert(at == n * n * 4, name)
+	return pixels
+end
+
+local function contentHD(name: string): any
+	local cached = hdContent[name]
+	if cached ~= nil then
+		return cached
+	end
+	if hdBlocked or not (HD and HD.icons[name]) then
+		return false
+	end
+	local ok, content = pcall(function()
+		local n = HD.size
+		local image = (AssetService :: any):CreateEditableImage({ Size = Vector2.new(n, n) })
+		image:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), Icons.hdPixels(name))
+		return (Content :: any).fromObject(image)
+	end)
+	if not ok or not content then
+		hdBlocked = true -- sin «Allow Mesh / Image APIs»: no volver a intentarlo
+		return false
+	end
+	hdContent[name] = content
+	return content
+end
+
 -- Plantilla de Frames: fusiona los píxeles iguales a lo ancho y después a lo alto.
 local function templateFor(name: string, sprite): Frame
 	local cached = templates[name]
@@ -277,6 +353,11 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		local label = Instance.new("ImageLabel")
 		label.Image = "rbxassetid://" .. image
 		label.ScaleType = Enum.ScaleType.Fit
+		holder = label
+	elseif contentHD(name) then
+		local label = Instance.new("ImageLabel")
+		label.ScaleType = Enum.ScaleType.Fit;
+		(label :: any).ImageContent = hdContent[name]
 		holder = label
 	else
 		local spriteName = if Sprites[name] then name else (fallback[name] or "star")
