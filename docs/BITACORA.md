@@ -143,3 +143,9 @@ Motivo: josemi vio los iconos pixelados y sin Navidad. Con los atlas sin subir, 
 Cambio: `tools/iconos_hd.py` genera `studio/src/shared/IconHD.lua` (61 iconos a 64x64, paleta RGBA y RLE en base64) e `Icons.new` los pinta con EditableImage cuando el juego lo permite; si no, sprites como antes. `tools/lista_iconos.py` genera `docs/prompts-imagenes/LISTA_COMPLETA.md` y `lista_iconos.json` con todas las imágenes que faltan, su versión de Navidad, prompt y carpeta.
 
 Pruebas: `py tests/luau/qa_correr.py iconos` pasa; `py tools/iconos_hd.py --check` al día. No probado en Play.
+
+## 19-12-2026 · Primer lote de iconos de Josemi (arte)
+
+Cambio: `tools/iconos_entrantes.py` integra los PNG de `assets/icons/chatgpt/{normal,navidad}` en `Shared/IconExtra.lua` (64 px) y en `IconSprites` (24 px, solo iconos nuevos); `Icons` pinta la versión navideña solo con `NavidadActiva`. `qa_roblox` expone `W.G` para poder poner dobles de globales (Content, Vector2) en una prueba.
+Motivo: Josemi genera las imágenes él mismo (sin gastar créditos) y quiere las de Navidad aparte, activas solo durante el evento.
+Pruebas: `qa_iconos` pasa; suite completa sin fallos nuevos (`qa_tutorial` ya fallaba). No probado en Play.
