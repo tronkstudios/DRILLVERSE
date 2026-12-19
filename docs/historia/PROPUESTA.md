@@ -181,7 +181,14 @@ Lo que **está bien y no tocaría:** los nombres de las zonas, de los personajes
 
 ---
 
-## 8. Si se aprueba: qué habría que tocar (para una fase 2)
+## 8. Cómo encaja con las otras propuestas del 19-12
+
+Hoy hay otras dos propuestas sin aprobar en esta rama, y la historia sirve con las dos:
+
+- **Minas interiores** (`docs/minas-interiores/PROPUESTA.md`): si las zonas pasan a ser plantas dentro de la montaña, el camino deja de «subir a la Cumbre» y pasa a «bajar hasta la última planta». La historia no cambia: Nubarrón está en la última planta, la tormenta retumba desde abajo y la vagoneta sube por el montacargas. Solo cambian dos verbos en los textos («sube» por «baja»). El renacer corto de esa propuesta puede contarse igual que La Estirpe, como un «turno nuevo» en el Taller.
+- **Brainbots y combate** (`docs/combate-robots/PROPUESTA.md`): los robots de combate también los monta Bujía en el Taller, y sus nombres propios encajan con su forma de ser (a Bujía le gustan los nombres ruidosos). Los bichos de la zona salvaje pueden ser criaturas que la tormenta ha alborotado, como los cubos gruñones. Si hay PvP, en la historia es un torneo amistoso entre cuadrillas, no una guerra.
+
+## 9. Si se aprueba: qué habría que tocar (para una fase 2)
 
 Sin orden de prioridad y sin hacer nada todavía:
 
