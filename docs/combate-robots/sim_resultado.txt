@@ -1,0 +1,26 @@
+| Brainbot | Rareza | Se abre en | Precio | = min de juego | Mejora 1 | Mejora 5 | Total con 5 mejoras |
+|---|---|---|---|---|---|---|---|
+| Pumpum Pistón | Común | zona 2 | 950 | 2 | 190 | 630 | 2.9K (3 min) |
+| Cangrejo Martillejo | Común | zona 3 | 3.9K | 3 | 780 | 2.6K | 11.7K (5 min) |
+| Tostadora Voladora | Poco común | zona 4 | 17K | 3 | 3.4K | 11K | 50.6K (6 min) |
+| Capibarra de Hierro | Raro | zona 5 | 46K | 4 | 9.2K | 31K | 138.2K (7 min) |
+| Brocodrilo Barrenero | Raro | zona 6 | 140K | 5 | 28K | 93K | 419K (8 min) |
+| Saxofante Turbina | Épico | zona 7 | 390K | 5 | 78K | 260K | 1.2M (8 min) |
+| Pingüino Taladrino | Épico | zona 8 | 1.7M | 6 | 340K | 1.1M | 5.1M (11 min) |
+| Gallo Bobinón Galáctico | Legendario | zona 10 | 17M | 6 | 3.4M | 11M | 50.6M (13 min) |
+| Pizzapulpo Supremo | Mítico | zona 12 | 77M | 7 | 15M | 51M | 230M (21 min) |
+
+Base (sin combate): taladro 14 a los 7.9 h.
+Comprando TODO al abrirse: +81 min = +17% -> 9.3 h (objetivo <= +15 %)
+Camino barato (1 por tramo de 3 zonas, 2 mejoras): +20 min = +4% (objetivo <= +5 %)
+
+Brainbot frente al taladro que se compra en esa zona (debe ser < 100 %):
+  Pumpum Pistón              63% del taladro de la zona 2
+  Cangrejo Martillejo        39% del taladro de la zona 3
+  Tostadora Voladora         35% del taladro de la zona 4
+  Capibarra de Hierro        26% del taladro de la zona 5
+  Brocodrilo Barrenero       19% del taladro de la zona 6
+  Saxofante Turbina          16% del taladro de la zona 7
+  Pingüino Taladrino         21% del taladro de la zona 8
+  Gallo Bobinón Galáctico    21% del taladro de la zona 10
+  Pizzapulpo Supremo         10% del taladro de la zona 12

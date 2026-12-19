@@ -127,3 +127,19 @@ Motivo: sin los atlas subidos, los 16 iconos de hud3 se pintaban con el dibujo d
 Cambio: cinco iconos generados con IA en el estilo del pack (`assets/icons/generados`, con originales y prompts en su LEEME), Atlas4 con ID 0, `tools/iconos_generados.py` que añade 23 sprites de 24x24 a `IconSprites`, y en `Icons` el Atlas4, alias en español y prueba en minúsculas de los nombres desconocidos.
 
 Pruebas: `py tests/luau/qa_correr.py iconos` pasa; `py tools/iconos_generados.py --check` dice que IconSprites está al día. `qa_tutorial` fallaba ya antes con el código anterior. No probado en Play.
+
+## 19 de diciembre de 2026 · Minerales: la rareza se ve sin leer
+
+Motivo: josemi pidió minerales mejor hechos y que los raros se vean más exclusivos, para que lo entienda un niño de 5 años. Medido con el código anterior: común, poco común y raro llevaban los mismos 5 minerales y casi ninguna señal; el Cobre (épico) y el Carbón (raro) tenían un acabado peor que el de su rareza.
+
+Cambio: `Looks.RUNG` en `studio/src/shared/MineralLooks.lua` (minerales, estrellas, aro en el suelo, corona, chispas y luz por rareza), aplicado en `Models.rock` y `MineralModels.build`. El acabado nunca baja de la rareza. `VeinService.dress` no cuenta el aro como roca.
+
+Pruebas: `py tests/luau/minerales_aspecto.py` (nuevo, con `minerales_roblox.luau`) construye las 60 rocas y 65 iconos sin Studio y pasa: cada rareza suma señales, 9,5 piezas por roca de media (antes 10,6), 17 chispas/s por zona como mucho, luz solo en legendarios. `py tests/luau/qa_correr.py`: solo falla `qa_tutorial`, que ya fallaba. No probado en Play ni en móvil. Las rocas guardadas en el mapa hay que rehacerlas en Studio.
+
+## 19 de diciembre de 2026 · Iconos nítidos sin atlas y lista de imágenes
+
+Motivo: josemi vio los iconos pixelados y sin Navidad. Con los atlas sin subir, el juego ampliaba sprites de 24 px.
+
+Cambio: `tools/iconos_hd.py` genera `studio/src/shared/IconHD.lua` (61 iconos a 64x64, paleta RGBA y RLE en base64) e `Icons.new` los pinta con EditableImage cuando el juego lo permite; si no, sprites como antes. `tools/lista_iconos.py` genera `docs/prompts-imagenes/LISTA_COMPLETA.md` y `lista_iconos.json` con todas las imágenes que faltan, su versión de Navidad, prompt y carpeta.
+
+Pruebas: `py tests/luau/qa_correr.py iconos` pasa; `py tools/iconos_hd.py --check` al día. No probado en Play.
