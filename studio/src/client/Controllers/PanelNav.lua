@@ -4,6 +4,8 @@
 --   * Las ventanas se marcan con la etiqueta "PanelGrande" (HUD, Misiones, Mis robots, cápsulas).
 --   * Mientras hay una ventana centrada abierta (las que no llevan el atributo Lateral), el
 --     jugador lleva el atributo VentanaCentro y las columnas de botones laterales se apartan.
+--   * Con una ventana centrada abierta, tocar fuera (en el mundo, no en un botón) la cierra, como
+--     en los simuladores populares. Una ventana con el atributo SinFondo no pone ese fondo.
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
@@ -53,11 +55,57 @@ local function closeAll()
 	GuiService.SelectedObject = nil
 end
 
+-- Fondo para cerrar tocando fuera (móvil): un botón transparente que cubre la pantalla por
+-- DEBAJO de todo lo demás del ScreenGui (ZIndex -10). Solo recibe los toques que no caen en la
+-- ventana ni en un botón del HUD, y solo existe mientras hay una ventana centrada abierta.
+-- Oscurece un poco el mundo (color fijo, sin animación) para que la ventana destaque.
+local backdrops = {}
+
+local function backdropFor(screen)
+	local backdrop = backdrops[screen]
+	if backdrop and backdrop.Parent == screen then
+		return backdrop
+	end
+	backdrop = Instance.new("TextButton")
+	backdrop.Name = "FondoCerrarVentana"
+	backdrop.Text = ""
+	backdrop.AutoButtonColor = false
+	backdrop.BorderSizePixel = 0
+	backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+	backdrop.BackgroundTransparency = 0.6
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.ZIndex = -10
+	backdrop.Selectable = false -- con mando no se puede elegir: se cierra con B
+	backdrop.Visible = false
+	backdrop.Activated:Connect(function()
+		closeAll()
+	end)
+	backdrop.Parent = screen
+	backdrops[screen] = backdrop
+	return backdrop
+end
+
 local function refresh()
 	local centered = false
 	for _, panel in openPanels() do
 		if not panel:GetAttribute("Lateral") then
 			centered = true
+		end
+	end
+	-- Un fondo por ScreenGui con alguna ventana centrada abierta.
+	local dim = {}
+	for _, panel in openPanels() do
+		local screen = panel:FindFirstAncestorWhichIsA("ScreenGui")
+		-- Ventanas sueltas en el ScreenGui o dentro del marco que las desplaza en móvil (UiKit).
+		local loose = panel.Parent == screen or (panel.Parent ~= nil and panel.Parent.Parent == screen and string.find(panel.Parent.Name, "^Desplazar") ~= nil)
+		if screen and loose and not panel:GetAttribute("Lateral") and not panel:GetAttribute("SinFondo") then
+			dim[screen] = true
+			backdropFor(screen).Visible = true
+		end
+	end
+	for screen, backdrop in backdrops do
+		if not dim[screen] then
+			backdrop.Visible = false
 		end
 	end
 	if (player:GetAttribute("VentanaCentro") or false) ~= centered then

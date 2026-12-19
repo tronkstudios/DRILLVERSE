@@ -173,6 +173,16 @@ local NpcAnimator = require(script.Parent.NpcAnimator)
 local talk = { npcId = nil, pages = {}, page = 0, typing = false, token = 0 }
 local portraitBase = CFrame.new()
 local portraitView, portraitCamera, portraitModel, nameTab, nameLabel, pageLabel, nextHint, accent
+local nextArrow, nextClose
+
+-- «Siguiente» con flecha o «Cerrar» con X.
+local function setNextHint(more)
+	nextHint.Text = if more then "Siguiente" else "Cerrar"
+	if nextArrow and nextClose then
+		nextArrow.Visible = more
+		nextClose.Visible = not more
+	end
+end
 
 local function babble(char)
 	if Babble and talk.npcId then
@@ -260,7 +270,7 @@ local function showPage(index)
 		if talk.token == token then
 			dialogText.MaxVisibleGraphemes = -1
 			talk.typing = false
-			nextHint.Text = index < #talk.pages and "Siguiente ▶" or "Cerrar ✕"
+			setNextHint(index < #talk.pages)
 			nextHint.Visible = true
 		end
 	end)
@@ -276,7 +286,7 @@ local function advance()
 		babbleStop()
 		dialogText.MaxVisibleGraphemes = -1
 		NpcAnimator.stopTalking(talk.npcId)
-		nextHint.Text = talk.page < #talk.pages and "Siguiente ▶" or "Cerrar ✕"
+		setNextHint(talk.page < #talk.pages)
 		nextHint.Visible = true
 	elseif talk.page < #talk.pages then
 		babbleStop()
@@ -337,9 +347,13 @@ local function buildDialog(gui)
 	})
 	pageLabel = Ui.text(dialog, { Size = UDim2.fromOffset(60, 20), Position = UDim2.new(0, 182, 1, -32), TextColor3 = RGB(190, 185, 210), TextStrokeTransparency = 1 })
 	nextHint = Ui.text(dialog, {
-		Size = UDim2.fromOffset(160, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 1, -36),
-		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = GOLD, Text = "Siguiente ▶", Visible = false,
+		Size = UDim2.fromOffset(160, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -48, 1, -36),
+		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = GOLD, Text = "Siguiente", Visible = false,
 	})
+	-- Dibujo a la derecha del texto: flecha para seguir, X para cerrar (antes «▶» y «✕»).
+	nextHint.Size = UDim2.fromOffset(190, 26)
+	nextArrow = Ui.icon(nextHint, "arrow", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 6, 0.5, 0) })
+	nextClose = Ui.icon(nextHint, "close", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 6, 0.5, 0), Visible = false })
 	-- Toda la caja es un botón
 	local hit = Ui.make("TextButton", dialog, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 })
 	hit.Activated:Connect(advance)
@@ -356,7 +370,7 @@ local function buildDialog(gui)
 		if not dialog.Visible then
 			return
 		end
-		nextHint.Position = UDim2.new(1, -16 + math.sin(os.clock() * 6) * 3, 1, -36)
+		nextHint.Position = UDim2.new(1, -48 + math.sin(os.clock() * 6) * 3, 1, -36) -- deja sitio al dibujo
 		if portraitModel then -- el retrato "habla" moviéndose un poco
 			local t = os.clock()
 			local bob = talk.typing and math.sin(t * 14) * 0.04 or math.sin(t * 1.6) * 0.05

@@ -84,8 +84,9 @@ function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		UiKit.label(box, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 140), Text = text.title })
 		local description = UiKit.label(box, { Size = UDim2.new(1, -24, 0, 62), Position = UDim2.fromOffset(12, 168), Text = text.text, TextColor3 = COLORS.soft, TextWrapped = true }, true)
 		UiKit.new("UITextSizeConstraint", { MaxTextSize = 16 }, description)
-		local note = UiKit.label(box, { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.new(0, 12, 1, -78), TextColor3 = COLORS.soft }, true)
-		local button = UiKit.button(box, { Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -56) }, "", COLORS.robux, nil, function()
+		local note = UiKit.label(box, { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.new(0, 12, 1, -82), TextColor3 = COLORS.soft }, true)
+		-- Botón de 50 de alto (antes 44): se acierta mejor con el dedo cuando la ventana se encoge.
+		local button = UiKit.button(box, { Size = UDim2.new(1, -24, 0, 50), Position = UDim2.new(0, 12, 1, -60) }, "", COLORS.robux, nil, function()
 			if owned(item) then
 				if text.skin then
 					callbacks.request("SetSkin", if state.skin == text.skin then "" else text.skin)

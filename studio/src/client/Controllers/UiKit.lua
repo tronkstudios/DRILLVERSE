@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Icons = require(Shared.Icons)
 local SoundController = require(script.Parent.SoundController)
 local Theme = require(script.Parent.Theme)
+local Ui = require(script.Parent.Ui)
 
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
@@ -25,7 +26,10 @@ UiKit.COLORS = {
 local COLORS = UiKit.COLORS
 local FONT = Enum.Font.FredokaOne
 
-local scales: { UIScale } = {}
+-- Cada UIScale se recalcula al cambiar la pantalla. Con `design` (tamaño de la ventana) se
+-- ajusta para que quepa entera en el espacio real; sin él, usa la regla de siempre del HUD
+-- (pantalla de diseño de 1000 x 600).
+local scales: { { scale: UIScale, design: Vector2?, gui: Instance? } } = {}
 
 function UiKit.new(className: string, props: { [string]: any }?, parent: Instance?): any
 	local object = Instance.new(className)
@@ -37,27 +41,41 @@ function UiKit.new(className: string, props: { [string]: any }?, parent: Instanc
 end
 local new = UiKit.new
 
--- Todo se encoge a la vez en pantallas pequeñas (misma regla que el resto del HUD).
 local function updateScale()
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
 	end
 	local view = camera.ViewportSize
-	local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
-	for _, s in scales do
-		s:SetAttribute("Base", scale)
-		s.Scale = scale * (s:GetAttribute("Pop") or 1)
+	local classic = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
+	for _, entry in scales do
+		local base = classic
+		if entry.scale:GetAttribute("Lleno") then
+			base = 1 -- ventana a pantalla completa y tamaño real (versión compacta para móvil)
+		elseif entry.scale:GetAttribute("Fija") then
+			base = entry.scale:GetAttribute("Fija") -- ventana que se desplaza (ver UiKit.window)
+		elseif entry.design and entry.gui then
+			base = Ui.fitScale(entry.gui, entry.design.X, entry.design.Y)
+		end
+		entry.scale:SetAttribute("Base", base)
+		entry.scale.Scale = base * (entry.scale:GetAttribute("Pop") or 1)
 	end
 end
 
-function UiKit.scaled(frame: GuiObject): UIScale
+function UiKit.scaled(frame: GuiObject, design: Vector2?): UIScale
 	local scale = new("UIScale", nil, frame)
-	table.insert(scales, scale)
+	table.insert(scales, { scale = scale, design = design, gui = frame.Parent })
 	if #scales == 1 then
 		workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateScale)
 		if workspace.CurrentCamera then
 			workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+		end
+	end
+	if design and frame.Parent then
+		-- El ScreenGui avisa cuando cambia su espacio útil (girar el móvil, zonas seguras).
+		local screen = frame.Parent:IsA("ScreenGui") and frame.Parent or frame.Parent:FindFirstAncestorWhichIsA("ScreenGui")
+		if screen then
+			screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 		end
 	end
 	updateScale()
@@ -101,7 +119,23 @@ export type Button = {
 	setColor: (Color3) -> (),
 	setText: (string) -> (),
 	setTextColor: (Color3) -> (),
+	shake: () -> (), -- "no te llega": tiembla un momento (quieto con "reducir movimiento")
 }
+
+-- "No se puede": el botón tiembla un momento y suena un clic suave. Con "reducir movimiento"
+-- solo suena. Compartido por todas las tiendas.
+function UiKit.shake(object: GuiObject)
+	SoundController.play("click", nil, 0.55)
+	if Theme.reducedMotion() then
+		return
+	end
+	task.spawn(function()
+		for _, angle in { -7, 7, -5, 5, -2, 0 } do
+			object.Rotation = angle
+			task.wait(0.035)
+		end
+	end)
+end
 
 -- Botón gordito: brillo arriba, borde oscuro y un saltito al pulsar.
 function UiKit.button(parent: Instance?, props: { [string]: any }, text: string, color: Color3, icon: string?, onClick: () -> ()): Button
@@ -113,6 +147,7 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 	new("UIStroke", { Thickness = 3, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
 	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(200, 200, 212)) }, button)
 	local shine = new("Frame", {
+		Name = "Brillo",
 		Size = UDim2.new(1, -12, 0.36, 0), Position = UDim2.fromOffset(6, 5), BackgroundColor3 = WHITE,
 		BackgroundTransparency = 0.72, BorderSizePixel = 0,
 	}, button)
@@ -124,7 +159,13 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 	else
 		label = UiKit.label(button, { Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), ZIndex = 2 })
 	end
-	new("UITextSizeConstraint", { MaxTextSize = 24 }, label)
+	-- Theme.fit ya puso un tope; se sube o baja a 24 (no se añade un segundo).
+	local limit = label:FindFirstChildOfClass("UITextSizeConstraint")
+	if limit then
+		limit.MaxTextSize = 24
+	else
+		new("UITextSizeConstraint", { MaxTextSize = 24 }, label)
+	end
 	label.Text = text
 	local scale = new("UIScale", nil, button)
 	button.MouseButton1Down:Connect(function()
@@ -151,6 +192,9 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 		end,
 		setTextColor = function(c: Color3)
 			label.TextColor3 = c
+		end,
+		shake = function()
+			UiKit.shake(button)
 		end,
 	}
 end
@@ -180,6 +224,15 @@ function UiKit.stat(parent: Instance?, props: { [string]: any }, icon: string, n
 	Icons.new(row, icon, { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(0, 8, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
 	UiKit.label(row, { Size = UDim2.new(0.6, -44, 1, -14), Position = UDim2.fromOffset(42, 7), Text = name, TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 	local value = UiKit.label(row, { Size = UDim2.new(0.4, -12, 1, -12), Position = UDim2.new(0.6, 0, 0, 6), TextXAlignment = Enum.TextXAlignment.Right })
+	row.Parent = parent
+	return value
+end
+
+-- Dato corto para fichas estrechas: icono y valor, sin nombre. Devuelve la etiqueta del valor.
+function UiKit.value(parent: Instance?, props: { [string]: any }, icon: string): TextLabel
+	local row = UiKit.box(nil, props, COLORS.well, 10, true)
+	Icons.new(row, icon, { Size = UDim2.fromOffset(24, 24), Position = UDim2.new(0, 6, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5) })
+	local value = UiKit.label(row, { Size = UDim2.new(1, -38, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = Enum.TextXAlignment.Left })
 	row.Parent = parent
 	return value
 end
@@ -330,6 +383,9 @@ export type Window = {
 	open: (number?) -> (),
 	close: () -> (),
 	onTab: ((number) -> ())?,
+	setFill: (boolean) -> (),
+	needsCompact: (number) -> boolean,
+	ownCompact: boolean, -- true si la ventana trae su propia versión compacta (RobotShop)
 }
 
 -- Ventana con cabecera de color, icono grande, X roja y pestañas. Cada pestaña tiene su página.
@@ -340,18 +396,20 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 	}, COLORS.panel, 18, true)
 	-- Lienzo de la ventana: algo más claro arriba (bóveda, Ink and Candy).
 	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(175, 182, 200)) }, frame)
-	local pop = UiKit.scaled(frame)
+	-- Cabe entera en la pantalla real (móvil en horizontal incluido), no solo por regla de tres.
+	local pop = UiKit.scaled(frame, size)
 	local header = UiKit.box(frame, { Size = UDim2.new(1, 0, 0, 54) }, color, 18)
 	Icons.new(header, icon, { Size = UDim2.fromOffset(62, 62), Position = UDim2.fromOffset(6, -12), ZIndex = 3 })
 	UiKit.label(header, { Size = UDim2.new(0.5, -80, 1, -16), Position = UDim2.fromOffset(76, 8), Text = title, TextXAlignment = Enum.TextXAlignment.Left })
 
 	local window: Window
+	local filled = false -- true con la versión compacta puesta (setFill)
 	local buttons: { Button } = {}
 	local pages: { Frame } = {}
 	local function setTab(index: number)
 		window.tab = index
 		for i, page in pages do
-			page.Visible = i == index
+			page.Visible = i == index and not filled
 			buttons[i].setColor(if i == index then color else COLORS.row)
 			buttons[i].setTextColor(if i == index then WHITE else COLORS.soft)
 		end
@@ -371,16 +429,137 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 		pop:SetAttribute("Pop", 1)
 		setTab(index or window.tab)
 	end
-	UiKit.button(header, { Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, -47, 0, 7) }, "X", COLORS.red, nil, close)
+	-- La X va en la esquina, sobresaliendo de la ventana como en los simuladores clásicos, y mide
+	-- 54 x 54 (antes 40 x 40): unos 42 píxeles en un móvil en horizontal, fácil de acertar.
+	-- Sobresale 8, menos que el margen que deja UiKit.scaled, así que nunca se sale de la pantalla.
+	local closeButton = UiKit.button(frame, { Size = UDim2.fromOffset(54, 54), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 8, 0, -8), ZIndex = 5 }, "X", COLORS.red, nil, close)
+	closeButton.frame.Name = "Cerrar"
 
 	local width = (size.X - 28 - (#tabs - 1) * 8) / #tabs
 	for i, text in tabs do
-		buttons[i] = UiKit.button(frame, { Size = UDim2.fromOffset(width, 38), Position = UDim2.fromOffset(14 + (i - 1) * (width + 8), 64) }, text, COLORS.row, nil, function()
+		-- Pestañas de 44 de alto (antes 38-40): el mínimo táctil a escala 1.
+		buttons[i] = UiKit.button(frame, { Size = UDim2.fromOffset(width, 44), Position = UDim2.fromOffset(14 + (i - 1) * (width + 8), 62) }, text, COLORS.row, nil, function()
 			setTab(i)
 		end)
 		pages[i] = new("Frame", { Size = UDim2.new(1, -28, 1, -124), Position = UDim2.fromOffset(14, 112), BackgroundTransparency = 1, Visible = false }, frame)
 	end
-	window = { frame = frame, header = header, pages = pages, tab = 1, setTab = setTab, open = open, close = close, onTab = nil }
+	-- Lo propio de la ventana grande (cabecera, X, pestañas y páginas): una versión compacta lo
+	-- oculta y pone la suya encima, a pantalla completa y tamaño real, con setFill(true).
+	local chrome: { GuiObject } = { header, closeButton.frame }
+	for i = 1, #tabs do
+		table.insert(chrome, buttons[i].frame)
+		table.insert(chrome, pages[i])
+	end
+	local function setFill(on: boolean)
+		filled = on
+		pop:SetAttribute("Lleno", if on then true else nil)
+		frame.Size = if on then UDim2.new(1, -12, 1, -12) else UDim2.fromOffset(size.X, size.Y)
+		frame.Position = if on then UDim2.fromScale(0.5, 0.5) else UDim2.fromScale(0.5, 0.54)
+		for _, piece in chrome do
+			piece.Visible = not on
+		end
+		for i, page in pages do
+			page.Visible = not on and i == window.tab
+		end
+		updateScale()
+	end
+	-- ¿Encogida para caber, el botón más pequeño (`smallest`, en diseño) bajaría de 44 px reales?
+	local function needsCompact(smallest: number): boolean
+		return Ui.fitScale(gui, size.X, size.Y) * smallest < 44
+	end
+
+	-- Móvil, para las ventanas sin versión compacta propia (Inventario, Premios, Tesoros, Tienda):
+	-- si encogida para caber dejaría algún botón por debajo de 44 px reales, se muestra a la escala
+	-- que los deja en 44 dentro de un marco que se desplaza (arrastrando con el dedo) y con una X
+	-- fija arriba a la derecha que no se va con el desplazamiento.
+	local holder: ScrollingFrame? = nil
+	local fixedClose: Button? = nil
+	local scrolled = false
+	local function smallestButton(): number
+		local smallest = math.huge
+		for _, d in frame:GetDescendants() do
+			if d:IsA("GuiButton") then
+				-- Medida fija, o proporcional a un padre de medida fija (filtros de UiKit.chips).
+				local parent = d.Parent
+				for i, axis in { d.Size.X, d.Size.Y } do
+					local parentAxis = if parent and parent:IsA("GuiObject") then (if i == 1 then parent.Size.X else parent.Size.Y) else nil
+					local length = axis.Offset
+					if axis.Scale > 0 then
+						length = if parentAxis and parentAxis.Scale == 0 then axis.Scale * parentAxis.Offset + axis.Offset else 0
+					end
+					if length > 0 then
+						smallest = math.min(smallest, length)
+					end
+				end
+			end
+		end
+		return if smallest == math.huge then 44 else smallest
+	end
+	local function syncHolder()
+		if holder and fixedClose then
+			holder.Visible = scrolled and frame.Visible
+			fixedClose.frame.Visible = holder.Visible
+		end
+	end
+	local function adapt()
+		if filled or window.ownCompact then
+			return
+		end
+		local smallest = smallestButton()
+		local fit = Ui.fitScale(gui, size.X, size.Y)
+		if fit * smallest < 44 then
+			local scale = math.max(fit, 44 / smallest)
+			if not holder then
+				holder = new("ScrollingFrame", {
+					Name = "Desplazar" .. name, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.new(1, -12, 1, -12), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+					ScrollingDirection = Enum.ScrollingDirection.XY, ScrollBarThickness = 8, ScrollBarImageColor3 = COLORS.soft,
+					ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+				}, gui)
+				fixedClose = UiKit.button(gui, {
+					Name = "CerrarFijo" .. name, Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.new(1, -10, 0, 10), ZIndex = 50, Visible = false,
+				}, "X", COLORS.red, nil, close)
+			end
+			-- Lo que sobresale a la izquierda o arriba (pestañas laterales, icono de la cabecera).
+			local minX, minY = 0, 0
+			for _, c in frame:GetChildren() do
+				if c:IsA("GuiObject") and c.Position.X.Scale == 0 and c.Size.X.Scale == 0 then
+					minX = math.min(minX, c.Position.X.Offset - c.AnchorPoint.X * c.Size.X.Offset)
+				end
+				if c:IsA("GuiObject") and c.Position.Y.Scale == 0 and c.Size.Y.Scale == 0 then
+					minY = math.min(minY, c.Position.Y.Offset - c.AnchorPoint.Y * c.Size.Y.Offset)
+				end
+			end
+			pop:SetAttribute("Fija", scale)
+			frame.Parent = holder
+			frame.AnchorPoint = Vector2.zero
+			frame.Position = UDim2.fromOffset(-minX * scale + 8, -minY * scale + 16)
+			holder.CanvasSize = UDim2.fromOffset((size.X - minX) * scale + 24, (size.Y - minY) * scale + 32)
+			scrolled = true
+		elseif scrolled then
+			pop:SetAttribute("Fija", nil)
+			frame.Parent = gui
+			frame.AnchorPoint = Vector2.new(0.5, 0.5)
+			frame.Position = UDim2.fromScale(0.5, 0.54)
+			scrolled = false
+		end
+		syncHolder()
+		updateScale()
+	end
+	frame:GetPropertyChangedSignal("Visible"):Connect(function()
+		if frame.Visible then
+			adapt()
+		end
+		syncHolder()
+	end)
+	Ui.onResize(gui, function()
+		if frame.Visible then
+			adapt()
+		end
+	end)
+
+	window = { frame = frame, header = header, pages = pages, tab = 1, setTab = setTab, open = open, close = close, onTab = nil, setFill = setFill, needsCompact = needsCompact, ownCompact = false }
 	return window
 end
 
@@ -471,8 +650,11 @@ end
 -- Cuadrícula con barra de desplazamiento para las tarjetas.
 function UiKit.grid(parent: Instance?, props: { [string]: any }, cell: Vector2): ScrollingFrame
 	local list = new("ScrollingFrame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8, ScrollBarImageColor3 = COLORS.soft,
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 10, ScrollBarImageColor3 = COLORS.soft,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
+		-- La barra no tapa las tarjetas, el dedo arrastra suave y no rebota si no hay nada que mover.
+		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar, ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+		ScrollingEnabled = true,
 	})
 	for key, value in props do
 		(list :: any)[key] = value

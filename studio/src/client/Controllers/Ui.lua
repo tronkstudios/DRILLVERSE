@@ -110,6 +110,11 @@ function Ui.candy(object, radius, skipPress)
 	end
 end
 
+-- Dibujo de Shared.Icons (sin texto ni emojis): para quien solo tiene Ui a mano.
+function Ui.icon(parent, name, props)
+	return Icons.new(parent, name, props)
+end
+
 function Ui.button(parent, props, icon, onClick)
 	local button = Ui.make("TextButton", nil, { Text = "", BorderSizePixel = 0 })
 	for key, value in props do
@@ -131,7 +136,11 @@ end
 
 -- El marco se encoge en pantallas pequeñas, como el resto de la interfaz.
 local function refresh()
-	local view = workspace.CurrentCamera.ViewportSize
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local view = camera.ViewportSize
 	local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
 	for _, object in scales do
 		object.Scale = scale
@@ -139,11 +148,76 @@ local function refresh()
 end
 
 function Ui.scaled(frame)
-	if #scales == 0 then
+	if #scales == 0 and workspace.CurrentCamera then
 		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refresh)
 	end
 	table.insert(scales, Ui.make("UIScale", frame))
 	refresh()
+end
+
+------------------------------------------------------------------ VENTANAS QUE CABEN ENTERAS
+-- Ventanas de tamaño fijo (tiendas): en vez de escalar por una pantalla "de diseño" de 1000 x 600,
+-- se calcula cuánto hay que encogerlas (o estirarlas) para que quepan en el espacio real de
+-- pantalla: el ScreenGui, que ya descuenta la barra de Roblox y las zonas seguras del móvil.
+
+-- Espacio libre en pantalla para una ventana puesta dentro de `gui`.
+function Ui.available(gui)
+	local screen = gui
+	if screen and not screen:IsA("ScreenGui") then
+		screen = screen:FindFirstAncestorWhichIsA("ScreenGui")
+	end
+	local size = screen and screen.AbsoluteSize
+	if not size or size.X < 50 or size.Y < 50 then
+		local camera = workspace.CurrentCamera
+		size = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	end
+	return size
+end
+
+-- Escala para que una ventana de width x height quepa con un margen. Tope bajo 0,4 (más pequeño
+-- no se lee) y tope alto 1,3 (más grande no aporta).
+function Ui.fitScale(gui, width, height, margin, maxScale)
+	local space = Ui.available(gui)
+	local edge = margin or 12
+	return math.clamp(math.min((space.X - edge * 2) / width, (space.Y - edge * 2) / height), 0.4, maxScale or 1.3)
+end
+
+-- Llama a `apply` ahora y cada vez que cambia el tamaño de pantalla. Devuelve una función para
+-- soltar las conexiones.
+function Ui.onResize(gui, apply)
+	local screen = gui:IsA("ScreenGui") and gui or gui:FindFirstAncestorWhichIsA("ScreenGui")
+	local sizeChanged = screen and screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(apply)
+	local viewportChanged
+	local function listen()
+		if viewportChanged then
+			viewportChanged:Disconnect()
+		end
+		local camera = workspace.CurrentCamera
+		viewportChanged = camera and camera:GetPropertyChangedSignal("ViewportSize"):Connect(apply)
+		apply()
+	end
+	-- La conexión de CurrentCamera sobrevive a todos los cambios de cámara.
+	local cameraChanged = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(listen)
+	listen()
+	return function()
+		cameraChanged:Disconnect()
+		if viewportChanged then
+			viewportChanged:Disconnect()
+		end
+		if sizeChanged then
+			sizeChanged:Disconnect()
+		end
+	end
+end
+
+-- Tamaño mínimo cómodo para el dedo, en píxeles de pantalla (Roblox recomienda unos 44).
+Ui.TOUCH_MIN = 44
+
+-- true si lo último que usó el jugador fue una pantalla táctil (o es un móvil sin teclado).
+function Ui.touching()
+	local input = game:GetService("UserInputService")
+	local last = input:GetLastInputType()
+	return last == Enum.UserInputType.Touch or (input.TouchEnabled and not input.KeyboardEnabled)
 end
 
 return Ui

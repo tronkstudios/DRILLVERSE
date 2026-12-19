@@ -285,13 +285,45 @@ local function build()
 		Name = "Paso", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 16), TextScaled = false, TextSize = 14, Font = Enum.Font.FredokaOne,
 		TextColor3 = SOFT, TextStrokeTransparency = 1, Text = "",
 	})
-	title = Ui.text(card, {
-		Name = "Titulo", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
+	-- Fila del título: un dibujo con el verbo (hablar, picar, vender, comprar, zona...) y el texto.
+	-- Un niño que aún no lee sabe qué hacer por el dibujo (encargo de Josemi, 19-12).
+	local titleRow = Ui.make("Frame", card, {
+		Name = "FilaTitulo", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+	})
+	local verbIcon = nil
+	title = Ui.text(titleRow, {
+		Name = "Titulo", Size = UDim2.new(1, -36, 0, 0), Position = UDim2.fromOffset(36, 2), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
 		TextSize = 20, TextWrapped = true, TextColor3 = GLOW, TextStrokeTransparency = 0.6, Text = "",
 	})
 	Ui.make("UITextSizeConstraint", title, { MaxTextSize = 20 })
+	-- Primera palabra del título (sin «¡») -> dibujo de Shared.Icons.
+	local VERB_ICONS = {
+		habla = "talk", cobra = "talk", pica = "drill", sigue = "drill", rompe = "drill", vende = "sell",
+		compra = "shop", abre = "zone", ve = "zone", mochila = "bag", consigue = "ore", gana = "coins",
+		toca = "tap", misiones = "tap", encargo = "star",
+	}
+	local shownVerb = nil
+	local function updateVerb()
+		local word = string.lower(string.match(title.Text, "^[¡%s]*([%a\128-\255]+)") or "")
+		local name = VERB_ICONS[word]
+		if name == shownVerb then
+			return
+		end
+		shownVerb = name
+		if verbIcon then
+			verbIcon:Destroy()
+			verbIcon = nil
+		end
+		if name then
+			verbIcon = Ui.icon(titleRow, name, { Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(0, 0) })
+		end
+		-- Sin dibujo, el texto usa todo el ancho.
+		title.Position = if name then UDim2.fromOffset(36, 2) else UDim2.fromOffset(0, 0)
+		title.Size = if name then UDim2.new(1, -36, 0, 0) else UDim2.fromScale(1, 0)
+	end
+	title:GetPropertyChangedSignal("Text"):Connect(updateVerb)
 	detail = Ui.text(card, {
-		Name = "Detalle", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
+		Name = "Detalle", LayoutOrder = 3, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, TextScaled = false,
 		TextSize = 15, TextWrapped = true, TextStrokeTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Text = "",
 	})
 	local bottom = Ui.make("Frame", card, { Name = "Abajo", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 })
@@ -327,12 +359,16 @@ local function build()
 		-- dedo, la fila de abajo y el botón de la ruta miden 44 px para tocarlos sin fallar.
 		local small = HudLayout.compact()
 		local touch = HudLayout.profile().touch
+		-- Móvil en vertical (la columna baja bajo la banda): tarjeta fina, solo dibujo del verbo,
+		-- título y barra. Medido en Play (374x666): entera ocupaba del 22 al 40 % de alto y tapaba
+		-- la roca marcada que deja la primera cámara (39 %). Fina acaba hacia el 31 %.
+		local slim = HudLayout.stacked
 		card.Size = UDim2.fromOffset(HudLayout.cardWidth(), 0)
 		detail.Visible = not small and not HudLayout.folded
-		meta.Visible = not HudLayout.folded
+		meta.Visible = not HudLayout.folded and not slim
 		-- Al taladrar en compacto la tarjeta se queda en título y barra (centro despejado): sin el
 		-- botón de la ruta, la fila baja a 14 px y la barra ocupa todo el ancho.
-		routeHidden = small and HudLayout.folded
+		routeHidden = (small and HudLayout.folded) or slim
 		bottom.Size = UDim2.new(1, 0, 0, if routeHidden then 14 elseif touch then 44 else 30)
 		routeButton.Size = UDim2.fromOffset(if touch then 112 else 104, if touch then 44 else 30)
 		bar.Size = UDim2.new(1, if routeHidden then 0 elseif touch then -120 else -112, 0, 10)
@@ -373,10 +409,9 @@ local function build()
 	labelText = Ui.text(label, { Size = UDim2.fromScale(1, 1), Text = "", TextXAlignment = Enum.TextXAlignment.Center })
 
 	-- Flecha en el borde de la pantalla cuando el sitio no se ve.
-	edgeArrow = Ui.text(gui, {
-		Name = "FlechaBorde", Size = UDim2.fromOffset(64, 64), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false,
-		Text = "➤", TextColor3 = GLOW, TextXAlignment = Enum.TextXAlignment.Center,
-	})
+	-- Dibujo «arrow» del pack (apunta a la derecha, como el «➤» de antes): se gira hacia el sitio.
+	edgeArrow = Ui.icon(gui, "arrow", { Size = UDim2.fromOffset(64, 64), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false })
+	edgeArrow.Name = "FlechaBorde"
 
 	-- Rastro de flechitas (">") en el suelo, del jugador al sitio.
 	local folder = Instance.new("Folder")
@@ -401,10 +436,9 @@ local function build()
 end
 
 ------------------------------------------------------------------ PRIMEROS MINUTOS
-local highlight, bubble, bubbleText, banner
+local highlight, bubble, bubbleText
 local dimmed = {} -- marcas de misión atenuadas por la guía
 local equippedFor = nil -- personaje al que ya se le sacó el taladro
-local seen = { progress = nil, drill = nil, sold = false }
 
 local function buildKid()
 	-- Un solo contorno, sobre el destino de verdad (no se ve a través de paredes).
@@ -435,39 +469,6 @@ local function buildKid()
 		TextColor3 = BASE, TextStrokeTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, Text = "",
 	})
 	Ui.make("UITextSizeConstraint", bubbleText, { MaxTextSize = 30 })
-	-- Cartel de celebración (arriba en el centro, no se puede pulsar ni tapa los controles).
-	banner = Ui.text(gui, {
-		Name = "Celebracion", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(520, 70),
-		TextScaled = true, Font = Enum.Font.FredokaOne, TextColor3 = GLOW, TextStrokeTransparency = 0, Text = "", Visible = false,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	Ui.make("UITextSizeConstraint", banner, { MaxTextSize = 52 })
-	Ui.make("UIScale", banner)
-end
-
-local bannerTurn = 0
-local function cheer(text, color)
-	if not banner then
-		return
-	end
-	bannerTurn += 1
-	local turn = bannerTurn
-	banner.Text = text
-	banner.TextColor3 = color or GLOW
-	banner.Visible = true
-	SoundController.play("buy", nil, 1.1)
-	local scale = banner:FindFirstChildOfClass("UIScale")
-	if not Ui.reducedMotion() then
-		scale.Scale = 0.4
-		TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	else
-		scale.Scale = 1
-	end
-	task.delay(2.2, function()
-		if turn == bannerTurn then
-			banner.Visible = false
-		end
-	end)
 end
 
 -- Marcas «!» y «...» de los personajes: atenuadas mientras la guía lleva al jugador de la mano
@@ -561,34 +562,12 @@ local function kidGuide(active, head, where, place)
 	dimMarks(active)
 end
 
--- Celebraciones: primera roca (y lo que se recoge), primeras monedas y taladro nuevo. Salen de lo
--- que confirma el servidor (misión de Bujía, venta y State), una vez cada una.
-local function watchCelebrations()
-	remotes:WaitForChild("Sold").OnClientEvent:Connect(function(amount)
-		local info = quest and quest.npcs and quest.npcs.Bujia
-		if not seen.sold and info and info.status == "active" and info.step <= 3 and (amount or 0) > 0 then
-			seen.sold = true
-			cheer("¡+" .. NumberFormat(amount) .. " monedas!")
-		end
-	end)
-end
-
-local function checkCelebrations()
-	local info = quest and quest.npcs and quest.npcs.Bujia
-	if info and info.status == "active" and info.step == 1 then
-		-- Sin aviso central en la primera roca: el premio (Reveal) ya la celebra y lo tapaba.
-		seen.progress = info.progress or 0
+-- El HUD ya muestra el importe de la venta y Toasts el nuevo taladro.
+-- Bujía celebra el paso en su tarjeta, sin duplicar carteles ni sus sonidos.
+local function celebrate(stepBefore)
+	if stepBefore ~= "2" and stepBefore ~= "3" then
+		SoundController.play("buy", nil, 1.25)
 	end
-	if state then
-		if seen.drill and state.drill > seen.drill and state.drill == 2 then
-			cheer("¡Taladro nuevo! ¡Más potencia!", SHOP_ORANGE)
-		end
-		seen.drill = state.drill
-	end
-end
-
-local function celebrate()
-	SoundController.play("buy", nil, 1.25)
 	celebrating += 1
 	local token = celebrating
 	card.Borde.Color = DONE
@@ -750,7 +729,6 @@ local function refresh()
 	local key, head, text, progress, where, place = objective()
 	local onRails = character and character:GetAttribute("OnRails")
 	gui.Enabled = key ~= nil and root ~= nil and not onRails
-	checkCelebrations()
 	if not key then
 		-- Sin paso de la guía: resumen del encargo más útil; tocar abre Misiones.
 		hideTrail()
@@ -782,7 +760,7 @@ local function refresh()
 	local stepNow, stepBefore = key:match("^paso(%d+)"), lastKey and lastKey:match("^paso(%d+)")
 	local advanced = if stepNow and stepBefore then stepNow ~= stepBefore else key ~= lastKey
 	if lastKey and advanced and key ~= "llena" and lastKey ~= "llena" then
-		celebrate()
+		celebrate(stepBefore)
 	end
 	if lastKey and key ~= lastKey then
 		hideTrail() -- nada de flechas hacia el destino anterior
@@ -841,7 +819,6 @@ end
 function GuideController.start()
 	build()
 	buildKid()
-	task.spawn(watchCelebrations)
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
 		state = newState
 	end)

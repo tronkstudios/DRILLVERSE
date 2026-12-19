@@ -14,6 +14,7 @@ local VERSION = require(Shared.Config.Version)
 local DrillShop = require(script.Parent.DrillShop)
 local RobotShop = require(script.Parent.RobotShop)
 local RobuxShop = require(script.Parent.RobuxShop)
+local TravelController = require(script.Parent.TravelController)
 local Inventory = require(script.Parent.Inventory)
 local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
@@ -99,7 +100,7 @@ end
 local function request(action, arg)
 	task.spawn(function()
 		if remotes.Request:InvokeServer(action, arg) then
-			SoundController.play("buy")
+			SoundController.purchased(action) -- mejora, taladro o robot: cada uno con su sonido
 		end
 	end)
 end
@@ -336,14 +337,19 @@ end
 -- aquí cuando aparecen (sus módulos deciden si se ven).
 local CELL, CELL_GAP = 76, 8
 local function buildSide(gui)
+	-- Viajes (encargo de Josemi, 19-12): TALADROS, VENDER y MINAS llevan al sitio de verdad y allí
+	-- se usa el mostrador; si ya estás al lado, abre la tienda o vende (TravelController /
+	-- TravelService). «Mina» (la mina privada) sigue igual, con la etiqueta «Mi mina».
 	local buttons = {
-		{ name = "Taladros", icon = "drill", color = COLORS.orange, click = function() togglePanel("Drills") end },
+		{ name = "Taladros", icon = "drill", color = COLORS.orange, click = function() ui.travel.go("Drills") end },
+		{ name = "Vender", label = "Vender", icon = "sell", color = COLORS.green, tutorial = "viajeVender", click = function() ui.travel.go("Sell") end },
+		{ name = "Minas", label = "Minas", icon = "zone", color = RGB(150, 104, 62), tutorial = "viajeMinas", click = function() togglePanel("Minas") end },
 		{ name = "Robots", icon = "robot", color = COLORS.blue, click = function() togglePanel("Miners") end },
 		{ name = "Mochila", icon = "bag", color = COLORS.red, click = function()
 			ui.inventoryTab = 3
 			togglePanel("Inventory")
 		end },
-		{ name = "Mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
+		{ name = "Mina", label = "Mi mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
 	}
 	if Products.shopVisible() then -- sin nada a la venta, la tienda ni aparece
 		table.insert(buttons, { name = "Tienda", icon = "gem", color = COLORS.robux, click = function() togglePanel("RobuxShop") end })
@@ -394,7 +400,11 @@ local function buildSide(gui)
 			if profile.portrait then
 				x, y, columns = 14, 8 + math.ceil((60 + 8) * scale), 3
 			else
-				x, y, columns = 14 + math.ceil((60 + 8) * scale), 8, math.max(count, 1)
+				-- Una fila a la derecha del Menú; si no caben todos (ahora hay más botones con los
+				-- de viaje), pasa a dos filas en vez de salirse por la derecha.
+				x, y = 14 + math.ceil((60 + 8) * scale), 8
+				local fit = math.floor((width - x - 14 + CELL_GAP * scale) / ((cell + CELL_GAP) * scale))
+				columns = math.max(1, math.min(count, fit))
 			end
 			grid.FillDirectionMaxCells = columns
 			local rows = math.ceil(math.max(count, 1) / columns)
@@ -434,7 +444,10 @@ local function buildSide(gui)
 			player:SetAttribute("MenuAbierto", nil) -- elegir algo cierra la bandeja
 			def.click()
 		end)
-		b.label.Text = def.name
+		b.label.Text = def.label or def.name
+		if def.tutorial then
+			b.frame:SetAttribute("Tutorial", def.tutorial) -- TutorialController los descubre a su tiempo
+		end
 		ui.sideButtons[def.name] = b.frame
 	end
 	arrange()
@@ -578,6 +591,10 @@ local function build()
 	buildMinePanel(gui)
 	buildInventory(gui)
 	buildRobuxShop(gui)
+	-- Viajes y ventana de minas (TravelController).
+	ui.travel = TravelController.create(gui, { toast = toast })
+	ui.panels.Minas = ui.travel.minesFrame
+	ui.openers.Minas = ui.travel.openMines
 	-- Ventanas grandes: mientras hay una abierta, la tarjeta de la guía se aparta (centro despejado).
 	for _, panel in ui.panels do
 		panel:AddTag("PanelGrande")
@@ -664,6 +681,7 @@ local function render()
 	ui.robotShop.render(state)
 	ui.inventory.render(state)
 	ui.robuxShop.render(state)
+	ui.travel.render(state)
 	if ui.sideButtons.Tienda then -- no estorba en los primeros minutos: sale con el segundo taladro
 		ui.sideButtons.Tienda.Visible = state.drill >= 2
 	end
@@ -709,7 +727,7 @@ function HudController.start(onState)
 	remotes.Sold.OnClientEvent:Connect(function(amount)
 		SoundController.play("sell")
 		-- Una sola ganancia visible: «+N» junto a las monedas (Juice.sold), sin aviso repetido.
-		pcall(Juice.sold, ui.coinBox, amount)
+		pcall(Juice.sold, ui.coinBox, amount, HudLayout.compact())
 	end)
 	remotes.OpenShop.OnClientEvent:Connect(showPanel)
 end

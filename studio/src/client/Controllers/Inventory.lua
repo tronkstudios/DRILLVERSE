@@ -93,7 +93,8 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		local frame = UiKit.new("Frame", {
 			Size = UDim2.new(1, -28, 1, -78), Position = UDim2.fromOffset(14, 66), BackgroundTransparency = 1, Visible = false,
 		}, window.frame)
-		local grid = UiKit.grid(frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 1, -38 - bottom), Position = UDim2.fromOffset(0, 38) }, CARD)
+		-- Filtros de 40 de alto arriba (antes 28) y la cuadrícula debajo.
+		local grid = UiKit.grid(frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 1, -46 - bottom), Position = UDim2.fromOffset(0, 46) }, CARD)
 		local empty = UiKit.label(frame, {
 			Size = UDim2.new(1, -DETAIL_WIDTH - 60, 0, 50), Position = UDim2.fromOffset(24, 120), TextColor3 = COLORS.soft, TextWrapped = true, Visible = false,
 		}, true)
@@ -308,7 +309,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			robots(if sel.kind == "stored" then "Deploy" else "Upgrade", sel.id)
 		end
 	end)
-	local smallButton = UiKit.button(detail.box, { Size = UDim2.new(1, -24, 0, 40), Position = UDim2.new(0, 12, 1, -52) }, "", COLORS.blue, nil, function()
+	local smallButton = UiKit.button(detail.box, { Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -52) }, "", COLORS.blue, nil, function()
 		local sel = robotSelected
 		if not sel then
 			return
@@ -319,7 +320,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			callbacks.request("SetFollower", { id = sel.id, follow = sel.kind ~= "follow" })
 		end
 	end)
-	UiKit.chips(robotPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 28), Position = UDim2.fromOffset(4, 2) }, { "Todos", "Te siguen", "En la mina", "Guardados" }, function(index)
+	UiKit.chips(robotPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Todos", "Te siguen", "En la mina", "Guardados" }, function(index)
 		robotFilter = index
 		renders[2]()
 	end)
@@ -451,13 +452,13 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	-- Barra de capacidad en la cabecera y valor total abajo.
 	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(280, 34), Position = UDim2.new(0.5, -110, 0, 10), Visible = false }, COLORS.green)
 	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 172, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
-	UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 42), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -42) }, "Tesoros", COLORS.purple, "gem", function()
+	UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 44), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -44) }, "Tesoros", COLORS.purple, "gem", function()
 		window.close()
 		LuckPanel.open()
 	end)
 	UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 	local worth = UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -12), Position = UDim2.new(0.5, 0, 0, 6), TextColor3 = COIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right })
-	UiKit.chips(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 28), Position = UDim2.fromOffset(4, 2) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
+	UiKit.chips(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
 		bagSort = index
 		renders[3]()
 	end)

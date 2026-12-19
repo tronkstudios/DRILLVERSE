@@ -61,7 +61,9 @@ end
 
 ------------------------------------------------------------------ EL HUD SE VA DESCUBRIENDO
 -- Cada botón aparece cuando empieza a servir. Al acabar, saltar o si algo falla, sale todo.
-local REVEAL = { inventory = 2, robots = 3, drills = 4, quests = 6, shopRobots = 6, mine = 6 }
+-- viajeVender y viajeMinas son los botones de viaje del HUD (atributo Tutorial): VENDER sale al
+-- tocar vender y MINAS al estrenar el taladro, para no sacar al jugador de la cantera antes.
+local REVEAL = { inventory = 2, robots = 3, viajeVender = 3, drills = 4, viajeMinas = 5, quests = 6, shopRobots = 6, mine = 6 }
 local ORDER = { rock = 1, bag = 2, sell = 3, drill = 4, power = 5, done = 6 }
 local hidden = {}
 

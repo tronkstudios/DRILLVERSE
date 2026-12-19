@@ -1,8 +1,11 @@
 -- Reparto del HUD por zonas (bóveda: "HUD Design", "Safe Areas and Insets", "Phone and Tablet UI").
 -- Un solo sitio decide dónde va cada pieza y cuándo se aparta, para que los módulos no se pisen:
 --   * Arriba al centro: la banda de recursos (HudController).
---   * Arriba a la derecha, en columna y sin solaparse: la tarjeta del objetivo (GuideController),
---     los avisos de evento (copos, Megaveta) y el carril de avisos (Toasts, uno a la vez).
+--   * Arriba a la derecha, en columna y sin solaparse: la tarjeta del objetivo (GuideController,
+--     orden 1), los avisos de evento (copos, Megaveta; orden 2), los encargos de la zona
+--     (ZoneController, orden 3, solo en PC; enseña tantas líneas como quepan) y el carril de
+--     avisos (Toasts, uno a la vez; orden 4). Nada baja hasta el botón de saltar ni hasta el de
+--     la habilidad (AbilityHud, abajo a la derecha).
 --   * Izquierda: los accesos (HudController). En pantallas bajas se pliegan en un botón «Menú».
 --   * Abajo a la izquierda: el nivel (QuestController). En móvil va dentro del menú.
 --   * El centro queda libre para jugar.
@@ -106,15 +109,31 @@ local function area()
 	return gui and gui.AbsoluteSize or viewport()
 end
 
--- Botón de saltar táctil de Roblox (abajo a la derecha): la columna derecha no debe llegar a él.
+-- Lo más alto de lo que hay abajo a la derecha y la columna derecha no debe tocar: el botón de
+-- saltar táctil de Roblox y los botones de habilidad (AbilityHud, «Golpe Sísmico»), si caen
+-- bajo la columna.
 local function jumpTop()
+	local top = math.huge
 	local touchGui = player.PlayerGui:FindFirstChild("TouchGui")
 	local frame = touchGui and touchGui.Enabled and touchGui:FindFirstChild("TouchControlFrame")
 	local jump = frame and frame:FindFirstChild("JumpButton")
 	if jump and jump.Visible and jump.AbsoluteSize.Y > 0 then
-		return jump.AbsolutePosition.Y
+		top = jump.AbsolutePosition.Y
 	end
-	return math.huge
+	local ability = player.PlayerGui:FindFirstChild("AbilityHud")
+	if ability and ability.Enabled ~= false and right then
+		local left = right.AbsolutePosition.X
+		local edge = left + right.AbsoluteSize.X
+		for _, d in ability:GetDescendants() do
+			if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
+				local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
+				if x1 > left and x0 < edge then
+					top = math.min(top, d.AbsolutePosition.Y)
+				end
+			end
+		end
+	end
+	return top
 end
 
 -- Zona del joystick táctil de Roblox (abajo a la izquierda; en vertical, todo el ancho de abajo):
@@ -246,7 +265,7 @@ local function build()
 		Padding = UDim.new(0, GAP), FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
 		HorizontalAlignment = Enum.HorizontalAlignment.Right, Wraps = true,
 	})
-	lane = make("Frame", right, { Name = "Avisos", LayoutOrder = 3, Size = UDim2.fromOffset(300, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
+	lane = make("Frame", right, { Name = "Avisos", LayoutOrder = 4, Size = UDim2.fromOffset(300, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
 	gui.Parent = player:WaitForChild("PlayerGui")
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(place)
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(place)

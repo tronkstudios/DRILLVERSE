@@ -1,7 +1,7 @@
 -- Recompensa visible en la interfaz (guía, secciones 3 y 5; bóveda: "numbers rising every
 -- few seconds", "always show the next purchase with its price"):
 --   * El contador de monedas sube rodando y da un pequeño salto al ganar.
---   * Al vender, una lluvia de monedas vuela al contador y sale el total en grande.
+--   * Al vender, el importe comparte espacio con el saldo. En PC vuelan monedas al contador.
 --   * Cuando ya te llega para el siguiente taladro, el botón de Taladros late y lo dice.
 -- Con "reducir movimiento" (ajuste de Roblox o atributo ReducedMotion del jugador) no hay
 -- vuelos ni saltos: solo el número y el aviso.
@@ -46,6 +46,7 @@ end
 ------------------------------------------------------------------ CONTADOR DE MONEDAS
 local shown, rollId = nil, 0
 function Juice.coins(label, box, value)
+	rollId += 1 -- una compra también cancela el recuento de la venta anterior
 	if shown == nil or value <= shown or Juice.reduced() then
 		shown = value
 		label.Text = NumberFormat(value)
@@ -53,7 +54,6 @@ function Juice.coins(label, box, value)
 	end
 	local from, to = shown, value
 	shown = value
-	rollId += 1
 	local id = rollId
 	punch(box, math.clamp((to - from) / math.max(to, 1), 0.06, 0.18))
 	local start = os.clock()
@@ -71,38 +71,39 @@ function Juice.coins(label, box, value)
 end
 
 ------------------------------------------------------------------ VENTA
-function Juice.sold(box, amount)
+function Juice.sold(box, amount, compact)
 	local gui = box and box:FindFirstAncestorOfClass("ScreenGui")
-	if not gui then
+	local balance = box and box:FindFirstChild("Valor")
+	if not gui or not balance then
 		return
 	end
-	-- «+N» una sola vez, justo debajo de las monedas, durante un segundo (el centro queda libre).
-	local at = box.AbsolutePosition + Vector2.new(box.AbsoluteSize.X * 0.6, box.AbsoluteSize.Y + 6)
-	local big = Instance.new("TextLabel")
-	big.BackgroundTransparency = 1
-	big.AnchorPoint = Vector2.new(0.5, 0)
-	big.Position = UDim2.fromOffset(at.X, at.Y)
-	big.Size = UDim2.fromOffset(160, 34)
-	big.Font = Enum.Font.FredokaOne
-	big.TextScaled = true
-	big.Text = "+" .. NumberFormat(amount)
-	big.TextColor3 = GOLD
-	big.TextStrokeTransparency = 0.2
-	big.ZIndex = 50
-	big.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Scale = Juice.reduced() and 1 or 0.4
-	scale.Parent = big
-	if not Juice.reduced() then
-		TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	-- Dos líneas dentro de la propia ficha. Deja libre la barra de la siguiente compra.
+	local gain = box:FindFirstChild("ImporteVenta")
+	if not gain then
+		gain = Instance.new("TextLabel")
+		gain.Name = "ImporteVenta"
+		gain.BackgroundTransparency = 1
+		gain.Position = UDim2.fromOffset(36, 21)
+		gain.Size = UDim2.new(1, -36, 0, 18)
+		gain.Font = Enum.Font.FredokaOne
+		gain.TextScaled = true
+		gain.TextColor3 = Color3.fromRGB(127, 245, 157)
+		gain.TextStrokeTransparency = 0.2
+		gain.ZIndex = 3
+		gain.Parent = box
 	end
-	task.delay(0.9, function()
-		TweenService:Create(big, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1, Position = UDim2.fromOffset(at.X, at.Y - 10) }):Play()
-		task.delay(0.45, function()
-			big:Destroy()
-		end)
+	local turn = (gain:GetAttribute("Turno") or 0) + 1
+	gain:SetAttribute("Turno", turn)
+	gain.Text = "+" .. NumberFormat(amount)
+	gain.Visible = true
+	balance.Position = UDim2.fromOffset(38, 11)
+	task.delay(1.6, function()
+		if gain.Parent and gain:GetAttribute("Turno") == turn then
+			gain.Visible = false
+			balance.Position = UDim2.new(0, 38, 0.5, 0)
+		end
 	end)
-	if Juice.reduced() then
+	if compact or Juice.reduced() then
 		return
 	end
 	-- Lluvia de monedas hacia el contador: más monedas cuanto más vendes (con tope).

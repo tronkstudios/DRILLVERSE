@@ -4,6 +4,7 @@
 -- el "Reducir movimiento" de los ajustes de Roblox también vale.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Icons = require(ReplicatedStorage:WaitForChild("Shared").Icons)
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -42,8 +43,10 @@ function ComfortButton.start()
 	local gui = make("ScreenGui", nil, { Name = "Comodidad", ResetOnSpawn = false, DisplayOrder = 15, ClipToDeviceSafeArea = false, ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local open = make("TextButton", gui, {
 		Name = "Abrir", Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 60, 0.5, 0), BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, -- a la derecha del botón de sonido
-		Font = Enum.Font.FredokaOne, Text = "⚙", TextSize = 26, TextColor3 = WHITE, AutoButtonColor = true,
+		Font = Enum.Font.FredokaOne, Text = "", TextSize = 26, TextColor3 = WHITE, AutoButtonColor = true,
 	})
+	-- Dibujo «comfort» del pack (antes el texto «⚙»).
+	Icons.new(open, "comfort", { Size = UDim2.fromScale(0.76, 0.76), Position = UDim2.fromScale(0.12, 0.12) })
 	make("UICorner", open, { CornerRadius = UDim.new(1, 0) })
 	local card = make("Frame", gui, {
 		Name = "Opciones", Size = UDim2.fromOffset(270, 48 * #OPTIONS + 12), Position = UDim2.new(0, 60, 1, 8), BackgroundColor3 = PANEL, Visible = false, Active = true,
