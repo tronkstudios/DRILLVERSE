@@ -46,6 +46,12 @@ local V3 = {}
 V3.__index = function(t, k) if k == "Magnitude" then return math.sqrt(t.X ^ 2 + t.Y ^ 2 + t.Z ^ 2) end return V3[k] end
 V3.__sub = function(a, b) return setmetatable({ X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z }, V3) end
 V3.__add = function(a, b) return setmetatable({ X = a.X + b.X, Y = a.Y + b.Y, Z = a.Z + b.Z }, V3) end
+V3.__mul = function(a, b)
+	if type(a) == "number" then a, b = b, a end
+	return setmetatable({ X = a.X * b, Y = a.Y * b, Z = a.Z * b }, V3)
+end
+V3.__div = function(a, b) return setmetatable({ X = a.X / b, Y = a.Y / b, Z = a.Z / b }, V3) end
+V3.__unm = function(a) return setmetatable({ X = -a.X, Y = -a.Y, Z = -a.Z }, V3) end
 local Vector3 = { new = function(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V3) end }
 local Color3 = { fromRGB = function(r, g, b) return { r = r, g = g, b = b, ToHex = function() return string.format("%02x%02x%02x", r, g, b) end } end,
 }
@@ -347,8 +353,10 @@ end
 -- 12. Importancias: con el cupo de adornos lleno, tu rotura y su nota siguen entrando
 advance(5)
 local mixNames = {}
+local CLASSIC = { stone = true, crystal = true, ice = true, metal = true, lava = true, cosmic = true }
 for name in Assets.Sounds do
-	if name:match("^crack_") or name:match("^hit_") then table.insert(mixNames, name) end
+	local material = name:match("^crack_(%a+)$") or name:match("^hit_(%a+)$")
+	if material and CLASSIC[material] then table.insert(mixNames, name) end -- los seis de siempre: misma prueba que antes
 end
 table.sort(mixNames)
 for round = 1, 6 do
@@ -695,8 +703,8 @@ for _, field in Fields do
 		register(Firmas.forShiny(rock.id), rock.id .. " brillante")
 		check(size(name) > last, rock.id .. " suena más grande que el anterior de su zona")
 		last = size(name)
-		check((Firmas.forBreak(rock.id) ~= nil) == (rarity >= 4), rock.id .. ": al romperlo solo cantan épicos y legendarios")
-		if rarity >= 4 then register(Firmas.forBreak(rock.id), rock.id .. " al romperse") end
+		check((Firmas.forBreak(rock.id) ~= nil) == (rarity >= 2), rock.id .. ": al romperlo cantan todos menos el común")
+		if rarity >= 2 then register(Firmas.forBreak(rock.id), rock.id .. " al romperse") end
 	end
 	register(Firmas.forZone("¡Zona abierta: " .. field.name .. "!"), "zona " .. field.name)
 end
@@ -753,6 +761,184 @@ check(Firmas.forReveal({ kind = "ore", ore = "No existe", rarity = 4 }) == "reve
 check(Firmas.forReveal({}) == "reveal_1" and Firmas.forReveal({ kind = "lucky", rarity = 6 }) == "reveal_5", "datos incompletos: genérico")
 check(Firmas.forZone("¡Zona abierta: ???!") == nil and Firmas.forRobot("nadie") == nil, "zona o robot desconocidos: nil")
 check(Firmas.forReveal({ kind = "ore", ore = "Carbón", rarity = 3 }) == "mineral_Carbón", "la tarjeta del carbón usa su melodía")
+
+------------------------------------------------------------------ VARIEDAD (19-12: «todo suena igual»)
+print("== Variedad · cada mineral, cada venta y cada momento con su sonido")
+advance(10)
+-- Cada mineral tiene golpe, crujido y rotura de su material, y en su zona no hay dos iguales.
+for _, field in Fields do
+	local heard = {}
+	for _, rock in field.rocks do
+		local probe = newInstance("Part")
+		probe.attrs = { RockId = rock.id, HP = 10, MaxHP = 10 }
+		local material = Sound.materialOf(probe)
+		for _, kind in { "hit_", "crack_", "break_" } do
+			check(Assets.Sounds[kind .. material] ~= nil, rock.id .. " tiene " .. kind .. material)
+		end
+		local key = material .. "@" .. string.format("%.2f", Sound.pitchOf(rock.id))
+		check(heard[key] == nil, rock.id .. " no suena igual que " .. tostring(heard[key]) .. " (" .. key .. ")")
+		heard[key] = rock.id
+	end
+end
+-- Las cuatro zonas de la región 1 (las que se juegan ya) usan al menos cuatro materiales distintos.
+local materials = {}
+for id = 1, 4 do
+	for _, rock in Fields[id].rocks do
+		check(Assets.RockSound[rock.id] ~= nil, rock.id .. " tiene sonido propio (Assets.RockSound)")
+		materials[Assets.RockSound[rock.id] and Assets.RockSound[rock.id][1] or "?"] = true
+	end
+end
+local nMaterials = 0
+for _ in materials do nMaterials += 1 end
+check(nMaterials >= 7, "región 1: " .. nMaterials .. " materiales distintos al picar")
+-- Brillo de rareza: el legendario suena con «tin», el común no.
+local shineId = "rbxassetid://" .. Assets.Sounds.shine_5.layers[1].takes[1][1]
+local function shines(rockId)
+	local probe = newInstance("Part")
+	probe.attrs = { RockId = rockId, HP = 10, MaxHP = 10 }
+	probe.Position = Vector3.new(0, 0, 5)
+	advance(1)
+	local s0, c0 = playsOf(shineId), playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1])
+	Sound.hit(probe, Vector3.new(0, 0, 5))
+	advance(0.05)
+	return playsOf(shineId) - s0 + playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1]) - c0
+end
+check(shines("Oro") > 0, "picar Oro (legendario) lleva brillo")
+check(shines("Piedra") == 0, "picar Piedra (común) no lleva brillo")
+local frozen = newInstance("Part")
+frozen.attrs = { RockId = "Cobre", HP = 10, MaxHP = 10, Ice = 5 }
+frozen.Position = Vector3.new(0, 0, 5)
+advance(1)
+local beforeIce = playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1])
+Sound.hit(frozen, Vector3.new(0, 0, 5))
+advance(0.05)
+check(playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1]) == beforeIce, "roca congelada: suena a hielo, sin brillo")
+-- Dos minerales de la misma zona y mismo material suenan con distinto tono.
+check(math.abs(Sound.pitchOf("Oro") - Sound.pitchOf("Cobre")) > 0.1, "Oro y Cobre (los dos metal) no suenan igual")
+-- La etapa usa el material de sonido de la roca que acabas de golpear.
+advance(2)
+local clay = newInstance("Part")
+clay.attrs = { RockId = "Arcilla", HP = 10, MaxHP = 10 }
+clay.Position = Vector3.new(0, 0, 5)
+Sound.hit(clay, Vector3.new(0, 0, 5))
+local crunch = {}
+for _, t in Assets.Sounds.crack_soft.layers[1].takes do crunch["rbxassetid://" .. t[1]] = true end
+local speedsSoft = {}
+advance(0.2)
+local before6 = {}
+for _, snd in created do if crunch[snd.SoundId] then before6[snd] = snd.plays end end
+Sound.stage("metal", 2, Vector3.new(0, 0, 5)) -- RockFeel dice metal (lo que se ve); el oído, blando
+for _, snd in created do if crunch[snd.SoundId] and snd.plays > (before6[snd] or 0) then table.insert(speedsSoft, snd.PlaybackSpeed) end end
+check(#speedsSoft == 1 and speedsSoft[1] < 0.95, "la etapa de la Arcilla cruje blanda, no a metal (" .. #speedsSoft .. " " .. tostring(speedsSoft[1]) .. " activas " .. playingCount() .. ")")
+Sound.stage("inventado", 1, Vector3.new(0, 0, 5)) -- material desconocido: no rompe
+advance(3)
+
+-- Ventas: normal, buena o de las mejores según lo que sueles ganar.
+local tiers = {}
+for _, amount in { 100, 100, 110, 160, 400, 90, 0 } do
+	table.insert(tiers, Sound.sold(amount))
+	advance(1.5)
+end
+check(tiers[1] == "sell" and tiers[2] == "sell" and tiers[3] == "sell", "ventas parecidas: sonido normal (" .. table.concat(tiers, ",") .. ")")
+check(tiers[4] == "sell_more", "venta algo mejor: cascada de monedas (" .. tiers[4] .. ")")
+check(tiers[5] == "sell_big", "venta enorme: ka-ching (" .. tiers[5] .. ")")
+check(tiers[6] == "sell" and tiers[7] == "sell", "venta pequeña o rara: normal")
+check(Sound.sold(nil) == "sell" and Sound.sold("x") == "sell", "cantidad rara: suena normal y no rompe")
+advance(3)
+
+-- Momentos distintos, sonidos distintos.
+local function print_(name)
+	local parts = {}
+	for _, l in Assets.Sounds[name].layers do
+		table.insert(parts, ("%s@%.2f@%.2f"):format(tostring(l.takes[1][1]), l.speed or 1, l.delay or 0))
+	end
+	table.sort(parts)
+	return table.concat(parts, " ")
+end
+local stinger = Assets.Sounds.unlock.layers[1].takes[1][1]
+local moments = { "level_up", "reward", "streak_big", "unlock", "rebirth", "sell_big", "quest_new", "travel", "mine_enter", "planta_down", "bag_almost", "bag_full", "reveal_3" }
+local seenMoment = {}
+for _, name in moments do
+	check(Assets.Sounds[name] ~= nil, "existe Assets.Sounds." .. name)
+	if Assets.Sounds[name] then
+		local fp = print_(name)
+		check(seenMoment[fp] == nil, name .. " no suena igual que " .. tostring(seenMoment[fp]))
+		seenMoment[fp] = name
+	end
+end
+for _, name in { "level_up", "reward", "streak_big" } do
+	local uses = false
+	for _, l in Assets.Sounds[name].layers do if l.takes[1][1] == stinger then uses = true end end
+	check(not uses, name .. " ya no usa el mismo «tarán» que la zona nueva")
+end
+-- Sin IDs nuevos: todo lo que suena son tomas que ya estaban en el juego.
+local known = {}
+for _, takes in Assets.Takes do for _, t in takes do known[t[1]] = true end end
+for _, layers in Assets.SoundsNavidad do for _, l in layers do for _, t in l.takes do known[t[1]] = true end end end -- cascabeles
+for _, name in { "hit_stone", "crack_stone", "hit_ice", "break_ice", "break_stone", "sell", "bag_full", "error", "click" } do
+	for _, l in Assets.Sounds[name].layers do for _, t in l.takes do known[t[1]] = true end end
+end
+known[1844584698], known[1840078221], known[stinger] = true, true, true
+local newId
+for name, def in Assets.Sounds do
+	for _, l in def.layers do for _, t in l.takes do if not known[t[1]] then newId = name .. " " .. tostring(t[1]) end end end
+end
+check(newId == nil, "ningún ID inventado en los sonidos (" .. tostring(newId) .. ")")
+
+-- Avisos nuevos con su sonido.
+local function classify2(text)
+	local f = loadstring(SRC.audioclient:sub(SRC.audioclient:find("local NOTICES", 1, true), SRC.audioclient:find("on(\"Notify\"", 1, true) - 1) .. "\nreturn NOTICES")
+	setfenv(f, {})
+	local lower = text:lower()
+	for _, entry in f() do for _, word in entry[2] do if lower:find(word, 1, true) then return entry[1] end end end
+	return nil
+end
+check(classify2("Misión 2 de 3: Rompe 10 rocas") == "quest_new", "misión nueva: su sonido")
+check(classify2("¡Encargo nivel 3! +500 monedas y 2 tuercas") == "reward", "encargo cumplido: premio")
+check(classify2("Chispa: ¡misión cumplida! Ven a por tu premio") == "reward", "misión cumplida sigue siendo premio")
+
+-- Música: dentro de la mina suena la de cueva; al entrar, golpe con eco; al bajar, nota grave.
+local Zonas = Shared.Zonas
+local mina = Zonas.mines(Fields[1])[1]
+local enterId = "rbxassetid://" .. Assets.Sounds.mine_enter.layers[1].takes[1][1]
+local downId = "rbxassetid://" .. Assets.Sounds.planta_down.layers[2].takes[1][1]
+root.Position = Fields[1].area.center + Vector3.new(120, 3, 90) -- prado
+advance(12)
+check(select(1, MusicController.current()) == "meadow", "en el prado de la Pradera suena la pradera (" .. tostring(select(1, MusicController.current())) .. ")")
+local e0 = playsOf(enterId)
+root.Position = Vector3.new(mina.center.X, mina.floors[1] + 3, mina.center.Z)
+advance(12)
+check(select(1, MusicController.current()) == "cueva", "dentro de la mina suena la de cueva (" .. tostring(select(1, MusicController.current())) .. ")")
+check(playsOf(enterId) > e0, "al entrar en la mina suena el golpe con eco")
+check(select(1, MusicController.mine()) == true and select(2, MusicController.mine()) == 1, "planta 1")
+local d0 = playsOf(downId)
+root.Position = Vector3.new(mina.center.X, mina.floors[2] + 3, mina.center.Z)
+advance(2)
+local d1 = playsOf(downId)
+root.Position = Vector3.new(mina.center.X, mina.floors[3] + 3, mina.center.Z)
+advance(2)
+check(d1 > d0 and playsOf(downId) > d1, "cada planta que bajas suena")
+check(select(2, MusicController.mine()) == 3, "planta 3")
+root.Position = Vector3.new(mina.center.X, Fields[1].area.center.Y + 140, mina.center.Z) -- encima de la montaña
+advance(12)
+check(select(1, MusicController.current()) == "meadow", "encima de la montaña no es la mina (" .. tostring(select(1, MusicController.current())) .. ")")
+root.Position = Fields[1].center -- el cuadrado antiguo de la zona 1 no es una mina
+advance(12)
+check(select(1, MusicController.mine()) == false, "el cuadrado antiguo no cuenta como mina")
+-- Navidad: cada sitio mezcla villancicos con su música de siempre; el menú sigue navideño.
+local function hasOwn(name)
+	local own = {}
+	for _, t in Assets.Music[name] do own[t[1]] = true end
+	for _, t in Assets.MusicNavidad[name] do if own[t[1]] then return true end end
+	return false
+end
+for _, name in { "hub", "meadow", "mushroom", "coral", "quarry", "bosque", "cueva" } do
+	check(hasOwn(name), "Navidad en " .. name .. ": mezcla villancicos con su música")
+end
+check(not hasOwn("menu"), "el menú en Navidad es solo navideño")
+for id, list in Assets.MusicNavidad do
+	for _, track in list do check(type(track[1]) == "number" and track[1] > 0 and type(track[2]) == "number", "pista navideña válida en " .. id) end
+end
 
 print(("== %d comprobaciones correctas, %d fallos"):format(passes, failures))
 if failures > 0 then error("hay fallos") end

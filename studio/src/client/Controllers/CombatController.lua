@@ -24,6 +24,7 @@ local Moves = require(CombatFolder.Moves)
 local Abilities = require(CombatFolder.Abilities)
 local Poses = require(CombatFolder.Poses)
 local HudLayout = require(script.Parent.HudLayout)
+local Hotbar = require(script.Parent.HotbarController)
 
 local player = Players.LocalPlayer
 local CombatController = {}
@@ -425,6 +426,60 @@ local function enemyUnderPointer(position: Vector3): boolean
 end
 
 ------------------------------------------------------------------ INTERFAZ
+-- Botones táctiles de combate (ATQ, DEF, ESQ) en la esquina de abajo a la derecha, alrededor del
+-- botón de saltar de Roblox y del de la habilidad, sin tocar la tarjeta del objetivo, los copos,
+-- los avisos ni las cartas de recompensa. Antes iban fijos a 150-250 px del borde: en móviles
+-- apaisados subían hasta la tarjeta y en tableta el de atacar tapaba el nombre de la habilidad
+-- (prueba tests/luau/hud_solapes.py, 19-12).
+--   · Móvil (lado corto <= 500, saltar de 70 px): ATQ encima de saltar; DEF y ESQ a su izquierda.
+--   · Tableta (saltar de 120 px): ATQ encima de saltar, DEF encima de ATQ, ESQ encima de la habilidad.
+--   · Vertical: en fila entre las cartas de recompensa (que ahí ocupan todo el ancho) y saltar.
+local function layoutButtons()
+	if not ui.attack then
+		return
+	end
+	local view = workspace.CurrentCamera.ViewportSize
+	local w, h = view.X, view.Y
+	local m = Hotbar.metrics(w, h)
+	local cardsTop = m.prizes + 54 + 8 -- alto ocupado por las cartas de recompensa, desde abajo
+	local bandLeft = (w - m.prizeWidth) / 2
+	local spots
+	if math.min(w, h) <= 500 then
+		local attack = if h < 340 then 76 else 80
+		if h > w then
+			-- En vertical las cartas ocupan todo el ancho: fila entre ellas y saltar/habilidad.
+			local row = math.clamp(m.prizes - 98 - 6, 48, 62)
+			spots = {
+				{ ui.attack, 25 + (70 - row) / 2, 98, row },
+				{ ui.block, 102, 98, row },
+				{ ui.dodge, 102 + row + 8, 98, row },
+			}
+		else
+			spots = {
+				{ ui.attack, 25, 98, attack },
+				{ ui.block, 25 + attack + 8, 98, 62 },
+				{ ui.dodge, 25 + attack + 8 + 62 + 8, 98, 62 },
+			}
+		end
+	else
+		spots = {
+			{ ui.attack, 62, 220, 96 },
+			{ ui.block, 76, 220 + 96 + 10, 68 },
+			{ ui.dodge, 217, 302, 68 },
+		}
+	end
+	for _, spot in spots do
+		local button, right, bottom, size = spot[1], spot[2], spot[3], spot[4]
+		-- Si cae sobre la franja central de las cartas de recompensa, sube por encima de ellas.
+		if h <= w and w - right - size < w - bandLeft then
+			bottom = math.max(bottom, cardsTop)
+		end
+		button.Position = UDim2.new(1, -right, 1, -bottom)
+		button.Size = UDim2.fromOffset(size, size)
+	end
+	HudLayout.refresh() -- la columna derecha vuelve a mirar hasta dónde puede bajar
+end
+
 local function buildUi()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CombatHud"
@@ -565,6 +620,8 @@ local function buildUi()
 	ui.hurt = hurt
 
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layoutButtons()
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutButtons)
 end
 
 local function updateHud()
@@ -597,9 +654,13 @@ local function updateHud()
 		Poses.setCombat(player.Character, fighting, fighting and nearest and nearest:GetPivot().Position + Vector3.new(0, 3, 0) or nil)
 		near = distance < 60 or (pvpOn and player:GetAttribute("OpenWorld") == true)
 	end
-	ui.attack.Visible = UserInputService.TouchEnabled and near and not Clash.cameraBusy and not cinematic
-	ui.dodge.Visible = ui.attack.Visible
-	ui.block.Visible = ui.attack.Visible
+	local touchButtons = UserInputService.TouchEnabled and near and not Clash.cameraBusy and not cinematic
+	if ui.attack.Visible ~= touchButtons then
+		ui.attack.Visible = touchButtons
+		ui.dodge.Visible = touchButtons
+		ui.block.Visible = touchButtons
+		HudLayout.refresh() -- los copos y los avisos se apartan de los botones (o vuelven)
+	end
 end
 
 function CombatController.start()

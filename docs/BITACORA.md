@@ -1,5 +1,25 @@
 # Bitácora técnica de DRILLVERSE
 
+## 19 de diciembre de 2026 · HUD sin solapes en PC, tableta y móvil (archivos, sin Studio)
+
+Hilo «Arreglar solapes del HUD». Detalle: `docs/hud-solapes/INFORME.md`; se deshace con `docs/hud-solapes/hud-solapes.diff`.
+
+- Motivo: josemi: «arregla el HUD también, porque he visto que a veces se solapan cosas. Míralo con exactitud».
+- Prueba nueva `tests/luau/hud_solapes.py`: el HUD entero con los módulos reales en 9 pantallas y 14 situaciones. Antes 52 solapes; ahora 0.
+- Cambios: `RenacerController` y `SuerteController` (Renacer y premios de tiempo a la fila de eventos de `HudLayout`; antes tapaban la meta, los copos y los encargos). `HudLayout` (`toastSpace`; la columna se aparta también de los botones de combate y del Brainbot). `ZoneController` (los encargos dejan sitio al aviso). `CombatController` (`layoutButtons`: ATQ, DEF y ESQ alrededor de saltar según la pantalla). `BujiaDialogue.place` (por encima de las cartas de recompensa y apartada de los botones de la derecha). `tiendas_ui.luau`: una línea.
+- Pruebas (nube, código real): `hud_solapes` 260 bien, `tiendas_ui` 391, `hud_inferior` 162, `hud_superior` 1008, `hud_avisos` OK; `hud_saldo` ya fallaba antes. Sin probar en Play, móvil real ni mando.
+- Bóveda: «Phone and Tablet UI» y «UI Layouts» (VIP bloqueadas: solo el índice; mandos táctiles libres y listas en vez de posiciones a mano).
+
+## 19 de diciembre de 2026 · Sonidos y música con más variedad (archivos, sin Studio)
+
+Hilo «Mejorar música y sonidos al picar». Detalle: `docs/sonidos-variados/INFORME.md`; se deshace con `docs/sonidos-variados/sonidos-variados.diff`.
+
+- Motivo: josemi (23:33): «mejora la música y cuando piques minerales o te pase algo mete soniditos, porque siento que todo es igual».
+- Causa: el golpe solo dependía del material (región 1: casi todo piedra o metal) y no de la rareza; nivel, premio, racha y zona usaban el mismo «tarán»; la venta sonaba igual siempre; en Navidad solo villancicos; nada al viajar, entrar en la mina o bajar de planta.
+- Cambios: `Config/Assets` (`RockSound` con material y tono por mineral, materiales de sonido `soft`, `wood`, `shell` y `coal`, `shine_3..5`, `sell_more`, `sell_big`, `quest_new`, `bag_almost`, `travel`, `mine_enter`, `planta_down`; `level_up`, `reward` y `streak_big` rehechos; música y ambiente `cueva`; `NAVIDAD_MEZCLA`). `SoundController` (tono y rareza por mineral, `sold(amount)`, la etapa usa el material de sonido). `MusicController` (mina: cueva, golpe al entrar, nota por planta). `Firmas.forBreak` desde poco común. `Audio.client` (misión nueva, encargo, mochila al 80 %, `Viajando`). `TravelController` y `HudController`: una línea cada uno. Sin IDs nuevos; lo visual no cambia.
+- Pruebas (nube, código real): `audio_cliente` 1.533 bien (antes 1.086), `tiendas_ui` 391, `cajas_apertura` 74. Sin oír en Play, móvil ni con Navidad.
+- Bóveda: «Sound Design for Games» (capas, variación por tono, más capas y no más volumen en lo grande).
+
 ## 19 de diciembre de 2026 · Una mina grande por plantas en cada zona, venta dentro y cartel (instalado y jugado en PC)
 
 - Motivo: josemi (16:05): una sola mina grande por bioma en la que bajar de planta con materiales más valiosos y que se regenere; vender sin ir y volver del puesto; la Pradera como pradera, con menos cosas; un cartel de la Pradera «bugueado».

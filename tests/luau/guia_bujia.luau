@@ -21,6 +21,12 @@ STUBS["client/Controllers/BujiaDialogue"] = function()
 		clear = function() end,
 	}
 end
+-- Doble de la barra de abajo: BujiaDialogue solo le pide dónde va la fila de premios.
+STUBS["client/Controllers/HotbarController"] = function()
+	return {
+		metrics = function(_, height) return { prizes = height - 172 } end,
+	}
+end
 STUBS["client/Controllers/Spotlight"] = function()
 	return {
 		start = function() end,
@@ -32,6 +38,7 @@ STUBS["client/Controllers/Spotlight"] = function()
 end
 moduleFor("client/Controllers/BujiaDialogue")
 moduleFor("client/Controllers/Spotlight")
+moduleFor("client/Controllers/HotbarController")
 
 local Tutorial = load("shared/Config/Tutorial")
 local GUIA = Tutorial.GUIA

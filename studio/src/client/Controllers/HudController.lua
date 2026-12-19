@@ -757,7 +757,7 @@ function HudController.start(onState)
 	end)
 	remotes.Notify.OnClientEvent:Connect(toast)
 	remotes.Sold.OnClientEvent:Connect(function(amount)
-		SoundController.play("sell")
+		SoundController.sold(amount) -- más monedas, más fiesta: normal, buena o de las mejores
 		-- Una sola ganancia visible: «+N» junto a las monedas (Juice.sold), sin aviso repetido.
 		pcall(Juice.sold, ui.coinBox, amount, HudLayout.compact())
 	end)

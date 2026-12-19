@@ -110,8 +110,8 @@ local function area()
 end
 
 -- Lo más alto de lo que hay abajo a la derecha y la columna derecha no debe tocar: el botón de
--- saltar táctil de Roblox y los botones de habilidad (AbilityHud, «Golpe Sísmico»), si caen
--- bajo la columna.
+-- saltar táctil de Roblox, los botones de habilidad (AbilityHud, «Golpe Sísmico») y los de
+-- combate o del Brainbot, si caen bajo la columna.
 local function jumpTop()
 	local top = math.huge
 	local touchGui = player.PlayerGui:FindFirstChild("TouchGui")
@@ -120,15 +120,21 @@ local function jumpTop()
 	if jump and jump.Visible and jump.AbsoluteSize.Y > 0 then
 		top = jump.AbsolutePosition.Y
 	end
-	local ability = player.PlayerGui:FindFirstChild("AbilityHud")
-	if ability and ability.Enabled ~= false and right then
+	-- También los botones táctiles de combate (ATQ, DEF, ESQ) y los del Brainbot pilotado: con un
+	-- enemigo cerca los copos y los avisos se apartan de ellos.
+	if right then
 		local left = right.AbsolutePosition.X
 		local edge = left + right.AbsoluteSize.X
-		for _, d in ability:GetDescendants() do
-			if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
-				local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
-				if x1 > left and x0 < edge then
-					top = math.min(top, d.AbsolutePosition.Y)
+		for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
+			local hud = player.PlayerGui:FindFirstChild(name)
+			if hud and hud.Enabled ~= false then
+				for _, d in hud:GetChildren() do
+					if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
+						local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
+						if x1 > left and x0 < edge then
+							top = math.min(top, d.AbsolutePosition.Y)
+						end
+					end
 				end
 			end
 		end
@@ -229,9 +235,19 @@ function HudLayout.setToast(active, height)
 	local covered = HudLayout.toastCovers()
 	toastActive, toastHeight = active, height or 0
 	updateEvents()
-	if HudLayout.toastCovers() ~= covered then
-		changed:Fire() -- la tarjeta del objetivo cede (o recupera) su sitio
+	-- La tarjeta del objetivo cede (o recupera) su sitio en compacto; en PC el panel de la zona se
+	-- encoge para dejar sitio al aviso, que va debajo (antes el aviso bajaba hasta la habilidad).
+	if HudLayout.toastCovers() ~= covered or not HudLayout.compact() then
+		changed:Fire()
 	end
+end
+
+-- Alto (en píxeles de pantalla) que necesita el aviso bajo el panel de la zona, con su hueco.
+function HudLayout.toastSpace()
+	if not toastActive or HudLayout.toastCovers() then
+		return 0
+	end
+	return toastHeight + GAP * HudLayout.scale()
 end
 
 -- Hasta dónde puede bajar la columna derecha sin llegar al botón de saltar (para los avisos).

@@ -1,0 +1,275 @@
+-- Música por zona, solo en tu pantalla (bóveda: "Music and Adaptive Audio").
+--   * Dos platos con fundido cruzado; la música entra suave al empezar.
+--   * Cada zona tiene su lista (Assets.Music) y recuerda por dónde iba al volver.
+--   * Entre pistas hay un descanso en silencio para que no canse.
+--   * Con la Navidad encendida (atributo NavidadActiva) suenan los villancicos de
+--     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
+--   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
+--   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
+--   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > zona > región (el
+--     Bosque, Assets.MusicRegions) > plaza. La región es el fondo: al salir de una mina o zona vuelve
+--     la del bosque, no la de la plaza.
+--   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
+--     y al volver el volumen siguen por donde iban. Lo mismo con el ambiente y los efectos.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Assets = require(Shared.Config.Assets)
+local Fields = require(Shared.Config.Fields)
+local Zonas = require(Shared.Zonas)
+local SoundController = require(script.Parent.SoundController)
+
+local MusicController = {}
+local player = Players.LocalPlayer
+local HALF, MARGIN = 70, 18 -- igual que ZoneController; el margen evita cambios al pisar el borde
+local FADE, BOSS_FADE, LEAVE_WAIT = 2.5, 1, 5
+
+local decks, active = {}, 1
+local context: string? = nil
+local place: { [string]: { index: number, time: number } } = {} -- por dónde iba cada contexto
+local silenceUntil = 0
+local zone: number? = nil
+local ambience
+local insideAt = 0 -- última vez que estabas dentro de la zona actual
+local bossField: number? = nil
+local scene: string? = nil -- "menu" mientras está el menú principal
+local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
+
+local function insideZone(id: number, position: Vector3, extra: number): boolean
+	if Zonas.inArea(Fields[id], position) then
+		return true -- las zonas de la región 1 son mapas enteros
+	end
+	local offset = position - Fields[id].center
+	return math.abs(offset.X) < HALF + extra and math.abs(offset.Z) < HALF + extra and math.abs(offset.Y) < 60
+end
+
+local function currentZone(): number?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return zone
+	end
+	if zone and insideZone(zone, root.Position, MARGIN) then
+		insideAt = os.clock()
+		return zone
+	end
+	for id in Fields do
+		if insideZone(id, root.Position, 0) then
+			insideAt = os.clock()
+			return id
+		end
+	end
+	return if zone and os.clock() - insideAt < LEAVE_WAIT then zone else nil
+end
+
+-- Región en la que estás (fuera de las zonas): la caja de Assets.MusicRegions que te contiene.
+local function currentRegion(): string?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return nil
+	end
+	for _, region in Assets.MusicRegions or {} do
+		local offset = root.Position - region.center
+		if math.abs(offset.X) < region.half and math.abs(offset.Z) < region.half and math.abs(offset.Y) < (region.height or 400) then
+			return region.context
+		end
+	end
+	return nil
+end
+
+local function fade(deck, volume: number, seconds: number)
+	deck.fade = (deck.fade or 0) + 1
+	TweenService:Create(deck.sound, TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Volume = volume }):Play()
+	return deck.fade
+end
+
+local function stopDeck(deck, seconds: number)
+	local id = fade(deck, 0, seconds)
+	task.delay(seconds + 0.05, function()
+		if deck.fade == id then
+			deck.sound:Stop()
+		end
+	end)
+end
+
+-- "navidad/plaza" y "plaza" son contextos distintos: cada uno recuerda su pista.
+local function festive(): boolean
+	return ReplicatedStorage:GetAttribute("NavidadActiva") == true
+end
+
+local function listOf(name: string)
+	return Assets.MusicNavidad[name:match("^navidad/(.+)$") or ""] or Assets.Music[name]
+end
+
+local function start(name: string, seconds: number)
+	local list = listOf(name)
+	local saved = place[name] or { index = 1, time = 0 }
+	place[name] = saved
+	local track = list[saved.index]
+	active = 3 - active
+	local deck = decks[active]
+	local sound = deck.sound
+	sound:Stop()
+	sound.Volume = 0 -- antes del fundido: el tween parte de aquí y no hay chasquido
+	sound.SoundId = "rbxassetid://" .. track[1]
+	sound:Play()
+	sound.TimePosition = saved.time
+	deck.startedAt = os.clock()
+	fade(deck, track[2], seconds)
+end
+
+-- Ambiente de fondo: dos bucles que se cruzan, igual que la música.
+local beds, bedOn, bedName = {}, 1, nil
+function ambience(name: string?)
+	local def = name and Assets.Ambience[name]
+	local key = def and name or nil
+	if key == bedName then
+		return
+	end
+	bedName = key
+	stopDeck(beds[bedOn], 2.5)
+	if def then
+		bedOn = 3 - bedOn
+		local deck = beds[bedOn]
+		deck.sound:Stop()
+		deck.sound.SoundId = "rbxassetid://" .. def[1]
+		deck.sound.PlaybackSpeed = def[3] or 1
+		deck.sound.Volume = 0
+		deck.sound:Play()
+		fade(deck, def[2], 2.5)
+	end
+end
+
+-- Pausa o reanuda un plato según el ajuste del jugador (la pista se guarda donde iba).
+local function setPaused(deck, paused: boolean)
+	if deck.paused == paused then
+		return
+	end
+	deck.paused = paused
+	if paused then
+		if deck.sound.IsPlaying then
+			deck.wasPlaying = true
+			deck.sound:Pause()
+		end
+	elseif deck.wasPlaying then
+		deck.wasPlaying = false
+		if deck.sound.Volume > 0.01 then
+			deck.sound:Resume()
+			deck.startedAt = os.clock() -- da margen para que la pista vuelva a sonar antes de darla por fallida
+		else
+			deck.sound:Stop() -- era un plato que ya se estaba apagando
+		end
+	end
+end
+
+local function step()
+	local musicOn, ambienceOn = SoundController.audible("music"), SoundController.audible("sfx")
+	for i = 1, 2 do
+		setPaused(decks[i], not musicOn)
+		setPaused(beds[i], not ambienceOn)
+	end
+	zone = currentZone()
+	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else currentRegion() or "hub"
+	if not Assets.Music[wanted] then
+		wanted = "hub"
+	end
+	local isScene = scene ~= nil and Assets.Music[scene] ~= nil
+	if isScene then
+		wanted = scene :: string
+	end
+	local isBoss = wanted == "boss"
+	ambience(if isBoss or isScene then nil else wanted)
+	if not musicOn then
+		return -- con la música en 0 no se cambia de pista: al subirla sigue por donde iba
+	end
+	if festive() and Assets.MusicNavidad[wanted] then
+		wanted = "navidad/" .. wanted
+	end
+	local deck = decks[active]
+	if wanted ~= context then
+		local seconds = if isBoss or (context and context:find("boss", 1, true)) then BOSS_FADE
+			elseif isScene then SCENE_FADE
+			else FADE
+		if context then
+			if silenceUntil == 0 and deck.sound.IsPlaying then
+				place[context].time = deck.sound.TimePosition
+			end
+			stopDeck(deck, seconds)
+		end
+		context = wanted
+		silenceUntil = 0
+		start(wanted, seconds)
+		return
+	end
+	if silenceUntil > 0 then
+		if os.clock() >= silenceUntil then
+			silenceUntil = 0
+			start(wanted, FADE)
+		end
+		return
+	end
+	-- Fin de pista: se funde antes de acabar y, tras el descanso, entra la siguiente de la lista.
+	local sound = deck.sound
+	local ending = sound.IsLoaded and sound.TimeLength > 0 and sound.TimePosition >= sound.TimeLength - FADE
+	local failed = os.clock() - deck.startedAt > 12 and not (sound.IsLoaded and sound.IsPlaying) -- retirada o no carga
+	if ending or failed then
+		place[wanted] = { index = place[wanted].index % #listOf(wanted) + 1, time = 0 }
+		stopDeck(deck, FADE)
+		silenceUntil = os.clock() + FADE + (if isBoss or isScene then 0 else Assets.MUSIC_SILENCE)
+	end
+end
+
+-- Escena que manda sobre todo lo demás (el menú principal pone "menu"; nil la quita y vuelve la
+-- música del sitio con el fundido normal). Se puede llamar antes de start.
+function MusicController.setScene(name: string?)
+	scene = name
+end
+
+function MusicController.scene(): string?
+	return scene
+end
+
+-- Contexto que suena y su Sound (para pruebas).
+function MusicController.current(): (string?, Sound?)
+	return context, decks[active] and decks[active].sound
+end
+
+function MusicController.start()
+	for i = 1, 2 do
+		local sound = Instance.new("Sound")
+		sound.Name = "Musica" .. i
+		sound.Volume = 0
+		sound.SoundGroup = SoundController.musicOutput
+		sound.Parent = SoundController.musicOutput
+		decks[i] = { sound = sound, startedAt = 0 }
+		local bed = Instance.new("Sound")
+		bed.Name = "Ambiente" .. i
+		bed.Looped = true
+		bed.Volume = 0
+		bed.SoundGroup = SoundController.ambienceOutput
+		bed.Parent = SoundController.ambienceOutput
+		beds[i] = { sound = bed }
+	end
+	task.spawn(function()
+		local folder = ReplicatedStorage:WaitForChild("CombatRemotes", 60)
+		local boss = folder and folder:WaitForChild("Boss", 60)
+		if boss then
+			boss.OnClientEvent:Connect(function(what, fieldId)
+				if what == "start" or what == "phase" then
+					bossField = fieldId
+				elseif what == "end" and bossField == fieldId then
+					bossField = nil
+				end
+			end)
+		end
+	end)
+	task.spawn(function()
+		while true do
+			step()
+			task.wait(0.4)
+		end
+	end)
+end
+
+return MusicController

@@ -52,12 +52,55 @@ Assets.Sounds = {
 	break_metal = { layers = { { takes = CLANG, volume = 1, speed = 0.8 }, { takes = SLAM, volume = 0.7 }, { takes = RUBBLE, volume = 0.45, speed = 1.15, cut = 0.9 } } },
 	break_lava = { layers = { { takes = SLAM, volume = 0.95, speed = 0.8 }, { takes = FIRE, volume = 0.8, cut = 0.9 }, { takes = RUBBLE, volume = 0.6, speed = 0.85, cut = 1.1 } } },
 	break_cosmic = { layers = { { takes = SPARK, volume = 0.8, speed = 0.8, cut = 0.8 }, { takes = SLAM, volume = 0.6 }, { takes = CLINK, volume = 0.7, speed = 1.8, delay = 0.1, vary = 0.1 } } },
+	-- MATERIALES NUEVOS (19-12, Josemi: «todo suena igual»). Se usan solo para el sonido (Assets.RockSound):
+	-- lo que se ve al picar sigue con RockMaterial. Mismas tomas de siempre, mezcladas de otra forma.
+	-- Blando (arcilla, musgo, esporas): golpe sordo, sin brillo.
+	hit_soft = { layers = { { takes = PICK, volume = 0.7, speed = 0.72, vary = 0.06, cut = 0.18 }, { takes = WEIGHT, volume = 0.45, speed = 0.9, vary = 0.08, cut = 0.15 } } },
+	crack_soft = { layers = { { takes = CRUNCH, volume = 0.9, speed = 0.8, vary = 0.08, cut = 0.3 } } },
+	break_soft = { layers = { { takes = RUBBLE, volume = 0.8, speed = 0.8, cut = 1 }, { takes = WEIGHT, volume = 0.8, speed = 0.6, cut = 0.3 }, { takes = POP, volume = 0.5, speed = 0.6, vary = 0.04, cut = 0.2 } } },
+	-- Madera (corteza): toc hueco.
+	hit_wood = { layers = { { takes = POP, volume = 0.7, speed = 0.55, vary = 0.08, cut = 0.2 }, { takes = PICK, volume = 0.45, speed = 0.85 } } },
+	crack_wood = { layers = { { takes = CRUNCH, volume = 1, speed = 1.25, vary = 0.08, cut = 0.3 } } },
+	break_wood = { layers = { { takes = SLAM, volume = 0.8, speed = 1.25 }, { takes = POP, volume = 0.6, speed = 0.5, cut = 0.25 }, { takes = RUBBLE, volume = 0.5, speed = 1.2, cut = 0.8 } } },
+	-- Concha y perla: tintineo corto y quebradizo.
+	hit_shell = { layers = { { takes = CLINK, volume = 0.55, speed = 0.8, vary = 0.06, cut = 0.3 }, { takes = PICK, volume = 0.5, speed = 1.25 } } },
+	crack_shell = { layers = { { takes = ICE, volume = 0.4, speed = 1.7, vary = 0.1, cut = 0.2 } } },
+	break_shell = { layers = { { takes = GLASS, volume = 0.55, speed = 1.4, cut = 0.9 }, { takes = SLAM, volume = 0.45, speed = 1.35 }, { takes = CLINK, volume = 0.5, speed = 1.2, delay = 0.1, vary = 0.08 } } },
+	-- Carbón: crujiente, se desmigaja.
+	hit_coal = { layers = { { takes = PICK, volume = 0.85, speed = 0.9, vary = 0.06 }, { takes = CRUNCH, volume = 0.6, speed = 1.3, vary = 0.08, cut = 0.15 } } },
+	crack_coal = { layers = { { takes = CRUNCH, volume = 1.2, speed = 1.15, vary = 0.08, cut = 0.35 } } },
+	break_coal = { layers = { { takes = SLAM, volume = 0.8, speed = 1.1 }, { takes = RUBBLE, volume = 0.8, speed = 1.25, cut = 1 }, { takes = CRUNCH, volume = 0.7, cut = 0.4 } } },
+	-- Brillo de rareza: un «tin» flojito encima de cada golpe a una roca rara, épica o legendaria. Así se
+	-- oye que esa roca es especial mientras la picas. Es adorno (importancia 1): nunca tapa lo demás.
+	shine_3 = { gap = 0.09, priority = 1, layers = { { takes = CLINK, volume = 0.16, speed = 2, vary = 0.02, cut = 0.25 } } },
+	shine_4 = { gap = 0.09, priority = 1, layers = { { takes = CLINK, volume = 0.18, speed = 2.4, vary = 0.02, cut = 0.25 }, { takes = DING, volume = 0.12, speed = 1.5, vary = 0, cut = 0.3 } } },
+	shine_5 = { gap = 0.3, priority = 1, layers = { { takes = DING, volume = 0.18, speed = 2, vary = 0, cut = 0.35 }, { takes = SHIMMER, volume = 0.12, vary = 0, cut = 0.5 } } },
 	-- Remate de la racha y recogida
 	streak = { layers = { { takes = DING, volume = 0.34, vary = 0, cut = 0.6 } } },
-	streak_big = { layers = { { takes = STINGER, volume = 0.7, vary = 0 } } },
+	-- Cada 10 rocas seguidas: una escalera de cristales que sube y un golpe grave (antes era el mismo
+	-- «tarán» que los premios y la zona nueva).
+	streak_big = { gap = 1, priority = 3, layers = {
+		{ takes = SLAM, volume = 0.5, speed = 0.8, vary = 0 },
+		{ takes = CLINK, volume = 0.45, speed = 1, vary = 0, cut = 0.3 },
+		{ takes = CLINK, volume = 0.45, speed = 1.12, vary = 0, delay = 0.05, cut = 0.3 },
+		{ takes = CLINK, volume = 0.45, speed = 1.26, vary = 0, delay = 0.1, cut = 0.3 },
+		{ takes = CLINK, volume = 0.5, speed = 1.5, vary = 0, delay = 0.15, cut = 0.3 },
+		{ takes = CLINK, volume = 0.55, speed = 2, vary = 0, delay = 0.2, cut = 0.5 },
+	} },
 	pickup = { layers = { { takes = POP, volume = 0.32, vary = 0.01, cut = 0.12 } } },
 	-- Economía
 	sell = { layers = { { takes = { { 9113728049, 0.42, 1.6 } }, volume = 0.9, vary = 0.01 }, { takes = COINS, volume = 0.8, vary = 0.03, delay = 0.08 } } },
+	-- Venta según lo que ganas (SoundController.sold): encima de «sell», una cascada de monedas si es buena
+	-- y, si es de las mejores, además un «ka-ching» que sube y un destello. Lo normal sigue siendo corto.
+	sell_more = { gap = 0.3, priority = 3, layers = { { takes = COINS, volume = 0.6, speed = 1.1, vary = 0.02, delay = 0.2, cut = 0.6 }, { takes = COINS, volume = 0.5, speed = 1.25, vary = 0.02, delay = 0.34, cut = 0.6 } } },
+	sell_big = { gap = 1, priority = 3, duck = 2, layers = {
+		{ takes = COINS, volume = 0.6, speed = 0.9, vary = 0, delay = 0.2, cut = 0.8 },
+		{ takes = COINS, volume = 0.55, speed = 1.1, vary = 0, delay = 0.32, cut = 0.8 },
+		{ takes = COINS, volume = 0.5, speed = 1.3, vary = 0, delay = 0.44, cut = 0.8 },
+		{ takes = DING, volume = 0.45, speed = 1.5, vary = 0, delay = 0.5 },
+		{ takes = DING, volume = 0.5, speed = 2, vary = 0, delay = 0.6, cut = 0.9 },
+		{ takes = SHIMMER, volume = 0.45, vary = 0, delay = 0.55, cut = 1.2 },
+	} },
 	buy = { family = "compra", rank = 1, layers = { { takes = DING, volume = 0.45, vary = 0.01 }, { takes = COINS, volume = 0.35, cut = 0.5 } } },
 	-- Mejora o taladro nuevo: dos notas que suben y monedas. Si suena a la vez que "buy" (misma familia), manda este.
 	upgrade = { family = "compra", rank = 2, gap = 0.25, layers = { { takes = DING, volume = 0.5, speed = 1.12, vary = 0 }, { takes = DING, volume = 0.4, speed = 1.5, vary = 0, delay = 0.1 }, { takes = COINS, volume = 0.4, delay = 0.05, cut = 0.5 } } },
@@ -72,13 +115,41 @@ Assets.Sounds = {
 	-- (DrillController) y el aviso del servidor que llega justo después no lo repite.
 	bag_full = { gap = 1, priority = 3, layers = { { takes = { { 9113259885, 0.24, 2.5 } }, volume = 1, vary = 0.02, cut = 0.7 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 0.8, speed = 0.7, vary = 0, delay = 0.18 } } },
 	-- Premios. reveal_1 ... reveal_5 = común, poco común, raro, épico, legendario (o mejor)
-	reward = { gap = 0.5, layers = { { takes = STINGER, volume = 0.5, vary = 0 } } },
+	-- Misión hecha o premio: redoble de madera, monedas y una nota alta (antes era el mismo «tarán» que
+	-- la racha grande, la zona nueva y subir de nivel).
+	reward = { gap = 0.5, layers = {
+		{ takes = POP, volume = 0.45, speed = 0.7, vary = 0, cut = 0.15 },
+		{ takes = POP, volume = 0.45, speed = 0.75, vary = 0, delay = 0.07, cut = 0.15 },
+		{ takes = POP, volume = 0.5, speed = 0.8, vary = 0, delay = 0.14, cut = 0.15 },
+		{ takes = DING, volume = 0.5, speed = 1.33, vary = 0, delay = 0.22 },
+		{ takes = COINS, volume = 0.45, vary = 0.02, delay = 0.22, cut = 0.6 },
+	} },
+	-- Misión nueva: dos notas que preguntan «¿vamos?».
+	quest_new = { gap = 0.8, layers = { { takes = POP, volume = 0.4, speed = 1.1, vary = 0, cut = 0.15 }, { takes = DING, volume = 0.35, speed = 1, vary = 0, delay = 0.08, cut = 0.4 }, { takes = DING, volume = 0.38, speed = 1.33, vary = 0, delay = 0.2, cut = 0.5 } } },
+	-- Mochila casi llena (80 %): dos notas que bajan, suaves. Avisa antes del «no» de mochila llena.
+	bag_almost = { gap = 3, priority = 3, layers = { { takes = POP, volume = 0.45, speed = 0.9, vary = 0, cut = 0.2 }, { takes = POP, volume = 0.45, speed = 0.72, vary = 0, delay = 0.13, cut = 0.25 } } },
+	-- Viajar (botones Viajar, Minas y Vender, y entradas del campamento): destello rápido y un «pop».
+	-- gap 3: el botón y la llegada al otro mapa no lo repiten.
+	travel = { gap = 3, priority = 3, layers = { { takes = SHIMMER, volume = 0.45, speed = 1.5, vary = 0, cut = 0.7 }, { takes = POP, volume = 0.4, speed = 0.6, vary = 0, cut = 0.2 }, { takes = DING, volume = 0.3, speed = 0.75, vary = 0, delay = 0.15, cut = 0.5 } } },
+	-- Entrar en la mina (golpe grave con eco) y bajar de planta (una nota más grave en cada planta: el
+	-- tono lo pone MusicController).
+	mine_enter = { gap = 2, priority = 3, layers = { { takes = SLAM, volume = 0.5, speed = 0.6, vary = 0 }, { takes = CLINK, volume = 0.25, speed = 0.7, vary = 0, delay = 0.2, cut = 0.6 }, { takes = CLINK, volume = 0.15, speed = 0.7, vary = 0, delay = 0.45, cut = 0.6 } } },
+	planta_down = { gap = 1.5, priority = 3, layers = { { takes = SLAM, volume = 0.45, speed = 0.7, vary = 0 }, { takes = DING, volume = 0.35, speed = 0.75, vary = 0, delay = 0.1, cut = 0.8 } } },
 	reveal_1 = { layers = { { takes = POP, volume = 0.5, vary = 0.01 } } },
 	reveal_2 = { layers = { { takes = POP, volume = 0.5, speed = 1.12, vary = 0.01 }, { takes = DING, volume = 0.35, vary = 0, delay = 0.07 } } },
 	reveal_3 = { duck = 2, layers = { { takes = STINGER, volume = 0.7, vary = 0 }, { takes = SHIMMER, volume = 0.7, vary = 0, delay = 0.1 } } },
 	reveal_4 = { duck = 4.5, gap = 1, layers = { { takes = { { 1844584698, 0.34, 1 } }, volume = 0.7, vary = 0 }, { takes = SLAM, volume = 0.5, speed = 0.7, vary = 0 } } },
 	reveal_5 = { duck = 7, gap = 2, layers = { { takes = { { 1840078221, 0, 1 } }, volume = 0.6, vary = 0, cut = 7 }, { takes = SLAM, volume = 0.8, speed = 0.55, vary = 0 }, { takes = SHIMMER, volume = 0.8, vary = 0, delay = 0.25 } } },
-	level_up = { duck = 2.5, gap = 1, layers = { { takes = STINGER, volume = 0.75, vary = 0 }, { takes = DING, volume = 0.45, speed = 1.5, vary = 0, delay = 0.14 } } },
+	-- Subir de nivel: golpe grave, cuatro notas rápidas que suben (do, mi, sol, do) y destello al final.
+	-- Distinto del renacer (tres notas lentas) y de los premios.
+	level_up = { duck = 2.5, gap = 1, layers = {
+		{ takes = SLAM, volume = 0.5, speed = 0.75, vary = 0 },
+		{ takes = DING, volume = 0.45, speed = 1, vary = 0, cut = 0.3 },
+		{ takes = DING, volume = 0.45, speed = 1.26, vary = 0, delay = 0.07, cut = 0.3 },
+		{ takes = DING, volume = 0.5, speed = 1.5, vary = 0, delay = 0.14, cut = 0.3 },
+		{ takes = DING, volume = 0.55, speed = 2, vary = 0, delay = 0.21 },
+		{ takes = SHIMMER, volume = 0.5, vary = 0, delay = 0.21, cut = 1.2 },
+	} },
 	-- Renacer: tres notas que suben (do, mi, sol: +0, +4 y +7 semitonos) cada 110 ms y un destello largo.
 	-- Distinto de subir de nivel (que es rápido): suena a transformación. Lo lanza Audio.client con Renacido.
 	rebirth = { duck = 3, gap = 2, layers = {
@@ -116,6 +187,9 @@ Assets.Music = {
 	menu = { { 1846818766, 0.29 } }, -- Happy Whistling (la misma ganancia medida que en la pradera)
 	-- El Bosque Salvaje (región 1, PvE). En el campamento suena la de la plaza (hub).
 	bosque = { { 9039848948, 0.37 }, { 1837134419, 0.57 } }, -- Sunny Countryside, The Magical Forest
+	-- Dentro de la mina grande de cada zona (Zonas.inMine): música de cueva, misteriosa y con brillo.
+	-- Al salir vuelve la de la zona por donde iba.
+	cueva = { { 1838820202, 0.6 }, { 1836269460, 0.17 } }, -- Vaporescence, Starbright
 }
 -- Regiones con música propia, como cajas: { contexto, centro, mitad del lado, alto }. Una zona de
 -- Config/Fields o un jefe mandan sobre la región. El centro es el de Config/Mapas.
@@ -141,7 +215,32 @@ Assets.MusicNavidad = {
 	boss = { { 1842669520, 0.22 } }, -- Rock Out Christmas (instrumental)
 	menu = { { 9038470423, 0.21 } }, -- Santa's Sleigh
 	bosque = { { 1843278650, 0.23 }, { 1838667061, 0.24 } }, -- Christmas Ukulele, Jingle Bells (instrumental)
+	cueva = { { 1838667447, 0.45 }, { 1845333618, 0.31 } }, -- Carol of the Bells (solo campanas), Hada de Azúcar
 }
+-- Mezcla navideña (19-12, Josemi: «siento que todo es igual»). Con la Navidad encendida, cada sitio
+-- alterna dos villancicos y una pista suya de siempre, así el bosque no suena igual que la playa.
+-- El menú y el jefe siguen como estaban. NAVIDAD_MEZCLA = false deja solo villancicos.
+Assets.NAVIDAD_MEZCLA = true
+Assets.NAVIDAD_SIN_MEZCLA = { menu = true, boss = true }
+if Assets.NAVIDAD_MEZCLA then
+	for name, festive in Assets.MusicNavidad do
+		local own = Assets.Music[name]
+		if own and not Assets.NAVIDAD_SIN_MEZCLA[name] then
+			local mixed, nextOwn = {}, 1
+			for i, track in festive do
+				table.insert(mixed, track)
+				if i % 2 == 0 and own[nextOwn] then
+					table.insert(mixed, own[nextOwn])
+					nextOwn += 1
+				end
+			end
+			if nextOwn == 1 and own[1] then -- con un solo villancico: uno y uno
+				table.insert(mixed, own[1])
+			end
+			Assets.MusicNavidad[name] = mixed
+		end
+	end
+end
 
 -- AMBIENTE de fondo de cada zona: { id, volumen, velocidad }. Va muy por debajo de la música y los golpes.
 Assets.Ambience = {
@@ -159,6 +258,7 @@ Assets.Ambience = {
 	scrap = { 9112839511, 0.1, 1 }, -- maquinaria
 	storm = { 9112852458, 5, 1 }, -- lluvia
 	bosque = { 9112835068, 4.8, 1 }, -- pájaros (el mismo de la pradera)
+	cueva = { 9120505297, 5, 0.9 }, -- goteo de cueva, algo más grave
 }
 
 -- Capa festiva que se suma a estos sonidos en Navidad.
@@ -184,6 +284,11 @@ Assets.Propios = {
 		sell = { 0, 0.7 }, -- venta (monedas en cascada, 1,5 s)
 		unlock = { 0, 0.6 }, -- mina o zona nueva (3 s)
 		level_up = { 0, 0.6 }, -- jingle corto de victoria (1,2 s)
+		sell_big = { 0, 0.6 }, -- venta enorme (cascada de monedas y ka-ching, 1,5 s)
+		reward = { 0, 0.6 }, -- misión cumplida (1 s)
+		streak_big = { 0, 0.6 }, -- racha de 10 rocas (1 s)
+		travel = { 0, 0.5 }, -- viajar (fuuu y pop, 0,8 s)
+		mine_enter = { 0, 0.5 }, -- entrar en la mina (golpe con eco, 1 s)
 	},
 	-- Instrumentos de las firmas (Shared/Firmas). Con subir uno lo usan a la vez todos los minerales,
 	-- tesoros, premios y robots. Archivos listos en assets/audio/instrumentos; pon aquí su ID.
@@ -218,6 +323,25 @@ Assets.RockMaterial = {
 	["Carbón"] = "stone",
 }
 Assets.ThemeMaterial = { crystal = "crystal", ice = "ice", volcano = "lava", storm = "cosmic", scrap = "metal" }
+
+-- SONIDO DE CADA MINERAL (19-12). Solo para el oído: material (incluye soft, wood, shell y coal) y tono.
+-- Dos minerales de la misma zona nunca suenan igual. Los que no estén aquí usan RockMaterial y el tono
+-- sale de su rareza (los raros, algo más agudos).
+Assets.RockSound = {
+	-- Pradera Pedrusca
+	["Piedra"] = { "stone", 0.95 }, ["Arcilla"] = { "soft", 1 }, ["Carbón"] = { "coal", 0.95 },
+	["Cobre"] = { "metal", 0.95 }, ["Oro"] = { "metal", 1.18 },
+	-- Bosque de Setas
+	["Musgorita"] = { "soft", 1.08 }, ["Corteza"] = { "wood", 1 }, ["Esporita"] = { "soft", 1.25 },
+	["Jade"] = { "crystal", 0.82 }, ["Seta lunar"] = { "cosmic", 1 },
+	-- Playa de Coral
+	["Concha"] = { "shell", 1 }, ["Coral rosa"] = { "crystal", 1.1 }, ["Aguamarina"] = { "ice", 1.15 },
+	["Ámbar"] = { "crystal", 0.78 }, ["Perla gigante"] = { "shell", 1.22 },
+	-- Cantera Vieja
+	["Granito"] = { "stone", 0.85 }, ["Hierro"] = { "metal", 0.85 }, ["Plata"] = { "metal", 1.2 },
+	["Malaquita"] = { "crystal", 0.9 }, ["Diamante"] = { "crystal", 1.3 },
+}
+Assets.RARITY_PITCH = { 0.94, 0.98, 1.02, 1.06, 1.1 } -- tono por rareza si el mineral no tiene el suyo
 Assets.OreMaterial = { nuggets = "stone", vein = "metal", shards = "crystal", blocks = "stone", rings = "metal" }
 
 return Assets

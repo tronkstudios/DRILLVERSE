@@ -2214,10 +2214,10 @@ StateRemote.OnClientEvent:Fire(state)
 advance(1)
 local chip
 for _, gui in playerGui.__children do
-	if gui.Name == "PremiosTiempo" then
-		for _, b in buttonsOf(gui) do
-			chip = b
-		end
+	-- La tira va en la fila de eventos de la columna derecha (19-12); antes, en su ScreenGui.
+	local holder = if gui.Name == "PremiosTiempo" then gui else gui:FindFirstChild("PremiosTiempo", true)
+	for _, b in holder and buttonsOf(holder) or {} do
+		chip = b
 	end
 end
 check("premio de tiempo activo a la vista con lo que queda", chip ~= nil and string.find(textOf(chip), "minerales") ~= nil, chip and textOf(chip) or "")

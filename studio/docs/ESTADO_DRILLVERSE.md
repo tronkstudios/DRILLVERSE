@@ -1,5 +1,7 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> **Studio en uso:** hilo del mapa, probando desde 00:11 en parcelas-studio/Parcelas-Studio.rbxl.
+
 > 19-12 · **Una mina grande por plantas en cada zona (1 a 4), venta dentro de la mina y cartel de la Pradera. Instalado en `snapshots/Bosque-Studio.rbxl` y jugado en PC** (hilo del mapa).
 > - Tres plantas con rampa; abajo salen más los minerales valiosos (`Zonas.PLANTAS`); un puesto por planta que vende desde toda ella (`Alcance`). Detalle, pruebas y lo que falta: `docs/BITACORA.md`.
 > - Instalados también los minerales fieles y el arreglo de picar. Faltan por probar: perlas de la Playa, móvil real, mando, dos jugadores y guardado real.

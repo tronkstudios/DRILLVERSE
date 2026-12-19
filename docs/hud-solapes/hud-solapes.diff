@@ -1,0 +1,453 @@
+diff --git a/studio/src/client/Controllers/BujiaDialogue.lua b/studio/src/client/Controllers/BujiaDialogue.lua
+index 67239d3..bac7cae 100644
+--- a/studio/src/client/Controllers/BujiaDialogue.lua
++++ b/studio/src/client/Controllers/BujiaDialogue.lua
+@@ -20,6 +20,7 @@ local IconosTexto = require(ReplicatedStorage.Shared:WaitForChild("IconosTexto")
+ local NpcAnimator = require(script.Parent.NpcAnimator)
+ local SoundController = require(script.Parent.SoundController)
+ local Ui = require(script.Parent.Ui)
++local Hotbar = require(script.Parent.HotbarController)
+ 
+ local player = Players.LocalPlayer
+ local RGB = Color3.fromRGB
+@@ -40,6 +41,7 @@ local token = 0
+ local skipArmed = 0
+ local visible = false
+ local home = UDim2.new()
++local placeTimer = 0
+ local skipAllowed = false
+ 
+ ------------------------------------------------------------------ TEXTO
+@@ -136,8 +138,95 @@ end
+ 
+ ------------------------------------------------------------------ SITIO EN PANTALLA
+ -- Encima de la barra de herramientas y entre el joystick y el botón de saltar.
++-- Lo que la caja de Bujía no debe tapar (en coordenadas de pantalla): el botón de saltar táctil,
++-- la habilidad, los botones de combate, los del Brainbot pilotado y la columna derecha (tarjeta
++-- del objetivo, copos, premios, encargos de la zona y avisos).
++local function obstacles()
++	local list = {}
++	local playerGui = player:FindFirstChild("PlayerGui")
++	if not playerGui then
++		return list
++	end
++	local function add(object)
++		if object:IsA("GuiObject") and object.Visible and object.AbsoluteSize.X > 0 and object.AbsoluteSize.Y > 0 then
++			local p, z = object.AbsolutePosition, object.AbsoluteSize
++			table.insert(list, { p.X, p.Y, p.X + z.X, p.Y + z.Y })
++		end
++	end
++	local touchGui = playerGui:FindFirstChild("TouchGui")
++	local frame = touchGui and touchGui.Enabled and touchGui:FindFirstChild("TouchControlFrame")
++	local jump = frame and frame:FindFirstChild("JumpButton")
++	if jump then
++		add(jump)
++	end
++	for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
++		local hud = playerGui:FindFirstChild(name)
++		if hud and hud:IsA("ScreenGui") and hud.Enabled ~= false then
++			for _, child in hud:GetChildren() do
++				if child:IsA("GuiButton") or (name == "AbilityHud" and child:IsA("TextLabel")) then
++					add(child)
++				end
++			end
++		end
++	end
++	local hud = playerGui:FindFirstChild("DrillverseHudDerecha")
++	local column = hud and hud:FindFirstChild("ColumnaDerecha")
++	if column and column.Visible then
++		for _, child in column:GetChildren() do
++			if child.Name == "Eventos" or child.Name == "Avisos" then
++				if child.Visible then
++					for _, item in child:GetChildren() do
++						add(item)
++					end
++				end
++			else
++				add(child)
++			end
++		end
++	end
++	return list
++end
++
++-- Mejor hueco horizontal en la franja [top, bottom]: el tramo libre más cercano al centro que
++-- deje al menos minWidth. Devuelve el centro y el ancho, o nil si no cabe.
++local function freeSpan(list, screenW, top, bottom, width, minWidth)
++	local blocked = {}
++	for _, o in list do
++		if o[2] < bottom + 6 and o[4] > top - 6 then
++			table.insert(blocked, { o[1] - 8, o[3] + 8 })
++		end
++	end
++	table.sort(blocked, function(a, b) return a[1] < b[1] end)
++	local best, bestDistance
++	local cursor = 10
++	local function consider(a, b)
++		if b - a >= minWidth then
++			local w = math.min(width, b - a)
++			local center = math.clamp(screenW / 2, a + w / 2, b - w / 2)
++			local distance = math.abs(center - screenW / 2) - w * 0.01 -- a igualdad, el más ancho
++			if not best or distance < bestDistance then
++				best, bestDistance = { center, w }, distance
++			end
++		end
++	end
++	for _, span in blocked do
++		consider(cursor, math.min(span[1], screenW - 10))
++		cursor = math.max(cursor, span[2])
++	end
++	consider(cursor, screenW - 10)
++	return best
++end
++
++-- Sitio de la caja: abajo en el centro, siempre por encima de las cartas de recompensa de la roca
++-- (salen a la vez que Bujía en el tutorial) y apartada de los botones de la derecha. Si algo la
++-- tapa, primero se corre a un lado o se estrecha; si no cabe, sube por encima. Antes iba fija y
++-- tapaba las cartas, la habilidad, los botones de combate y los copos (tests/luau/hud_solapes.py,
++-- 19-12). Se recoloca al cambiar la pantalla, en cada frase y cada medio segundo mientras se ve.
+ local function place()
+ 	local size = workspace.CurrentCamera.ViewportSize
++	if gui and gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.Y > 0 then
++		size = gui.AbsoluteSize
++	end
+ 	local hud = math.clamp(math.min(size.X / 1000, size.Y / 600), 0.5, 1.25) -- escala del resto del HUD
+ 	local narrow = size.X < 560 -- móvil en vertical
+ 	local small = size.Y < 500 or narrow
+@@ -146,9 +235,39 @@ local function place()
+ 	if narrow then
+ 		bottom = math.max(bottom, 190) -- por encima de los mandos táctiles
+ 	end
+-	box.Size = UDim2.fromOffset(width, 0)
+-	home = UDim2.new(0.5, 0, 1, -math.floor(bottom))
++	-- Por encima de las cartas de recompensa (54 px de alto como mucho) con 8 px de aire.
++	bottom = math.max(bottom, Hotbar.metrics(size.X, size.Y).prizes + 54 + 8)
+ 	local portrait = if small then 46 else 72
++	local boxHeight = math.max(if box.AbsoluteSize.Y > 0 then box.AbsoluteSize.Y else 0, portrait + 20)
++	local list = obstacles()
++	local minWidth = math.min(if small then 250 else 300, size.X - 20)
++	local spot = freeSpan(list, size.X, size.Y - bottom - boxHeight, size.Y - bottom, width, minWidth)
++	if not spot then
++		-- Sube por encima de lo que la tapa (de lo más bajo a lo más alto) sin pasar de media pantalla.
++		local tops = {}
++		for _, o in list do
++			if size.Y - o[2] + 8 > bottom then
++				table.insert(tops, size.Y - o[2] + 8)
++			end
++		end
++		table.sort(tops)
++		for _, raised in tops do
++			if size.Y - raised - boxHeight < size.Y * 0.3 then
++				break
++			end
++			spot = freeSpan(list, size.X, size.Y - raised - boxHeight, size.Y - raised, width, minWidth)
++			if spot then
++				bottom = raised
++				break
++			end
++		end
++	end
++	local center = if spot then spot[1] else size.X / 2
++	width = if spot then spot[2] else width
++	box.Size = UDim2.fromOffset(math.floor(width), 0)
++	local newHome = UDim2.new(0, math.floor(center), 1, -math.floor(bottom))
++	local moved = newHome ~= home
++	home = newHome
+ 	portraitSize = portrait
+ 	view.Size = UDim2.fromOffset(portrait, portrait)
+ 	-- Letra grande: la leen (o se la leen) niños de 5 años.
+@@ -159,7 +278,7 @@ local function place()
+ 	body.Size = UDim2.new(1, -(portrait + 12 + room), 0, 0)
+ 	body.Position = UDim2.new(1, -room, 0, 6)
+ 	body.Parent.UISizeConstraint.MinSize = Vector2.new(0, portrait)
+-	if visible then
++	if visible and moved then
+ 		box.Position = home
+ 	end
+ end
+@@ -264,6 +383,7 @@ local function nextLine()
+ 	if not buildPortrait() then
+ 		task.delay(1.5, buildPortrait)
+ 	end
++	place() -- la frase nueva puede ser más alta, o haber salido un botón al lado
+ 	show(true)
+ 	if Tutorial.CHARS_PER_SECOND <= 0 or Ui.reducedMotion() then
+ 		finishTyping()
+@@ -460,6 +580,12 @@ function BujiaDialogue.start()
+ 			return
+ 		end
+ 		gui.Enabled = true
++		-- Si mientras habla aparece algo (botones de combate, un aviso), la caja se aparta.
++		placeTimer += dt
++		if visible and placeTimer > 0.5 then
++			placeTimer = 0
++			place()
++		end
+ 		if not current then
+ 			nextLine()
+ 		elseif not current.typing and now - current.doneAt > current.life then
+diff --git a/studio/src/client/Controllers/CombatController.lua b/studio/src/client/Controllers/CombatController.lua
+index a38139e..9140827 100644
+--- a/studio/src/client/Controllers/CombatController.lua
++++ b/studio/src/client/Controllers/CombatController.lua
+@@ -24,6 +24,7 @@ local Moves = require(CombatFolder.Moves)
+ local Abilities = require(CombatFolder.Abilities)
+ local Poses = require(CombatFolder.Poses)
+ local HudLayout = require(script.Parent.HudLayout)
++local Hotbar = require(script.Parent.HotbarController)
+ 
+ local player = Players.LocalPlayer
+ local CombatController = {}
+@@ -425,6 +426,60 @@ local function enemyUnderPointer(position: Vector3): boolean
+ end
+ 
+ ------------------------------------------------------------------ INTERFAZ
++-- Botones táctiles de combate (ATQ, DEF, ESQ) en la esquina de abajo a la derecha, alrededor del
++-- botón de saltar de Roblox y del de la habilidad, sin tocar la tarjeta del objetivo, los copos,
++-- los avisos ni las cartas de recompensa. Antes iban fijos a 150-250 px del borde: en móviles
++-- apaisados subían hasta la tarjeta y en tableta el de atacar tapaba el nombre de la habilidad
++-- (prueba tests/luau/hud_solapes.py, 19-12).
++--   · Móvil (lado corto <= 500, saltar de 70 px): ATQ encima de saltar; DEF y ESQ a su izquierda.
++--   · Tableta (saltar de 120 px): ATQ encima de saltar, DEF encima de ATQ, ESQ encima de la habilidad.
++--   · Vertical: en fila entre las cartas de recompensa (que ahí ocupan todo el ancho) y saltar.
++local function layoutButtons()
++	if not ui.attack then
++		return
++	end
++	local view = workspace.CurrentCamera.ViewportSize
++	local w, h = view.X, view.Y
++	local m = Hotbar.metrics(w, h)
++	local cardsTop = m.prizes + 54 + 8 -- alto ocupado por las cartas de recompensa, desde abajo
++	local bandLeft = (w - m.prizeWidth) / 2
++	local spots
++	if math.min(w, h) <= 500 then
++		local attack = if h < 340 then 76 else 80
++		if h > w then
++			-- En vertical las cartas ocupan todo el ancho: fila entre ellas y saltar/habilidad.
++			local row = math.clamp(m.prizes - 98 - 6, 48, 62)
++			spots = {
++				{ ui.attack, 25 + (70 - row) / 2, 98, row },
++				{ ui.block, 102, 98, row },
++				{ ui.dodge, 102 + row + 8, 98, row },
++			}
++		else
++			spots = {
++				{ ui.attack, 25, 98, attack },
++				{ ui.block, 25 + attack + 8, 98, 62 },
++				{ ui.dodge, 25 + attack + 8 + 62 + 8, 98, 62 },
++			}
++		end
++	else
++		spots = {
++			{ ui.attack, 62, 220, 96 },
++			{ ui.block, 76, 220 + 96 + 10, 68 },
++			{ ui.dodge, 217, 302, 68 },
++		}
++	end
++	for _, spot in spots do
++		local button, right, bottom, size = spot[1], spot[2], spot[3], spot[4]
++		-- Si cae sobre la franja central de las cartas de recompensa, sube por encima de ellas.
++		if h <= w and w - right - size < w - bandLeft then
++			bottom = math.max(bottom, cardsTop)
++		end
++		button.Position = UDim2.new(1, -right, 1, -bottom)
++		button.Size = UDim2.fromOffset(size, size)
++	end
++	HudLayout.refresh() -- la columna derecha vuelve a mirar hasta dónde puede bajar
++end
++
+ local function buildUi()
+ 	local gui = Instance.new("ScreenGui")
+ 	gui.Name = "CombatHud"
+@@ -565,6 +620,8 @@ local function buildUi()
+ 	ui.hurt = hurt
+ 
+ 	gui.Parent = player:WaitForChild("PlayerGui")
++	layoutButtons()
++	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutButtons)
+ end
+ 
+ local function updateHud()
+@@ -597,9 +654,13 @@ local function updateHud()
+ 		Poses.setCombat(player.Character, fighting, fighting and nearest and nearest:GetPivot().Position + Vector3.new(0, 3, 0) or nil)
+ 		near = distance < 60 or (pvpOn and player:GetAttribute("OpenWorld") == true)
+ 	end
+-	ui.attack.Visible = UserInputService.TouchEnabled and near and not Clash.cameraBusy and not cinematic
+-	ui.dodge.Visible = ui.attack.Visible
+-	ui.block.Visible = ui.attack.Visible
++	local touchButtons = UserInputService.TouchEnabled and near and not Clash.cameraBusy and not cinematic
++	if ui.attack.Visible ~= touchButtons then
++		ui.attack.Visible = touchButtons
++		ui.dodge.Visible = touchButtons
++		ui.block.Visible = touchButtons
++		HudLayout.refresh() -- los copos y los avisos se apartan de los botones (o vuelven)
++	end
+ end
+ 
+ function CombatController.start()
+diff --git a/studio/src/client/Controllers/HudLayout.lua b/studio/src/client/Controllers/HudLayout.lua
+index a33a850..050f4aa 100644
+--- a/studio/src/client/Controllers/HudLayout.lua
++++ b/studio/src/client/Controllers/HudLayout.lua
+@@ -110,8 +110,8 @@ local function area()
+ end
+ 
+ -- Lo más alto de lo que hay abajo a la derecha y la columna derecha no debe tocar: el botón de
+--- saltar táctil de Roblox y los botones de habilidad (AbilityHud, «Golpe Sísmico»), si caen
+--- bajo la columna.
++-- saltar táctil de Roblox, los botones de habilidad (AbilityHud, «Golpe Sísmico») y los de
++-- combate o del Brainbot, si caen bajo la columna.
+ local function jumpTop()
+ 	local top = math.huge
+ 	local touchGui = player.PlayerGui:FindFirstChild("TouchGui")
+@@ -120,15 +120,21 @@ local function jumpTop()
+ 	if jump and jump.Visible and jump.AbsoluteSize.Y > 0 then
+ 		top = jump.AbsolutePosition.Y
+ 	end
+-	local ability = player.PlayerGui:FindFirstChild("AbilityHud")
+-	if ability and ability.Enabled ~= false and right then
++	-- También los botones táctiles de combate (ATQ, DEF, ESQ) y los del Brainbot pilotado: con un
++	-- enemigo cerca los copos y los avisos se apartan de ellos.
++	if right then
+ 		local left = right.AbsolutePosition.X
+ 		local edge = left + right.AbsoluteSize.X
+-		for _, d in ability:GetDescendants() do
+-			if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
+-				local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
+-				if x1 > left and x0 < edge then
+-					top = math.min(top, d.AbsolutePosition.Y)
++		for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
++			local hud = player.PlayerGui:FindFirstChild(name)
++			if hud and hud.Enabled ~= false then
++				for _, d in hud:GetChildren() do
++					if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
++						local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
++						if x1 > left and x0 < edge then
++							top = math.min(top, d.AbsolutePosition.Y)
++						end
++					end
+ 				end
+ 			end
+ 		end
+@@ -229,9 +235,19 @@ function HudLayout.setToast(active, height)
+ 	local covered = HudLayout.toastCovers()
+ 	toastActive, toastHeight = active, height or 0
+ 	updateEvents()
+-	if HudLayout.toastCovers() ~= covered then
+-		changed:Fire() -- la tarjeta del objetivo cede (o recupera) su sitio
++	-- La tarjeta del objetivo cede (o recupera) su sitio en compacto; en PC el panel de la zona se
++	-- encoge para dejar sitio al aviso, que va debajo (antes el aviso bajaba hasta la habilidad).
++	if HudLayout.toastCovers() ~= covered or not HudLayout.compact() then
++		changed:Fire()
++	end
++end
++
++-- Alto (en píxeles de pantalla) que necesita el aviso bajo el panel de la zona, con su hueco.
++function HudLayout.toastSpace()
++	if not toastActive or HudLayout.toastCovers() then
++		return 0
+ 	end
++	return toastHeight + GAP * HudLayout.scale()
+ end
+ 
+ -- Hasta dónde puede bajar la columna derecha sin llegar al botón de saltar (para los avisos).
+diff --git a/studio/src/client/Controllers/RenacerController.lua b/studio/src/client/Controllers/RenacerController.lua
+index 798a026..9bc00f1 100644
+--- a/studio/src/client/Controllers/RenacerController.lua
++++ b/studio/src/client/Controllers/RenacerController.lua
+@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local Rebirth = require(Shared.Config.Rebirth)
+ local UiKit = require(script.Parent.UiKit)
++local HudLayout = require(script.Parent.HudLayout)
+ local Icons = require(Shared.Icons)
+ local IconosTexto = require(Shared.IconosTexto)
+ 
+@@ -164,6 +165,10 @@ function RenacerController.start()
+ 		RenacerController.open()
+ 	end)
+ 	hudButton.frame.Visible = false
++	-- Va en la fila de eventos de la columna derecha (HudLayout), junto a los copos: antes iba suelto
++	-- arriba al centro (y = 70) y tapaba la meta del taladro y, en móvil vertical, la tarjeta del
++	-- objetivo (prueba tests/luau/hud_solapes.py, 19-12). Así se aparta con lo demás y nunca se pisa.
++	HudLayout.adopt(hudButton.frame, HudLayout.eventRow(), 0)
+ 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
+ 		state = newState
+ 		if type(state) == "table" then
+diff --git a/studio/src/client/Controllers/SuerteController.lua b/studio/src/client/Controllers/SuerteController.lua
+index ee8ac56..378e66d 100644
+--- a/studio/src/client/Controllers/SuerteController.lua
++++ b/studio/src/client/Controllers/SuerteController.lua
+@@ -16,6 +16,7 @@ local Minerals = require(Shared.Config.Minerals)
+ local IconosTexto = require(Shared.IconosTexto)
+ local Ui = require(script.Parent.Ui)
+ local UiKit = require(script.Parent.UiKit)
++local HudLayout = require(script.Parent.HudLayout)
+ 
+ local COLORS = UiKit.COLORS
+ local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+@@ -102,21 +103,30 @@ local function renderStrip()
+ 		if left > 0 then
+ 			index += 1
+ 			chip.frame.Visible = true
+-			chip.frame.Position = UDim2.fromOffset(0, (index - 1) * 50)
++			chip.frame.LayoutOrder = index
+ 			chip.setText(info.short .. "  " .. clock(left))
+ 		else
+ 			chip.frame.Visible = false
+ 		end
+ 	end
++	-- Sin premios activos no ocupa sitio en la fila de eventos.
++	strip.Visible = index > 0
+ end
+ 
+ local function buildStrip()
+ 	local gui = UiKit.new("ScreenGui", { Name = "PremiosTiempo", ResetOnSpawn = false, DisplayOrder = 3 }, player:WaitForChild("PlayerGui"))
+-	strip = UiKit.new("Frame", { Size = UDim2.fromOffset(210, 160), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 150), BackgroundTransparency = 1 }, gui)
++	-- Premios de tiempo activos: en la fila de eventos de la columna derecha (HudLayout), uno bajo
++	-- otro. Antes iban sueltos en (derecha, y = 150) y se montaban sobre los copos, los encargos de
++	-- la zona y los avisos (prueba tests/luau/hud_solapes.py, 19-12).
++	strip = UiKit.new("Frame", {
++		Name = "PremiosTiempo", Size = UDim2.fromOffset(210, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false,
++	}, gui)
++	UiKit.new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Right }, strip)
+ 	for kind, info in LuckyBlock.BOOSTS do
+ 		chips[kind] = UiKit.button(strip, { Size = UDim2.fromOffset(210, 44) }, info.short, COLORS.gold, IconosTexto.texto(info.name) or info.icon, SuerteController.open)
+ 		chips[kind].frame.Visible = false
+ 	end
++	HudLayout.adopt(strip, HudLayout.eventRow(), 3)
+ end
+ 
+ ------------------------------------------------------------------ EL BLOQUE EN EL MUNDO
+diff --git a/studio/src/client/Controllers/ZoneController.lua b/studio/src/client/Controllers/ZoneController.lua
+index 440ab13..3c34a01 100644
+--- a/studio/src/client/Controllers/ZoneController.lua
++++ b/studio/src/client/Controllers/ZoneController.lua
+@@ -84,7 +84,7 @@ local function fitLines()
+ 	end
+ 	local scale = panel.Parent:FindFirstChildOfClass("UIScale")
+ 	local s = if scale then scale.Scale else 1
+-	local room = (HudLayout.columnLimit() - panel.AbsolutePosition.Y) / s
++	local room = (HudLayout.columnLimit() - HudLayout.toastSpace() - panel.AbsolutePosition.Y) / s
+ 	local count = math.clamp(math.floor((room - HEAD) / LINE), 0, #lines)
+ 	local height = HEAD + count * LINE
+ 	if panel.Size.Y.Offset ~= height or panel.Size.X.Offset ~= HudLayout.cardWidth() then
+diff --git a/tests/luau/tiendas_ui.luau b/tests/luau/tiendas_ui.luau
+index 3e10dbd..9dc9c20 100644
+--- a/tests/luau/tiendas_ui.luau
++++ b/tests/luau/tiendas_ui.luau
+@@ -2214,10 +2214,10 @@ StateRemote.OnClientEvent:Fire(state)
+ advance(1)
+ local chip
+ for _, gui in playerGui.__children do
+-	if gui.Name == "PremiosTiempo" then
+-		for _, b in buttonsOf(gui) do
+-			chip = b
+-		end
++	-- La tira va en la fila de eventos de la columna derecha (19-12); antes, en su ScreenGui.
++	local holder = if gui.Name == "PremiosTiempo" then gui else gui:FindFirstChild("PremiosTiempo", true)
++	for _, b in holder and buttonsOf(holder) or {} do
++		chip = b
+ 	end
+ end
+ check("premio de tiempo activo a la vista con lo que queda", chip ~= nil and string.find(textOf(chip), "minerales") ~= nil, chip and textOf(chip) or "")

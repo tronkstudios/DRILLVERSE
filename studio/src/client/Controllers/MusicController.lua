@@ -6,7 +6,9 @@
 --     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
 --   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
 --   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
---   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > zona > región (el
+--   * Dentro de la mina grande de una zona suena la de cueva (Assets.Music.cueva) con goteo; al entrar,
+--     un golpe con eco, y al bajar de planta una nota cada vez más grave.
+--   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > mina > zona > región (el
 --     Bosque, Assets.MusicRegions) > plaza. La región es el fondo: al salir de una mina o zona vuelve
 --     la del bosque, no la de la plaza.
 --   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
@@ -35,6 +37,10 @@ local ambience
 local insideAt = 0 -- última vez que estabas dentro de la zona actual
 local bossField: number? = nil
 local scene: string? = nil -- "menu" mientras está el menú principal
+-- Mina grande (Zonas.inMine): música de cueva dentro, un golpe con eco al entrar y una nota más
+-- grave al bajar cada planta. Para salir hace falta estar fuera un momento (la boca no parpadea).
+local MINE_LEAVE_WAIT = 1.5
+local inMine, mineOutAt, planta = false, 0, nil
 local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
 
 local function insideZone(id: number, position: Vector3, extra: number): boolean
@@ -76,6 +82,38 @@ local function currentRegion(): string?
 		end
 	end
 	return nil
+end
+
+-- ¿Estás dentro de la mina de tu zona? Solo en las zonas con mapa propio y por debajo de la boca (encima
+-- de la montaña no cuenta). Devuelve también la planta.
+local function mineState(id: number?): (boolean, number?)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local field = id and Fields[id]
+	if not root or not field or not field.area or not Zonas.inMine or not Zonas.inArea then
+		return false, nil
+	end
+	local position = root.Position
+	local inside = position.Y < field.area.center.Y + 16 and Zonas.inArea(field, position) and Zonas.inMine(id, position)
+	return inside, if inside and Zonas.planta then Zonas.planta(id, position) else nil
+end
+
+local function updateMine(id: number?): boolean
+	local inside, floor = mineState(id)
+	if inside then
+		if not inMine then
+			SoundController.play("mine_enter")
+		elseif floor and planta and floor > planta then
+			SoundController.play("planta_down", nil, 1 - (floor - 1) * 0.12)
+		end
+		inMine, mineOutAt, planta = true, 0, floor or planta
+	elseif inMine then
+		if mineOutAt == 0 then
+			mineOutAt = os.clock()
+		elseif os.clock() - mineOutAt > MINE_LEAVE_WAIT then
+			inMine, planta = false, nil
+		end
+	end
+	return inMine
 end
 
 local function fade(deck, volume: number, seconds: number)
@@ -170,7 +208,11 @@ local function step()
 		setPaused(beds[i], not ambienceOn)
 	end
 	zone = currentZone()
-	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else currentRegion() or "hub"
+	local mine = updateMine(zone)
+	local wanted = if bossField and bossField == zone then "boss"
+		elseif zone and mine and Assets.Music.cueva then "cueva"
+		elseif zone then Fields[zone].theme
+		else currentRegion() or "hub"
 	if not Assets.Music[wanted] then
 		wanted = "hub"
 	end
@@ -228,6 +270,11 @@ end
 
 function MusicController.scene(): string?
 	return scene
+end
+
+-- ¿Dentro de una mina? y en qué planta (para pruebas).
+function MusicController.mine(): (boolean, number?)
+	return inMine, planta
 end
 
 -- Contexto que suena y su Sound (para pruebas).

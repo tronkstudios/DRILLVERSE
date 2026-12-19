@@ -16,6 +16,7 @@ local Minerals = require(Shared.Config.Minerals)
 local IconosTexto = require(Shared.IconosTexto)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
+local HudLayout = require(script.Parent.HudLayout)
 
 local COLORS = UiKit.COLORS
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
@@ -102,21 +103,30 @@ local function renderStrip()
 		if left > 0 then
 			index += 1
 			chip.frame.Visible = true
-			chip.frame.Position = UDim2.fromOffset(0, (index - 1) * 50)
+			chip.frame.LayoutOrder = index
 			chip.setText(info.short .. "  " .. clock(left))
 		else
 			chip.frame.Visible = false
 		end
 	end
+	-- Sin premios activos no ocupa sitio en la fila de eventos.
+	strip.Visible = index > 0
 end
 
 local function buildStrip()
 	local gui = UiKit.new("ScreenGui", { Name = "PremiosTiempo", ResetOnSpawn = false, DisplayOrder = 3 }, player:WaitForChild("PlayerGui"))
-	strip = UiKit.new("Frame", { Size = UDim2.fromOffset(210, 160), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 150), BackgroundTransparency = 1 }, gui)
+	-- Premios de tiempo activos: en la fila de eventos de la columna derecha (HudLayout), uno bajo
+	-- otro. Antes iban sueltos en (derecha, y = 150) y se montaban sobre los copos, los encargos de
+	-- la zona y los avisos (prueba tests/luau/hud_solapes.py, 19-12).
+	strip = UiKit.new("Frame", {
+		Name = "PremiosTiempo", Size = UDim2.fromOffset(210, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false,
+	}, gui)
+	UiKit.new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Right }, strip)
 	for kind, info in LuckyBlock.BOOSTS do
 		chips[kind] = UiKit.button(strip, { Size = UDim2.fromOffset(210, 44) }, info.short, COLORS.gold, IconosTexto.texto(info.name) or info.icon, SuerteController.open)
 		chips[kind].frame.Visible = false
 	end
+	HudLayout.adopt(strip, HudLayout.eventRow(), 3)
 end
 
 ------------------------------------------------------------------ EL BLOQUE EN EL MUNDO

@@ -1,0 +1,747 @@
+--- a/studio/src/shared/Config/Assets.lua
++++ b/studio/src/shared/Config/Assets.lua
+@@ -52,12 +52,55 @@
+ 	break_metal = { layers = { { takes = CLANG, volume = 1, speed = 0.8 }, { takes = SLAM, volume = 0.7 }, { takes = RUBBLE, volume = 0.45, speed = 1.15, cut = 0.9 } } },
+ 	break_lava = { layers = { { takes = SLAM, volume = 0.95, speed = 0.8 }, { takes = FIRE, volume = 0.8, cut = 0.9 }, { takes = RUBBLE, volume = 0.6, speed = 0.85, cut = 1.1 } } },
+ 	break_cosmic = { layers = { { takes = SPARK, volume = 0.8, speed = 0.8, cut = 0.8 }, { takes = SLAM, volume = 0.6 }, { takes = CLINK, volume = 0.7, speed = 1.8, delay = 0.1, vary = 0.1 } } },
++	-- MATERIALES NUEVOS (19-12, Josemi: «todo suena igual»). Se usan solo para el sonido (Assets.RockSound):
++	-- lo que se ve al picar sigue con RockMaterial. Mismas tomas de siempre, mezcladas de otra forma.
++	-- Blando (arcilla, musgo, esporas): golpe sordo, sin brillo.
++	hit_soft = { layers = { { takes = PICK, volume = 0.7, speed = 0.72, vary = 0.06, cut = 0.18 }, { takes = WEIGHT, volume = 0.45, speed = 0.9, vary = 0.08, cut = 0.15 } } },
++	crack_soft = { layers = { { takes = CRUNCH, volume = 0.9, speed = 0.8, vary = 0.08, cut = 0.3 } } },
++	break_soft = { layers = { { takes = RUBBLE, volume = 0.8, speed = 0.8, cut = 1 }, { takes = WEIGHT, volume = 0.8, speed = 0.6, cut = 0.3 }, { takes = POP, volume = 0.5, speed = 0.6, vary = 0.04, cut = 0.2 } } },
++	-- Madera (corteza): toc hueco.
++	hit_wood = { layers = { { takes = POP, volume = 0.7, speed = 0.55, vary = 0.08, cut = 0.2 }, { takes = PICK, volume = 0.45, speed = 0.85 } } },
++	crack_wood = { layers = { { takes = CRUNCH, volume = 1, speed = 1.25, vary = 0.08, cut = 0.3 } } },
++	break_wood = { layers = { { takes = SLAM, volume = 0.8, speed = 1.25 }, { takes = POP, volume = 0.6, speed = 0.5, cut = 0.25 }, { takes = RUBBLE, volume = 0.5, speed = 1.2, cut = 0.8 } } },
++	-- Concha y perla: tintineo corto y quebradizo.
++	hit_shell = { layers = { { takes = CLINK, volume = 0.55, speed = 0.8, vary = 0.06, cut = 0.3 }, { takes = PICK, volume = 0.5, speed = 1.25 } } },
++	crack_shell = { layers = { { takes = ICE, volume = 0.4, speed = 1.7, vary = 0.1, cut = 0.2 } } },
++	break_shell = { layers = { { takes = GLASS, volume = 0.55, speed = 1.4, cut = 0.9 }, { takes = SLAM, volume = 0.45, speed = 1.35 }, { takes = CLINK, volume = 0.5, speed = 1.2, delay = 0.1, vary = 0.08 } } },
++	-- Carbón: crujiente, se desmigaja.
++	hit_coal = { layers = { { takes = PICK, volume = 0.85, speed = 0.9, vary = 0.06 }, { takes = CRUNCH, volume = 0.6, speed = 1.3, vary = 0.08, cut = 0.15 } } },
++	crack_coal = { layers = { { takes = CRUNCH, volume = 1.2, speed = 1.15, vary = 0.08, cut = 0.35 } } },
++	break_coal = { layers = { { takes = SLAM, volume = 0.8, speed = 1.1 }, { takes = RUBBLE, volume = 0.8, speed = 1.25, cut = 1 }, { takes = CRUNCH, volume = 0.7, cut = 0.4 } } },
++	-- Brillo de rareza: un «tin» flojito encima de cada golpe a una roca rara, épica o legendaria. Así se
++	-- oye que esa roca es especial mientras la picas. Es adorno (importancia 1): nunca tapa lo demás.
++	shine_3 = { gap = 0.09, priority = 1, layers = { { takes = CLINK, volume = 0.16, speed = 2, vary = 0.02, cut = 0.25 } } },
++	shine_4 = { gap = 0.09, priority = 1, layers = { { takes = CLINK, volume = 0.18, speed = 2.4, vary = 0.02, cut = 0.25 }, { takes = DING, volume = 0.12, speed = 1.5, vary = 0, cut = 0.3 } } },
++	shine_5 = { gap = 0.3, priority = 1, layers = { { takes = DING, volume = 0.18, speed = 2, vary = 0, cut = 0.35 }, { takes = SHIMMER, volume = 0.12, vary = 0, cut = 0.5 } } },
+ 	-- Remate de la racha y recogida
+ 	streak = { layers = { { takes = DING, volume = 0.34, vary = 0, cut = 0.6 } } },
+-	streak_big = { layers = { { takes = STINGER, volume = 0.7, vary = 0 } } },
++	-- Cada 10 rocas seguidas: una escalera de cristales que sube y un golpe grave (antes era el mismo
++	-- «tarán» que los premios y la zona nueva).
++	streak_big = { gap = 1, priority = 3, layers = {
++		{ takes = SLAM, volume = 0.5, speed = 0.8, vary = 0 },
++		{ takes = CLINK, volume = 0.45, speed = 1, vary = 0, cut = 0.3 },
++		{ takes = CLINK, volume = 0.45, speed = 1.12, vary = 0, delay = 0.05, cut = 0.3 },
++		{ takes = CLINK, volume = 0.45, speed = 1.26, vary = 0, delay = 0.1, cut = 0.3 },
++		{ takes = CLINK, volume = 0.5, speed = 1.5, vary = 0, delay = 0.15, cut = 0.3 },
++		{ takes = CLINK, volume = 0.55, speed = 2, vary = 0, delay = 0.2, cut = 0.5 },
++	} },
+ 	pickup = { layers = { { takes = POP, volume = 0.32, vary = 0.01, cut = 0.12 } } },
+ 	-- Economía
+ 	sell = { layers = { { takes = { { 9113728049, 0.42, 1.6 } }, volume = 0.9, vary = 0.01 }, { takes = COINS, volume = 0.8, vary = 0.03, delay = 0.08 } } },
++	-- Venta según lo que ganas (SoundController.sold): encima de «sell», una cascada de monedas si es buena
++	-- y, si es de las mejores, además un «ka-ching» que sube y un destello. Lo normal sigue siendo corto.
++	sell_more = { gap = 0.3, priority = 3, layers = { { takes = COINS, volume = 0.6, speed = 1.1, vary = 0.02, delay = 0.2, cut = 0.6 }, { takes = COINS, volume = 0.5, speed = 1.25, vary = 0.02, delay = 0.34, cut = 0.6 } } },
++	sell_big = { gap = 1, priority = 3, duck = 2, layers = {
++		{ takes = COINS, volume = 0.6, speed = 0.9, vary = 0, delay = 0.2, cut = 0.8 },
++		{ takes = COINS, volume = 0.55, speed = 1.1, vary = 0, delay = 0.32, cut = 0.8 },
++		{ takes = COINS, volume = 0.5, speed = 1.3, vary = 0, delay = 0.44, cut = 0.8 },
++		{ takes = DING, volume = 0.45, speed = 1.5, vary = 0, delay = 0.5 },
++		{ takes = DING, volume = 0.5, speed = 2, vary = 0, delay = 0.6, cut = 0.9 },
++		{ takes = SHIMMER, volume = 0.45, vary = 0, delay = 0.55, cut = 1.2 },
++	} },
+ 	buy = { family = "compra", rank = 1, layers = { { takes = DING, volume = 0.45, vary = 0.01 }, { takes = COINS, volume = 0.35, cut = 0.5 } } },
+ 	-- Mejora o taladro nuevo: dos notas que suben y monedas. Si suena a la vez que "buy" (misma familia), manda este.
+ 	upgrade = { family = "compra", rank = 2, gap = 0.25, layers = { { takes = DING, volume = 0.5, speed = 1.12, vary = 0 }, { takes = DING, volume = 0.4, speed = 1.5, vary = 0, delay = 0.1 }, { takes = COINS, volume = 0.4, delay = 0.05, cut = 0.5 } } },
+@@ -72,13 +115,41 @@
+ 	-- (DrillController) y el aviso del servidor que llega justo después no lo repite.
+ 	bag_full = { gap = 1, priority = 3, layers = { { takes = { { 9113259885, 0.24, 2.5 } }, volume = 1, vary = 0.02, cut = 0.7 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 0.8, speed = 0.7, vary = 0, delay = 0.18 } } },
+ 	-- Premios. reveal_1 ... reveal_5 = común, poco común, raro, épico, legendario (o mejor)
+-	reward = { gap = 0.5, layers = { { takes = STINGER, volume = 0.5, vary = 0 } } },
++	-- Misión hecha o premio: redoble de madera, monedas y una nota alta (antes era el mismo «tarán» que
++	-- la racha grande, la zona nueva y subir de nivel).
++	reward = { gap = 0.5, layers = {
++		{ takes = POP, volume = 0.45, speed = 0.7, vary = 0, cut = 0.15 },
++		{ takes = POP, volume = 0.45, speed = 0.75, vary = 0, delay = 0.07, cut = 0.15 },
++		{ takes = POP, volume = 0.5, speed = 0.8, vary = 0, delay = 0.14, cut = 0.15 },
++		{ takes = DING, volume = 0.5, speed = 1.33, vary = 0, delay = 0.22 },
++		{ takes = COINS, volume = 0.45, vary = 0.02, delay = 0.22, cut = 0.6 },
++	} },
++	-- Misión nueva: dos notas que preguntan «¿vamos?».
++	quest_new = { gap = 0.8, layers = { { takes = POP, volume = 0.4, speed = 1.1, vary = 0, cut = 0.15 }, { takes = DING, volume = 0.35, speed = 1, vary = 0, delay = 0.08, cut = 0.4 }, { takes = DING, volume = 0.38, speed = 1.33, vary = 0, delay = 0.2, cut = 0.5 } } },
++	-- Mochila casi llena (80 %): dos notas que bajan, suaves. Avisa antes del «no» de mochila llena.
++	bag_almost = { gap = 3, priority = 3, layers = { { takes = POP, volume = 0.45, speed = 0.9, vary = 0, cut = 0.2 }, { takes = POP, volume = 0.45, speed = 0.72, vary = 0, delay = 0.13, cut = 0.25 } } },
++	-- Viajar (botones Viajar, Minas y Vender, y entradas del campamento): destello rápido y un «pop».
++	-- gap 3: el botón y la llegada al otro mapa no lo repiten.
++	travel = { gap = 3, priority = 3, layers = { { takes = SHIMMER, volume = 0.45, speed = 1.5, vary = 0, cut = 0.7 }, { takes = POP, volume = 0.4, speed = 0.6, vary = 0, cut = 0.2 }, { takes = DING, volume = 0.3, speed = 0.75, vary = 0, delay = 0.15, cut = 0.5 } } },
++	-- Entrar en la mina (golpe grave con eco) y bajar de planta (una nota más grave en cada planta: el
++	-- tono lo pone MusicController).
++	mine_enter = { gap = 2, priority = 3, layers = { { takes = SLAM, volume = 0.5, speed = 0.6, vary = 0 }, { takes = CLINK, volume = 0.25, speed = 0.7, vary = 0, delay = 0.2, cut = 0.6 }, { takes = CLINK, volume = 0.15, speed = 0.7, vary = 0, delay = 0.45, cut = 0.6 } } },
++	planta_down = { gap = 1.5, priority = 3, layers = { { takes = SLAM, volume = 0.45, speed = 0.7, vary = 0 }, { takes = DING, volume = 0.35, speed = 0.75, vary = 0, delay = 0.1, cut = 0.8 } } },
+ 	reveal_1 = { layers = { { takes = POP, volume = 0.5, vary = 0.01 } } },
+ 	reveal_2 = { layers = { { takes = POP, volume = 0.5, speed = 1.12, vary = 0.01 }, { takes = DING, volume = 0.35, vary = 0, delay = 0.07 } } },
+ 	reveal_3 = { duck = 2, layers = { { takes = STINGER, volume = 0.7, vary = 0 }, { takes = SHIMMER, volume = 0.7, vary = 0, delay = 0.1 } } },
+ 	reveal_4 = { duck = 4.5, gap = 1, layers = { { takes = { { 1844584698, 0.34, 1 } }, volume = 0.7, vary = 0 }, { takes = SLAM, volume = 0.5, speed = 0.7, vary = 0 } } },
+ 	reveal_5 = { duck = 7, gap = 2, layers = { { takes = { { 1840078221, 0, 1 } }, volume = 0.6, vary = 0, cut = 7 }, { takes = SLAM, volume = 0.8, speed = 0.55, vary = 0 }, { takes = SHIMMER, volume = 0.8, vary = 0, delay = 0.25 } } },
+-	level_up = { duck = 2.5, gap = 1, layers = { { takes = STINGER, volume = 0.75, vary = 0 }, { takes = DING, volume = 0.45, speed = 1.5, vary = 0, delay = 0.14 } } },
++	-- Subir de nivel: golpe grave, cuatro notas rápidas que suben (do, mi, sol, do) y destello al final.
++	-- Distinto del renacer (tres notas lentas) y de los premios.
++	level_up = { duck = 2.5, gap = 1, layers = {
++		{ takes = SLAM, volume = 0.5, speed = 0.75, vary = 0 },
++		{ takes = DING, volume = 0.45, speed = 1, vary = 0, cut = 0.3 },
++		{ takes = DING, volume = 0.45, speed = 1.26, vary = 0, delay = 0.07, cut = 0.3 },
++		{ takes = DING, volume = 0.5, speed = 1.5, vary = 0, delay = 0.14, cut = 0.3 },
++		{ takes = DING, volume = 0.55, speed = 2, vary = 0, delay = 0.21 },
++		{ takes = SHIMMER, volume = 0.5, vary = 0, delay = 0.21, cut = 1.2 },
++	} },
+ 	-- Renacer: tres notas que suben (do, mi, sol: +0, +4 y +7 semitonos) cada 110 ms y un destello largo.
+ 	-- Distinto de subir de nivel (que es rápido): suena a transformación. Lo lanza Audio.client con Renacido.
+ 	rebirth = { duck = 3, gap = 2, layers = {
+@@ -116,6 +187,9 @@
+ 	menu = { { 1846818766, 0.29 } }, -- Happy Whistling (la misma ganancia medida que en la pradera)
+ 	-- El Bosque Salvaje (región 1, PvE). En el campamento suena la de la plaza (hub).
+ 	bosque = { { 9039848948, 0.37 }, { 1837134419, 0.57 } }, -- Sunny Countryside, The Magical Forest
++	-- Dentro de la mina grande de cada zona (Zonas.inMine): música de cueva, misteriosa y con brillo.
++	-- Al salir vuelve la de la zona por donde iba.
++	cueva = { { 1838820202, 0.6 }, { 1836269460, 0.17 } }, -- Vaporescence, Starbright
+ }
+ -- Regiones con música propia, como cajas: { contexto, centro, mitad del lado, alto }. Una zona de
+ -- Config/Fields o un jefe mandan sobre la región. El centro es el de Config/Mapas.
+@@ -141,7 +215,32 @@
+ 	boss = { { 1842669520, 0.22 } }, -- Rock Out Christmas (instrumental)
+ 	menu = { { 9038470423, 0.21 } }, -- Santa's Sleigh
+ 	bosque = { { 1843278650, 0.23 }, { 1838667061, 0.24 } }, -- Christmas Ukulele, Jingle Bells (instrumental)
++	cueva = { { 1838667447, 0.45 }, { 1845333618, 0.31 } }, -- Carol of the Bells (solo campanas), Hada de Azúcar
+ }
++-- Mezcla navideña (19-12, Josemi: «siento que todo es igual»). Con la Navidad encendida, cada sitio
++-- alterna dos villancicos y una pista suya de siempre, así el bosque no suena igual que la playa.
++-- El menú y el jefe siguen como estaban. NAVIDAD_MEZCLA = false deja solo villancicos.
++Assets.NAVIDAD_MEZCLA = true
++Assets.NAVIDAD_SIN_MEZCLA = { menu = true, boss = true }
++if Assets.NAVIDAD_MEZCLA then
++	for name, festive in Assets.MusicNavidad do
++		local own = Assets.Music[name]
++		if own and not Assets.NAVIDAD_SIN_MEZCLA[name] then
++			local mixed, nextOwn = {}, 1
++			for i, track in festive do
++				table.insert(mixed, track)
++				if i % 2 == 0 and own[nextOwn] then
++					table.insert(mixed, own[nextOwn])
++					nextOwn += 1
++				end
++			end
++			if nextOwn == 1 and own[1] then -- con un solo villancico: uno y uno
++				table.insert(mixed, own[1])
++			end
++			Assets.MusicNavidad[name] = mixed
++		end
++	end
++end
+ 
+ -- AMBIENTE de fondo de cada zona: { id, volumen, velocidad }. Va muy por debajo de la música y los golpes.
+ Assets.Ambience = {
+@@ -159,6 +258,7 @@
+ 	scrap = { 9112839511, 0.1, 1 }, -- maquinaria
+ 	storm = { 9112852458, 5, 1 }, -- lluvia
+ 	bosque = { 9112835068, 4.8, 1 }, -- pájaros (el mismo de la pradera)
++	cueva = { 9120505297, 5, 0.9 }, -- goteo de cueva, algo más grave
+ }
+ 
+ -- Capa festiva que se suma a estos sonidos en Navidad.
+@@ -184,6 +284,11 @@
+ 		sell = { 0, 0.7 }, -- venta (monedas en cascada, 1,5 s)
+ 		unlock = { 0, 0.6 }, -- mina o zona nueva (3 s)
+ 		level_up = { 0, 0.6 }, -- jingle corto de victoria (1,2 s)
++		sell_big = { 0, 0.6 }, -- venta enorme (cascada de monedas y ka-ching, 1,5 s)
++		reward = { 0, 0.6 }, -- misión cumplida (1 s)
++		streak_big = { 0, 0.6 }, -- racha de 10 rocas (1 s)
++		travel = { 0, 0.5 }, -- viajar (fuuu y pop, 0,8 s)
++		mine_enter = { 0, 0.5 }, -- entrar en la mina (golpe con eco, 1 s)
+ 	},
+ 	-- Instrumentos de las firmas (Shared/Firmas). Con subir uno lo usan a la vez todos los minerales,
+ 	-- tesoros, premios y robots. Archivos listos en assets/audio/instrumentos; pon aquí su ID.
+@@ -218,6 +323,25 @@
+ 	["Carbón"] = "stone",
+ }
+ Assets.ThemeMaterial = { crystal = "crystal", ice = "ice", volcano = "lava", storm = "cosmic", scrap = "metal" }
++
++-- SONIDO DE CADA MINERAL (19-12). Solo para el oído: material (incluye soft, wood, shell y coal) y tono.
++-- Dos minerales de la misma zona nunca suenan igual. Los que no estén aquí usan RockMaterial y el tono
++-- sale de su rareza (los raros, algo más agudos).
++Assets.RockSound = {
++	-- Pradera Pedrusca
++	["Piedra"] = { "stone", 0.95 }, ["Arcilla"] = { "soft", 1 }, ["Carbón"] = { "coal", 0.95 },
++	["Cobre"] = { "metal", 0.95 }, ["Oro"] = { "metal", 1.18 },
++	-- Bosque de Setas
++	["Musgorita"] = { "soft", 1.08 }, ["Corteza"] = { "wood", 1 }, ["Esporita"] = { "soft", 1.25 },
++	["Jade"] = { "crystal", 0.82 }, ["Seta lunar"] = { "cosmic", 1 },
++	-- Playa de Coral
++	["Concha"] = { "shell", 1 }, ["Coral rosa"] = { "crystal", 1.1 }, ["Aguamarina"] = { "ice", 1.15 },
++	["Ámbar"] = { "crystal", 0.78 }, ["Perla gigante"] = { "shell", 1.22 },
++	-- Cantera Vieja
++	["Granito"] = { "stone", 0.85 }, ["Hierro"] = { "metal", 0.85 }, ["Plata"] = { "metal", 1.2 },
++	["Malaquita"] = { "crystal", 0.9 }, ["Diamante"] = { "crystal", 1.3 },
++}
++Assets.RARITY_PITCH = { 0.94, 0.98, 1.02, 1.06, 1.1 } -- tono por rareza si el mineral no tiene el suyo
+ Assets.OreMaterial = { nuggets = "stone", vein = "metal", shards = "crystal", blocks = "stone", rings = "metal" }
+ 
+ return Assets
+--- a/studio/src/client/Controllers/SoundController.lua
++++ b/studio/src/client/Controllers/SoundController.lua
+@@ -95,13 +95,25 @@
+ end
+ 
+ ------------------------------------------------------------------ MATERIALES
++-- Cada mineral: material del sonido (Assets.RockSound, si no el de siempre), tono propio y rareza.
+ local materialByRock: { [string]: string } = {}
+ local materialByColor: { [string]: string } = {}
++local pitchByRock: { [string]: number } = {}
++local pitchByColor: { [string]: number } = {}
++local rarityByRock: { [string]: number } = {}
+ for _, field in Fields do
+-	for _, rock in field.rocks do
+-		local material = Assets.RockMaterial[rock.id] or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
++	for rarity, rock in field.rocks do
++		local own = Assets.RockSound and Assets.RockSound[rock.id]
++		local material = own and own[1] or Assets.RockMaterial[rock.id] or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
++		if not Assets.Sounds["hit_" .. material] then
++			material = "stone"
++		end
++		local pitch = own and own[2] or (Assets.RARITY_PITCH and Assets.RARITY_PITCH[math.clamp(rarity, 1, 5)]) or 1
+ 		materialByRock[rock.id] = material
+ 		materialByColor[rock.color:ToHex()] = material
++		pitchByRock[rock.id] = pitch
++		pitchByColor[rock.color:ToHex()] = pitch
++		rarityByRock[rock.id] = math.clamp(rarity, 1, 5)
+ 	end
+ end
+ 
+@@ -116,6 +128,15 @@
+ 	return materialByColor[color:ToHex()] or "stone"
+ end
+ 
++-- Tono propio del mineral (1 = sin cambio) y su rareza (1 común ... 5 legendario).
++function SoundController.pitchOf(rockId: string?): number
++	return pitchByRock[tostring(rockId)] or 1
++end
++
++function SoundController.rarityOf(rockId: string?): number
++	return rarityByRock[tostring(rockId)] or 1
++end
++
+ ------------------------------------------------------------------ VOCES
+ local function idOf(id): string
+ 	return if type(id) == "number" then "rbxassetid://" .. id else id
+@@ -328,7 +349,7 @@
+ 
+ local streak, streakTime = 0, 0
+ local lastHitPosition: Vector3? = nil
+-local lastHitTime, lastMaterial = 0, "stone"
++local lastHitTime, lastMaterial, lastPitch = 0, "stone", 1
+ local lastRockId = ""
+ local lastOtherBreak = -math.huge
+ 
+@@ -343,10 +364,16 @@
+ 	local broken = if hp and maxHp and maxHp > 0 then 1 - math.clamp(hp / maxHp, 0, 1) else 0
+ 	lastHitPosition, lastHitTime, lastMaterial = rock.Position, os.clock(), material
+ 	lastRockId = tostring(rock:GetAttribute("RockId"))
++	lastPitch = SoundController.pitchOf(lastRockId)
+ 	local at = position or rock.Position
+-	SoundController.play("hit_" .. material, at, 1 + broken * 0.14, 1, 2)
++	SoundController.play("hit_" .. material, at, lastPitch * (1 + broken * 0.14), 1, 2)
+ 	if broken > 0.2 then
+-		SoundController.play("crack_" .. material, at, 0.95 + broken * 0.15, 0.35 + broken * 0.65)
++		SoundController.play("crack_" .. material, at, lastPitch * (0.95 + broken * 0.15), 0.35 + broken * 0.65)
++	end
++	-- Raro, épico o legendario: un «tin» flojito encima, cada vez un poco más alto según cede.
++	local rarity = SoundController.rarityOf(lastRockId)
++	if rarity >= 3 and (tonumber(rock:GetAttribute("Ice")) or 0) <= 0 then
++		SoundController.play("shine_" .. rarity, at, 1 + broken * 0.12, 1, 1)
+ 	end
+ end
+ 
+@@ -358,16 +385,16 @@
+ 	if not mine then
+ 		if now - lastOtherBreak >= 0.08 then -- las roturas ajenas (robots, otros jugadores) no se amontonan
+ 			lastOtherBreak = now
+-			SoundController.play("break_" .. SoundController.materialOfColor(color), position, 1, 0.4, 1)
++			SoundController.play("break_" .. SoundController.materialOfColor(color), position, pitchByColor[color:ToHex()] or 1, 0.4, 1)
+ 		end
+ 		return
+ 	end
+ 	lastHitPosition = nil
+ 	streak = if now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
+ 	streakTime = now
+-	SoundController.play("break_" .. lastMaterial, position, 1 + math.min(streak, 10) * 0.008, 1, 3)
++	SoundController.play("break_" .. lastMaterial, position, lastPitch * (1 + math.min(streak, 10) * 0.008), 1, 3)
+ 	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
+-	local own = Firmas.forBreak(lastRockId) -- épico o legendario: además, el final de su melodía
++	local own = Firmas.forBreak(lastRockId) -- poco común o mejor: además, el final de su melodía
+ 	if own then
+ 		SoundController.play(own)
+ 	end
+@@ -377,9 +404,17 @@
+ end
+ 
+ -- La roca pierde una etapa (1-3): crujido fuerte del material y un golpe grave que baja con cada etapa.
++-- La etapa llega justo después de tu golpe: usa el material y el tono de sonido de esa roca.
+ function SoundController.stage(material: string, stage: number, position: Vector3)
+ 	stage = math.clamp(tonumber(stage) or 1, 1, 3)
+-	SoundController.play("crack_" .. material, position, 1.1 - stage * 0.08, 0.8 + stage * 0.25)
++	local pitch = 1
++	if os.clock() - lastHitTime < 1 then
++		material, pitch = lastMaterial, lastPitch
++	end
++	if not Assets.Sounds["crack_" .. tostring(material)] then
++		material = "stone"
++	end
++	SoundController.play("crack_" .. material, position, pitch * (1.1 - stage * 0.08), 0.8 + stage * 0.25)
+ 	SoundController.play("stage", position, 1.15 - stage * 0.12, 0.6 + stage * 0.2)
+ end
+ 
+@@ -403,6 +438,35 @@
+ 	end
+ end
+ 
++------------------------------------------------------------------ VENTAS
++-- La venta suena según lo que ganas comparado con tus ventas de antes: normal, buena (cascada de
++-- monedas) o de las mejores (además ka-ching y destello). Con pocas ventas aún, la primera grande ya
++-- lo es. Solo sonido: no toca monedas.
++local saleAverage: number? = nil
++local saleCount = 0
++function SoundController.sold(amount: number?): string
++	local value = tonumber(amount) or 0
++	local tier = "sell"
++	if value > 0 then
++		local average = saleAverage
++		if average and average > 0 then
++			local ratio = value / average
++			tier = if ratio >= 2 then "sell_big" elseif ratio >= 1.15 then "sell_more" else "sell"
++		end
++		saleCount += 1
++		-- Media que se mueve: las ventas de ahora pesan más que las del principio.
++		saleAverage = if average then average + (value - average) * (if saleCount < 4 then 0.5 else 0.25) else value
++	end
++	SoundController.play("sell")
++	if tier ~= "sell" then
++		SoundController.play("sell_more")
++		if tier == "sell_big" then
++			SoundController.play("sell_big")
++		end
++	end
++	return tier
++end
++
+ ------------------------------------------------------------------ COMPRAS
+ -- Sonido de cada petición que el servidor acepta (HudController.request). Las mejoras seguidas
+ -- suben de nota, como la racha. Lo que no es una compra (seguir a un robot, ponerse un aspecto) ya
+--- a/studio/src/client/Controllers/MusicController.lua
++++ b/studio/src/client/Controllers/MusicController.lua
+@@ -6,7 +6,9 @@
+ --     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
+ --   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
+ --   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
+---   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > zona > región (el
++--   * Dentro de la mina grande de una zona suena la de cueva (Assets.Music.cueva) con goteo; al entrar,
++--     un golpe con eco, y al bajar de planta una nota cada vez más grave.
++--   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > mina > zona > región (el
+ --     Bosque, Assets.MusicRegions) > plaza. La región es el fondo: al salir de una mina o zona vuelve
+ --     la del bosque, no la de la plaza.
+ --   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
+@@ -35,6 +37,10 @@
+ local insideAt = 0 -- última vez que estabas dentro de la zona actual
+ local bossField: number? = nil
+ local scene: string? = nil -- "menu" mientras está el menú principal
++-- Mina grande (Zonas.inMine): música de cueva dentro, un golpe con eco al entrar y una nota más
++-- grave al bajar cada planta. Para salir hace falta estar fuera un momento (la boca no parpadea).
++local MINE_LEAVE_WAIT = 1.5
++local inMine, mineOutAt, planta = false, 0, nil
+ local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
+ 
+ local function insideZone(id: number, position: Vector3, extra: number): boolean
+@@ -78,6 +84,38 @@
+ 	return nil
+ end
+ 
++-- ¿Estás dentro de la mina de tu zona? Solo en las zonas con mapa propio y por debajo de la boca (encima
++-- de la montaña no cuenta). Devuelve también la planta.
++local function mineState(id: number?): (boolean, number?)
++	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
++	local field = id and Fields[id]
++	if not root or not field or not field.area or not Zonas.inMine or not Zonas.inArea then
++		return false, nil
++	end
++	local position = root.Position
++	local inside = position.Y < field.area.center.Y + 16 and Zonas.inArea(field, position) and Zonas.inMine(id, position)
++	return inside, if inside and Zonas.planta then Zonas.planta(id, position) else nil
++end
++
++local function updateMine(id: number?): boolean
++	local inside, floor = mineState(id)
++	if inside then
++		if not inMine then
++			SoundController.play("mine_enter")
++		elseif floor and planta and floor > planta then
++			SoundController.play("planta_down", nil, 1 - (floor - 1) * 0.12)
++		end
++		inMine, mineOutAt, planta = true, 0, floor or planta
++	elseif inMine then
++		if mineOutAt == 0 then
++			mineOutAt = os.clock()
++		elseif os.clock() - mineOutAt > MINE_LEAVE_WAIT then
++			inMine, planta = false, nil
++		end
++	end
++	return inMine
++end
++
+ local function fade(deck, volume: number, seconds: number)
+ 	deck.fade = (deck.fade or 0) + 1
+ 	TweenService:Create(deck.sound, TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Volume = volume }):Play()
+@@ -170,7 +208,11 @@
+ 		setPaused(beds[i], not ambienceOn)
+ 	end
+ 	zone = currentZone()
+-	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else currentRegion() or "hub"
++	local mine = updateMine(zone)
++	local wanted = if bossField and bossField == zone then "boss"
++		elseif zone and mine and Assets.Music.cueva then "cueva"
++		elseif zone then Fields[zone].theme
++		else currentRegion() or "hub"
+ 	if not Assets.Music[wanted] then
+ 		wanted = "hub"
+ 	end
+@@ -230,6 +272,11 @@
+ 	return scene
+ end
+ 
++-- ¿Dentro de una mina? y en qué planta (para pruebas).
++function MusicController.mine(): (boolean, number?)
++	return inMine, planta
++end
++
+ -- Contexto que suena y su Sound (para pruebas).
+ function MusicController.current(): (string?, Sound?)
+ 	return context, decks[active] and decks[active].sound
+--- a/studio/src/shared/Firmas.lua
++++ b/studio/src/shared/Firmas.lua
+@@ -204,17 +204,21 @@
+ 	end)
+ end
+ 
+--- Romper tú un épico o un legendario: el final de su melodía, corto y flojo, cada vez que sale uno.
++-- Romper tú un mineral poco común o mejor: el final de su melodía, corto y flojo, cada vez que sale uno.
++-- Poco común: dos notas de cristal. Raro: tres de cristal. Épico: dos de campana. Legendario: cuatro de
++-- campana y destello. Cada mineral, en el tono de su zona y con su dibujo: no suenan igual dos minerales.
++-- (Antes solo cantaban épicos y legendarios: Josemi notaba que todo sonaba igual.)
+ function Firmas.forBreak(id)
+ 	local ore = ores[id]
+-	if not ore or ore.rarity < 4 then
++	if not ore or ore.rarity < 2 then
+ 		return nil
+ 	end
+ 	return once("veta_" .. id, function()
+ 		local score, tune, key = newScore(), cycle(TUNES[ore.rarity], ore.field), cycle(KEYS, ore.field)
+-		local count = if ore.rarity == 5 then 4 else 2
++		local count = if ore.rarity == 5 then 4 elseif ore.rarity == 4 then 2 else #tune -- poco común y raro: su dibujo entero
++		local voice = if ore.rarity >= 4 then "campana" else "cristal"
+ 		for i = 1, count do
+-			add(score, "campana", key + tune[#tune - count + i], 0.12 + (i - 1) * 0.08, 0.9)
++			add(score, voice, key + tune[#tune - count + i], 0.12 + (i - 1) * 0.08, if ore.rarity >= 4 then 0.9 else 0.7)
+ 		end
+ 		if ore.rarity == 5 then
+ 			add(score, "destello", key, 0.12 + (count - 1) * 0.08, 0.8)
+--- a/studio/src/audio/Audio.client.lua
++++ b/studio/src/audio/Audio.client.lua
+@@ -75,7 +75,8 @@
+ 	{ "hallazgo_cofre", { "¡cofre escondido" } },
+ 	{ "hallazgo_mena", { "¡mena gigante" } },
+ 	{ "hallazgo_jefe", { "¡jefe derrotado", "¡piloto derrotado" } },
+-	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo" } },
++	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo", "¡encargo nivel" } },
++	{ "quest_new", { "misión 1 de", "misión 2 de", "misión 3 de", "misión 4 de", "misión 5 de", "misión 6 de", "misión 7 de", "misión 8 de", "misión 9 de", "nueva misión" } },
+ 	{ "notice", { "pica un poco más", "¡lluvia de meteoritos", "¡roca cargada", "¡dos de ", "demo lista" } },
+ }
+ on("Notify", function(text)
+@@ -92,6 +93,33 @@
+ 		end
+ 	end
+ end)
++-- Viajar a otro mapa (también por las entradas del campamento): el servidor pone Viajando mientras dura.
++Players.LocalPlayer:GetAttributeChangedSignal("Viajando"):Connect(function()
++	if Players.LocalPlayer:GetAttribute("Viajando") then
++		SoundController.play("travel")
++	end
++end)
++-- Mochila casi llena: al pasar del 80 % suena un aviso suave, una vez (vuelve a avisar tras vender).
++task.spawn(function()
++	local state = remotes:WaitForChild("State", 60)
++	local warned = false
++	if state then
++		state.OnClientEvent:Connect(function(data)
++			local count = type(data) == "table" and tonumber(data.backpackCount)
++			local capacity = type(data) == "table" and tonumber(data.backpackCapacity)
++			if not count or not capacity or capacity <= 0 then
++				return
++			end
++			local fill = count / capacity
++			if fill >= 0.8 and fill < 1 and not warned then
++				warned = true
++				SoundController.play("bag_almost")
++			elseif fill < 0.5 then
++				warned = false
++			end
++		end)
++	end
++end)
+ -- Copos de la misión de Navidad: cascabel cada vez que suben.
+ task.spawn(function()
+ 	local folder = ReplicatedStorage:WaitForChild("Navidad", 60)
+--- a/studio/src/client/Controllers/TravelController.lua
++++ b/studio/src/client/Controllers/TravelController.lua
+@@ -56,7 +56,7 @@
+ 		end
+ 		busy = true
+ 		task.spawn(function()
+-			SoundController.play("click")
++			SoundController.play("travel") -- fuuu y pop: se nota que viajas
+ 			fade(0.35, 0.12)
+ 			local okCall, ok, text = pcall(remote.InvokeServer, remote, kind, zone)
+ 			fade(1, 0.25)
+--- a/studio/src/client/Controllers/HudController.lua
++++ b/studio/src/client/Controllers/HudController.lua
+@@ -757,7 +757,7 @@
+ 	end)
+ 	remotes.Notify.OnClientEvent:Connect(toast)
+ 	remotes.Sold.OnClientEvent:Connect(function(amount)
+-		SoundController.play("sell")
++		SoundController.sold(amount) -- más monedas, más fiesta: normal, buena o de las mejores
+ 		-- Una sola ganancia visible: «+N» junto a las monedas (Juice.sold), sin aviso repetido.
+ 		pcall(Juice.sold, ui.coinBox, amount, HudLayout.compact())
+ 	end)
+--- a/tests/luau/audio_cliente.luau
++++ b/tests/luau/audio_cliente.luau
+@@ -46,6 +46,12 @@
+ V3.__index = function(t, k) if k == "Magnitude" then return math.sqrt(t.X ^ 2 + t.Y ^ 2 + t.Z ^ 2) end return V3[k] end
+ V3.__sub = function(a, b) return setmetatable({ X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z }, V3) end
+ V3.__add = function(a, b) return setmetatable({ X = a.X + b.X, Y = a.Y + b.Y, Z = a.Z + b.Z }, V3) end
++V3.__mul = function(a, b)
++	if type(a) == "number" then a, b = b, a end
++	return setmetatable({ X = a.X * b, Y = a.Y * b, Z = a.Z * b }, V3)
++end
++V3.__div = function(a, b) return setmetatable({ X = a.X / b, Y = a.Y / b, Z = a.Z / b }, V3) end
++V3.__unm = function(a) return setmetatable({ X = -a.X, Y = -a.Y, Z = -a.Z }, V3) end
+ local Vector3 = { new = function(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V3) end }
+ local Color3 = { fromRGB = function(r, g, b) return { r = r, g = g, b = b, ToHex = function() return string.format("%02x%02x%02x", r, g, b) end } end,
+ }
+@@ -347,8 +353,10 @@
+ -- 12. Importancias: con el cupo de adornos lleno, tu rotura y su nota siguen entrando
+ advance(5)
+ local mixNames = {}
++local CLASSIC = { stone = true, crystal = true, ice = true, metal = true, lava = true, cosmic = true }
+ for name in Assets.Sounds do
+-	if name:match("^crack_") or name:match("^hit_") then table.insert(mixNames, name) end
++	local material = name:match("^crack_(%a+)$") or name:match("^hit_(%a+)$")
++	if material and CLASSIC[material] then table.insert(mixNames, name) end -- los seis de siempre: misma prueba que antes
+ end
+ table.sort(mixNames)
+ for round = 1, 6 do
+@@ -695,8 +703,8 @@
+ 		register(Firmas.forShiny(rock.id), rock.id .. " brillante")
+ 		check(size(name) > last, rock.id .. " suena más grande que el anterior de su zona")
+ 		last = size(name)
+-		check((Firmas.forBreak(rock.id) ~= nil) == (rarity >= 4), rock.id .. ": al romperlo solo cantan épicos y legendarios")
+-		if rarity >= 4 then register(Firmas.forBreak(rock.id), rock.id .. " al romperse") end
++		check((Firmas.forBreak(rock.id) ~= nil) == (rarity >= 2), rock.id .. ": al romperlo cantan todos menos el común")
++		if rarity >= 2 then register(Firmas.forBreak(rock.id), rock.id .. " al romperse") end
+ 	end
+ 	register(Firmas.forZone("¡Zona abierta: " .. field.name .. "!"), "zona " .. field.name)
+ end
+@@ -754,5 +762,183 @@
+ check(Firmas.forZone("¡Zona abierta: ???!") == nil and Firmas.forRobot("nadie") == nil, "zona o robot desconocidos: nil")
+ check(Firmas.forReveal({ kind = "ore", ore = "Carbón", rarity = 3 }) == "mineral_Carbón", "la tarjeta del carbón usa su melodía")
+ 
++------------------------------------------------------------------ VARIEDAD (19-12: «todo suena igual»)
++print("== Variedad · cada mineral, cada venta y cada momento con su sonido")
++advance(10)
++-- Cada mineral tiene golpe, crujido y rotura de su material, y en su zona no hay dos iguales.
++for _, field in Fields do
++	local heard = {}
++	for _, rock in field.rocks do
++		local probe = newInstance("Part")
++		probe.attrs = { RockId = rock.id, HP = 10, MaxHP = 10 }
++		local material = Sound.materialOf(probe)
++		for _, kind in { "hit_", "crack_", "break_" } do
++			check(Assets.Sounds[kind .. material] ~= nil, rock.id .. " tiene " .. kind .. material)
++		end
++		local key = material .. "@" .. string.format("%.2f", Sound.pitchOf(rock.id))
++		check(heard[key] == nil, rock.id .. " no suena igual que " .. tostring(heard[key]) .. " (" .. key .. ")")
++		heard[key] = rock.id
++	end
++end
++-- Las cuatro zonas de la región 1 (las que se juegan ya) usan al menos cuatro materiales distintos.
++local materials = {}
++for id = 1, 4 do
++	for _, rock in Fields[id].rocks do
++		check(Assets.RockSound[rock.id] ~= nil, rock.id .. " tiene sonido propio (Assets.RockSound)")
++		materials[Assets.RockSound[rock.id] and Assets.RockSound[rock.id][1] or "?"] = true
++	end
++end
++local nMaterials = 0
++for _ in materials do nMaterials += 1 end
++check(nMaterials >= 7, "región 1: " .. nMaterials .. " materiales distintos al picar")
++-- Brillo de rareza: el legendario suena con «tin», el común no.
++local shineId = "rbxassetid://" .. Assets.Sounds.shine_5.layers[1].takes[1][1]
++local function shines(rockId)
++	local probe = newInstance("Part")
++	probe.attrs = { RockId = rockId, HP = 10, MaxHP = 10 }
++	probe.Position = Vector3.new(0, 0, 5)
++	advance(1)
++	local s0, c0 = playsOf(shineId), playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1])
++	Sound.hit(probe, Vector3.new(0, 0, 5))
++	advance(0.05)
++	return playsOf(shineId) - s0 + playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1]) - c0
++end
++check(shines("Oro") > 0, "picar Oro (legendario) lleva brillo")
++check(shines("Piedra") == 0, "picar Piedra (común) no lleva brillo")
++local frozen = newInstance("Part")
++frozen.attrs = { RockId = "Cobre", HP = 10, MaxHP = 10, Ice = 5 }
++frozen.Position = Vector3.new(0, 0, 5)
++advance(1)
++local beforeIce = playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1])
++Sound.hit(frozen, Vector3.new(0, 0, 5))
++advance(0.05)
++check(playsOf("rbxassetid://" .. Assets.Sounds.shine_3.layers[1].takes[1][1]) == beforeIce, "roca congelada: suena a hielo, sin brillo")
++-- Dos minerales de la misma zona y mismo material suenan con distinto tono.
++check(math.abs(Sound.pitchOf("Oro") - Sound.pitchOf("Cobre")) > 0.1, "Oro y Cobre (los dos metal) no suenan igual")
++-- La etapa usa el material de sonido de la roca que acabas de golpear.
++advance(2)
++local clay = newInstance("Part")
++clay.attrs = { RockId = "Arcilla", HP = 10, MaxHP = 10 }
++clay.Position = Vector3.new(0, 0, 5)
++Sound.hit(clay, Vector3.new(0, 0, 5))
++local crunch = {}
++for _, t in Assets.Sounds.crack_soft.layers[1].takes do crunch["rbxassetid://" .. t[1]] = true end
++local speedsSoft = {}
++advance(0.2)
++local before6 = {}
++for _, snd in created do if crunch[snd.SoundId] then before6[snd] = snd.plays end end
++Sound.stage("metal", 2, Vector3.new(0, 0, 5)) -- RockFeel dice metal (lo que se ve); el oído, blando
++for _, snd in created do if crunch[snd.SoundId] and snd.plays > (before6[snd] or 0) then table.insert(speedsSoft, snd.PlaybackSpeed) end end
++check(#speedsSoft == 1 and speedsSoft[1] < 0.95, "la etapa de la Arcilla cruje blanda, no a metal (" .. #speedsSoft .. " " .. tostring(speedsSoft[1]) .. " activas " .. playingCount() .. ")")
++Sound.stage("inventado", 1, Vector3.new(0, 0, 5)) -- material desconocido: no rompe
++advance(3)
++
++-- Ventas: normal, buena o de las mejores según lo que sueles ganar.
++local tiers = {}
++for _, amount in { 100, 100, 110, 160, 400, 90, 0 } do
++	table.insert(tiers, Sound.sold(amount))
++	advance(1.5)
++end
++check(tiers[1] == "sell" and tiers[2] == "sell" and tiers[3] == "sell", "ventas parecidas: sonido normal (" .. table.concat(tiers, ",") .. ")")
++check(tiers[4] == "sell_more", "venta algo mejor: cascada de monedas (" .. tiers[4] .. ")")
++check(tiers[5] == "sell_big", "venta enorme: ka-ching (" .. tiers[5] .. ")")
++check(tiers[6] == "sell" and tiers[7] == "sell", "venta pequeña o rara: normal")
++check(Sound.sold(nil) == "sell" and Sound.sold("x") == "sell", "cantidad rara: suena normal y no rompe")
++advance(3)
++
++-- Momentos distintos, sonidos distintos.
++local function print_(name)
++	local parts = {}
++	for _, l in Assets.Sounds[name].layers do
++		table.insert(parts, ("%s@%.2f@%.2f"):format(tostring(l.takes[1][1]), l.speed or 1, l.delay or 0))
++	end
++	table.sort(parts)
++	return table.concat(parts, " ")
++end
++local stinger = Assets.Sounds.unlock.layers[1].takes[1][1]
++local moments = { "level_up", "reward", "streak_big", "unlock", "rebirth", "sell_big", "quest_new", "travel", "mine_enter", "planta_down", "bag_almost", "bag_full", "reveal_3" }
++local seenMoment = {}
++for _, name in moments do
++	check(Assets.Sounds[name] ~= nil, "existe Assets.Sounds." .. name)
++	if Assets.Sounds[name] then
++		local fp = print_(name)
++		check(seenMoment[fp] == nil, name .. " no suena igual que " .. tostring(seenMoment[fp]))
++		seenMoment[fp] = name
++	end
++end
++for _, name in { "level_up", "reward", "streak_big" } do
++	local uses = false
++	for _, l in Assets.Sounds[name].layers do if l.takes[1][1] == stinger then uses = true end end
++	check(not uses, name .. " ya no usa el mismo «tarán» que la zona nueva")
++end
++-- Sin IDs nuevos: todo lo que suena son tomas que ya estaban en el juego.
++local known = {}
++for _, takes in Assets.Takes do for _, t in takes do known[t[1]] = true end end
++for _, layers in Assets.SoundsNavidad do for _, l in layers do for _, t in l.takes do known[t[1]] = true end end end -- cascabeles
++for _, name in { "hit_stone", "crack_stone", "hit_ice", "break_ice", "break_stone", "sell", "bag_full", "error", "click" } do
++	for _, l in Assets.Sounds[name].layers do for _, t in l.takes do known[t[1]] = true end end
++end
++known[1844584698], known[1840078221], known[stinger] = true, true, true
++local newId
++for name, def in Assets.Sounds do
++	for _, l in def.layers do for _, t in l.takes do if not known[t[1]] then newId = name .. " " .. tostring(t[1]) end end end
++end
++check(newId == nil, "ningún ID inventado en los sonidos (" .. tostring(newId) .. ")")
++
++-- Avisos nuevos con su sonido.
++local function classify2(text)
++	local f = loadstring(SRC.audioclient:sub(SRC.audioclient:find("local NOTICES", 1, true), SRC.audioclient:find("on(\"Notify\"", 1, true) - 1) .. "\nreturn NOTICES")
++	setfenv(f, {})
++	local lower = text:lower()
++	for _, entry in f() do for _, word in entry[2] do if lower:find(word, 1, true) then return entry[1] end end end
++	return nil
++end
++check(classify2("Misión 2 de 3: Rompe 10 rocas") == "quest_new", "misión nueva: su sonido")
++check(classify2("¡Encargo nivel 3! +500 monedas y 2 tuercas") == "reward", "encargo cumplido: premio")
++check(classify2("Chispa: ¡misión cumplida! Ven a por tu premio") == "reward", "misión cumplida sigue siendo premio")
++
++-- Música: dentro de la mina suena la de cueva; al entrar, golpe con eco; al bajar, nota grave.
++local Zonas = Shared.Zonas
++local mina = Zonas.mines(Fields[1])[1]
++local enterId = "rbxassetid://" .. Assets.Sounds.mine_enter.layers[1].takes[1][1]
++local downId = "rbxassetid://" .. Assets.Sounds.planta_down.layers[2].takes[1][1]
++root.Position = Fields[1].area.center + Vector3.new(120, 3, 90) -- prado
++advance(12)
++check(select(1, MusicController.current()) == "meadow", "en el prado de la Pradera suena la pradera (" .. tostring(select(1, MusicController.current())) .. ")")
++local e0 = playsOf(enterId)
++root.Position = Vector3.new(mina.center.X, mina.floors[1] + 3, mina.center.Z)
++advance(12)
++check(select(1, MusicController.current()) == "cueva", "dentro de la mina suena la de cueva (" .. tostring(select(1, MusicController.current())) .. ")")
++check(playsOf(enterId) > e0, "al entrar en la mina suena el golpe con eco")
++check(select(1, MusicController.mine()) == true and select(2, MusicController.mine()) == 1, "planta 1")
++local d0 = playsOf(downId)
++root.Position = Vector3.new(mina.center.X, mina.floors[2] + 3, mina.center.Z)
++advance(2)
++local d1 = playsOf(downId)
++root.Position = Vector3.new(mina.center.X, mina.floors[3] + 3, mina.center.Z)
++advance(2)
++check(d1 > d0 and playsOf(downId) > d1, "cada planta que bajas suena")
++check(select(2, MusicController.mine()) == 3, "planta 3")
++root.Position = Vector3.new(mina.center.X, Fields[1].area.center.Y + 140, mina.center.Z) -- encima de la montaña
++advance(12)
++check(select(1, MusicController.current()) == "meadow", "encima de la montaña no es la mina (" .. tostring(select(1, MusicController.current())) .. ")")
++root.Position = Fields[1].center -- el cuadrado antiguo de la zona 1 no es una mina
++advance(12)
++check(select(1, MusicController.mine()) == false, "el cuadrado antiguo no cuenta como mina")
++-- Navidad: cada sitio mezcla villancicos con su música de siempre; el menú sigue navideño.
++local function hasOwn(name)
++	local own = {}
++	for _, t in Assets.Music[name] do own[t[1]] = true end
++	for _, t in Assets.MusicNavidad[name] do if own[t[1]] then return true end end
++	return false
++end
++for _, name in { "hub", "meadow", "mushroom", "coral", "quarry", "bosque", "cueva" } do
++	check(hasOwn(name), "Navidad en " .. name .. ": mezcla villancicos con su música")
++end
++check(not hasOwn("menu"), "el menú en Navidad es solo navideño")
++for id, list in Assets.MusicNavidad do
++	for _, track in list do check(type(track[1]) == "number" and track[1] > 0 and type(track[2]) == "number", "pista navideña válida en " .. id) end
++end
++
+ print(("== %d comprobaciones correctas, %d fallos"):format(passes, failures))
+ if failures > 0 then error("hay fallos") end

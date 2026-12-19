@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 import tiendas_ui  # noqa: E402  (mismo montaje de SOURCES e ICON_NAMES)
 
 MARKER = 'local Drills = load("shared/Config/Drills")'
-CLIENT = ["BujiaGuia", "BujiaDialogue", "Spotlight", "DrillShop", "NpcAnimator", "Motion", "Juice", "UiKit", "Ui", "Theme", "PanelNav"]
+CLIENT = ["BujiaGuia", "BujiaDialogue", "HotbarController", "Spotlight", "DrillShop", "NpcAnimator", "Motion", "Juice", "UiKit", "Ui", "Theme", "PanelNav"]
 SERVER = ["GuiaService"]
 
 

@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rebirth = require(Shared.Config.Rebirth)
 local UiKit = require(script.Parent.UiKit)
+local HudLayout = require(script.Parent.HudLayout)
 local Icons = require(Shared.Icons)
 local IconosTexto = require(Shared.IconosTexto)
 
@@ -164,6 +165,10 @@ function RenacerController.start()
 		RenacerController.open()
 	end)
 	hudButton.frame.Visible = false
+	-- Va en la fila de eventos de la columna derecha (HudLayout), junto a los copos: antes iba suelto
+	-- arriba al centro (y = 70) y tapaba la meta del taladro y, en móvil vertical, la tarjeta del
+	-- objetivo (prueba tests/luau/hud_solapes.py, 19-12). Así se aparta con lo demás y nunca se pisa.
+	HudLayout.adopt(hudButton.frame, HudLayout.eventRow(), 0)
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
 		state = newState
 		if type(state) == "table" then

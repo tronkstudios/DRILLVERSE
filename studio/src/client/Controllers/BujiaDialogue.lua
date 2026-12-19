@@ -20,6 +20,7 @@ local IconosTexto = require(ReplicatedStorage.Shared:WaitForChild("IconosTexto")
 local NpcAnimator = require(script.Parent.NpcAnimator)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
+local Hotbar = require(script.Parent.HotbarController)
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -40,6 +41,7 @@ local token = 0
 local skipArmed = 0
 local visible = false
 local home = UDim2.new()
+local placeTimer = 0
 local skipAllowed = false
 
 ------------------------------------------------------------------ TEXTO
@@ -136,8 +138,95 @@ end
 
 ------------------------------------------------------------------ SITIO EN PANTALLA
 -- Encima de la barra de herramientas y entre el joystick y el botón de saltar.
+-- Lo que la caja de Bujía no debe tapar (en coordenadas de pantalla): el botón de saltar táctil,
+-- la habilidad, los botones de combate, los del Brainbot pilotado y la columna derecha (tarjeta
+-- del objetivo, copos, premios, encargos de la zona y avisos).
+local function obstacles()
+	local list = {}
+	local playerGui = player:FindFirstChild("PlayerGui")
+	if not playerGui then
+		return list
+	end
+	local function add(object)
+		if object:IsA("GuiObject") and object.Visible and object.AbsoluteSize.X > 0 and object.AbsoluteSize.Y > 0 then
+			local p, z = object.AbsolutePosition, object.AbsoluteSize
+			table.insert(list, { p.X, p.Y, p.X + z.X, p.Y + z.Y })
+		end
+	end
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui.Enabled and touchGui:FindFirstChild("TouchControlFrame")
+	local jump = frame and frame:FindFirstChild("JumpButton")
+	if jump then
+		add(jump)
+	end
+	for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
+		local hud = playerGui:FindFirstChild(name)
+		if hud and hud:IsA("ScreenGui") and hud.Enabled ~= false then
+			for _, child in hud:GetChildren() do
+				if child:IsA("GuiButton") or (name == "AbilityHud" and child:IsA("TextLabel")) then
+					add(child)
+				end
+			end
+		end
+	end
+	local hud = playerGui:FindFirstChild("DrillverseHudDerecha")
+	local column = hud and hud:FindFirstChild("ColumnaDerecha")
+	if column and column.Visible then
+		for _, child in column:GetChildren() do
+			if child.Name == "Eventos" or child.Name == "Avisos" then
+				if child.Visible then
+					for _, item in child:GetChildren() do
+						add(item)
+					end
+				end
+			else
+				add(child)
+			end
+		end
+	end
+	return list
+end
+
+-- Mejor hueco horizontal en la franja [top, bottom]: el tramo libre más cercano al centro que
+-- deje al menos minWidth. Devuelve el centro y el ancho, o nil si no cabe.
+local function freeSpan(list, screenW, top, bottom, width, minWidth)
+	local blocked = {}
+	for _, o in list do
+		if o[2] < bottom + 6 and o[4] > top - 6 then
+			table.insert(blocked, { o[1] - 8, o[3] + 8 })
+		end
+	end
+	table.sort(blocked, function(a, b) return a[1] < b[1] end)
+	local best, bestDistance
+	local cursor = 10
+	local function consider(a, b)
+		if b - a >= minWidth then
+			local w = math.min(width, b - a)
+			local center = math.clamp(screenW / 2, a + w / 2, b - w / 2)
+			local distance = math.abs(center - screenW / 2) - w * 0.01 -- a igualdad, el más ancho
+			if not best or distance < bestDistance then
+				best, bestDistance = { center, w }, distance
+			end
+		end
+	end
+	for _, span in blocked do
+		consider(cursor, math.min(span[1], screenW - 10))
+		cursor = math.max(cursor, span[2])
+	end
+	consider(cursor, screenW - 10)
+	return best
+end
+
+-- Sitio de la caja: abajo en el centro, siempre por encima de las cartas de recompensa de la roca
+-- (salen a la vez que Bujía en el tutorial) y apartada de los botones de la derecha. Si algo la
+-- tapa, primero se corre a un lado o se estrecha; si no cabe, sube por encima. Antes iba fija y
+-- tapaba las cartas, la habilidad, los botones de combate y los copos (tests/luau/hud_solapes.py,
+-- 19-12). Se recoloca al cambiar la pantalla, en cada frase y cada medio segundo mientras se ve.
 local function place()
 	local size = workspace.CurrentCamera.ViewportSize
+	if gui and gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.Y > 0 then
+		size = gui.AbsoluteSize
+	end
 	local hud = math.clamp(math.min(size.X / 1000, size.Y / 600), 0.5, 1.25) -- escala del resto del HUD
 	local narrow = size.X < 560 -- móvil en vertical
 	local small = size.Y < 500 or narrow
@@ -146,9 +235,39 @@ local function place()
 	if narrow then
 		bottom = math.max(bottom, 190) -- por encima de los mandos táctiles
 	end
-	box.Size = UDim2.fromOffset(width, 0)
-	home = UDim2.new(0.5, 0, 1, -math.floor(bottom))
+	-- Por encima de las cartas de recompensa (54 px de alto como mucho) con 8 px de aire.
+	bottom = math.max(bottom, Hotbar.metrics(size.X, size.Y).prizes + 54 + 8)
 	local portrait = if small then 46 else 72
+	local boxHeight = math.max(if box.AbsoluteSize.Y > 0 then box.AbsoluteSize.Y else 0, portrait + 20)
+	local list = obstacles()
+	local minWidth = math.min(if small then 250 else 300, size.X - 20)
+	local spot = freeSpan(list, size.X, size.Y - bottom - boxHeight, size.Y - bottom, width, minWidth)
+	if not spot then
+		-- Sube por encima de lo que la tapa (de lo más bajo a lo más alto) sin pasar de media pantalla.
+		local tops = {}
+		for _, o in list do
+			if size.Y - o[2] + 8 > bottom then
+				table.insert(tops, size.Y - o[2] + 8)
+			end
+		end
+		table.sort(tops)
+		for _, raised in tops do
+			if size.Y - raised - boxHeight < size.Y * 0.3 then
+				break
+			end
+			spot = freeSpan(list, size.X, size.Y - raised - boxHeight, size.Y - raised, width, minWidth)
+			if spot then
+				bottom = raised
+				break
+			end
+		end
+	end
+	local center = if spot then spot[1] else size.X / 2
+	width = if spot then spot[2] else width
+	box.Size = UDim2.fromOffset(math.floor(width), 0)
+	local newHome = UDim2.new(0, math.floor(center), 1, -math.floor(bottom))
+	local moved = newHome ~= home
+	home = newHome
 	portraitSize = portrait
 	view.Size = UDim2.fromOffset(portrait, portrait)
 	-- Letra grande: la leen (o se la leen) niños de 5 años.
@@ -159,7 +278,7 @@ local function place()
 	body.Size = UDim2.new(1, -(portrait + 12 + room), 0, 0)
 	body.Position = UDim2.new(1, -room, 0, 6)
 	body.Parent.UISizeConstraint.MinSize = Vector2.new(0, portrait)
-	if visible then
+	if visible and moved then
 		box.Position = home
 	end
 end
@@ -264,6 +383,7 @@ local function nextLine()
 	if not buildPortrait() then
 		task.delay(1.5, buildPortrait)
 	end
+	place() -- la frase nueva puede ser más alta, o haber salido un botón al lado
 	show(true)
 	if Tutorial.CHARS_PER_SECOND <= 0 or Ui.reducedMotion() then
 		finishTyping()
@@ -460,6 +580,12 @@ function BujiaDialogue.start()
 			return
 		end
 		gui.Enabled = true
+		-- Si mientras habla aparece algo (botones de combate, un aviso), la caja se aparta.
+		placeTimer += dt
+		if visible and placeTimer > 0.5 then
+			placeTimer = 0
+			place()
+		end
 		if not current then
 			nextLine()
 		elseif not current.typing and now - current.doneAt > current.life then

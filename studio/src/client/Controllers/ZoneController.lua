@@ -84,7 +84,7 @@ local function fitLines()
 	end
 	local scale = panel.Parent:FindFirstChildOfClass("UIScale")
 	local s = if scale then scale.Scale else 1
-	local room = (HudLayout.columnLimit() - panel.AbsolutePosition.Y) / s
+	local room = (HudLayout.columnLimit() - HudLayout.toastSpace() - panel.AbsolutePosition.Y) / s
 	local count = math.clamp(math.floor((room - HEAD) / LINE), 0, #lines)
 	local height = HEAD + count * LINE
 	if panel.Size.Y.Offset ~= height or panel.Size.X.Offset ~= HudLayout.cardWidth() then

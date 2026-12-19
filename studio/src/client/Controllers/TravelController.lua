@@ -56,7 +56,7 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 		end
 		busy = true
 		task.spawn(function()
-			SoundController.play("click")
+			SoundController.play("travel") -- fuuu y pop: se nota que viajas
 			fade(0.35, 0.12)
 			local okCall, ok, text = pcall(remote.InvokeServer, remote, kind, zone)
 			fade(1, 0.25)

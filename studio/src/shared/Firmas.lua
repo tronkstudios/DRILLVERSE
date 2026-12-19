@@ -204,17 +204,21 @@ function Firmas.forShiny(id)
 	end)
 end
 
--- Romper tú un épico o un legendario: el final de su melodía, corto y flojo, cada vez que sale uno.
+-- Romper tú un mineral poco común o mejor: el final de su melodía, corto y flojo, cada vez que sale uno.
+-- Poco común: dos notas de cristal. Raro: tres de cristal. Épico: dos de campana. Legendario: cuatro de
+-- campana y destello. Cada mineral, en el tono de su zona y con su dibujo: no suenan igual dos minerales.
+-- (Antes solo cantaban épicos y legendarios: Josemi notaba que todo sonaba igual.)
 function Firmas.forBreak(id)
 	local ore = ores[id]
-	if not ore or ore.rarity < 4 then
+	if not ore or ore.rarity < 2 then
 		return nil
 	end
 	return once("veta_" .. id, function()
 		local score, tune, key = newScore(), cycle(TUNES[ore.rarity], ore.field), cycle(KEYS, ore.field)
-		local count = if ore.rarity == 5 then 4 else 2
+		local count = if ore.rarity == 5 then 4 elseif ore.rarity == 4 then 2 else #tune -- poco común y raro: su dibujo entero
+		local voice = if ore.rarity >= 4 then "campana" else "cristal"
 		for i = 1, count do
-			add(score, "campana", key + tune[#tune - count + i], 0.12 + (i - 1) * 0.08, 0.9)
+			add(score, voice, key + tune[#tune - count + i], 0.12 + (i - 1) * 0.08, if ore.rarity >= 4 then 0.9 else 0.7)
 		end
 		if ore.rarity == 5 then
 			add(score, "destello", key, 0.12 + (count - 1) * 0.08, 0.8)

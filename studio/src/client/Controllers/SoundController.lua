@@ -95,13 +95,25 @@ function SoundController.duck(seconds: number, level: number?)
 end
 
 ------------------------------------------------------------------ MATERIALES
+-- Cada mineral: material del sonido (Assets.RockSound, si no el de siempre), tono propio y rareza.
 local materialByRock: { [string]: string } = {}
 local materialByColor: { [string]: string } = {}
+local pitchByRock: { [string]: number } = {}
+local pitchByColor: { [string]: number } = {}
+local rarityByRock: { [string]: number } = {}
 for _, field in Fields do
-	for _, rock in field.rocks do
-		local material = Assets.RockMaterial[rock.id] or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
+	for rarity, rock in field.rocks do
+		local own = Assets.RockSound and Assets.RockSound[rock.id]
+		local material = own and own[1] or Assets.RockMaterial[rock.id] or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
+		if not Assets.Sounds["hit_" .. material] then
+			material = "stone"
+		end
+		local pitch = own and own[2] or (Assets.RARITY_PITCH and Assets.RARITY_PITCH[math.clamp(rarity, 1, 5)]) or 1
 		materialByRock[rock.id] = material
 		materialByColor[rock.color:ToHex()] = material
+		pitchByRock[rock.id] = pitch
+		pitchByColor[rock.color:ToHex()] = pitch
+		rarityByRock[rock.id] = math.clamp(rarity, 1, 5)
 	end
 end
 
@@ -114,6 +126,15 @@ end
 
 function SoundController.materialOfColor(color: Color3): string
 	return materialByColor[color:ToHex()] or "stone"
+end
+
+-- Tono propio del mineral (1 = sin cambio) y su rareza (1 común ... 5 legendario).
+function SoundController.pitchOf(rockId: string?): number
+	return pitchByRock[tostring(rockId)] or 1
+end
+
+function SoundController.rarityOf(rockId: string?): number
+	return rarityByRock[tostring(rockId)] or 1
 end
 
 ------------------------------------------------------------------ VOCES
@@ -328,7 +349,7 @@ end
 
 local streak, streakTime = 0, 0
 local lastHitPosition: Vector3? = nil
-local lastHitTime, lastMaterial = 0, "stone"
+local lastHitTime, lastMaterial, lastPitch = 0, "stone", 1
 local lastRockId = ""
 local lastOtherBreak = -math.huge
 
@@ -343,10 +364,16 @@ function SoundController.hit(rock: BasePart, position: Vector3?)
 	local broken = if hp and maxHp and maxHp > 0 then 1 - math.clamp(hp / maxHp, 0, 1) else 0
 	lastHitPosition, lastHitTime, lastMaterial = rock.Position, os.clock(), material
 	lastRockId = tostring(rock:GetAttribute("RockId"))
+	lastPitch = SoundController.pitchOf(lastRockId)
 	local at = position or rock.Position
-	SoundController.play("hit_" .. material, at, 1 + broken * 0.14, 1, 2)
+	SoundController.play("hit_" .. material, at, lastPitch * (1 + broken * 0.14), 1, 2)
 	if broken > 0.2 then
-		SoundController.play("crack_" .. material, at, 0.95 + broken * 0.15, 0.35 + broken * 0.65)
+		SoundController.play("crack_" .. material, at, lastPitch * (0.95 + broken * 0.15), 0.35 + broken * 0.65)
+	end
+	-- Raro, épico o legendario: un «tin» flojito encima, cada vez un poco más alto según cede.
+	local rarity = SoundController.rarityOf(lastRockId)
+	if rarity >= 3 and (tonumber(rock:GetAttribute("Ice")) or 0) <= 0 then
+		SoundController.play("shine_" .. rarity, at, 1 + broken * 0.12, 1, 1)
 	end
 end
 
@@ -358,16 +385,16 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 	if not mine then
 		if now - lastOtherBreak >= 0.08 then -- las roturas ajenas (robots, otros jugadores) no se amontonan
 			lastOtherBreak = now
-			SoundController.play("break_" .. SoundController.materialOfColor(color), position, 1, 0.4, 1)
+			SoundController.play("break_" .. SoundController.materialOfColor(color), position, pitchByColor[color:ToHex()] or 1, 0.4, 1)
 		end
 		return
 	end
 	lastHitPosition = nil
 	streak = if now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
 	streakTime = now
-	SoundController.play("break_" .. lastMaterial, position, 1 + math.min(streak, 10) * 0.008, 1, 3)
+	SoundController.play("break_" .. lastMaterial, position, lastPitch * (1 + math.min(streak, 10) * 0.008), 1, 3)
 	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
-	local own = Firmas.forBreak(lastRockId) -- épico o legendario: además, el final de su melodía
+	local own = Firmas.forBreak(lastRockId) -- poco común o mejor: además, el final de su melodía
 	if own then
 		SoundController.play(own)
 	end
@@ -377,9 +404,17 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 end
 
 -- La roca pierde una etapa (1-3): crujido fuerte del material y un golpe grave que baja con cada etapa.
+-- La etapa llega justo después de tu golpe: usa el material y el tono de sonido de esa roca.
 function SoundController.stage(material: string, stage: number, position: Vector3)
 	stage = math.clamp(tonumber(stage) or 1, 1, 3)
-	SoundController.play("crack_" .. material, position, 1.1 - stage * 0.08, 0.8 + stage * 0.25)
+	local pitch = 1
+	if os.clock() - lastHitTime < 1 then
+		material, pitch = lastMaterial, lastPitch
+	end
+	if not Assets.Sounds["crack_" .. tostring(material)] then
+		material = "stone"
+	end
+	SoundController.play("crack_" .. material, position, pitch * (1.1 - stage * 0.08), 0.8 + stage * 0.25)
 	SoundController.play("stage", position, 1.15 - stage * 0.12, 0.6 + stage * 0.2)
 end
 
@@ -401,6 +436,35 @@ function SoundController.collect(index: number, rocksInARow: number?, _position:
 	else
 		task.delay(at - now, SoundController.play, "pickup", nil, pitch, 1, 2)
 	end
+end
+
+------------------------------------------------------------------ VENTAS
+-- La venta suena según lo que ganas comparado con tus ventas de antes: normal, buena (cascada de
+-- monedas) o de las mejores (además ka-ching y destello). Con pocas ventas aún, la primera grande ya
+-- lo es. Solo sonido: no toca monedas.
+local saleAverage: number? = nil
+local saleCount = 0
+function SoundController.sold(amount: number?): string
+	local value = tonumber(amount) or 0
+	local tier = "sell"
+	if value > 0 then
+		local average = saleAverage
+		if average and average > 0 then
+			local ratio = value / average
+			tier = if ratio >= 2 then "sell_big" elseif ratio >= 1.15 then "sell_more" else "sell"
+		end
+		saleCount += 1
+		-- Media que se mueve: las ventas de ahora pesan más que las del principio.
+		saleAverage = if average then average + (value - average) * (if saleCount < 4 then 0.5 else 0.25) else value
+	end
+	SoundController.play("sell")
+	if tier ~= "sell" then
+		SoundController.play("sell_more")
+		if tier == "sell_big" then
+			SoundController.play("sell_big")
+		end
+	end
+	return tier
 end
 
 ------------------------------------------------------------------ COMPRAS

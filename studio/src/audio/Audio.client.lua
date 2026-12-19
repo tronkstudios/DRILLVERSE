@@ -75,7 +75,8 @@ local NOTICES = {
 	{ "hallazgo_cofre", { "¡cofre escondido" } },
 	{ "hallazgo_mena", { "¡mena gigante" } },
 	{ "hallazgo_jefe", { "¡jefe derrotado", "¡piloto derrotado" } },
-	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo" } },
+	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo", "¡encargo nivel" } },
+	{ "quest_new", { "misión 1 de", "misión 2 de", "misión 3 de", "misión 4 de", "misión 5 de", "misión 6 de", "misión 7 de", "misión 8 de", "misión 9 de", "nueva misión" } },
 	{ "notice", { "pica un poco más", "¡lluvia de meteoritos", "¡roca cargada", "¡dos de ", "demo lista" } },
 }
 on("Notify", function(text)
@@ -90,6 +91,33 @@ on("Notify", function(text)
 				return
 			end
 		end
+	end
+end)
+-- Viajar a otro mapa (también por las entradas del campamento): el servidor pone Viajando mientras dura.
+Players.LocalPlayer:GetAttributeChangedSignal("Viajando"):Connect(function()
+	if Players.LocalPlayer:GetAttribute("Viajando") then
+		SoundController.play("travel")
+	end
+end)
+-- Mochila casi llena: al pasar del 80 % suena un aviso suave, una vez (vuelve a avisar tras vender).
+task.spawn(function()
+	local state = remotes:WaitForChild("State", 60)
+	local warned = false
+	if state then
+		state.OnClientEvent:Connect(function(data)
+			local count = type(data) == "table" and tonumber(data.backpackCount)
+			local capacity = type(data) == "table" and tonumber(data.backpackCapacity)
+			if not count or not capacity or capacity <= 0 then
+				return
+			end
+			local fill = count / capacity
+			if fill >= 0.8 and fill < 1 and not warned then
+				warned = true
+				SoundController.play("bag_almost")
+			elseif fill < 0.5 then
+				warned = false
+			end
+		end)
 	end
 end)
 -- Copos de la misión de Navidad: cascabel cada vez que suben.
