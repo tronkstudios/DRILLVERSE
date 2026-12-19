@@ -123,3 +123,68 @@ local fallbackIcon = icons.new(nil, "close")
 assert(fallbackIcon:IsA("Frame") and fallbackIcon:GetAttribute("Kind") == "close")
 fallbackIcon:Destroy()
 print(decoded, "iconos nítidos de 64x64 descodificados; sin EditableImage se usan los sprites")
+
+-- Iconos entregados por Josemi (assets/icons/chatgpt, tools/iconos_entrantes.py → IconExtra).
+-- normal: iconos nuevos con copia de 64x64 y sprite de respaldo. navidad: solo con NavidadActiva.
+local extra = world.require("shared/IconExtra")
+local function checkPixels(name, set)
+    local pixels = icons.hdPixels(name, set)
+    local n = extra.size
+    assert(pixels and buffer.len(pixels) == n * n * 4, set .. "/" .. name)
+    for _, at in { 0, (n - 1) * 4, (n * (n - 1)) * 4, (n * n - 1) * 4 } do
+        assert(buffer.readu8(pixels, at + 3) == 0, set .. "/" .. name .. ": esquina opaca")
+    end
+end
+local counted = { normal = 0, navidad = 0 }
+for _, set in { "normal", "navidad" } do
+    assert(#extra[set].order >= 1, set)
+    for i, name in extra[set].order do
+        assert(extra[set].icons[name], set .. "/" .. name)
+        checkPixels(name, set)
+        assert(table.find(extra[set].order, name) == i)
+        counted[set] += 1
+    end
+end
+for _, name in extra.normal.order do
+    assert(icons.has(name) and sprites[name] and #sprites[name].rows == 24, name)
+    local icon = icons.new(nil, name)
+    assert(icon:GetAttribute("Kind") == name and icon:IsA("Frame") and #icon:GetChildren() > 5, name)
+    icon:Destroy()
+end
+for _, name in extra.navidad.order do
+    assert(icons.has(name), "navidad sin icono normal: " .. name)
+end
+assert(icons.hdPixels("noExiste", "navidad") == nil)
+-- Sin EditableImage, en Navidad sale el icono de siempre (nunca un hueco).
+world.service("ReplicatedStorage"):SetAttribute("NavidadActiva", true)
+assert(icons.navidad())
+local plain = icons.new(nil, extra.navidad.order[1])
+assert(plain:IsA("Frame") and plain:GetAttribute("Navidad") == nil)
+plain:Destroy()
+
+-- Con EditableImage (doble): la versión navideña solo mientras dure la Navidad.
+local world2 = H.world()
+local writes = 0
+world2.service("AssetService").CreateEditableImage = function(_, options)
+    assert(options.Size.X == extra.size)
+    return { WritePixelsBuffer = function(_, _, size, pixels)
+        assert(buffer.len(pixels) == size.X * size.Y * 4)
+        writes += 1
+    end }
+end
+-- Los módulos ven los globales de su mundo (world2.G), no los de este archivo.
+world2.G.Content = { fromObject = function(object) return { object = object } end }
+world2.G.Vector2 = { zero = { X = 0, Y = 0 }, new = function(x, y) return { X = x, Y = y } end }
+local icons2 = world2.require("shared/Icons")
+local name = extra.navidad.order[1]
+local normalIcon = icons2.new(nil, name)
+assert(normalIcon:IsA("ImageLabel") and normalIcon:GetAttribute("Navidad") == nil, "fuera de Navidad: normal")
+world2.service("ReplicatedStorage"):SetAttribute("NavidadActiva", true)
+local xmasIcon = icons2.new(nil, name)
+assert(xmasIcon:IsA("ImageLabel") and xmasIcon:GetAttribute("Navidad") == true and xmasIcon:GetAttribute("Kind") == name)
+assert(xmasIcon.ImageContent ~= normalIcon.ImageContent, "la navideña es otra imagen")
+local again = icons2.new(nil, name)
+assert(again.ImageContent == xmasIcon.ImageContent, "una imagen compartida por icono")
+local newIcon = icons2.new(nil, extra.normal.order[1])
+assert(newIcon:IsA("ImageLabel") and newIcon:GetAttribute("Navidad") == nil)
+print(counted.normal, "iconos nuevos y", counted.navidad, "navideños de IconExtra; la Navidad solo con NavidadActiva,", writes, "imágenes")

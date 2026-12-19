@@ -832,6 +832,7 @@ function H.world(opts)
 	W.game = game
 	W.workspace = workspace
 	W.service = service
+	W.G = G -- globales que ven los módulos de este mundo (p. ej. un doble de Content)
 	W.ref = ref
 	function W.require(path)
 		return requireRef(ref(path))

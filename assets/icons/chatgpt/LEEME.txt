@@ -1,3 +1,11 @@
 Deja aquí los PNG con el nombre exacto de docs/prompts-imagenes/LISTA_COMPLETA.md.
-normal/  = versión de siempre
-navidad/ = versión de Navidad (mismo nombre de archivo)
+normal/  = versión de siempre (solo iconos nuevos)
+navidad/ = versión de Navidad (mismo nombre de archivo que el icono normal)
+
+Después:  py tools/iconos_entrantes.py
+  - comprueba nombre, transparencia y márgenes, quita el magenta si lo hay
+  - listos/<juego>/<clave>.png: recortados y centrados a 256 px
+  - listos/AtlasExtra<n>.png y listos/AtlasNavidad<n>.png: para subir (números en Icons.ATLAS_EXTRA / ATLAS_NAVIDAD)
+  - listos/revision.png: cada icono a 64, 48 y 32 px
+  - studio/src/shared/IconExtra.lua y el bloque iconos_entrantes de IconSprites
+Luego:  py tests/luau/qa_correr.py iconos

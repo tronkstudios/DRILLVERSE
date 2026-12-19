@@ -43,6 +43,22 @@ Icons.ART = { 0, 0, 0, 0, 0 }
 -- Imágenes sueltas de los iconos que el pack no trae (tuercas y visto bueno).
 Icons.IMAGES = { nut = 116259696023449, check = 114768756376610 }
 
+-- Iconos que Josemi entrega en assets/icons/chatgpt (tools/iconos_entrantes.py, Shared/IconExtra):
+-- normal = iconos nuevos; navidad = versión navideña, solo con ReplicatedStorage.NavidadActiva.
+-- Atlas de 16 celdas en assets/icons/chatgpt/listos/AtlasExtra<n>.png y AtlasNavidad<n>.png: pon
+-- aquí sus números, en orden, cuando los suba la cuenta dueña. Mientras falten, copia de 64x64.
+Icons.ATLAS_EXTRA = {}
+Icons.ATLAS_NAVIDAD = {}
+local extraModule = script.Parent:FindFirstChild("IconExtra")
+local Extra = if extraModule then require(extraModule) :: any else nil
+local extraCell: { [string]: { [string]: number } } = { normal = {}, navidad = {} }
+for set, cells in extraCell do
+	for i, name in if Extra then Extra[set].order else {} do
+		cells[name] = i - 1
+	end
+end
+local extraAtlas = { normal = Icons.ATLAS_EXTRA, navidad = Icons.ATLAS_NAVIDAD }
+
 -- Las imágenes solo se usan si cargan de verdad en este juego (Roblox puede negarlas si el
 -- dueño del juego no tiene permiso sobre ellas). Mientras tanto se pinta el mismo icono en
 -- cuadraditos (IconSprites, generado a partir de las mismas imágenes), así nunca sale vacío.
@@ -62,6 +78,15 @@ if game:GetService("RunService"):IsClient() then
 				local uri = "rbxassetid://" .. id
 				table.insert(list, uri)
 				byId[uri] = "#art" .. i
+			end
+		end
+		for set, ids in extraAtlas do
+			for i, id in ids do
+				if id ~= 0 then
+					local uri = "rbxassetid://" .. id
+					table.insert(list, uri)
+					byId[uri] = "#" .. set .. i
+				end
 			end
 		end
 		for name, id in Icons.IMAGES do
@@ -91,7 +116,7 @@ local ALIAS = {
 -- Un nombre desconocido se prueba en minúsculas («Coin» → «coin») antes de caer en la estrella.
 local function resolve(name: string): string
 	name = ALIAS[name] or name
-	if Sprites[name] == nil and SLOTS[name] == nil and previews[name] == nil then
+	if Sprites[name] == nil and SLOTS[name] == nil and previews[name] == nil and extraCell.normal[name] == nil then
 		local lower = string.lower(name)
 		name = ALIAS[lower] or lower
 	end
@@ -100,7 +125,13 @@ end
 
 function Icons.has(name: string): boolean
 	name = resolve(name)
-	return Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil
+	return Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil or extraCell.normal[name] ~= nil
+end
+
+-- Navidad activa (la pone navidad/Navidad.server.lua). Los iconos ya pintados no cambian al momento:
+-- la versión navideña sale en los que se creen a partir de entonces.
+function Icons.navidad(): boolean
+	return game:GetService("ReplicatedStorage"):GetAttribute("NavidadActiva") == true
 end
 
 -- Último recurso si faltara un sprite: hoy los 16 de hud3 tienen el suyo en IconSprites
@@ -230,14 +261,16 @@ local function fromBase64(text: string): buffer
 	return out
 end
 
--- Píxeles RGBA de un icono de IconHD (también lo usa la prueba qa_iconos).
-function Icons.hdPixels(name: string): buffer?
-	local entry = HD and HD.icons[name]
+-- Píxeles RGBA de un icono de IconHD, o de IconExtra con set = "normal" o "navidad"
+-- (también lo usa la prueba qa_iconos).
+function Icons.hdPixels(name: string, set: string?): buffer?
+	local source = if set then Extra and Extra[set] else HD
+	local entry = source and source.icons[name]
 	if not entry then
 		return nil
 	end
 	local palette, runs = fromBase64(entry.p), fromBase64(entry.d)
-	local n = HD.size
+	local n = if set then Extra.size else HD.size
 	local pixels = buffer.create(n * n * 4)
 	local at = 0
 	for k = 0, buffer.len(runs) - 2, 2 do
@@ -251,26 +284,51 @@ function Icons.hdPixels(name: string): buffer?
 	return pixels
 end
 
-local function contentHD(name: string): any
-	local cached = hdContent[name]
+local function contentHD(name: string, set: string?): any
+	local id = if set then set .. ":" .. name else name
+	local cached = hdContent[id]
 	if cached ~= nil then
 		return cached
 	end
-	if hdBlocked or not (HD and HD.icons[name]) then
+	local source = if set then Extra and Extra[set] else HD
+	if hdBlocked or not (source and source.icons[name]) then
 		return false
 	end
 	local ok, content = pcall(function()
-		local n = HD.size
+		local n = source.size or Extra.size
 		local image = (AssetService :: any):CreateEditableImage({ Size = Vector2.new(n, n) })
-		image:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), Icons.hdPixels(name))
+		image:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), Icons.hdPixels(name, set))
 		return (Content :: any).fromObject(image)
 	end)
 	if not ok or not content then
 		hdBlocked = true -- sin «Allow Mesh / Image APIs»: no volver a intentarlo
 		return false
 	end
-	hdContent[name] = content
+	hdContent[id] = content
 	return content
+end
+
+-- Icono de IconExtra (set "normal" o "navidad"): del atlas subido si carga, si no la copia de 64x64.
+local function extraLabel(name: string, set: string): ImageLabel?
+	local cell = extraCell[set][name]
+	if cell == nil then
+		return nil
+	end
+	local index = 1 + cell // 16
+	local id = extraAtlas[set][index] or 0
+	local label = Instance.new("ImageLabel")
+	label.ScaleType = Enum.ScaleType.Fit
+	if id ~= 0 and loaded["#" .. set .. index] then
+		label.Image = "rbxassetid://" .. id
+		label.ImageRectSize = Vector2.new(256, 256)
+		label.ImageRectOffset = Vector2.new(cell % 4 * 256, cell // 4 % 4 * 256)
+		return label
+	elseif contentHD(name, set) then
+		(label :: any).ImageContent = hdContent[set .. ":" .. name]
+		return label
+	end
+	label:Destroy()
+	return nil
 end
 
 -- Plantilla de Frames: fusiona los píxeles iguales a lo ancho y después a lo alto.
@@ -342,7 +400,12 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 	local atlasId = atlasIndex and Icons.ATLAS[atlasIndex]
 	local image = Icons.IMAGES[name]
 	local holder: GuiObject
-	if atlasId and atlasId ~= 0 and loaded["#atlas" .. atlasIndex] then
+	local special = (Icons.navidad() and extraLabel(name, "navidad")) or nil
+	local extra = if not special and extraCell.normal[name] ~= nil then extraLabel(name, "normal") else nil
+	if special then
+		holder = special
+		holder:SetAttribute("Navidad", true)
+	elseif atlasId and atlasId ~= 0 and loaded["#atlas" .. atlasIndex] then
 		local label = Instance.new("ImageLabel")
 		label.Image = "rbxassetid://" .. atlasId
 		label.ImageRectSize = Vector2.new(256, 256)
@@ -354,6 +417,8 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		label.Image = "rbxassetid://" .. image
 		label.ScaleType = Enum.ScaleType.Fit
 		holder = label
+	elseif extra then
+		holder = extra
 	elseif contentHD(name) then
 		local label = Instance.new("ImageLabel")
 		label.ScaleType = Enum.ScaleType.Fit;
