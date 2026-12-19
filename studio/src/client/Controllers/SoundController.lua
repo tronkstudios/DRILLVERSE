@@ -15,37 +15,79 @@ local Fields = require(Shared.Config.Fields)
 local SoundController = {}
 local random = Random.new()
 local VOICES_PER_TAKE = 4 -- copias a la vez de una misma toma; la siguiente roba la más antigua
+local MAX_VOICES = 24 -- sonidos a la vez en total; por encima solo entran los importantes
+-- Voces que puede ocupar cada importancia: los adornos dejan sitio libre para lo tuyo y los premios.
+local VOICE_LIMIT = { [1] = 18, [2] = MAX_VOICES, [3] = math.huge }
+local HEAR_DISTANCE = 150 -- más lejos de la cámara que esto no se oye: ni se crea la voz
+
+------------------------------------------------------------------ AJUSTES DEL JUGADOR
+-- Los niveles del jugador (0 a 1). El volumen real es el nivel al cuadrado: el oído no es lineal.
+local levels = { master = 1, music = 0.7, sfx = 0.9 }
 
 ------------------------------------------------------------------ GRUPOS DE MEZCLA
-local function newGroup(name: string, parent: Instance): SoundGroup
+local function newGroup(name: string, parent: Instance, volume: number): SoundGroup
 	local group = Instance.new("SoundGroup")
 	group.Name = name
-	group.Volume = 1
+	group.Volume = volume
 	group.Parent = parent
 	return group
 end
-local master = newGroup("DrillverseAudio", SoundService)
-local musicGroup = newGroup("Musica", master)
-local duckGroup = newGroup("Atenuacion", musicGroup) -- baja sola en los premios, sin tocar el ajuste del jugador
-local sfxGroup = newGroup("Efectos", master)
-local ambienceGroup = newGroup("Ambiente", sfxGroup) -- fondo de cada zona: sigue al volumen de Efectos
+local master = newGroup("DrillverseAudio", SoundService, 1)
+local musicGroup = newGroup("Musica", master, levels.music ^ 2)
+local duckGroup = newGroup("Atenuacion", musicGroup, 1) -- baja sola en los premios, sin tocar el ajuste del jugador
+local sfxGroup = newGroup("Efectos", master, levels.sfx ^ 2)
+local ambienceGroup = newGroup("Ambiente", sfxGroup, 1) -- fondo de cada zona: sigue al volumen de Efectos
 SoundController.musicOutput = duckGroup
 SoundController.sfxOutput = sfxGroup
 SoundController.ambienceOutput = ambienceGroup
 
--- value va de 0 a 1; al cuadrado porque el oído no es lineal.
+local groupOf = { music = musicGroup, sfx = sfxGroup, master = master }
+local volumeTween: { [string]: Tween } = {}
+
+-- value va de 0 a 1. Cambia con un fundido corto para que no suene a chasquido.
 function SoundController.setVolume(kind: string, value: number)
-	local group = if kind == "music" then musicGroup elseif kind == "sfx" then sfxGroup else master
-	group.Volume = math.clamp(value, 0, 1) ^ 2
+	local key = if kind == "music" or kind == "sfx" then kind else "master"
+	local level = if type(value) == "number" and value == value then math.clamp(value, 0, 1) else levels[key]
+	levels[key] = level
+	local previous = volumeTween[key]
+	if previous then
+		previous:Cancel()
+	end
+	local tween = TweenService:Create(groupOf[key], TweenInfo.new(0.08), { Volume = level ^ 2 })
+	volumeTween[key] = tween
+	tween:Play()
 end
 
-local duckId = 0
+function SoundController.getVolume(kind: string): number
+	return levels[if kind == "music" or kind == "sfx" then kind else "master"]
+end
+
+-- ¿Se oiría algo de ese grupo? Con el volumen en 0 o todo silenciado no se crea ni una voz.
+function SoundController.audible(kind: string): boolean
+	return levels.master > 0.001 and levels[if kind == "music" then "music" else "sfx"] > 0.001
+end
+
+-- Baja la música sin tocar el ajuste del jugador. Varias bajadas seguidas se suman bien:
+-- manda la más profunda y la que dura más, así un aviso corto no devuelve la música en mitad de un premio.
+local duckLevel, duckUntil, duckId = 1, 0, 0
 function SoundController.duck(seconds: number, level: number?)
+	local now = os.clock()
+	local wanted = level or 0.35
+	if now < duckUntil then
+		wanted = math.min(wanted, duckLevel)
+		duckUntil = math.max(duckUntil, now + seconds)
+	else
+		duckUntil = now + seconds
+	end
 	duckId += 1
 	local id = duckId
-	TweenService:Create(duckGroup, TweenInfo.new(0.2), { Volume = level or 0.35 }):Play()
-	task.delay(seconds, function()
+	if wanted ~= duckLevel then
+		TweenService:Create(duckGroup, TweenInfo.new(0.2), { Volume = wanted }):Play()
+	end
+	duckLevel = wanted
+	task.delay(duckUntil - now, function()
 		if id == duckId then
+			duckLevel = 1
 			TweenService:Create(duckGroup, TweenInfo.new(0.9), { Volume = 1 }):Play()
 		end
 	end)
@@ -111,9 +153,27 @@ local function voice(id: string, spatial: boolean)
 		sound.RollOffMaxDistance = 140
 	end
 	sound.Parent = attachment or sfxGroup
-	local v = { sound = sound, attachment = attachment, started = 0, token = 0 }
+	local v = { sound = sound, attachment = attachment, started = 0, token = 0, tween = nil }
 	table.insert(pool, v)
 	return v
+end
+
+-- Cuántas voces suenan ahora. Se cuenta como mucho cada 50 ms y se suma al arrancar una.
+local activeCount, activeAt = 0, -math.huge
+local function activeVoices(): number
+	local now = os.clock()
+	if now - activeAt > 0.05 then
+		activeAt = now
+		activeCount = 0
+		for _, pool in pools do
+			for _, v in pool do
+				if v.sound.IsPlaying then
+					activeCount += 1
+				end
+			end
+		end
+	end
+	return activeCount
 end
 
 local bags: { [any]: { any } } = {}
@@ -136,13 +196,46 @@ local function draw(takes)
 	return take
 end
 
+-- Importancia de cada sonido: 1 = adorno (crujidos, clics, roturas ajenas), 2 = lo que haces tú (golpe,
+-- recogida), 3 = nunca se pierde (tu rotura y su nota, premios, avisos, ventas, compras).
+-- Con muchas voces seguidas se pierden primero los de adorno. Quien llama puede darla al reproducir.
+local function priorityOf(name: string, def): number
+	if def.priority then
+		return def.priority
+	end
+	local kind = name:match("^(%a+)_") or name
+	if kind == "hit" or kind == "crack" or kind == "stage" or kind == "pickup" or kind == "streak" or kind == "click" then
+		return 1
+	elseif kind == "break" then
+		return 2
+	end
+	return 3
+end
+
+-- Tiempo mínimo entre dos repeticiones del mismo sonido, si Assets no dice otra cosa.
+local DEFAULT_GAP = { hit = 0.04, crack = 0.06, stage = 0.1, pickup = 0.025, click = 0.04, sell = 0.1, buy = 0.06 }
+local function gapOf(name: string, def): number
+	if def.gap then
+		return def.gap
+	end
+	return DEFAULT_GAP[name:match("^(%a+)_") or name] or 0
+end
+
 local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
+	if not SoundController.audible("sfx") then
+		return
+	end
 	local take = draw(layer.takes) -- { id, segundo del ataque, ganancia }
 	local v = voice(idOf(take[1]), position ~= nil)
 	local sound = v.sound
 	v.token += 1
 	v.started = os.clock()
+	activeCount += 1
 	local token = v.token
+	if v.tween then -- la voz robada aún se estaba fundiendo a 0: se corta para que no apague el sonido nuevo
+		v.tween:Cancel()
+		v.tween = nil
+	end
 	local vary = layer.vary or 0.04
 	if v.attachment then
 		v.attachment.WorldPosition = position
@@ -156,45 +249,73 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 			if v.token ~= token or not sound.IsPlaying then
 				return
 			end
-			TweenService:Create(sound, TweenInfo.new(0.12), { Volume = 0 }):Play()
+			local fade = TweenService:Create(sound, TweenInfo.new(0.12), { Volume = 0 })
+			v.tween = fade
+			fade:Play()
 			task.wait(0.13)
 			if v.token == token then
+				v.tween = nil
 				sound:Stop()
 			end
 		end)
 	end
 end
 
+-- ¿Está el punto demasiado lejos para oírse? Sin cámara (o sin punto) siempre se oye.
+local function tooFar(position: Vector3?): boolean
+	local camera = workspace.CurrentCamera
+	return position ~= nil and camera ~= nil and (camera.CFrame.Position - position).Magnitude > HEAR_DISTANCE
+end
+
 local lastPlayed: { [string]: number } = {}
+local lastFamily: { [string]: { time: number, rank: number } } = {}
 -- Reproduce un sonido de Assets.Sounds. Con position suena en 3D en ese punto.
--- pitch multiplica el tono y gain el volumen.
-function SoundController.play(name: string, position: Vector3?, pitch: number?, gain: number?)
+-- pitch multiplica el tono y gain el volumen; priority (1 a 3) cambia la importancia por defecto.
+-- Devuelve true si ha sonado.
+function SoundController.play(name: string, position: Vector3?, pitch: number?, gain: number?, priority: number?): boolean
 	local def = Assets.Sounds[name]
-	if not def then
-		return
+	if not def or not SoundController.audible("sfx") or tooFar(position) then
+		return false
 	end
 	local now = os.clock()
-	if def.gap and now - (lastPlayed[name] or -math.huge) < def.gap then
-		return -- avisos repetidos: suenan una vez y no machacan
+	local gap = gapOf(name, def)
+	if gap > 0 and now - (lastPlayed[name] or -math.huge) < gap then
+		return false -- repeticiones seguidas: suenan una vez y no machacan
+	end
+	-- Familia: sonidos que cuentan lo mismo (comprar y mejorar). El de rango menor cede ante el de mayor.
+	if def.family then
+		local last = lastFamily[def.family]
+		if last and now - last.time < (def.familyGap or 0.3) and (def.rank or 1) <= last.rank then
+			return false
+		end
+	end
+	local importance = math.clamp(priority or priorityOf(name, def), 1, 3)
+	if activeVoices() + #def.layers > VOICE_LIMIT[importance] then
+		return false -- demasiados sonidos a la vez: se pierden los de adorno, nunca los premios
 	end
 	lastPlayed[name] = now
+	if def.family then
+		lastFamily[def.family] = { time = now, rank = def.rank or 1 }
+	end
+	local pitchNow, gainNow = pitch or 1, gain or 1
 	for _, layer in def.layers do
 		if layer.delay then
-			task.delay(layer.delay, playLayer, layer, position, pitch or 1, gain or 1)
+			task.delay(layer.delay, playLayer, layer, position, pitchNow, gainNow)
 		else
-			playLayer(layer, position, pitch or 1, gain or 1)
+			playLayer(layer, position, pitchNow, gainNow)
 		end
 	end
 	-- En Navidad algunos sonidos llevan una capa de cascabeles encima.
 	local festive = ReplicatedStorage:GetAttribute("NavidadActiva") == true and Assets.SoundsNavidad[name]
 	if festive then
 		for _, layer in festive do
-			task.delay(layer.delay or 0, playLayer, layer, position, 1, gain or 1)
+			task.delay(layer.delay or 0, playLayer, layer, position, 1, gainNow)
 		end
 	end
 	if def.duck then
 		SoundController.duck(def.duck)
 	end
+	return true
 end
 
 ------------------------------------------------------------------ PICAR
@@ -207,6 +328,7 @@ end
 local streak, streakTime = 0, 0
 local lastHitPosition: Vector3? = nil
 local lastHitTime, lastMaterial = 0, "stone"
+local lastOtherBreak = -math.huge
 
 function SoundController.streak(): number
 	return streak
@@ -219,7 +341,7 @@ function SoundController.hit(rock: BasePart, position: Vector3?)
 	local broken = if hp and maxHp and maxHp > 0 then 1 - math.clamp(hp / maxHp, 0, 1) else 0
 	lastHitPosition, lastHitTime, lastMaterial = rock.Position, os.clock(), material
 	local at = position or rock.Position
-	SoundController.play("hit_" .. material, at, 1 + broken * 0.14)
+	SoundController.play("hit_" .. material, at, 1 + broken * 0.14, 1, 2)
 	if broken > 0.2 then
 		SoundController.play("crack_" .. material, at, 0.95 + broken * 0.15, 0.35 + broken * 0.65)
 	end
@@ -231,14 +353,17 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 	local now = os.clock()
 	local mine = lastHitPosition ~= nil and now - lastHitTime < 1.5 and (lastHitPosition - position).Magnitude < 1
 	if not mine then
-		SoundController.play("break_" .. SoundController.materialOfColor(color), position, 1, 0.4)
+		if now - lastOtherBreak >= 0.08 then -- las roturas ajenas (robots, otros jugadores) no se amontonan
+			lastOtherBreak = now
+			SoundController.play("break_" .. SoundController.materialOfColor(color), position, 1, 0.4, 1)
+		end
 		return
 	end
 	lastHitPosition = nil
 	streak = if now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
 	streakTime = now
-	SoundController.play("break_" .. lastMaterial, position, 1 + math.min(streak, 10) * 0.008)
-	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04)
+	SoundController.play("break_" .. lastMaterial, position, 1 + math.min(streak, 10) * 0.008, 1, 3)
+	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
 	if streak % 10 == 0 then
 		SoundController.play("streak_big")
 	end
@@ -252,9 +377,45 @@ function SoundController.stage(material: string, stage: number, position: Vector
 end
 
 -- Cada gema que llega a ti: pops que suben de nota, y empiezan más arriba con la racha.
+-- Si dos gemas llegan casi a la vez, la segunda espera un poco: el arpegio se oye entero.
+local PICKUP_SPACING, PICKUP_MAX_WAIT = 0.045, 0.3
+local nextPickupAt = 0
 function SoundController.collect(index: number, rocksInARow: number?, _position: Vector3?)
 	local base = math.clamp((rocksInARow or streak) - 1, 0, 5)
-	SoundController.play("pickup", nil, note(base + math.max(index, 1)) * 0.8)
+	local pitch = note(base + math.max(index, 1)) * 0.8
+	local now = os.clock()
+	local at = math.max(now, nextPickupAt)
+	if at - now > PICKUP_MAX_WAIT then
+		return -- demasiadas a la vez: mejor perder una nota que oírla tarde
+	end
+	nextPickupAt = at + PICKUP_SPACING
+	if at <= now then
+		SoundController.play("pickup", nil, pitch, 1, 2)
+	else
+		task.delay(at - now, SoundController.play, "pickup", nil, pitch, 1, 2)
+	end
+end
+
+------------------------------------------------------------------ COMPRAS
+-- Sonido de cada petición que el servidor acepta (HudController.request). Las mejoras seguidas
+-- suben de nota, como la racha. Lo que no es una compra (seguir a un robot, ponerse un aspecto) ya
+-- sonó con el clic del botón y aquí no repite.
+local PURCHASE = { Upgrade = "upgrade", UpgradeMine = "upgrade", Drill = "upgrade", BuyMiner = "buy" }
+local NOT_A_PURCHASE = { SetFollower = true, SetSkin = true, LeaveCart = true }
+local upgradeRun, upgradeAt = 0, -math.huge
+function SoundController.purchased(action: string?)
+	if action and NOT_A_PURCHASE[action] then
+		return
+	end
+	local name = action and PURCHASE[action] or "buy"
+	if name ~= "upgrade" then
+		SoundController.play(name)
+		return
+	end
+	local now = os.clock()
+	upgradeRun = if now - upgradeAt < 1.5 then math.min(upgradeRun + 1, 4) else 1
+	upgradeAt = now
+	SoundController.play("upgrade", nil, note(upgradeRun))
 end
 
 ------------------------------------------------------------------ MOTOR DEL TALADRO

@@ -6,6 +6,8 @@
 --     Assets.MusicNavidad; al apagarla vuelve la música normal por donde iba.
 --   * Debajo suena muy bajo el ambiente de la zona (Assets.Ambience): pájaros, olas, lava...
 --   * Un jefe en tu zona manda sobre la zona. En el borde no cambia de golpe (margen y espera).
+--   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
+--     y al volver el volumen siguen por donde iban. Lo mismo con el ambiente y los efectos.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -85,12 +87,12 @@ local function start(name: string, seconds: number)
 	local deck = decks[active]
 	local sound = deck.sound
 	sound:Stop()
+	sound.Volume = 0 -- antes del fundido: el tween parte de aquí y no hay chasquido
 	sound.SoundId = "rbxassetid://" .. track[1]
 	sound:Play()
 	sound.TimePosition = saved.time
 	deck.startedAt = os.clock()
 	fade(deck, track[2], seconds)
-	sound.Volume = 0
 end
 
 -- Ambiente de fondo: dos bucles que se cruzan, igual que la música.
@@ -115,7 +117,34 @@ function ambience(name: string?)
 	end
 end
 
+-- Pausa o reanuda un plato según el ajuste del jugador (la pista se guarda donde iba).
+local function setPaused(deck, paused: boolean)
+	if deck.paused == paused then
+		return
+	end
+	deck.paused = paused
+	if paused then
+		if deck.sound.IsPlaying then
+			deck.wasPlaying = true
+			deck.sound:Pause()
+		end
+	elseif deck.wasPlaying then
+		deck.wasPlaying = false
+		if deck.sound.Volume > 0.01 then
+			deck.sound:Resume()
+			deck.startedAt = os.clock() -- da margen para que la pista vuelva a sonar antes de darla por fallida
+		else
+			deck.sound:Stop() -- era un plato que ya se estaba apagando
+		end
+	end
+end
+
 local function step()
+	local musicOn, ambienceOn = SoundController.audible("music"), SoundController.audible("sfx")
+	for i = 1, 2 do
+		setPaused(decks[i], not musicOn)
+		setPaused(beds[i], not ambienceOn)
+	end
 	zone = currentZone()
 	local wanted = if bossField and bossField == zone then "boss" elseif zone then Fields[zone].theme else "hub"
 	if not Assets.Music[wanted] then
@@ -123,6 +152,9 @@ local function step()
 	end
 	local isBoss = wanted == "boss"
 	ambience(if isBoss then nil else wanted)
+	if not musicOn then
+		return -- con la música en 0 no se cambia de pista: al subirla sigue por donde iba
+	end
 	if festive() and Assets.MusicNavidad[wanted] then
 		wanted = "navidad/" .. wanted
 	end

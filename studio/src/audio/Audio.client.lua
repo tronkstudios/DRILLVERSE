@@ -66,19 +66,27 @@ on("GachaResult", function(_, results)
 	end
 end)
 -- Vetas, álbum y brillantes ya suenan con su tarjeta (RevealController).
+-- Cada aviso del servidor suena según lo que cuenta. Se mira en este orden y suena solo el primero que
+-- encaja: error (no se puede), mejora, zona nueva, premio, aviso suave. Los textos son los de Notify.
+local NOTICES = {
+	{ "error", { "te faltan", "cerrada", "no caben", "es de otro", "no es la tuya", "necesitas el taladro", "aterriza", "aterrizad", "baja al suelo", "espera a que", "ya abriste", "no puedes", "no se pudo", "ha fallado", "⚠" } },
+	{ "upgrade", { "¡nuevo taladro", "¡un hueco más" } },
+	{ "unlock", { "¡zona abierta", "mecha guardado", "mechas separados", "¡fusión" } },
+	{ "reward", { "premio:", "hecho", "¡cofre escondido", "¡mena gigante", "¡jefe derrotado", "¡piloto derrotado", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo" } },
+	{ "notice", { "pica un poco más", "¡lluvia de meteoritos", "¡roca cargada", "¡dos de ", "demo lista" } },
+}
 on("Notify", function(text)
 	if type(text) ~= "string" then
 		return
 	end
 	local lower = text:lower()
-	for _, word in { "te faltan", "cerrada", "no caben", "es de otro" } do
-		if lower:find(word, 1, true) then
-			SoundController.play("error")
-			return
+	for _, entry in NOTICES do
+		for _, word in entry[2] do
+			if lower:find(word, 1, true) then
+				SoundController.play(entry[1])
+				return
+			end
 		end
-	end
-	if lower:find("premio", 1, true) or lower:find("hecho", 1, true) then
-		SoundController.play("reward")
 	end
 end)
 -- Copos de la misión de Navidad: cascabel cada vez que suben.

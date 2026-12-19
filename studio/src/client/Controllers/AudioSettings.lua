@@ -15,7 +15,8 @@ local AudioSettings = {}
 local state = { music = 0.7, sfx = 0.9, muted = false }
 local rows = {}
 local icon, muteLabel, muteButton, panel
-local saveId, touched = 0, false
+local soundIcon, muteIcon -- dibujos «sound» y «soundOff» de Icons (sin Ui.icon, el texto de antes)
+local saveId, touched, dirty = 0, false, false
 
 local function apply()
 	SoundController.setVolume("music", state.music)
@@ -28,30 +29,69 @@ local function apply()
 		end
 		row.value.Text = filled * 10 .. " %"
 	end
-	icon.Text = if state.muted then "X" else "♪"
-	icon.TextColor3 = if state.muted then RED else WHITE
+	if soundIcon and muteIcon then
+		soundIcon.Visible = not state.muted
+		muteIcon.Visible = state.muted
+	elseif icon then
+		icon.Text = if state.muted then "X" else "♪"
+		icon.TextColor3 = if state.muted then RED else WHITE
+	end
 	muteLabel.Text = if state.muted then "Activar sonido" else "Silenciar todo"
 	muteButton.BackgroundColor3 = if state.muted then GREEN else RED
 end
 
-local function save()
-	touched = true
+-- Guarda tras un respiro (así un -/+ repetido manda una sola vez) o enseguida con now = true
+-- (al cerrar el panel), para no perder el último cambio si el jugador sale pronto.
+local function save(now: boolean?)
+	touched, dirty = true, true
 	saveId += 1
 	local id = saveId
-	task.delay(0.8, function()
-		local remote = ReplicatedStorage:FindFirstChild("AudioAjustes")
-		if id == saveId and remote then
-			remote:InvokeServer("save", state)
+	task.delay(if now then 0 else 0.8, function()
+		-- Un cierre rápido puede coincidir con el límite de 300 ms del servidor.
+		-- Solo se confirma la última edición y nunca se reenvía una anterior.
+		for attempt = 1, 3 do
+			if id ~= saveId then
+				return
+			end
+			local remote = ReplicatedStorage:FindFirstChild("AudioAjustes")
+			if remote then
+				local ok, saved = pcall(remote.InvokeServer, remote, "save", {
+					music = state.music, sfx = state.sfx, muted = state.muted,
+				})
+				if id ~= saveId then
+					return
+				end
+				if ok and saved == true then
+					dirty = false
+					return
+				end
+			end
+			if attempt < 3 then
+				task.wait(0.4 * attempt)
+			end
 		end
 	end)
 end
+
+-- Sonido de muestra al cambiar cada volumen: así se oye el nivel que queda (la música no tiene muestra).
+local SAMPLE = { music = "click", sfx = "hit_stone" }
 
 local function change(key: string, delta: number)
 	state[key] = math.clamp(math.floor(state[key] * STEPS + 0.5) + delta, 0, STEPS) / STEPS
 	state.muted = false
 	apply()
 	save()
-	SoundController.play("click")
+	SoundController.play(SAMPLE[key] or "click")
+end
+
+local function setOpen(open: boolean)
+	if panel.Visible == open then
+		return
+	end
+	panel.Visible = open
+	if not open and dirty then
+		save(true)
+	end
 end
 
 function AudioSettings.start()
@@ -64,10 +104,18 @@ function AudioSettings.start()
 		BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, Text = "", BorderSizePixel = 0,
 	})
 	Ui.make("UICorner", button, { CornerRadius = UDim.new(1, 0) })
-	icon = Ui.make("TextLabel", button, {
-		Size = UDim2.fromScale(0.7, 0.7), Position = UDim2.fromScale(0.15, 0.15), BackgroundTransparency = 1,
-		Font = Enum.Font.FredokaOne, TextScaled = true, Text = "♪", TextColor3 = WHITE,
-	})
+	if Ui.icon then
+		-- Altavoz con ondas (sonido) o tachado (silencio), del pack de iconos del juego.
+		local area = { Size = UDim2.fromScale(0.76, 0.76), Position = UDim2.fromScale(0.12, 0.12) }
+		soundIcon = Ui.icon(button, "sound", area)
+		muteIcon = Ui.icon(button, "soundOff", area)
+		muteIcon.Visible = false
+	else
+		icon = Ui.make("TextLabel", button, {
+			Size = UDim2.fromScale(0.7, 0.7), Position = UDim2.fromScale(0.15, 0.15), BackgroundTransparency = 1,
+			Font = Enum.Font.FredokaOne, TextScaled = true, Text = "♪", TextColor3 = WHITE,
+		})
+	end
 
 	-- El panel va centrado y en su propia capa: a la izquierda lo taparía el chat de Roblox.
 	local layer = Ui.make("ScreenGui", nil, { Name = "DrillverseAudioPanel", ResetOnSpawn = false, DisplayOrder = 16, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
@@ -104,7 +152,7 @@ function AudioSettings.start()
 		SoundController.play("click")
 	end)
 	button.Activated:Connect(function()
-		panel.Visible = not panel.Visible
+		setOpen(not panel.Visible)
 		SoundController.play("click")
 	end)
 	apply()
@@ -118,7 +166,11 @@ function AudioSettings.start()
 			return remote and remote:InvokeServer("load")
 		end)
 		if ok and type(saved) == "table" and not touched then
-			state = { music = saved.music, sfx = saved.sfx, muted = saved.muted }
+			state = {
+				music = math.clamp(tonumber(saved.music) or state.music, 0, 1),
+				sfx = math.clamp(tonumber(saved.sfx) or state.sfx, 0, 1),
+				muted = saved.muted == true,
+			}
 			apply()
 		end
 	end)

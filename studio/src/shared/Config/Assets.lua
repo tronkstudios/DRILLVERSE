@@ -56,7 +56,13 @@ Assets.Sounds = {
 	pickup = { layers = { { takes = POP, volume = 0.32, vary = 0.01, cut = 0.12 } } },
 	-- Economía
 	sell = { layers = { { takes = { { 9113728049, 0.42, 1.6 } }, volume = 0.9, vary = 0.01 }, { takes = COINS, volume = 0.8, vary = 0.03, delay = 0.08 } } },
-	buy = { layers = { { takes = DING, volume = 0.45, vary = 0.01 }, { takes = COINS, volume = 0.35, cut = 0.5 } } },
+	buy = { family = "compra", rank = 1, layers = { { takes = DING, volume = 0.45, vary = 0.01 }, { takes = COINS, volume = 0.35, cut = 0.5 } } },
+	-- Mejora o taladro nuevo: dos notas que suben y monedas. Si suena a la vez que "buy" (misma familia), manda este.
+	upgrade = { family = "compra", rank = 2, gap = 0.25, layers = { { takes = DING, volume = 0.5, speed = 1.12, vary = 0 }, { takes = DING, volume = 0.4, speed = 1.5, vary = 0, delay = 0.1 }, { takes = COINS, volume = 0.4, delay = 0.05, cut = 0.5 } } },
+	-- Zona o puerta que se abre: más solemne que una compra, baja un poco la música.
+	unlock = { gap = 0.8, duck = 1.6, layers = { { takes = STINGER, volume = 0.6, vary = 0 }, { takes = DING, volume = 0.4, speed = 1.33, vary = 0, delay = 0.12 }, { takes = SHIMMER, volume = 0.35, vary = 0, delay = 0.1, cut = 1.2 } } },
+	-- Aviso suave (no es un error): una nota grave y corta.
+	notice = { gap = 0.5, layers = { { takes = POP, volume = 0.45, speed = 0.8, vary = 0.01, cut = 0.25 } } },
 	-- Interfaz
 	click = { layers = { { takes = { { 15675059323, 0.01, 1 } }, volume = 0.45, vary = 0.03 } } },
 	error = { gap = 0.6, layers = { { takes = { { 15675075163, 0, 1.6 } }, volume = 0.9, speed = 0.85, vary = 0 } } },
