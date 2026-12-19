@@ -1,5 +1,14 @@
 # Bitácora técnica de DRILLVERSE
 
+## 19 de diciembre de 2026 · Economía: tablones, encargos de mineral y maestrías
+
+Hilo de economía, sin Studio. Detalle, métricas antes/después y límites en `docs/ECONOMIA_2026-12-19.md`; diff en `docs/economia_2026-12-19.diff`.
+
+- Motivo: con el código real los tablones daban el 65-76 % de las monedas y en las zonas finales un taladro llegaba antes que el anterior. Los encargos de mineral pedían un 50 % más de rocas desde que el épico bajó del 12 % al 8 %. Las maestrías de las zonas 11 y 12 no se abrían nunca y `talk` fallaba.
+- Cambios: `Quests.BOARD` (metas x2,5, premio fijo por nivel, caja cada 2 niveles), `Formulas.boardGoal` (+1 como mínimo por nivel), metas «ore» x2/3 en `Fields`, `Quests.masteryZone` en `MissionService`.
+- Pruebas: `tests/luau/qa_economia.luau` (nueva, 6 casos) y `qa_correr.py --jugable` todo bien; `robots.py --test` bien. Simulador nuevo `tools/economia/partida.py` con el código real.
+- Sin tocar saldos ni el formato de `data`. Sin probar en Studio.
+
 ## 18 de diciembre de 2026 · Inicio de la partida en la copia local
 
 La fuente de la copia jugable es `studio/src`. El mapa, las piezas y el resto de objetos se conservan en el archivo de Studio. La cantera y los puestos de inicio se montan al pulsar Play. La guía usa MissionService y GuideController. El prototipo TutorialService queda fuera para evitar dos guías.
@@ -110,3 +119,11 @@ Los hilos de economía y QA inspeccionaron el candidato. Los cambios se guardan 
 - GameService y HudController acuerdan cacheMinersV1 tras recibir el primer estado completo. Se omiten filas solo cuando la tabla entera coincide. Forzar reenvío en el siguiente estado tras 5 segundos. Verificar altas, bajas, mutaciones, seguidores y reconexión. Medir tráfico y CPU antes y después. No hay medición de FPS todavía.
 - DataService de src adopta el bloqueo del candidato de Studio. En ambos, una sesión viva impide sobrescritura y tras 12 s de espera se rechaza la entrada. Una sesión huérfana expira a los 180 s. RetentionService usa dailyStreak para evitar mezclar racha con la fecha de cápsula. El servidor sin PremiosService actualiza visto al guardar para no contar la visita al mundo abierto como ausencia. Validar viajes de ida y vuelta, cancelación, reconexión y partida antigua con almacén simulado. No probar con partidas reales.
 - python -m unittest discover -s tests comprueba simulador, recursos y estructura. Ocho correctas y viaducto omitido sin Luau. Se amplió tests/studio/prueba_monetizacion.luau, pendiente de ejecutar en una copia de Studio con almacén falso. Verificar tutorial de Bujía antes de integrar. Volver a 86187b8 en otra carpeta para comparar sin alterar la rama.
+
+## 19 de diciembre de 2026 · Iconos nuevos y respaldos de hud3
+
+Motivo: sin los atlas subidos, los 16 iconos de hud3 se pintaban con el dibujo de otro icono (la X de cerrar salía como candado) y la tienda de taladros pedía `"Coin"` y salía una estrella. Faltaban dibujos para hablar con Bujía, sonido, desbloqueado, siguiente zona y «toca aquí».
+
+Cambio: cinco iconos generados con IA en el estilo del pack (`assets/icons/generados`, con originales y prompts en su LEEME), Atlas4 con ID 0, `tools/iconos_generados.py` que añade 23 sprites de 24x24 a `IconSprites`, y en `Icons` el Atlas4, alias en español y prueba en minúsculas de los nombres desconocidos.
+
+Pruebas: `py tests/luau/qa_correr.py iconos` pasa; `py tools/iconos_generados.py --check` dice que IconSprites está al día. `qa_tutorial` fallaba ya antes con el código anterior. No probado en Play.
