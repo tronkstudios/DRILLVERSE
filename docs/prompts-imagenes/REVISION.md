@@ -6,6 +6,9 @@ se regeneren con el mismo nombre: en cuanto llega uno distinto, vuelve a entrar 
 | Archivo | Motivo | Qué pedir al regenerarlo |
 |---|---|---|
 | `navidad/next.png` | el triángulo sale deformado (bulto arriba a la izquierda) | Same clean yellow play triangle as normal/next.png, only add the Christmas detail; keep the triangle shape exactly. |
+| `normal/achZone12.png` | los tres logros de zona (4, 8 y 12) son casi iguales: no se distinguen a tamaño HUD | Same medal with the mine entrance, but with a gold ribbon and gold rim, like achRocks100/1000/10000. |
+| `normal/achZone4.png` | los tres logros de zona (4, 8 y 12) son casi iguales: no se distinguen a tamaño HUD | Same medal with the mine entrance, but with a bronze ribbon and bronze rim, like achRocks100/1000/10000. |
+| `normal/achZone8.png` | los tres logros de zona (4, 8 y 12) son casi iguales: no se distinguen a tamaño HUD | Same medal with the mine entrance, but with a silver ribbon and silver rim, like achRocks100/1000/10000. |
 | `normal/buttonGreen.png` | quedan rayas oscuras en el centro (restos de texto borrado) | Clean glossy surface with nothing in the middle: no text, no marks, no smudges. |
 | `normal/cardRarity4.png` | mancha gris dentro del marco | Inside of the frame must be a clean flat dark fill, no strokes or smudges. |
 | `normal/drill08.png` | velo semitransparente gris alrededor (fondo sucio, se nota sobre fondos oscuros) | Real fully transparent background, no haze, glow or smoke around the drill. Leave at least 12% empty margin on every side. |
