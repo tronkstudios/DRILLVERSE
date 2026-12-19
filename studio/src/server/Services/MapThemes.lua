@@ -462,8 +462,9 @@ function T.islands(o)
 	bridge(P(0, 0, 22), P(0, 0, 33))
 	bridge(P(100, 0, 0), P(70, 0, 0)) -- desde el acantilado hasta la puerta
 	for _, s in { -1, 1 } do
-		Models.tree(m, P(-64, 0, s * 12), RGB(255, 160, 210), o.rng)
-		Models.tree(m, P(-13, 0, s * 64), RGB(190, 150, 250), o.rng)
+		-- En el borde de cada isla, entre dos rocas: en la esquina el tronco se metía en la roca.
+		Models.tree(m, P(-52, 0, s * 14), RGB(255, 160, 210), o.rng)
+		Models.tree(m, P(-14, 0, s * 51), RGB(190, 150, 250), o.rng)
 		Models.bush(m, P(13, 0, s * 65), RGB(90, 200, 120))
 		Models.flower(m, P(-17, 0, s * 17), o.rng)
 		Models.flower(m, P(16, 0, s * 18), o.rng)

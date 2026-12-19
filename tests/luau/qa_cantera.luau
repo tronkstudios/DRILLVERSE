@@ -9,6 +9,15 @@ W.STUBS["server/Services/MapService"] = {
     end,
 }
 local quarry = W.require("server/Services/StarterQuarry")
+local decor = W.require("server/Services/StarterQuarryDecor")
+local spawn = H.Vector3.new(0, 2, 62)
+local firstDistance = (decor.FIRST_SPOT - spawn).Magnitude
+assert(firstDistance < 45, "la primera roca debe estar a distancia de acercamiento automático")
+assert((decor.FIRST_SPOT - quarry.SPOTS[1]).Magnitude < 0.01, "el aro señala la primera roca")
+for _, point in quarry.SPOTS do
+    assert((point - spawn).Magnitude >= firstDistance, "la guía debe elegir la roca marcada")
+    assert(point.X > decor.MIN.X and point.X < decor.MAX.X and point.Z > decor.MIN.Z and point.Z < decor.MAX.Z)
+end
 quarry.start()
 quarry.start()
 local folder = W.workspace:FindFirstChild("CanteraBienvenida")

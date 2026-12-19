@@ -369,7 +369,9 @@ local function questNpc(model, field, at, toward)
 end
 
 -- Pone las 20 rocas de la zona; sin sitios fijos, repartidas a reach studs del centro.
-local function placeRocks(model, field, service, P, reach, spots)
+-- used: huecos ya ocupados por el decorado ({x, z, lado}); ninguna roca cae dentro (el volcán y
+-- la pirámide se comían una esquina de roca).
+local function placeRocks(model, field, service, P, reach, spots, used)
 	local rocks = Instance.new("Folder")
 	rocks.Name = "Rocks"
 	rocks.Parent = model
@@ -381,6 +383,10 @@ local function placeRocks(model, field, service, P, reach, spots)
 				local p = P(x, 0, z)
 				local free = math.abs(z) > 9 or x < 20 -- paso libre desde la puerta
 				free = free and not (x > 40 and math.abs(z) > 26) -- tablón y carro
+				for _, u in used or {} do
+					local gap = u[3] / 2 + 5
+					free = free and not (math.abs(u[1] - x) < gap and math.abs(u[2] - z) < gap)
+				end
 				for _, other in spots do
 					free = free and (other - p).Magnitude >= 15
 				end
@@ -511,7 +517,7 @@ local function buildField(field, service)
 	end)
 	local islands = field.theme == "islands"
 	questNpc(model, field, islands and P(64, 0, -4) or P(60, 0, 18), islands and P(74, 0, 4) or P(72, 0, 6))
-	placeRocks(model, field, service, P, 40, spots)
+	placeRocks(model, field, service, P, 40, spots, used)
 	return model
 end
 

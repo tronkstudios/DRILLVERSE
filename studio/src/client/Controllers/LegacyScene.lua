@@ -136,6 +136,8 @@ local function build(gui)
 			rows[i] = {
 				frame = row,
 				mark = Ui.text(row, { Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(6, 6), TextXAlignment = CENTER, TextColor3 = color, TextTransparency = 1, ZIndex = 55 }),
+				-- Lo que se pierde se marca con la X del pack (antes el texto «✕»).
+				cross = Ui.icon(row, "close", { Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(6, 6), Visible = false, ZIndex = 56 }),
 				label = Ui.text(row, { Size = UDim2.new(1, -48, 0, 26), Position = UDim2.fromOffset(42, 8), TextTransparency = 1, ZIndex = 55 }),
 				line = Ui.make("Frame", row, { Size = UDim2.new(0, 0, 0, 3), Position = UDim2.new(0, 42, 0.5, 0), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 56 }),
 			}
@@ -466,14 +468,15 @@ function LegacyScene.play(gui, data)
 		ui.lostFrame.Visible, ui.keptFrame.Visible = true, true
 		for i = 1, 5 do
 			local l, k = ui.lostRows[i], ui.keptRows[i]
-			l.label.Text, l.mark.Text = lostTexts[i], "✕"
+			l.label.Text, l.mark.Text = lostTexts[i], ""
+			l.cross.Visible = false
 			k.label.Text, k.mark.Text = keptTexts[i], "✓"
 			tween(l.frame, SMOOTH, { BackgroundTransparency = 0 })
 			tween(l.label, SMOOTH, { TextTransparency = 0 })
 			if not pause(0.18) then
 				return
 			end
-			tween(l.mark, SMOOTH, { TextTransparency = 0 })
+			l.cross.Visible = true -- la X aparece al tachar la línea
 			tween(l.line, SMOOTH, { Size = UDim2.new(1, -52, 0, 3) })
 			tween(l.label, TweenInfo.new(0.6), { TextTransparency = 0.5 })
 			tween(k.frame, SMOOTH, { BackgroundTransparency = 0 })

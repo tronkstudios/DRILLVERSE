@@ -86,6 +86,22 @@ H.case("botón Request Sell: cerca vende, lejos no toca la mochila y avisa", fun
 	H.eq(data.backpackCount, 0, "mochila")
 end)
 
+H.case("tras la venta, pisar de nuevo no confunde al jugador con un aviso de mochila vacía", function()
+	local W, player, data = setup()
+	W.moveTo(player, V.new(70, 4, 8))
+	W.fill(data, 3, 5)
+	touchPad(W, player)
+	H.eq(data.coins, 15, "saldo tras la alfombra")
+	local mark = H.mark()
+	H.run(1)
+	touchPad(W, player)
+	H.eq(#notices(W, player, mark), 0, "sin aviso tras cobrar")
+	H.run(4)
+	triggerPrompt(W, player)
+	local messages = notices(W, player, mark)
+	H.truthy(#messages == 1 and messages[1]:find("vacía"), "aviso disponible al volver")
+end)
+
 H.case("doble pulsación: prompt ×2 + alfombra + Request en el mismo instante cobran una vez", function()
 	local W, player, data = setup()
 	W.moveTo(player, V.new(70, 4, 8)) -- a alcance del mostrador y de la alfombra

@@ -28,6 +28,23 @@ Navidad.REWARDS = {
 }
 
 Navidad.SNOW = Color3.fromRGB(224, 234, 246)
+
+-- Cuánta nieve cuaja en cada zona (0 = nada, 1 = como en la plaza). Cada bioma conserva su paleta:
+-- la playa sigue siendo arena y el volcán, lava. Lo que no sale aquí (plaza, valle, montañas) va a 1.
+Navidad.SNOW_BY_ZONE = {
+	["Pradera Pedrusca"] = 0.45, -- hierba con escarcha: se ve verde
+	["Bosque de Setas"] = 0.3,
+	["Playa de Coral"] = 0,
+	["Cantera Vieja"] = 0.35,
+	["Cueva de Cristal"] = 0,
+	["Mina Abandonada"] = 0,
+	["Gruta Helada"] = 1,
+	["Volcán Burbujeante"] = 0,
+	["Desierto de Ruinas"] = 0,
+	["Islas Flotantes"] = 0.3,
+	["Chatarrería de Robots"] = 0.2,
+	["Cumbre de la Tormenta"] = 0.8,
+}
 Navidad.RED = Color3.fromRGB(206, 44, 52)
 Navidad.GREEN = Color3.fromRGB(44, 122, 72)
 Navidad.GOLD = Color3.fromRGB(255, 206, 84)

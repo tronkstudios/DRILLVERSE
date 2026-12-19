@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Fields = require(ReplicatedStorage:WaitForChild("Shared").Config.Fields)
 local MapService = require(script.Parent.MapService)
+local Decor = require(script.Parent.StarterQuarryDecor)
 
 local V = Vector3.new
 local StarterQuarry = {}
@@ -16,8 +17,9 @@ local StarterQuarry = {}
 StarterQuarry.ENABLED = true
 StarterQuarry.FIELD = 1
 StarterQuarry.RESPAWN = 3 -- segundos
--- Al borde del camino entre Bujía y la tienda de taladros (suelo de la plaza a Y = 2).
-StarterQuarry.SPOTS = { V(-30, 2, 26), V(-41, 2, 18), V(-45, 2, 32), V(-34, 2, 41), V(-24, 2, 37), V(-52, 2, 44) }
+-- Dentro del recinto de StarterQuarryDecor (suelo de la plaza a Y = 2). La primera es la más cercana
+-- a la aparición y lleva el aro dorado; ninguna queda junto a farolas, bancos ni muros.
+StarterQuarry.SPOTS = { V(-34, 2, 40), V(-36, 2, 24), V(-46, 2, 20), V(-46, 2, 34), V(-54, 2, 44), V(-55, 2, 27) }
 -- Qué sale: sobre todo piedra y arcilla, a veces carbón y, muy de vez en cuando, cobre (sorpresa).
 StarterQuarry.POOL = { Piedra = 55, Arcilla = 27, ["Carbón"] = 12, Cobre = 6 }
 
@@ -79,6 +81,26 @@ end
 function StarterQuarry.start()
 	if (folder and folder.Parent) or not StarterQuarry.ENABLED or not Fields[StarterQuarry.FIELD] then
 		return
+	end
+	-- El recinto de cubos (suelo, muro, cartel, caminos a VENDER y TALADROS). Si fallara, la
+	-- cantera sigue funcionando sin decorado.
+	local ok, err = pcall(Decor.build)
+	if not ok then
+		warn("[StarterQuarry] decorado:", err)
+	end
+	-- Farolas y carteles hacia las dos primeras zonas, y la aparición mirando a la primera roca.
+	local Senderos = require(script.Parent.MapSenderos)
+	ok, err = pcall(function()
+		Senderos.build()
+		Senderos.orientSpawn(Decor.FIRST_SPOT)
+	end)
+	if not ok then
+		warn("[StarterQuarry] senderos:", err)
+	end
+	-- VENDER en verde y TALADROS en naranja, con emblemas, banderines, nieve y vagonetas.
+	ok, err = pcall(require(script.Parent.PuestosDecor).build)
+	if not ok then
+		warn("[StarterQuarry] puestos:", err)
 	end
 	folder = Instance.new("Folder")
 	folder.Name = "CanteraBienvenida"

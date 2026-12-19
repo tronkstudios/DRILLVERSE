@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
+local Icons = require(ReplicatedStorage:WaitForChild("Shared").Icons)
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -84,7 +85,9 @@ function PortalController.start()
 	stroke.Thickness = 3
 	stroke.Color = RGB(130, 210, 255)
 	stroke.Parent = panel
-	local title = label(panel, "", UDim2.new(1, -24, 0, 40), UDim2.fromOffset(12, 12), 30)
+	-- Dibujo «portal» del pack a la izquierda del título (antes el emoji «🌀»).
+	Icons.new(panel, "portal", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(12, 12) })
+	local title = label(panel, "", UDim2.new(1, -72, 0, 40), UDim2.fromOffset(58, 12), 30)
 	local text = label(panel, "", UDim2.new(1, -40, 0, 90), UDim2.fromOffset(20, 56), 18, RGB(210, 220, 240))
 	local function button(caption, color, x)
 		local b = Instance.new("TextButton")
@@ -106,7 +109,7 @@ function PortalController.start()
 	local current, currentName = nil, nil
 	remotes.Offer.OnClientEvent:Connect(function(destination, name, description)
 		current, currentName = destination, name
-		title.Text = "🌀 " .. name
+		title.Text = name
 		text.Text = description
 		panel.Visible = true
 	end)

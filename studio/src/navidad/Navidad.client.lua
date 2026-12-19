@@ -28,20 +28,32 @@ end)
 local mapConnection
 local pass = 0
 
+-- Zona de la pieza: el hijo directo de Map que la contiene (Plaza, Pradera Pedrusca...).
+local mapFolder = workspace:WaitForChild("Map")
+local function zoneAmount(part)
+	local at = part
+	while at.Parent and at.Parent ~= mapFolder do
+		at = at.Parent
+	end
+	local amount = Config.SNOW_BY_ZONE and Config.SNOW_BY_ZONE[at.Name]
+	return if amount == nil then 1 else amount
+end
+
 local function snowColor(part)
 	if part.Material == Enum.Material.Neon or part.Transparency > 0.5 or part.Name == "Sign" then
 		return nil
+	end
+	local amount = zoneAmount(part)
+	if amount <= 0 then
+		return nil -- este bioma conserva su color
 	end
 	local color = part.Color
 	local hue, saturation, value = color:ToHSV()
 	local green = hue > 0.16 and hue < 0.47 and saturation > 0.15
 	if part.Name == "Ground" or part.Name == "Tile" then
-		if part:FindFirstAncestor("Volcán Burbujeante") then
-			return nil -- en el volcán no cuaja
-		end
-		return color:Lerp(Config.SNOW, green and 0.78 or 0.4)
+		return color:Lerp(Config.SNOW, (green and 0.78 or 0.4) * amount)
 	elseif green and saturation < 0.62 and value > 0.2 and not part:FindFirstAncestor("Rocks") then
-		return color:Lerp(Config.SNOW, 0.6) -- copas, matas y bordes de hierba
+		return color:Lerp(Config.SNOW, 0.6 * amount) -- copas, matas y bordes de hierba
 	end
 	return nil
 end

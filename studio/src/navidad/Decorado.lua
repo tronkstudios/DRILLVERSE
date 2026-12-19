@@ -145,7 +145,8 @@ local function plaza(folder)
 	if man then
 		snowman(model, CFrame.lookAt(man, V(0, man.Y, 62)))
 	end
-	local sign = floorAt(-24, 62, 2)
+	-- Detrás y a la derecha de la aparición: la aparición mira a la cantera y el cartel la tapaba.
+	local sign = floorAt(16, 78, 2)
 	if sign then
 		Models.postSign(model, CFrame.lookAt(sign, V(0, sign.Y, 60)), 13, 4, "¡Feliz Navidad!", Config.RED)
 	end

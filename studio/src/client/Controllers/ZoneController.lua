@@ -11,6 +11,7 @@ local Quests = require(Shared.Config.Quests)
 local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
+local HudLayout = require(script.Parent.HudLayout)
 
 local HALF = 70 -- media anchura de una zona
 local RGB = Color3.fromRGB
@@ -54,10 +55,45 @@ local function describe(field, index)
 	}
 end
 
------------------------------------------------------------------- PANEL DE LA ESQUINA
+------------------------------------------------------------------ PANEL DE LA COLUMNA DERECHA
+-- Va en la columna derecha del HUD (HudLayout), debajo de la tarjeta del objetivo: antes estaba
+-- suelto arriba a la derecha y en la Pradera quedaba debajo de la tarjeta y de los copos.
+-- En PC se ve siempre dentro de una zona (también en una ventana baja, como la de Play de Studio).
+-- Con el dedo no se pone: en móvil la tarjeta ya enseña el encargo que toca (y al tocarla salen
+-- todos) y la columna llegaría al botón de saltar. Se aparta con una ventana abierta, al
+-- taladrar y con el menú, como el resto de lo secundario.
+local function panelShown(field): boolean
+	return field ~= nil and not HudLayout.profile().touch and not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen()
+end
+
+-- Cuántas líneas de encargo caben antes del botón de saltar o de la habilidad (en ventanas
+-- bajas de PC el «Golpe Sísmico» queda justo debajo): 3, 2, 1 o solo el nombre de la zona.
+-- Así la lista nunca se monta encima de nada y tampoco desaparece.
+local LINE, HEAD = 38, 56
+local function fitLines()
+	if not panel.Visible or not panel.Parent then
+		return
+	end
+	local scale = panel.Parent:FindFirstChildOfClass("UIScale")
+	local s = if scale then scale.Scale else 1
+	local room = (HudLayout.columnLimit() - panel.AbsolutePosition.Y) / s
+	local count = math.clamp(math.floor((room - HEAD) / LINE), 0, #lines)
+	local height = HEAD + count * LINE
+	if panel.Size.Y.Offset ~= height or panel.Size.X.Offset ~= HudLayout.cardWidth() then
+		panel.Size = UDim2.fromOffset(HudLayout.cardWidth(), height)
+	end
+	for i, line in lines do
+		local show = i <= count
+		if line.text.Visible ~= show then
+			line.text.Visible, line.back.Visible, line.count.Visible, line.reward.Visible = show, show, show, show
+		end
+	end
+end
+
 local function refreshPanel()
 	local field = current and Fields[current]
-	panel.Visible = field ~= nil
+	panel.Visible = panelShown(field)
+	fitLines()
 	if not field then
 		return
 	end
@@ -170,14 +206,13 @@ local function zoneAt(position)
 end
 
 function ZoneController.start()
-	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseZona", ResetOnSpawn = false })
-	-- El hueco de arriba (84) es el de la barra de monedas y mochila: nunca se pisan.
-	local corner = Ui.make("Frame", gui, { Size = UDim2.fromOffset(320, 330), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8), BackgroundTransparency = 1 })
-	Ui.scaled(corner)
-	panel = Ui.frame(corner, {
-		Size = UDim2.fromOffset(320, 170), Position = UDim2.fromOffset(0, 62),
+	panel = Ui.frame(nil, {
+		Name = "Zona", Size = UDim2.fromOffset(HudLayout.cardWidth(), 170),
 		BackgroundColor3 = Ui.COLORS.panel, BackgroundTransparency = 0.12, Visible = false,
 	})
+	HudLayout.adopt(panel, HudLayout.rightColumn(), 3)
+	HudLayout.Changed:Connect(refreshPanel)
+	panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fitLines)
 	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), TextColor3 = GOLD })
 	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 27), TextWrapped = true, TextStrokeTransparency = 1 })
 	for i = 1, 3 do
@@ -185,12 +220,12 @@ function ZoneController.start()
 		local line = {}
 		line.text = Ui.text(panel, { Size = UDim2.new(1, -90, 0, 16), Position = UDim2.fromOffset(10, y) })
 		local back = Ui.make("Frame", panel, { Size = UDim2.new(1, -20, 0, 5), Position = UDim2.fromOffset(10, y + 17), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0 })
+		line.back = back
 		line.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
 		line.count = Ui.text(panel, { Size = UDim2.new(0, 70, 0, 15), Position = UDim2.new(1, -80, 0, y), TextXAlignment = Enum.TextXAlignment.Right })
 		line.reward = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 12), Position = UDim2.fromOffset(10, y + 23), TextColor3 = GOLD, TextStrokeTransparency = 1 })
 		lines[i] = line
 	end
-	gui.Parent = player:WaitForChild("PlayerGui")
 	CollectionService:GetInstanceAddedSignal("MissionBoard"):Connect(refreshBoard)
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
 		quest = state
@@ -205,6 +240,8 @@ function ZoneController.start()
 			if zone ~= current then
 				current = zone
 				refreshPanel()
+			else
+				fitLines() -- el botón de la habilidad puede aparecer después
 			end
 		end
 	end)

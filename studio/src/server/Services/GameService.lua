@@ -471,6 +471,7 @@ local SELL_MARGIN = 8 -- holgura por el retraso del personaje
 local SELL_REACH_MIN = 26 -- el alcance que ya tenía handlers.Sell
 local SELL_MIN_INTERVAL = 0.25 -- como mucho 4 intentos de venta por segundo y jugador
 local EMPTY_NOTICE_INTERVAL = 2 -- el aviso de mochila vacía, como mucho cada 2 s
+local AFTER_SALE_QUIET = 4 -- tras vender, la alfombra no dice «mochila vacía» al seguir pisándola
 local SELL_TEXT = {
 	empty = "Tu mochila está vacía: ¡pica rocas!",
 	far = "Ve a un puesto de VENDER",
@@ -573,7 +574,7 @@ local function sellNotice(player, reason)
 	if reason == "empty" then
 		local state = sellState[player]
 		local now = os.clock()
-		if not state or now - state.notice < EMPTY_NOTICE_INTERVAL then
+		if not state or now - state.notice < EMPTY_NOTICE_INTERVAL or now - state.last < AFTER_SALE_QUIET then
 			return nil
 		end
 		state.notice = now

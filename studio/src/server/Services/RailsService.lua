@@ -54,6 +54,14 @@ local function finish(player, arrived)
 		trip.root.Anchored = false
 		trip.humanoid.Sit = false
 		trip.character:SetAttribute("OnRails", nil)
+		-- Como en la carretilla: al bajar, el taladro vuelve a la mano (si no, el jugador nuevo pica
+		-- sin herramienta y no pasa nada).
+		if arrived and trip.humanoid.Health > 0 and not trip.character:FindFirstChildOfClass("Tool") then
+			local tool = player.Backpack:FindFirstChildOfClass("Tool")
+			if tool then
+				trip.humanoid:EquipTool(tool)
+			end
+		end
 	end
 end
 

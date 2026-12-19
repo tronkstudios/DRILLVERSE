@@ -21,6 +21,7 @@ local GachaController = require(Controllers:WaitForChild("GachaController"))
 local LegacyController = require(Controllers:WaitForChild("LegacyController"))
 
 DrillController.start()
+require(Controllers:WaitForChild("FirstView")).start() -- primera cámara hacia la primera roca, solo una vez
 require(Controllers:WaitForChild("RockLabels")).start() -- barras de vida de las rocas, pintadas aquí
 require(Controllers:WaitForChild("DropsController")).start() -- las tres recompensas de cada roca
 BarrierController.start()
