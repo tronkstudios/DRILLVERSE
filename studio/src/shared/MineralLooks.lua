@@ -1,5 +1,6 @@
 -- Aspecto 3D de cada mineral: su forma y lo bien trabajado que se ve.
--- Cuanto más valioso, mejor luce (finish):
+-- Cuanto más raro, mejor luce (finish). Una línea de LOOKS puede subir el acabado, nunca bajarlo
+-- de su rareza: así un épico nunca parece más pobre que un raro (lo tiene que ver un niño de 5 años).
 --   1 tosco: pedrusco mate y apagado          2 limpio: color vivo, sin brillo
 --   3 pulido: algo de reflejo y algún destello  4 tallado: gema o metal brillante, pieza grande
 --   5 joya: cristal con luz dentro (o metal dorado), la pieza más grande, aura y columna de luz
@@ -7,8 +8,15 @@
 -- piezas que con cubos. Si falta una forma, se usa un bloque y todo sigue funcionando.
 -- Lo usan las rocas (Models.rock), las gemas que vuelan al jugador (Effects), el contador
 -- (FloatingNumbers) y los iconos 3D de la mochila (MineralModels).
+--
+-- Escalera de rareza (RUNG): además del acabado, cada rareza suma una señal que se entiende sin
+-- leer. Común: 2 minerales. Poco común: 3. Raro: 4 y una estrella blanca. Épico: 5, dos estrellas,
+-- chispas y un aro morado en el suelo. Legendario: corona de 3 gemas, tres estrellas, aro dorado
+-- en forma de estrella, luz y columna. Glow solo arriba de la escalera (nota de la bóveda
+-- «Voxel Chibi Heroes - Class Roster and Rarity Ladder»: el brillo en todo aplana la escalera).
 local Fields = require(script.Parent.Config.Fields)
 local Minerals = require(script.Parent.Config.Minerals)
+local Treasures = require(script.Parent.Config.Treasures)
 
 local Looks = {}
 
@@ -17,14 +25,14 @@ local BLACK = Color3.new(0, 0, 0)
 local GREY = Color3.fromRGB(140, 138, 136)
 local C, A, RAD = CFrame.new, CFrame.Angles, math.rad
 
--- shape = forma del kit. finish = acabado (si no se pone, su rareza en la zona).
+-- shape = forma del kit. finish = acabado (si no se pone, su rareza en la zona; nunca menos que ella).
 -- metal = brilla como metal y no como cristal. accent = segunda pieza en el centro.
 local LOOKS: { [string]: any } = {
 	-- Pradera Pedrusca
 	["Piedra"] = { shape = "tosco" },
-	["Arcilla"] = { shape = "laminas", finish = 1 },
-	["Carbón"] = { shape = "cubos", finish = 2 },
-	["Cobre"] = { shape = "coral", finish = 2, metal = true }, -- basto a propósito: el primer metal
+	["Arcilla"] = { shape = "laminas" },
+	["Carbón"] = { shape = "cubos" },
+	["Cobre"] = { shape = "coral", metal = true }, -- épico: metal brillante (antes, basto a propósito)
 	["Oro"] = { shape = "pepita", metal = true },
 	-- Bosque de Setas
 	["Musgorita"] = { shape = "tosco" },
@@ -100,14 +108,36 @@ local LOOKS: { [string]: any } = {
 local FACING = { anillos = true, corazon = true, concha = true, engranaje = true, rayo = true, pluma = true, ojo = true }
 
 -- Tamaño de los minerales en la roca (proporción de la roca): los normales y el principal.
-Looks.SIZE = { 0.5, 0.56, 0.62, 0.64, 0.68 }
-Looks.HERO = { 0.62, 0.72, 0.95, 1.2, 1.5 }
+Looks.SIZE = { 0.54, 0.58, 0.62, 0.64, 0.68 }
+Looks.HERO = { 0.7, 0.8, 0.95, 1.2, 1.5 }
+
+-- Lo que suma cada rareza (1 común ... 5 legendario; 6 mítico, solo tesoros, como el 5).
+--   minerals = minerales en la roca, stars = estrellas blancas fijas junto al principal,
+--   ring = aro brillante en el suelo (1 cuadrado, 2 estrella de ocho puntas), crown = gemas de corona,
+--   sparks = chispas por segundo (ParticleEmitter), lamp = luz y columna de luz.
+-- Presupuesto: con 20 rocas por zona salen unas 14 chispas/s de media (tope en la prueba: 60/s);
+-- la luz solo la llevan los legendarios (4 de cada 100 rocas).
+Looks.RUNG = {
+	{ minerals = 2, stars = 0, ring = 0, crown = 0, sparks = 0, lamp = false },
+	{ minerals = 3, stars = 0, ring = 0, crown = 0, sparks = 0, lamp = false },
+	{ minerals = 4, stars = 1, ring = 0, crown = 0, sparks = 1.2, lamp = false },
+	{ minerals = 5, stars = 2, ring = 1, crown = 0, sparks = 3, lamp = false },
+	{ minerals = 5, stars = 3, ring = 2, crown = 3, sparks = 7, lamp = true },
+	{ minerals = 5, stars = 3, ring = 2, crown = 3, sparks = 8, lamp = true },
+}
 
 local byId: { [string]: { def: any, tier: number } } = {}
 for _, field in Fields do
 	for tier, def in field.rocks do
 		byId[def.id] = { def = def, tier = tier }
 	end
+end
+for _, item in Treasures.LIST do
+	byId[item.id] = byId[item.id] or { def = item, tier = item.rarity }
+end
+
+function Looks.rung(id: string)
+	return Looks.RUNG[math.clamp(Looks.tier(id), 1, #Looks.RUNG)]
 end
 
 -- Rareza en su zona: 1 común ... 5 legendario (la del álbum y la mochila).
@@ -123,7 +153,8 @@ end
 
 function Looks.finish(id: string): number
 	local look = LOOKS[id]
-	return look and look.finish or Looks.tier(id)
+	local tier = math.min(Looks.tier(id), 5)
+	return math.max(look and look.finish or tier, tier)
 end
 
 function Looks.rarityColor(id: string): Color3
@@ -171,7 +202,7 @@ end
 local function dress(part: BasePart, color: Color3, finish: number, metal: boolean?)
 	part.Transparency = 0
 	if finish <= 1 then
-		part.Color = color:Lerp(GREY, 0.3):Lerp(BLACK, 0.1)
+		part.Color = color:Lerp(GREY, 0.18):Lerp(BLACK, 0.08) -- apagado, pero que se distinga de la piedra
 		part.Material = if metal then Enum.Material.CorrodedMetal else Enum.Material.Slate
 		part.Reflectance = 0
 	elseif finish == 2 then
@@ -200,7 +231,7 @@ end
 -- al desgastarse encoge en vez de caerse. Devuelve la pieza principal.
 function Looks.put(parent: Instance?, def: any, cf: CFrame, size: number, simple: boolean?, crystal: boolean?): BasePart
 	local look = LOOKS[def.id] or { shape = "tosco" }
-	local finish = look.finish or (if byId[def.id] then byId[def.id].tier else if def.rare then 5 else 3)
+	local finish = if byId[def.id] then Looks.finish(def.id) else look.finish or (if def.rare then 5 else 3)
 	local main = raw(look.shape)
 	main.Name = "Gema"
 	main:SetAttribute("Gem", true)
@@ -241,7 +272,8 @@ function Looks.put(parent: Instance?, def: any, cf: CFrame, size: number, simple
 end
 
 -- Coloca un mineral saliendo de un punto de la roca. out = hacia dónde sale.
-function Looks.grow(parent: Instance, def: any, at: Vector3, out: Vector3, size: number, spin: number, crystal: boolean?)
+-- simple = una sola pieza, sin luz dentro (gemas pequeñas como las de la corona).
+function Looks.grow(parent: Instance, def: any, at: Vector3, out: Vector3, size: number, spin: number, crystal: boolean?, simple: boolean?)
 	local shape = Looks.shape(def.id)
 	local flat = out * Vector3.new(1, 0, 1)
 	local cf: CFrame
@@ -256,39 +288,75 @@ function Looks.grow(parent: Instance, def: any, at: Vector3, out: Vector3, size:
 		cf = CFrame.fromMatrix(at, right, up) * A(0, RAD(spin * 67), 0)
 		cf += up * size * (if shape == "cristal" or shape == "drusa" or shape == "aguja" or shape == "coral" or shape == "seta" then 0.34 else 0.16)
 	end
-	return Looks.put(parent, def, cf, size, false, crystal)
+	return Looks.put(parent, def, cf, size, simple, crystal)
 end
 
 -- Destello suelto con forma de estrella (iconos de los legendarios).
-function Looks.spark(parent: Instance, cf: CFrame, size: number)
+function Looks.spark(parent: Instance, cf: CFrame, size: number): BasePart
 	local part = raw("estrella")
+	part.Name = "Destello"
+	part:SetAttribute("Gem", true) -- al desgastarse la roca se cae entera, no se parte
 	fit(part, size)
 	part.CFrame = cf
 	part.Material = Enum.Material.Neon
 	part.Color = WHITE
+	part.CanQuery = false
 	part.Parent = parent
+	return part
+end
+
+-- Estrellas blancas fijas alrededor de un punto (encima del mineral principal), según la rareza.
+-- top = punto de arriba del mineral; size = tamaño de la roca o del icono.
+local STAR_AT = { Vector3.new(-0.42, 0.1, 0.3), Vector3.new(0.48, -0.1, 0.25), Vector3.new(0.05, 0.32, -0.35) }
+function Looks.stars(parent: Instance, id: string, top: Vector3, size: number)
+	for i = 1, Looks.rung(id).stars do
+		local at = top + STAR_AT[i] * size
+		Looks.spark(parent, CFrame.new(at) * A(0, RAD(25 + i * 40), RAD(i * 15)), size * (0.3 - i * 0.04))
+	end
+end
+
+-- Aro brillante en el suelo, del color de la rareza: lo que antes se ve de lejos sin leer nada.
+-- Cuadrado para el épico; cuadrado y otro girado 45 grados (estrella de ocho puntas) para el
+-- legendario. Son losas planas de neón (1 o 2 piezas), por debajo de la roca.
+function Looks.ring(parent: Instance, id: string, base: CFrame, width: number, depth: number)
+	local ring = Looks.rung(id).ring
+	local color = Looks.rarityColor(id)
+	for i = 1, ring do
+		local part = Instance.new("Part")
+		part.Name = "Aro"
+		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false;
+		(part :: any).TopSurface = Enum.SurfaceType.Smooth;
+		(part :: any).BottomSurface = Enum.SurfaceType.Smooth
+		part.Material = Enum.Material.Neon
+		part.Color = if i == 1 then color else color:Lerp(WHITE, 0.25)
+		local k = if i == 1 then 1 else 0.86
+		part.Size = Vector3.new(width * k, 0.16 + (i - 1) * 0.02, depth * k)
+		part.CFrame = base * C(0, 0.08 + (i - 1) * 0.01, 0) * A(0, RAD((i - 1) * 45), 0)
+		part.Parent = parent
+	end
 end
 
 -- Destellos y luz de la roca según el mineral. Se llama una vez por roca.
 function Looks.aura(rock: BasePart, def: any, height: number, ground: Vector3)
-	local finish = math.max(Looks.finish(def.id), if def.rare then 5 else 0)
-	if finish < 3 then
+	local rung = Looks.rung(def.id)
+	local tier = math.min(Looks.tier(def.id), 5)
+	if rung.sparks <= 0 then
 		return
 	end
 	local rarity = Looks.rarityColor(def.id)
 	local shine = Instance.new("ParticleEmitter")
 	shine.Name = "Destellos"
 	shine.Color = ColorSequence.new(WHITE, def.color:Lerp(rarity, 0.5))
-	local size = ({ 0, 0, 0.4, 0.55, 0.75 })[finish]
+	local size = ({ 0, 0, 0.4, 0.55, 0.75 })[tier]
 	shine.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.25, size), NumberSequenceKeypoint.new(1, 0) })
 	shine.Lifetime = NumberRange.new(0.6, 1.3)
-	shine.Rate = ({ 0, 0, 1.2, 3.5, 8 })[finish]
+	shine.Rate = rung.sparks
 	shine.Speed = NumberRange.new(1.5, 4.5)
 	shine.SpreadAngle = Vector2.new(70, 70)
 	shine.RotSpeed = NumberRange.new(-120, 120)
 	shine.LightEmission = 0.9
 	shine.Parent = rock
-	if finish < 5 then
+	if not rung.lamp then
 		return
 	end
 	local lamp = Instance.new("PointLight")

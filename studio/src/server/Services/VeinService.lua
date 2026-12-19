@@ -78,7 +78,7 @@ function VeinService.dress(rock)
 	local base = CFrame.new(rock:GetAttribute("SpawnPos"))
 	local solids = { rock }
 	for _, part in rock:GetDescendants() do
-		if part:IsA("BasePart") and part.Transparency < 1 then
+		if part:IsA("BasePart") and part.Transparency < 1 and part.Name ~= "Aro" then -- el aro del suelo no es roca
 			table.insert(solids, part)
 		end
 	end

@@ -93,15 +93,26 @@ function MineralModels.build(def: any): Model
 	local stone = def.stone or Color3.fromRGB(150, 152, 160)
 	local BASE = BASES[def.shape] or BASES.mound
 	BASE(model, stone, stone:Lerp(BLACK, 0.3))
-	-- El mineral, con la misma forma y acabado que en la roca: uno grande y dos pequeños.
+	-- El mineral, con la misma forma y acabado que en la roca: uno grande y uno o dos pequeños.
+	-- La misma escalera de rareza que en la roca (Looks.RUNG): el común lleva un mineral pequeño,
+	-- los demás dos; raro y mejores, estrellas blancas; épico y legendario, peana brillante del
+	-- color de su rareza (estrella de ocho puntas en el legendario) y el legendario, corona.
 	local finish = Looks.finish(def.id)
-	Looks.grow(model, def, Vector3.new(0, 0.25, 0), Vector3.new(0, 1, 0.25), 2.1 + finish * 0.14, 0)
+	local rung = Looks.rung(def.id)
+	local hero = Looks.grow(model, def, Vector3.new(0, 0.25, 0), Vector3.new(0, 1, 0.25), 2.1 + finish * 0.14, 0)
 	Looks.grow(model, def, Vector3.new(1.15, 0, 0.75), Vector3.new(0.5, 1, 0.5), 1.05, 2)
-	Looks.grow(model, def, Vector3.new(-1.15, 0, 0.8), Vector3.new(-0.5, 1, 0.5), 0.9, 4)
-	if def.rare then
-		for i, at in { Vector3.new(-1.7, 2.6, 0.6), Vector3.new(1.8, 2.1, 0.8), Vector3.new(1.2, 3.3, -0.2) } do
-			Looks.spark(model, C(at), 1 - i * 0.16)
-		end
+	if rung.minerals >= 3 then
+		Looks.grow(model, def, Vector3.new(-1.15, 0, 0.8), Vector3.new(-0.5, 1, 0.5), 0.9, 4)
+	end
+	local top = hero.Position + Vector3.new(0, hero.Size.Y * 0.5, 0)
+	for k = 1, math.min(rung.crown, 2) do
+		local side = if k == 1 then -1 else 1
+		Looks.grow(model, def, top + Vector3.new(side * 0.55, -0.45, 0.1), Vector3.new(side * 0.9, 1.4, 0.2), 0.75, k + 6, false, true)
+	end
+	Looks.stars(model, def.id, top + Vector3.new(0, 0.1, 0), 3.2)
+	if rung.ring > 0 then
+		local box, size = model:GetBoundingBox() -- peana justo debajo de la base de cada forma
+		Looks.ring(model, def.id, C(0, box.Position.Y - size.Y / 2 - 0.1, box.Position.Z), size.X + 0.5, size.Z + 0.5)
 	end
 	return model
 end

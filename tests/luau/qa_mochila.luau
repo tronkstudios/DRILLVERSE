@@ -1,5 +1,5 @@
 -- Mochila con el GameService real: lo que entra al picar, el tope, el hueco reservado para
--- brillantes, tuercas y vales con la mochila llena, el aviso de llena, el alcance y el ritmo
+-- brillantes, que con la mochila llena no se pica, el aviso de llena, el alcance y el ritmo
 -- de golpes. Ejecutar: py tests/luau/qa_correr.py mochila
 local V = H.Vector3
 local START = V.new(-38, 5, 31) -- cantera de bienvenida
@@ -133,18 +133,31 @@ H.case("con 4 huecos y mineral x4, brillante, mineral x2: 3 normales + 1 brillan
 	H.eq(data.backpackCount, capacity, "llena")
 end)
 
-H.case("mochila llena: tuercas y vales se cobran igual", function()
+H.case("mochila llena: el taladro no pica, la roca sigue entera y avisa (decisión del 19-12)", function()
 	local W, player, data = setup()
 	W.fill(data, W.Formulas.backpackCapacity(data), 1)
-	local nuts, tickets = data.tuercas, data.tickets
+	local nuts, tickets, count = data.tuercas, data.tickets, data.backpackCount
+	local mark = H.mark()
+	local rock
 	withRolls(W, { "nuts", "ticket", "ore1" }, function()
-		breakRock(W, player)
+		rock = breakRock(W, player)
+		breakRock(W, player) -- otro golpe enseguida: un solo aviso
 	end)
-	H.truthy(data.tuercas > nuts, "tuercas")
-	H.eq(data.tickets, tickets + 1, "vales")
+	H.truthy(rock.Parent ~= nil, "la roca no se rompe")
+	H.eq(data.tuercas, nuts, "sin tuercas")
+	H.eq(data.tickets, tickets, "sin vales")
+	H.eq(data.backpackCount, count, "la mochila no cambia")
+	H.eq(#H.sent("Drops", player, mark), 0, "no hay tiradas")
+	local full = 0
+	for _, args in H.sent("Notify", player, mark) do
+		if tostring(args[1]):find("Mochila llena") then
+			full += 1
+		end
+	end
+	H.eq(full, 1, "un aviso de mochila llena")
 end)
 
-H.case("partida con más minerales que el tope (tope bajado): no guarda negativos", function()
+H.case("partida con más minerales que el tope (tope bajado): no pica ni guarda negativos", function()
 	local W, player, data = setup()
 	local capacity = W.Formulas.backpackCapacity(data)
 	W.fill(data, capacity + 7, 1)
@@ -152,9 +165,7 @@ H.case("partida con más minerales que el tope (tope bajado): no guarda negativo
 	withRolls(W, { "ore4", "shiny", "ore2" }, function()
 		local mark = H.mark()
 		breakRock(W, player)
-		for _, row in lastDrops(W, player, mark).results do
-			H.truthy(row.stored >= 0, "guardado negativo")
-		end
+		H.eq(#H.sent("Drops", player, mark), 0, "no hay tiradas")
 	end)
 	H.eq(data.backpackCount, before, "no cambia")
 end)

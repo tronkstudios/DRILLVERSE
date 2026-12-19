@@ -587,6 +587,9 @@ function Models.rock(def, tier, position, scale)
 	-- Ribete oscuro en la base, para que la silueta se lea de lejos.
 	local first = shape.blocks[1]
 	box(rock, s * first[1] + 0.3, 0.35, s * first[3] + 0.3, base * C(0, 0.17, 0), dark(stone, 0.45), { CastShadow = false })
+	-- Épico y legendario: aro brillante del color de la rareza asomando por debajo del ribete.
+	local wide = math.max(first[1], first[3]) * s + 3.2
+	Looks.ring(rock, def.id, base, wide, wide)
 	if shape.inner then
 		local n = shape.inner
 		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(def.color, 0.2), glow)
@@ -606,23 +609,45 @@ function Models.rock(def, tier, position, scale)
 	end
 	Settle.fix(rock)
 	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks).
+	-- Cuántos salen depende de la rareza (Looks.RUNG): el común lleva 2 y el épico 5.
+	local rung = Looks.rung(def.id)
+	local hero: BasePart? = nil
 	if def.shape == "cluster" then -- el propio mineral es la roca
 		for i, c in { { 1.45, 0, 0.05 }, { 1.0, 0.4, 0.2 }, { 0.9, -0.4, 0.12 }, { 0.7, 0.14, -0.36 }, { 0.55, -0.28, -0.36 } } do
-			local size = s * c[1]
-			local lean = Vector3.new(c[2], 2.4, c[3]).Unit
-			Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true)
+			if i <= rung.minerals then
+				local size = s * c[1]
+				local lean = Vector3.new(c[2], 2.4, c[3]).Unit
+				local gem = Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true)
+				hero = hero or gem
+			end
 		end
 	end
 	for i, a in shape.anchors do
-		if finish <= 2 or i <= 5 then
+		if i <= rung.minerals then
 			local top = i == 1 or a[2] > shape.height * 0.72 -- el principal, siempre de pie
 			local out = Vector3.new(a[1], top and 1.6 or 0.45, a[3])
 			local size = s * ((i == 1 and Looks.HERO or Looks.SIZE)[finish] - (i - 1) * 0.02)
-			Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
+			local gem = Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
+			if i == 1 and def.shape ~= "cluster" then
+				hero = gem
+			end
 		end
 	end
+	-- Encima del principal: corona de gemas (legendario) y estrellas blancas (raro y mejores).
+	local crownTop = 0
+	if hero then
+		local top = hero.Position + Vector3.yAxis * (hero.Size.Y * 0.5)
+		for k = 1, rung.crown do
+			local angle = RAD(k * 120 + 30)
+			local out = base:VectorToWorldSpace(Vector3.new(math.cos(angle), 1.5, math.sin(angle)))
+			local at = top + base:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle))) * hero.Size.X * 0.32
+			local gem = Looks.grow(rock, def, at - Vector3.yAxis * hero.Size.Y * 0.18, out, s * 0.36, k + 6, false, true)
+			crownTop = math.max(crownTop, gem.Position.Y + gem.Size.Y * 0.5 - position.Y)
+		end
+		Looks.stars(rock, def.id, top + Vector3.yAxis * s * 0.12, s)
+	end
 	rock:SetAttribute("OreColor", def.color)
-	rock:SetAttribute("Height", s * shape.height)
+	rock:SetAttribute("Height", math.max(s * shape.height, crownTop))
 	rock:SetAttribute("Radius", s * shape.radius)
 	Looks.aura(rock, def, s * shape.height, position)
 	return rock
