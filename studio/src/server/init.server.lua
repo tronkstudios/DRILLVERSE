@@ -30,6 +30,7 @@ GachaService.start(GameService) -- después de GameService: máquinas de cápsul
 LegacyService.start(GameService) -- La Estirpe: relevo del taladro
 require(Services.PremiosService).start(GameService) -- premios del día y mina sin conexión (después de La Estirpe)
 require(Services.MegavetaService).start(GameService) -- roca gigante de todo el servidor, cada 10 minutos
+require(Services.TravelService).start(GameService, DataService, MapService) -- botones TALADROS, VENDER y MINAS del HUD
 local PortalService = require(Services.PortalService)
 PortalService.start() -- puerta al mundo abierto (necesita DataService y el mapa)
 local RailsService = require(Services.RailsService)
