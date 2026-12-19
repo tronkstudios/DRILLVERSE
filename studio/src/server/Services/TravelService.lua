@@ -3,7 +3,7 @@
 -- desde un menú en cualquier parte.
 --   * TALADROS: delante de la tienda de taladros de la plaza. Si ya está al lado, la abre.
 --   * VENDER: delante del puesto de la zona donde está; en el campamento, Don Bellota; si no, el más
---     cercano que tenga abierto. También con la mochila vacía. Si ya está al lado, vende ahí
+--     cercano que tenga abierto. Dentro de la mina vende sin moverse (puestos con Alcance). También vacía. Si ya está al lado, vende ahí
 --     mismo con la venta de siempre (GameService.sell, una sola vez: sin doble cobro). La guía ya
 --     no pinta flecha, rastro ni contorno verde hasta el puesto: basta con tocar VENDER.
 --   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada. Las cuatro
@@ -260,7 +260,7 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 			if result ~= "far" then
 				return true, nil
 			end
-		elseif point and (root.Position - point.Position).Magnitude <= TravelService.NEAR then
+		elseif point and (root.Position - point.Position).Magnitude <= math.max(TravelService.NEAR, tonumber(point:GetAttribute("Alcance")) or 0) then
 			GameService.sell(player) -- ya está en el puesto: el aviso de siempre, «mochila vacía»
 			return true, nil
 		end

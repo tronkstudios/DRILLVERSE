@@ -68,7 +68,9 @@ Assets.Sounds = {
 	-- Interfaz
 	click = { layers = { { takes = { { 15675059323, 0.01, 1 } }, volume = 0.45, vary = 0.03 } } },
 	error = { gap = 0.6, layers = { { takes = { { 15675075163, 0, 1.6 } }, volume = 0.9, speed = 0.85, vary = 0 } } },
-	bag_full = { gap = 2.5, layers = { { takes = { { 9113259885, 0.24, 2.5 } }, volume = 1, vary = 0.02, cut = 0.7 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 0.8, speed = 0.7, vary = 0, delay = 0.18 } } },
+	-- Mochila llena / no se puede picar. gap 1 s: suena al momento en cada pulsación nueva
+	-- (DrillController) y el aviso del servidor que llega justo después no lo repite.
+	bag_full = { gap = 1, priority = 3, layers = { { takes = { { 9113259885, 0.24, 2.5 } }, volume = 1, vary = 0.02, cut = 0.7 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 0.8, speed = 0.7, vary = 0, delay = 0.18 } } },
 	-- Premios. reveal_1 ... reveal_5 = común, poco común, raro, épico, legendario (o mejor)
 	reward = { gap = 0.5, layers = { { takes = STINGER, volume = 0.5, vary = 0 } } },
 	reveal_1 = { layers = { { takes = POP, volume = 0.5, vary = 0.01 } } },

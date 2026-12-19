@@ -521,6 +521,18 @@ end
 -- Medidas en proporción al tamaño de la roca: { ancho, alto, fondo, x, y, z, giro }.
 -- El primer bloque es la pieza principal. anchors = sitios donde asoma el mineral.
 local ROCK_SHAPES = {
+	-- lump y heap: siluetas de los dibujos de referencia (MineralLooks, campo rock).
+	-- lump = un pedrusco gordo con otro pequeño al lado; heap = montón de tres trozos.
+	lump = {
+		height = 1.0, radius = 0.95,
+		blocks = { { 1.45, 0.95, 1.25, 0, 0.475, 0, 0 }, { 0.75, 0.55, 0.7, 0.62, 0.275, 0.42, 28 } },
+		anchors = { { 0, 0.98, 0.02 }, { -0.45, 0.72, -0.4 }, { 0.45, 0.78, -0.38 }, { -0.5, 0.62, 0.4 }, { 0.3, 0.86, 0.42 } },
+	},
+	heap = {
+		height = 1.2, radius = 0.9,
+		blocks = { { 1.0, 0.7, 0.95, -0.2, 0.35, 0, 10 }, { 0.85, 0.6, 0.8, 0.45, 0.3, 0.25, 35 }, { 0.7, 0.55, 0.7, 0.05, 0.85, -0.05, 20 } },
+		anchors = { { 0.05, 1.12, -0.05 }, { 0.5, 0.62, -0.3 }, { -0.62, 0.6, -0.28 }, { 0.5, 0.66, 0.55 }, { -0.48, 0.64, 0.45 } },
+	},
 	mound = {
 		height = 1.15, radius = 0.95,
 		blocks = { { 1.2, 0.75, 1.2, 0, 0.375, 0 }, { 0.75, 0.5, 0.75, 0.55, 0.25, 0.35 }, { 0.7, 0.42, 0.7, -0.55, 0.21, -0.4 }, { 0.75, 0.35, 0.75, -0.05, 0.9, 0.05 } },
@@ -562,7 +574,8 @@ local ROCK_SHAPES = {
 -- Roca con mineral. Devuelve el bloque principal, que es el que lleva la etiqueta
 -- "Rock"; el resto va dentro. position = punto del suelo.
 function Models.rock(def, tier, position, scale)
-	local shape = ROCK_SHAPES[def.shape] or ROCK_SHAPES.mound
+	local kind = Looks.rockShape(def) -- silueta del dibujo de referencia (o la de Fields)
+	local shape = ROCK_SHAPES[kind] or ROCK_SHAPES.mound
 	local s = (3.4 + math.min(tier * 0.15, 1.5) + math.random(0, 2) * 0.4) * (scale or 1)
 	-- Encargo de Josemi (19-12): la roca entera es de su mineral. Antes era un bloque de piedra
 	-- parda con el mineral solo por encima y un ribete oscuro debajo que parecía una peana.
@@ -593,14 +606,14 @@ function Models.rock(def, tier, position, scale)
 	Looks.ring(rock, def.id, base, wide, wide)
 	if shape.inner then
 		local n = shape.inner
-		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(def.color, 0.2), glow)
+		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(Looks.color(def), 0.2), glow)
 	end
 	-- Vetas luminosas en la piedra de los minerales más valiosos.
 	local finish = Looks.finish(def.id)
-	if finish >= 4 and def.shape ~= "cluster" then
+	if finish >= 4 and kind ~= "cluster" then
 		local w, h, d = s * first[1], s * first[2], s * first[3]
 		local mid = base * C(s * first[4], s * first[5], s * first[6])
-		local tone = light(def.color, 0.2)
+		local tone = light(Looks.color(def), 0.2)
 		for i, side in finish == 5 and { -1, 1 } or { 1 } do
 			local len, thick = h * 0.42, s * 0.05
 			box(rock, thick, len, 0.16, mid * C(side * w * 0.22, h * 0.14, -side * d / 2), tone, NEON)
@@ -608,12 +621,13 @@ function Models.rock(def, tier, position, scale)
 			box(rock, 0.16, len, thick, mid * C(side * w / 2, h * 0.1, i * d * 0.12), tone, NEON)
 		end
 	end
+	Looks.detail(rock, def, rock) -- motas, vetas, grietas, musgo o nieve del dibujo
 	Settle.fix(rock)
 	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks).
 	-- Cuántos salen depende de la rareza (Looks.RUNG): el común lleva 2 y el épico 5.
 	local rung = Looks.rung(def.id)
 	local hero: BasePart? = nil
-	if def.shape == "cluster" then -- el propio mineral es la roca
+	if kind == "cluster" then -- el propio mineral es la roca
 		for i, c in { { 1.45, 0, 0.05 }, { 1.0, 0.4, 0.2 }, { 0.9, -0.4, 0.12 }, { 0.7, 0.14, -0.36 }, { 0.55, -0.28, -0.36 } } do
 			if i <= rung.minerals then
 				local size = s * c[1]
@@ -629,7 +643,7 @@ function Models.rock(def, tier, position, scale)
 			local out = Vector3.new(a[1], top and 1.6 or 0.45, a[3])
 			local size = s * ((i == 1 and Looks.HERO or Looks.SIZE)[finish] - (i - 1) * 0.02)
 			local gem = Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
-			if i == 1 and def.shape ~= "cluster" then
+			if i == 1 and kind ~= "cluster" then
 				hero = gem
 			end
 		end
@@ -647,7 +661,7 @@ function Models.rock(def, tier, position, scale)
 		end
 		Looks.stars(rock, def.id, top + Vector3.yAxis * s * 0.12, s)
 	end
-	rock:SetAttribute("OreColor", def.color)
+	rock:SetAttribute("OreColor", Looks.color(def))
 	rock:SetAttribute("Height", math.max(s * shape.height, crownTop))
 	rock:SetAttribute("Radius", s * shape.radius)
 	Looks.aura(rock, def, s * shape.height, position)

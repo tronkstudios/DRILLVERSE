@@ -254,9 +254,10 @@ function Formulas.roleBonus(data, role, escorts)
 	return total
 end
 
--- Precio en monedas de un robot de tienda: según el taladro de su zona.
+-- Precio en monedas de un robot de tienda: según el taladro de su zona y su rareza (el común, x1;
+-- el raro, x3; el épico, x8: Miners.RARITY[r].price).
 function Formulas.minerPrice(def)
-	return math.floor(Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE)
+	return math.floor((Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE) * (Miners.RARITY[def.rarity].price or 1))
 end
 
 -- Los comunes salen en la tienda cuando abres su zona.

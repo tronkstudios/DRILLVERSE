@@ -3,6 +3,7 @@
 -- El mapa se guarda en Workspace.Map para verlo sin dar a Play. Para rehacerlo a mano:
 --   require(game.ServerScriptService.Server.Services.MapService).build()
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
@@ -61,14 +62,16 @@ function MapService.rescueCFrame(position)
 end
 
 ------------------------------------------------------------------ ROCAS
-function MapService.pickRock(field)
+-- planta = planta de la mina grande (Zonas.PLANTAS): abajo salen más los valiosos. nil = al aire libre.
+function MapService.pickRock(field, planta)
+	local weights = planta and Zonas.PLANTAS[planta]
 	local total = 0
-	for _, rock in field.rocks do
-		total += rock.weight
+	for i, rock in field.rocks do
+		total += if weights then weights[i] else rock.weight
 	end
 	local roll = math.random() * total
-	for _, rock in field.rocks do
-		roll -= rock.weight
+	for i, rock in field.rocks do
+		roll -= if weights then weights[i] else rock.weight
 		if roll <= 0 then
 			return rock
 		end
@@ -133,10 +136,10 @@ end
 
 -- Prepara una roca y devuelve la función que la pone en el mundo. opts (todo opcional):
 --   def = mineral fijo, stats(def) -> vida, valor (minas privadas), scale = tamaño,
---   temp = true: no vuelve a salir al romperse.
+--   temp = true: no vuelve a salir al romperse, planta = planta de la mina (decide qué minerales salen).
 function MapService.spawnRock(field, position, folder, opts)
 	opts = opts or {}
-	local def = opts.def or MapService.pickRock(field)
+	local def = opts.def or MapService.pickRock(field, opts.planta)
 	local hp, value = def.hp, def.value
 	if opts.stats then
 		hp, value = opts.stats(def)
@@ -150,6 +153,7 @@ function MapService.spawnRock(field, position, folder, opts)
 	rock:SetAttribute("Value", value)
 	rock:SetAttribute("SpawnPos", position)
 	rock:SetAttribute("Temp", opts.temp)
+	rock:SetAttribute("Planta", opts.planta)
 	healthBar(rock)
 	MapService.updateRockLabel(rock, true)
 	return rock, function()
@@ -170,17 +174,33 @@ function MapService.defOf(rock)
 	return defs[rock]
 end
 
+local RESPAWN_CLEAR = 5.5 -- studs
+local function someoneAt(position)
+	for _, player in Players:GetPlayers() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local d = root and root.Position - position
+		if d and math.abs(d.Y) < 12 and d.X * d.X + d.Z * d.Z < RESPAWN_CLEAR * RESPAWN_CLEAR then
+			return true
+		end
+	end
+	return false
+end
+
 function MapService.respawnLater(rock)
 	local field = Fields[rock:GetAttribute("FieldId")]
 	local position = rock:GetAttribute("SpawnPos")
-	local folder, temp = rock.Parent, rock:GetAttribute("Temp")
+	local folder, temp, planta = rock.Parent, rock:GetAttribute("Temp"), rock:GetAttribute("Planta")
 	rock:Destroy()
 	if temp then
 		return
 	end
 	task.delay(FIELD_RESPAWN, function()
+		-- No sale encima de nadie: se quedaba atrapado dentro. Espera a que se aparte.
+		while folder and folder.Parent and someoneAt(position) do
+			task.wait(0.5)
+		end
 		if folder and folder.Parent then
-			local new, place = MapService.spawnRock(field, position, folder)
+			local new, place = MapService.spawnRock(field, position, folder, { planta = planta })
 			place()
 			if MapService.onRespawn then -- las mecánicas de zona visten las rocas nuevas
 				MapService.onRespawn(field, new)

@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests" / "luau"))
 import minerales_aspecto as base  # noqa: E402
 
 SRC = ROOT / "studio" / "src"
-SERVER = ["MapProps", "MapThemes", "PraderaPedrusca", "SetasGigantes", "Paisajes", "BosqueBuilder"]
+SERVER = ["MapProps", "MapThemes", "PraderaPedrusca", "SetasGigantes", "Paisajes", "MinaGrande", "BosqueBuilder"]
 SHARED = [m for m in base.MODULES] + ["Config/Mapas", "Zonas"]
 HARNESS = r"""
 local Random = {}
@@ -85,9 +85,10 @@ local B = Models.box
 for name, fn in Models do -- lo que depende de taladros y robots no se dibuja
 	if type(fn) == "function" and (string.find(name, "[dD]rill") or string.find(name, "[mM]iner") or string.find(name, "[rR]obot")) then Models[name] = function() return inst("Model") end end
 end
-smod("MapService", nil, { spawnRock = function(field, at, folder)
+smod("MapService", nil, { spawnRock = function(field, at, folder, opts)
 	local def, roll, acc = nil, math.random() * 100, 0
-	for _, d in field.rocks do acc += d.weight or 20; if roll <= acc and not def then def = d end end
+	local w = opts and opts.planta and require(shared.Zonas).PLANTAS[opts.planta]
+	for i, d in field.rocks do acc += if w then w[i] else d.weight or 20; if roll <= acc and not def then def = d end end
 	local rock = Models.rock(def or field.rocks[1], field.id, at)
 	return rock, function() rock.Parent = folder end
 end })
@@ -211,8 +212,7 @@ def unit(v): return v / np.linalg.norm(v)
 P = lambda x, y, z: O + [x, y, z - 14]  # coordenadas «plaza» del campamento  # noqa: E731
 # Centro de cada mapa (Config/Mapas) y sus minas: (cima x, z, radio), como en Config/Fields.
 M = {i: np.array([2200.0 + 1400 * i, 4.0, -100.0]) for i in range(1, 6)}
-MINES = {1: [(10, -140, 100), (-165, 10, 72), (168, -20, 82)], 2: [(-20, -140, 100), (165, 30, 72), (-168, 0, 82)],
-         3: [(62, -145, 100), (172, 30, 72), (-150, -150, 82)], 4: [(30, -140, 100), (-160, 40, 72), (172, 10, 82)]}
+MINES = {i: [(0, -132, 112)] for i in range(1, 5)}
 VIEWS = {
     "hub_plano": dict(eye=O + [0, 400, 1], look=O + [0, 0, 0], w=1000, h=1000, fov=48),
     "hub_llegada": dict(eye=P(0, 12, 138), look=P(0, 9, 30), fov=70),
@@ -229,7 +229,8 @@ for _m, _n in {1: "pradera", 2: "setas", 3: "playa", 4: "cantera", 5: "salvaje"}
     for _i, (x, z, r) in enumerate(MINES.get(_m, []), 1):
         out = unit(np.array([-x, 0.0, -z])); mouth = c + [x, 0, z] + out * (r + 5)
         VIEWS[f"{_n}_boca{_i}"] = dict(eye=mouth + out * 55 + [0, 12, 0], look=mouth + [0, 10, 0])
-        VIEWS[f"{_n}_cueva{_i}"] = dict(eye=mouth - out * 33 + [0, 7, 0], look=mouth - out * 80 + [0, 6, 0], inside=True, fov=80)
+        for _k, (_dx, _dz, _lx, _lz) in enumerate([(0, 1, 12, 60), (38, 88, -20, 20), (-38, 88, 20, 20)]):  # planta 1, 2 y 3
+            VIEWS[f"{_n}_planta{_k + 1}"] = dict(eye=mouth - out * (28 + _dz) + [_dx, 9 - 31 * _k, 0], look=mouth - out * (28 + _lz) + [_lx, 3 - 31 * _k, 0], inside=True, fov=80)
 
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)

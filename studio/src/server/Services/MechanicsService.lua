@@ -55,11 +55,12 @@ local function progress(player, data, field, amount)
 end
 
 -- Paisaje abierto: nada encima de ese suelo (ni montaña, ni lago, ni un puesto).
-local function openGround(p: Vector3): boolean
+-- Dentro de la mina (inside) el rayo sale de debajo del techo de su planta.
+local function openGround(p: Vector3, inside: boolean?): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { workspace:FindFirstChild("Map") }
-	local hit = workspace:Raycast(p + V(0, 60, 0), V(0, -70, 0), params)
+	local hit = workspace:Raycast(p + V(0, if inside then 14 else 60, 0), V(0, if inside then -24 else -70, 0), params)
 	return hit ~= nil and math.abs(hit.Position.Y - p.Y) < 0.6
 end
 
@@ -67,18 +68,19 @@ end
 local function freeSpot(field, gap)
 	local rocks = rocksOf(field):GetChildren()
 	-- En las zonas abiertas, alrededor de alguien que esté dentro: en el centro no lo vería nadie.
-	local middle = field.center
+	local middle, planta = field.center, nil
 	if field.area then
 		local inside = playersIn(field)
 		if #inside == 0 then
 			return nil
 		end
 		local at = inside[math.random(#inside)].Character.HumanoidRootPart.Position
-		middle = V(at.X, field.area.center.Y, at.Z)
+		planta = Zonas.planta(field.id, at)
+		middle = V(at.X, field.area.center.Y - ((planta or 1) - 1) * Zonas.MINA.drop, at.Z)
 	end
 	for _ = 1, 40 do
 		local p = middle + V(math.random(-42, 42), 0, math.random(-42, 42))
-		local free = not field.area or (Zonas.at(p) == field.id and openGround(p))
+		local free = not field.area or (Zonas.at(p) == field.id and openGround(p, planta ~= nil))
 		for _, rock in rocks do
 			if (rock:GetAttribute("SpawnPos") - p).Magnitude < gap then
 				free = false
@@ -121,7 +123,8 @@ local MARK_NEAR, MARK_FAR = 90, 170 -- en la Pradera abierta, la marcada sale ce
 
 local function near(field, position, distance): boolean
 	for _, player in playersIn(field) do
-		if (player.Character.HumanoidRootPart.Position - position).Magnitude < distance then
+		local d = player.Character.HumanoidRootPart.Position - position
+		if d.Magnitude < distance and (not field.area or math.abs(d.Y) < 16) then -- en su misma planta
 			return true
 		end
 	end

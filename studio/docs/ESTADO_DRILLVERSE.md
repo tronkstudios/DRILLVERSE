@@ -1,6 +1,9 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
-> **Studio en uso:** josemi juega en snapshots/Bosque-Studio.rbxl. No tocar hasta que escriba «listo»; después sigue el hilo del mapa.
+> 19-12 · **Una mina grande por plantas en cada zona (1 a 4), venta dentro de la mina y cartel de la Pradera. Instalado en `snapshots/Bosque-Studio.rbxl` y jugado en PC** (hilo del mapa).
+> - Tres plantas con rampa; abajo salen más los minerales valiosos (`Zonas.PLANTAS`); un puesto por planta que vende desde toda ella (`Alcance`). Detalle, pruebas y lo que falta: `docs/BITACORA.md`.
+> - Instalados también los minerales fieles y el arreglo de picar. Faltan por probar: perlas de la Playa, móvil real, mando, dos jugadores y guardado real.
+> - Bóveda: *Genre Playbook - Simulators* (aplicado: ver lo valioso antes de llegar, menos paseo; descartado: candados entre plantas).
 
 > 19-12 · **Hub navideño: un solo abeto gigante, senderos de verdad, cuatro entradas con «Viajar» y el puesto de la mochila. En archivos, SIN instalar y SIN probar en Play** (hilo de la plaza navideña, no usó Studio).
 > - Hecho en `Services.MapProps`: `Props.sendero(padre, puntos, ancho)` (curva suave, borde de tierra irregular, centro pisado y losas; sin colisión ni sombra); `Props.entrada(padre, cf, id)` para las zonas 1 a 4: pedrusco enorme con musgo y un pico clavado, colina de musgo con cueva y setas gigantes, acantilado de arena con palmeras y coral, cantera en gradas de sillares con su grúa. Cada una lleva el portal «Viaje» con «Viajar» (sin línea de vista), el nombre en dos líneas en la tabla «CartelEntrada» y encima la tabla 3:2 «CartelDibujo» (etiqueta CartelDibujado, Dibujo = minaPedrusco, minaSeta, zonaPlaya o zonaCantera). Para otra zona devuelve nil y sale el arco del mapa. Puesto de la Mochila junto al Taller (`Props.backpackStand`): mostrador «MostradorMochila» con Shop = "Drills" y AbrirEn = "Upgrade" y aviso «Mejorar mochila»; la economía no cambia.

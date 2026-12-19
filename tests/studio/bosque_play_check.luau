@@ -65,19 +65,34 @@ for _, id in { 1, 2, 3, 4, "salvaje" } do
 	check(arrivals[id] == id, "falta la llegada de " .. tostring(id))
 end
 
--- Rocas: cada una en su zona, ninguna en el campamento, y algunas dentro de cada mina.
+-- Rocas: cada una en su zona, ninguna en el campamento, y la mina grande.
 for id, least in { 70, 60, 60, 60 } do
 	local model = bosque:FindFirstChild("Mapa" .. id)
 	local rocks = model and model:FindFirstChild("Rocks", true)
 	local list = rocks and rocks:GetChildren() or {}
 	check(#list >= least, string.format("zona %d: %d rocas (esperaba %d)", id, #list, least))
-	local inside = 0
+	-- Una sola mina, por plantas: rocas y puesto de VENDER en cada una, y más valor al bajar.
+	local floors = {}
 	for _, rock in list do
 		check(Zonas.at(rock.Position) == id, "roca fuera de la zona " .. id .. ": " .. tostring(rock.Position))
-		inside += if Zonas.inMine(id, rock.Position) then 1 else 0
+		local n = Zonas.planta(id, rock.Position)
+		check(n == rock:GetAttribute("Planta"), "roca con otra planta: " .. tostring(rock.Position))
+		if n then
+			floors[n] = (floors[n] or 0) + 1
+		end
 	end
-	check(inside >= 25, string.format("zona %d: solo %d rocas en sus minas", id, inside))
-	check(#Zonas.mines(require(Shared.Config.Fields)[id]) == 3, "la zona " .. id .. " no tiene tres minas")
+	local sells = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("Shop") == "Sell" and d:GetAttribute("Alcance") then
+			sells[Zonas.planta(id, d.Position) or 0] = true
+		end
+	end
+	for n = 1, #Zonas.PLANTAS do
+		check((floors[n] or 0) >= 20, string.format("zona %d, planta %d: solo %d rocas", id, n, floors[n] or 0))
+		check(sells[n], string.format("zona %d, planta %d: sin puesto de VENDER", id, n))
+	end
+	table.insert(notes, string.format("zona %d: %d rocas, por planta %s", id, #list, table.concat(floors, "/")))
+	check(#Zonas.mines(require(Shared.Config.Fields)[id]) == 1, "la zona " .. id .. " no tiene una sola mina")
 end
 for _, rock in CollectionService:GetTagged("Rock") do
 	if rock:IsDescendantOf(workspace) and whereIs(rock) == "hub" then

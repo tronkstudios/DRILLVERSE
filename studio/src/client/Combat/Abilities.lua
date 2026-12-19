@@ -702,8 +702,16 @@ local function buildUi()
 	if not UserInputService.TouchEnabled then
 		right, bottom = -124, -40
 	end
+	local size = 92
+	-- Móvil pequeño: junto al botón de saltar (que ahí mide 70). Más arriba se metía debajo de la
+	-- tarjeta de la guía y tapaba el contador (visto en Play a 667x375, 19-12).
+	local camera = workspace.CurrentCamera
+	local view = camera and camera.ViewportSize
+	if UserInputService.TouchEnabled and view and math.min(view.X, view.Y) <= 500 then
+		right, bottom, size = -102, -30, 62
+	end
 	button.Position = UDim2.new(1, right, 1, bottom)
-	button.Size = UDim2.fromOffset(92, 92)
+	button.Size = UDim2.fromOffset(size, size)
 	button.Text = ""
 	button.AutoButtonColor = false
 	button.ClipsDescendants = true
@@ -784,8 +792,8 @@ local function buildUi()
 
 	local name = Instance.new("TextLabel")
 	name.AnchorPoint = Vector2.new(0.5, 0)
-	name.Position = UDim2.new(1, right - 46, 1, bottom + 6)
-	name.Size = UDim2.fromOffset(130, 22)
+	name.Position = UDim2.new(1, right - size / 2, 1, bottom + 6)
+	name.Size = if size < 92 then UDim2.fromOffset(92, 16) else UDim2.fromOffset(130, 22)
 	name.BackgroundTransparency = 1
 	name.Font = Enum.Font.FredokaOne
 	name.TextScaled = true

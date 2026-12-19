@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config.Navidad)
+local Zonas = require(Shared.Zonas)
 local Controllers = script.Parent:WaitForChild("Client"):WaitForChild("Controllers")
 local Ui = require(Controllers:WaitForChild("Ui"))
 local SoundController = require(Controllers:WaitForChild("SoundController"))
@@ -138,7 +139,9 @@ task.spawn(function()
 			local y = camera.Position.Y
 			local calm = Ui.reducedMotion() and 0.3 or 1 -- con movimiento reducido cae muy poca
 			local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-			snow.Copos.Enabled = y > -80 and y < 260 -- no nieva en el espacio de los mechas
+			local zone = Zonas.at(camera.Position)
+			local inside = zone ~= nil and y < 30 and Zonas.inMine(zone, camera.Position) -- bajo techo no nieva
+			snow.Copos.Enabled = not inside and y > -80 and y < 260 -- ni en el espacio de los mechas
 			snow.Copos.Rate = (touch and 26 or 60) * calm
 			turn += 0.15
 			if turn >= 1.4 and not Ui.reducedMotion() then -- cambio lento: nada de parpadeos

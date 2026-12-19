@@ -1,5 +1,27 @@
 # Bitácora técnica de DRILLVERSE
 
+## 19 de diciembre de 2026 · Una mina grande por plantas en cada zona, venta dentro y cartel (instalado y jugado en PC)
+
+- Motivo: josemi (16:05): una sola mina grande por bioma en la que bajar de planta con materiales más valiosos y que se regenere; vender sin ir y volver del puesto; la Pradera como pradera, con menos cosas; un cartel de la Pradera «bugueado».
+- Cambios: `Fields[1..4].area.mines` pasa de tres minas a una. `Shared/Zonas`: `MINA`, `PLANTAS` (reparto de minerales por planta) y `planta(id, posición)`. `Services/MinaGrande` (nuevo): tres plantas de 92x92, rampas, un puesto por planta con el atributo `Alcance` (78) y cofre en la última. `MapService`: atributo `Planta` en la roca, se conserva al reaparecer, y no sale encima de un jugador. `GameService.spotReach` y `TravelService` respetan `Alcance`. `MechanicsService`, `CombatService` y `GuideController` distinguen plantas. `Paisajes.arco`: el cartel flotaba entre peñascos que le tapaban las puntas y por detrás estaba en blanco; ahora cuelga de dos postes y se lee por los dos lados. `Paisajes.lomas`: molino, vallas y paja; `BosqueBuilder`: menos árboles, rocas y peñascos. `Navidad.client`: no nieva dentro de la mina. `Combat/Abilities`: en móvil pequeño «Golpe Sísmico» va junto a saltar (tapaba el contador).
+- Instalado a la vez: minerales fieles (`MineralLooks`, `MineralModels`, `Models`) y el arreglo de picar (`DrillReach`, `DrillController`, `GameService`).
+- Probado en Play, PC (perfil nuevo): entrar andando, bajar a las plantas 2 y 3 (unos 3 s por rampa), romper Arcilla, Carbón y Cobre hasta el final sin atascos, reaparición, y VENDER a 62 studs del puesto sin moverse. Hub, TALADROS y vuelta a la Pradera bien. Sin errores en la consola. Simulador de iPhone 7: entrar a la mina y HUD sin solapes, 60 fps medidos en este PC.
+- Sin Studio: `tiendas_ui` 391, `guia_bujia` 68, `qa_correr` bien salvo `qa_tutorial` (igual que antes).
+- Sin probar: perlas de la Playa, móvil real, mando, dos jugadores, guardado real, y la venta con el dedo. Las minas de las zonas 2 a 4 solo se han mirado por dentro, sin jugarlas.
+- Efecto en el ritmo: vender sin caminar sube lo que se gana por hora y el simulador de economía no lo cuenta todavía. Lo valora el hilo de misiones y ritmo.
+- Bóveda: «Genre Playbook - Simulators» (aplicado: lo nuevo y valioso se ve antes de llegar, y menos tiempo andando; descartado: puertas con candado entre plantas, porque la vida de la roca ya frena). «Map Layout Rules» está bloqueada.
+- Copias: `snapshots/Bosque-2026-12-19_2313-mina-grande.rbxl` y `DRILLVERSE-Clasica-Mejorada-2026-12-19-mina-grande.rbxl`. Fotos en `docs/regiones/fotos-mina-grande/`.
+
+## 19 de diciembre de 2026 · Picar: rocas «a 2 de vida» y mochila llena (archivos, sin Studio)
+
+Hilo «Arreglar picar y mochila llena». Detalle: `docs/picar-mochila/INFORME.md`; se deshace con `docs/picar-mochila/picar-mochila.diff`.
+
+- Motivo: josemi (16:05): las perlas de la Playa y otros minerales se quedan a 2 de vida y no se dejan picar; a veces no deja picar con la mochila llena; falta un sonido de error al no poder picar.
+- Causa probable (leyendo el código, sin reproducir): en el último desgaste (25 %) el cliente apunta muy abajo; si el rayo no encuentra la cara de la roca, el punto de golpe se queda en su centro, siempre fuera del alcance, y el personaje se queda «acercándose» sin mandar golpes.
+- Cambios: `shared/DrillReach.lua` (nuevo): cara más cercana y golpe desde donde está si lleva 0,6 s sin poder acercarse. `DrillController`: usa DrillReach, manda el golpe antes de los efectos (protegidos con pcall), con la mochila llena no camina hasta la roca y suena `bag_full` al pulsar, el Bloque de la Suerte se puede picar con la mochila llena, atributos `PicarEspera` y `PicarAtascos` para probar en Studio. `GameService`: vida por debajo de 0,001 = rota; aviso de mochila cada 2 s (antes 2,5 y se perdía uno de cada dos). `Config/Assets`: `bag_full` con `gap` 1.
+- Sin tocar precios, vidas, premios, robots, misiones, arte ni `data`.
+- Pruebas: `qa_picar` (nueva) 8 bien; `qa_correr --jugable` todo bien (`qa_tutorial` falla igual que antes); `audio_cliente` 1.086 bien; `controles_taladro` OK. Bóveda: «Input Responsiveness Buffering and Coyote Time» y «Feedback Timing - Sound Visual and Haptic Sync» (TL;DR). Sin probar en Studio, Play, móvil ni mando.
+
 ## 19 de diciembre de 2026 · Un solo hub y cada zona en su mapa
 
 Hilo del mapa.

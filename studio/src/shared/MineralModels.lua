@@ -59,6 +59,8 @@ BASES.stack = function(m, stone, dark)
 	b(m, 3.2, 0.5, 2.6, C(0, -0.25, 0), stone)
 	b(m, 1, 0.9, 1, C(1.15, 0.4, -0.8) * A(0, RAD(20), 0), dark)
 end
+BASES.lump = BASES.mound
+BASES.heap = BASES.stack
 BASES.arch = function(m, stone, dark)
 	b(m, 3.6, 0.5, 2.4, C(0, -0.25, 0), dark)
 	b(m, 0.8, 1.1, 0.9, C(-1.4, 0.5, -0.7), stone)
@@ -91,7 +93,7 @@ function MineralModels.build(def: any): Model
 	local model = Instance.new("Model")
 	model.Name = def.id
 	local stone = Looks.body(def) -- la base, del propio mineral (igual que la roca)
-	local BASE = BASES[def.shape] or BASES.mound
+	local BASE = BASES[Looks.rockShape(def)] or BASES.mound
 	BASE(model, stone, stone:Lerp(BLACK, 0.3))
 	-- El mineral, con la misma forma y acabado que en la roca: uno grande y uno o dos pequeños.
 	-- La misma escalera de rareza que en la roca (Looks.RUNG): el común lleva un mineral pequeño,

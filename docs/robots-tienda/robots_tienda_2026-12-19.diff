@@ -1,0 +1,3077 @@
+diff -ruN a/studio/src/client/Controllers/RobotShop.lua b/studio/src/client/Controllers/RobotShop.lua
+--- a/studio/src/client/Controllers/RobotShop.lua	2026-12-19 22:11:26.910339696 +0000
++++ b/studio/src/client/Controllers/RobotShop.lua	2026-12-19 22:11:26.911656140 +0000
+@@ -1,26 +1,30 @@
+--- Tienda de robots con el estilo nuevo (UiKit). Dos pestañas:
+---   · COMPRAR: una tarjeta por robot a la venta, con el robot en 3D, su rareza, cuántos tienes
+---     y el precio. Los de zonas que aún no has abierto salen con candado.
+---   · MIS ROBOTS: todos tus robots (los que te siguen, los de la mina y los del almacén), con
+---     su nivel. Al tocar uno, a la derecha salen sus datos y los botones: que te siga o se
+---     quede en la mina, mejorar con tuercas, y sacar o desguazar los del almacén.
+--- Sustituye al panel "Robots mineros" de HudController y al panel "Mis robots" de SquadController.
++-- Tienda de robots para peques (19-12-2026). Dos pestañas:
++--   · ROBOTS: una tarjeta por robot con un solo botón debajo. Si no lo tienes, el botón lo
++--     compra (monedas). Si ya lo tienes, lo mejora (también con monedas). A la derecha, la ficha
++--     del robot elegido: dónde trabaja ([<] Contigo / una mina [>]), COMPRAR y MEJORAR.
++--   · MINAS: cuántos robots trabajan (y el botón de un sitio más) y, por cada mina abierta,
++--     cuántos robots hay en ella y cuántas monedas por minuto dejan en la Caja Fuerte.
++-- Antes había COMPRAR / MIS ROBOTS, solo un robot de cada zona se compraba con monedas, los
++-- otros salían con candado y «Abre la zona N» aunque la zona estuviera abierta, y mejorar
++-- costaba tuercas. Ahora el servidor (MinerService) dice qué se ve y cuánto cuesta.
+ --
+ --   local shop = RobotShop.create(gui, { request = request, buyProduct = buyProduct })
+---   shop.render(state)            -- con cada estado del juego (remote State)
+---   shop.renderQuest(questState)  -- con cada estado de misiones (remote QuestState)
+---   shop.open(1 o 2)              -- abre la ventana en esa pestaña
++--   shop.render(state)          -- con cada estado del juego (solo usa las monedas)
++--   shop.renderRobots(packet)   -- estado de los robots (la tienda ya escucha Remotes.RobotState)
++--   shop.renderQuest(quest)     -- se acepta y no hace nada (antes: tuercas)
++--   shop.open(1 o 2)            -- abre la ventana en esa pestaña
+ --
+--- Rendimiento: cerrada, la tienda solo guarda el estado (ni cabecera ni giro por fotograma) y se
+--- repinta al abrir. Abierta, cada tarjeta y cada ficha recuerdan una firma de lo que muestran y
+--- solo se reescriben si cambia. Las tarjetas de MIS ROBOTS van por robot y situación, no por
+--- posición: si entra uno delante, los demás no rehacen su robot 3D.
++-- Remotos: Remotes.RobotWork (RemoteFunction: "State", "Upgrade" id, "Work" { id, where }) y
++-- Remotes.RobotState (RemoteEvent). Comprar va por Request "BuyMiner" y un sitio más por
++-- Request "UpgradeMine" "Slots". El cliente solo pide y dibuja: el servidor lo comprueba todo.
++--
++-- Rendimiento: cerrada, la tienda solo guarda el estado y se repinta al abrir. El robot 3D de
++-- cada tarjeta se crea una vez; la ficha solo rehace su robot al cambiar de robot.
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local RunService = game:GetService("RunService")
+ 
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local Miners = require(Shared.Config.Miners)
+-local Products = require(Shared.Config.Products)
+ local Models = require(Shared.Models)
+ local Icons = require(Shared.Icons)
+ local NumberFormat = require(Shared.NumberFormat)
+@@ -33,14 +37,15 @@
+ 
+ local RobotShop = {}
+ 
+--- Medidas pensadas para móvil en horizontal (19-12-2026): la ventana mide 880 x 430 y UiKit la
+--- ajusta para que quepa entera; caben 4 columnas de tarjetas y la ficha de la derecha no se
+--- solapa (antes los botones de MIS ROBOTS pisaban la fila «Nivel»).
++-- Ventana de 880 x 430 (UiKit la ajusta a la pantalla): 4 columnas de tarjetas y la ficha.
+ local SIZE = Vector2.new(880, 430)
+-local CARD = Vector2.new(132, 182) -- tarjeta (132 de alto) y su botón de precio (44) debajo
++local CARD = Vector2.new(132, 182) -- tarjeta (132 de alto) y su botón (44) debajo
+ local CARD_HEIGHT = 132
+-local PRICE_HEIGHT = 44 -- el botón más pequeño de la versión grande
+-local SPIN_SPEED = 0.9 -- rad/s del robot de la ficha de detalle
++local BUTTON_HEIGHT = 44 -- el botón más pequeño de la versión grande
++local SPIN_SPEED = 0.9 -- rad/s del robot de la ficha
++local WITH_ME = "conmigo" -- igual que en MinerService
++local STORED = "almacen" -- solo para dibujar: todos guardados en el almacén
++local NARROW = 440 -- por debajo de este ancho (px reales), la compacta va en columna
+ 
+ local function roleText(def): string
+ 	local role = Miners.ROLES[def.role]
+@@ -51,410 +56,603 @@
+ 	return text
+ end
+ 
+--- Robot en 3D dentro de un marco, mirando a la cámara.
+ local function robotView(parent: Instance, minerId: string, props: { [string]: any })
+ 	return UiKit.viewport(parent, Models.miner(minerId), props, math.pi)
+ end
+ 
++local function faltan(n: number): string
++	return "Faltan " .. NumberFormat(n)
++end
++
++local function at(object: GuiObject, x: number, y: number, w: number, h: number)
++	object.AnchorPoint = Vector2.zero
++	object.Position = UDim2.fromOffset(x, y)
++	object.Size = UDim2.fromOffset(w, h)
++end
++
+ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) -> (), buyProduct: (string) -> () })
+-	local window = UiKit.window(gui, "Miners", "TIENDA DE ROBOTS", "robot", COLORS.blue, SIZE, { "COMPRAR", "MIS ROBOTS" })
+-	window.ownCompact = true -- trae su versión compacta (abajo): sin el desplazamiento genérico
+-	local state: any = nil
+-	local quest: any = nil
+-
+-	-- Firma de lo último pintado en cada parte: si no cambia, no se escribe nada.
+-	local painted: { [string]: string } = {}
+-	local function changed(slot: string, signature: string): boolean
+-		if painted[slot] == signature then
+-			return false
+-		end
+-		painted[slot] = signature
+-		return true
+-	end
+-
+-	-- Monedas, tuercas y huecos en la cabecera.
+-	-- Huecos entre el título (acaba en 436) y la píldora de monedas (empieza en 574).
+-	local slots = UiKit.label(window.header, { Size = UDim2.fromOffset(124, 26), Position = UDim2.new(1, -432, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
+-	local function pill(x: number, icon: string): TextLabel
+-		local box = UiKit.box(window.header, { Size = UDim2.fromOffset(118, 34), Position = UDim2.new(1, x, 0, 10) }, COLORS.well, 17, true)
+-		Icons.new(box, icon, { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(-10, -3), ZIndex = 3 })
+-		return UiKit.label(box, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = Enum.TextXAlignment.Left })
+-	end
+-	local coins = pill(-306, "coin")
+-	local nuts = pill(-178, "nut")
+-
+-	------------------------------------------------------------------ FICHA DE DETALLE
+-	-- Cada pestaña tiene la suya, con la misma forma. Alto útil: 306 (430 - cabecera y pestañas).
+-	--   escenario 10-84 · nombre 88-112 · etiquetas 116-138 · texto 141-171 · datos 174-204
+-	--   y debajo los botones, pegados al borde inferior.
+-	local function detail(page: Frame, icon1: string, icon2: string)
+-		local box = UiKit.box(page, { Size = UDim2.new(0, 262, 1, 0), Position = UDim2.new(1, -262, 0, 0) }, COLORS.row, 14)
+-		local stage = UiKit.box(box, { Size = UDim2.new(1, -24, 0, 74), Position = UDim2.fromOffset(12, 10) }, COLORS.well, 12)
+-		local d = {
+-			box = box, stage = stage, view = nil :: ViewportFrame?, spin = nil :: ((number) -> ())?, shown = nil :: string?,
+-			name = UiKit.label(box, { Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 88), TextXAlignment = Enum.TextXAlignment.Left }),
+-			rarity = UiKit.tag(box, { Position = UDim2.fromOffset(12, 116) }, "", COLORS.grey, true),
+-			role = UiKit.tag(box, { Position = UDim2.fromOffset(112, 116) }, "", WHITE, true),
+-			text = UiKit.label(box, { Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 141), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true),
+-			stat1 = UiKit.value(box, { Size = UDim2.new(0.5, -16, 0, 30), Position = UDim2.fromOffset(12, 174) }, icon1),
+-			stat2 = UiKit.value(box, { Size = UDim2.new(0.5, -16, 0, 30), Position = UDim2.new(0.5, 4, 0, 174) }, icon2),
+-		}
+-		box.Visible = false
+-		return d
++	local window = UiKit.window(gui, "Miners", "ROBOTS", "robot", COLORS.blue, SIZE, { "ROBOTS", "MINAS" })
++	window.ownCompact = true -- trae su versión compacta para móvil (abajo)
++	local state: any = nil -- estado del juego (monedas)
++	local robo: any = nil -- estado de los robots (MinerService.state)
++	local selected: string? = nil
++	local pending: { [string]: any } = {} -- dónde se pidió que trabaje, hasta el siguiente estado
++	local compactMode = false
++	local renderAll: () -> () = function() end -- la de verdad, al final (antes no hay nada que pintar)
++
++	local function coins(): number
++		return if state then state.coins or 0 else 0
+ 	end
+-	local function showRobot(d, def)
+-		local rarity = Miners.RARITY[def.rarity]
+-		d.box.Visible = true
+-		d.name.Text = def.name
+-		d.rarity.Text = string.upper(rarity.name)
+-		d.rarity.BackgroundColor3 = rarity.color
+-		d.role.Text = string.upper(Miners.ROLES[def.role].name)
+-		d.role.Position = UDim2.fromOffset(12 + d.rarity.TextBounds.X + 16 + 8, 116)
+-		d.text.Text = roleText(def)
+-		d.stage.BackgroundColor3 = UiKit.tint(rarity.color, 0.6)
+-		if d.shown ~= def.id then
+-			d.shown = def.id
+-			if d.view then
+-				d.view:Destroy()
+-			end
+-			d.view, d.spin = robotView(d.stage, def.id, { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
++
++	------------------------------------------------------------------ REMOTOS
++	local workRemote: RemoteFunction? = nil
++	local function ask(action: string, arg: any?)
++		local remote = workRemote
++		if not remote then
++			return
+ 		end
++		task.spawn(function()
++			local ok, result = pcall(function()
++				return remote:InvokeServer(action, arg)
++			end)
++			if ok and action == "State" and type(result) == "table" and not robo then
++				robo = result
++				renderAll()
++			end
++		end)
+ 	end
+-
+-	------------------------------------------------------------------ PESTAÑA COMPRAR
+-	local buyPage = window.pages[1]
+-	local buyGrid = UiKit.grid(buyPage, { Size = UDim2.new(1, -274, 1, 0) }, CARD)
+-	local buyDetail = detail(buyPage, "power", "clock")
+-	-- Qué pasa si lo compras ahora (o qué falta), dicho con palabras encima del botón.
+-	local buyHint = UiKit.label(buyDetail.box, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.new(0, 12, 1, -84), TextColor3 = COLORS.soft }, true)
+-	local selectedBuy: string? = nil
+-	local buyCards: { [string]: any } = {}
+-	local renderBuy: () -> ()
+-
+-	-- Lo que impide comprarlo ahora, o nil si se puede. El servidor vuelve a comprobarlo todo.
+-	local function blocker(def): string?
+-		if def.currency == "robux" or not state then
+-			return nil
++	local function setRobots(packet)
++		if type(packet) == "table" and type(packet.robots) == "table" and type(packet.places) == "table" then
++			robo = packet
++			pending = {}
++			renderAll()
++		end
++	end
++	local function hook(child: Instance)
++		if child.Name == "RobotWork" and child:IsA("RemoteFunction") and not workRemote then
++			workRemote = child
++			ask("State") -- por si el primer RobotState llegó antes que la tienda
++		elseif child.Name == "RobotState" and child:IsA("RemoteEvent") then
++			child.OnClientEvent:Connect(setRobots)
++		end
++	end
++	for _, child in remotes:GetChildren() do
++		hook(child)
++	end
++	remotes.ChildAdded:Connect(hook)
++
++	------------------------------------------------------------------ QUÉ SE ENSEÑA
++	-- Robots del estado en el orden de la lista (por zona y rareza); los de Robux al final.
++	local function entries()
++		local out = {}
++		for id, info in (if robo then robo.robots else {}) do
++			local def = Miners.byId[id]
++			if def then
++				table.insert(out, { def = def, info = info })
++			end
++		end
++		table.sort(out, function(a, b)
++			local ra, rb = a.def.currency == "robux", b.def.currency == "robux"
++			if ra ~= rb then
++				return rb
++			end
++			if a.def.order ~= b.def.order then
++				return (a.def.order or 0) < (b.def.order or 0)
++			end
++			return a.def.id < b.def.id
++		end)
++		return out
++	end
++	local function pickDefault(list)
++		for _, e in list do
++			if e.def.id == selected then
++				return
++			end
++		end
++		selected = if list[1] then list[1].def.id else nil
++	end
++	local function owned(info): boolean
++		return info.count + info.stored > 0
++	end
++	local function full(): boolean
++		return robo.used >= robo.slots
++	end
++	-- Dónde está ahora: "conmigo", una mina (zona o "privada") o "almacen".
++	local function placeNow(id: string, info): any
++		if pending[id] ~= nil then
++			return pending[id]
++		elseif info.count == 0 then
++			return STORED
++		elseif info.followers >= info.count then
++			return WITH_ME
++		end
++		return info.place
++	end
++	local function placeLabel(place: any): string
++		if place == WITH_ME then
++			return "Contigo"
++		elseif place == STORED then
++			return "En el almacén"
++		end
++		for _, p in robo.places do
++			if p.id == place then
++				return p.name
++			end
+ 		end
+-		local info = state.miners[def.id]
+-		if not info.forSale then
+-			return "Abre la zona " .. def.zone .. " para comprarlo"
+-		elseif state.minerCount >= state.minerSlots then
+-			return "No te quedan huecos para robots"
+-		elseif state.coins < info.price then
+-			local n = info.price - state.coins
++		return "Mina"
++	end
++	-- Lo que impide comprarlo ahora (o nil). Las mismas reglas que el servidor.
++	local function blocker(def, info): string?
++		if def.currency == "robux" or not info.price then
++			return nil
++		elseif not info.forSale then
++			return "Se compra al abrir la zona " .. def.zone
++		elseif full() then
++			return "No caben más robots: compra un sitio"
++		elseif coins() < info.price then
++			local n = info.price - coins()
+ 			return "Te faltan " .. NumberFormat(n) .. (if n == 1 then " moneda" else " monedas")
+ 		end
+ 		return nil
+ 	end
+-	local buyButton: UiKit.Button
+-	local function buy(def, pressed: UiKit.Button?)
++
++	------------------------------------------------------------------ ACCIONES
++	local function shake(a: UiKit.Button?, b: UiKit.Button?)
++		if a then
++			a.shake()
++		end
++		if b and b ~= a then
++			b.shake()
++		end
++	end
++	-- Comprar: con Robux abre la compra de Roblox; sin sitio, compra un sitio; si no llega, tiembla.
++	local function buy(id: string, pressed: UiKit.Button?, other: UiKit.Button?)
++		local def, info = Miners.byId[id], robo and robo.robots[id]
++		if not def or not info then
++			return
++		end
+ 		if def.currency == "robux" then
+ 			callbacks.buyProduct(def.id)
+-		elseif blocker(def) then
+-			-- No llega: tiembla el botón que se tocó y el de la ficha, que dice por qué.
+-			if pressed then
+-				pressed.shake()
+-			end
+-			if pressed ~= buyButton then
+-				buyButton.shake()
++		elseif info.price and info.forSale and full() then
++			if robo.slotCost and coins() >= robo.slotCost then
++				callbacks.request("UpgradeMine", "Slots")
++			else
++				shake(pressed, other)
+ 			end
++		elseif not info.price or blocker(def, info) then
++			shake(pressed, other)
+ 		else
+ 			callbacks.request("BuyMiner", def.id)
+ 		end
+ 	end
+-	buyButton = UiKit.button(buyDetail.box, { Size = UDim2.new(1, -24, 0, 52), Position = UDim2.new(0, 12, 1, -60) }, "COMPRAR", COLORS.green, "coin", function()
+-		local def = selectedBuy and Miners.byId[selectedBuy]
+-		if def then
+-			buy(def, buyButton)
++	local function upgrade(id: string, pressed: UiKit.Button?, other: UiKit.Button?)
++		local info = robo and robo.robots[id]
++		if not info or not info.upgrade or coins() < info.upgrade then
++			shake(pressed, other)
++			return
+ 		end
+-	end)
+-
+-	for i, def in Miners.list do
+-		-- Los de Robux solo salen si están a la venta (ID puesto en Config/Products).
+-		if def.currency ~= "quest" and (def.currency ~= "robux" or Products.onSale(def.id)) then
+-			local cell = UiKit.new("Frame", { BackgroundTransparency = 1, LayoutOrder = if def.currency == "robux" then 0 else i }, buyGrid)
+-			local card = UiKit.card(cell, { Size = UDim2.new(1, 0, 0, CARD_HEIGHT) }, function()
+-				selectedBuy = def.id
+-				renderBuy()
+-			end)
+-			local rarity = Miners.RARITY[def.rarity]
+-			card.setRarity(if def.currency == "robux" then COLORS.gold else rarity.color)
+-			card.name.Text = def.name
+-			card.badge.Text = if def.currency == "robux" then "ESPECIAL" else rarity.name
+-			card.badge.BackgroundColor3 = if def.currency == "robux" then COLORS.gold else rarity.color
+-			card.badge.TextColor3 = COLORS.ink
+-			card.badge.Visible = true
+-			local price: UiKit.Button
+-			price = UiKit.button(cell, { Size = UDim2.new(1, 0, 0, PRICE_HEIGHT), Position = UDim2.fromOffset(0, CARD_HEIGHT + 6) }, "", COLORS.green, if def.currency == "robux" then "gem" else "coin", function()
+-				selectedBuy = def.id
+-				renderBuy()
+-				buy(def, price)
+-			end)
+-			buyCards[def.id] = { def = def, cell = cell, card = card, price = price, view = nil }
++		ask("Upgrade", id)
++	end
++	-- Flechas de «dónde trabaja»: Contigo y cada mina abierta, en vuelta.
++	local function move(id: string, step: number)
++		local info = robo and robo.robots[id]
++		if not info or not owned(info) then
++			return
+ 		end
++		local cycle = { WITH_ME }
++		for _, p in robo.places do
++			table.insert(cycle, p.id)
++		end
++		local now = placeNow(id, info)
++		local index = 0
++		for i, place in cycle do
++			if place == now then
++				index = i
++			end
++		end
++		if index == 0 then
++			-- Desde el almacén, [>] lo lleva contigo y [<] a la última mina.
++			index = if step > 0 then 0 else 1
++		end
++		local where = cycle[(index - 1 + step) % #cycle + 1]
++		pending[id] = where
++		ask("Work", { id = id, where = where })
++		renderAll()
++	end
++
++	------------------------------------------------------------------ CABECERA
++	-- Robots trabajando y monedas, entre el título y la X.
++	local slotsLabel = UiKit.label(window.header, { Size = UDim2.fromOffset(150, 26), Position = UDim2.new(1, -330, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
++	local coinBox = UiKit.box(window.header, { Size = UDim2.fromOffset(118, 34), Position = UDim2.new(1, -170, 0, 10) }, COLORS.well, 17, true)
++	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(-10, -3), ZIndex = 3 })
++	local coinText = UiKit.label(coinBox, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = Enum.TextXAlignment.Left })
++
++	------------------------------------------------------------------ FICHA (GRANDE Y COMPACTA)
++	local function fichaParts(box: GuiObject)
++		local f: any = { box = box }
++		f.stage = UiKit.box(box, { Size = UDim2.fromOffset(72, 72) }, COLORS.well, 12)
++		f.name = UiKit.label(box, { Size = UDim2.fromOffset(100, 24), TextXAlignment = Enum.TextXAlignment.Left })
++		f.kind = UiKit.label(box, { Size = UDim2.fromOffset(100, 18), TextXAlignment = Enum.TextXAlignment.Left }, true)
++		f.hint = UiKit.label(box, { Size = UDim2.fromOffset(100, 36), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
++		-- Fila «dónde trabaja»: [<] Contigo [>]
++		f.where = UiKit.new("Frame", { Name = "Donde", BackgroundTransparency = 1, Size = UDim2.fromOffset(100, 44) }, box)
++		f.prev = UiKit.button(f.where, { Name = "Anterior", Size = UDim2.new(0, 44, 1, 0) }, "<", COLORS.blue, nil, function()
++			if selected then
++				move(selected, -1)
++			end
++		end)
++		f.next = UiKit.button(f.where, { Name = "Siguiente", Size = UDim2.new(0, 44, 1, 0), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0) }, ">", COLORS.blue, nil, function()
++			if selected then
++				move(selected, 1)
++			end
++		end)
++		local placeBox = UiKit.box(f.where, { Name = "Sitio", Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(50, 0) }, COLORS.well, 12, true)
++		f.icons = {}
++		for _, icon in { "follow", "vault", "mine" } do
++			f.icons[icon] = Icons.new(placeBox, icon, { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(0, 4, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Visible = false })
++		end
++		f.place = UiKit.label(placeBox, { Size = UDim2.new(1, -42, 1, -12), Position = UDim2.fromOffset(36, 6), TextWrapped = true })
++		f.buy = UiKit.button(box, { Name = "Comprar", Size = UDim2.fromOffset(100, 48) }, "COMPRAR", COLORS.green, "coin", function()
++			if selected then
++				buy(selected, f.buy)
++			end
++		end)
++		f.up = UiKit.button(box, { Name = "Mejorar", Size = UDim2.fromOffset(100, 48) }, "MEJORAR", COLORS.orange, "up", function()
++			if selected then
++				upgrade(selected, f.up)
++			end
++		end)
++		return f
+ 	end
+ 
+-	renderBuy = function()
+-		if not state then
++	-- Coloca la ficha y devuelve su alto. En columna (ficha grande y móvil en vertical): robot,
++	-- nombre y rareza; debajo el texto, las flechas, COMPRAR y MEJORAR. A lo ancho (móvil en
++	-- horizontal): robot y textos a la izquierda, flechas debajo y los botones a la derecha.
++	local function placeFicha(f, width: number, column: boolean): number
++		at(f.stage, 8, 8, 72, 72)
++		local height
++		if column then
++			local text = width - 96
++			at(f.name, 88, 10, text, 24)
++			at(f.kind, 88, 40, text, 18)
++			at(f.hint, 8, 86, width - 16, 40)
++			at(f.where, 8, 132, width - 16, 44)
++			at(f.buy.frame, 8, 186, width - 16, 48)
++			at(f.up.frame, 8, 242, width - 16, 48)
++			height = 298
++		else
++			local right = 176
++			local text = width - 96 - right - 8
++			at(f.name, 88, 8, text, 24)
++			at(f.kind, 88, 34, text, 18)
++			at(f.hint, 88, 54, text, 32)
++			at(f.where, 8, 92, width - right - 24, 48)
++			at(f.buy.frame, width - 8 - right, 8, right, 60)
++			at(f.up.frame, width - 8 - right, 80, right, 60)
++			height = 148
++		end
++		f.buyAt, f.upAt = f.buy.frame.Position, f.up.frame.Position
++		return height
++	end
++
++	-- Pinta la ficha del robot elegido.
++	local function paintFicha(f)
++		local id = selected
++		local info = id and robo and robo.robots[id]
++		f.box.Visible = info ~= nil
++		if not id or not info then
+ 			return
+ 		end
+-		local free = state.minerCount < state.minerSlots
+-		-- Primero se decide cuál va elegido, para pintar cada tarjeta una sola vez.
+-		if not selectedBuy then
+-			for _, def in Miners.list do
+-				if buyCards[def.id] and state.miners[def.id].forSale then
+-					selectedBuy = def.id
+-					break
+-				end
++		local def = Miners.byId[id]
++		local rarity = Miners.RARITY[def.rarity]
++		local mine = owned(info)
++		f.name.Text = def.name .. (if mine then "  Nv. " .. info.level else "")
++		f.kind.Text = string.upper(rarity.name) .. "  ·  " .. string.upper(Miners.ROLES[def.role].name)
++		f.kind.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
++		f.stage.BackgroundColor3 = UiKit.tint(rarity.color, 0.6)
++		if f.shown ~= id then
++			f.shown = id
++			if f.view then
++				f.view:Destroy()
++			end
++			f.view, f.spin = robotView(f.stage, id, { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
++		end
++		local why = blocker(def, info)
++		f.hint.Text = why or (if def.currency == "robux" and not mine then "Se paga con Robux" else roleText(def))
++		f.hint.TextColor3 = if why then COLORS.cantAfford else COLORS.soft
++
++		-- Dónde trabaja (solo si lo tienes).
++		f.where.Visible = mine
++		if mine then
++			local place = placeNow(id, info)
++			f.place.Text = placeLabel(place)
++			local icon = if place == WITH_ME then "follow" elseif place == STORED then "vault" else "mine"
++			for name, object in f.icons do
++				object.Visible = name == icon
+ 			end
+ 		end
+-		for id, item in buyCards do
+-			local def, info = item.def, state.miners[id]
+-			local robux = def.currency == "robux"
+-			local locked = not robux and not info.forSale
+-			-- El modelo 3D se crea la primera vez que hace falta.
+-			if not item.view then
+-				item.view = robotView(item.card.holder, id, { Size = UDim2.fromScale(1, 1) })
+-			end
+-			local afford = state.coins >= info.price
+-			local signature = table.concat({ tostring(locked), tostring(selectedBuy == id), info.count, info.price, tostring(afford), tostring(free), if afford then "" else tostring(state.coins) }, "|")
+-			if item.signature ~= signature then
+-				item.signature = signature
+-				item.card.setLocked(locked)
+-				item.card.setSelected(selectedBuy == id)
+-				item.card.count.Text = "x" .. info.count
+-				item.card.count.Visible = info.count > 0
+-				item.card.badge.Visible = not locked
+-				if robux then
+-					item.price.setText("Robux")
+-					item.price.setColor(COLORS.robux)
+-				elseif locked then
+-					item.price.setText("Abre la zona " .. def.zone)
+-					item.price.setColor(COLORS.grey)
+-					item.price.setTextColor(WHITE)
++
++		-- Comprar (uno más) o el sitio que falta para él.
++		local canBuy = (def.currency == "robux" and not mine) or (info.price ~= false and info.price ~= nil)
++		f.buy.frame.Visible = canBuy
++		if def.currency == "robux" then
++			f.buy.setText("COMPRAR")
++			f.buy.setColor(COLORS.robux)
++		elseif info.price then
++			if not info.forSale then
++				f.buy.setText("ZONA " .. def.zone)
++				f.buy.setColor(COLORS.grey)
++			elseif full() then
++				if robo.slotCost and coins() >= robo.slotCost then
++					f.buy.setText("+1 SITIO " .. NumberFormat(robo.slotCost))
++					f.buy.setColor(COLORS.blue)
+ 				else
+-					-- Verde = lo puedes comprar ya. Gris = te falta algo (la ficha dice qué).
+-					item.price.setText(if afford then NumberFormat(info.price) else "Faltan " .. NumberFormat(info.price - state.coins))
+-					item.price.setColor(if afford and free then COLORS.green else COLORS.grey)
+-					item.price.setTextColor(if afford then WHITE else COLORS.cantAfford)
++					f.buy.setText(if robo.slotCost then faltan(robo.slotCost - coins()) else "SIN SITIO")
++					f.buy.setColor(COLORS.grey)
+ 				end
+-			end
+-		end
+-		local def = selectedBuy and Miners.byId[selectedBuy]
+-		local info = def and state.miners[def.id]
+-		local short = def and def.currency ~= "robux" and state.coins < info.price
+-		if def and changed("buyDetail", table.concat({ def.id, info.power, info.price, tostring(info.forSale), tostring(free), tostring(state.coins >= info.price), if short then tostring(state.coins) else "" }, "|")) then
+-			showRobot(buyDetail, def)
+-			buyDetail.stat1.Text = NumberFormat(info.power, true)
+-			buyDetail.stat2.Text = string.format("cada %.1f s", def.interval)
+-			local why = blocker(def)
+-			buyHint.Text = why or (if def.currency == "robux" then "Se paga con Robux" else "¡Puedes comprarlo!")
+-			buyHint.TextColor3 = if why then COLORS.cantAfford else COLORS.green
+-			if def.currency == "robux" then
+-				buyButton.setText("COMPRAR")
+-				buyButton.setColor(COLORS.robux)
+-			elseif not info.forSale then
+-				buyButton.setText("ZONA " .. def.zone)
+-				buyButton.setColor(COLORS.grey)
+-			elseif not free then
+-				buyButton.setText("SIN HUECOS")
+-				buyButton.setColor(COLORS.grey)
+-			elseif state.coins < info.price then
+-				buyButton.setText("Faltan " .. NumberFormat(info.price - state.coins))
+-				buyButton.setColor(COLORS.grey)
++			elseif coins() < info.price then
++				f.buy.setText(faltan(info.price - coins()))
++				f.buy.setColor(COLORS.grey)
+ 			else
+-				buyButton.setText("COMPRAR " .. NumberFormat(info.price))
+-				buyButton.setColor(COLORS.green)
++				f.buy.setText((if mine then "OTRO " else "COMPRAR ") .. NumberFormat(info.price))
++				f.buy.setColor(COLORS.green)
+ 			end
+ 		end
+-	end
+-
+-	------------------------------------------------------------------ PESTAÑA MIS ROBOTS
+-	local ownPage = window.pages[2]
+-	local ownGrid = UiKit.grid(ownPage, { Size = UDim2.new(1, -274, 1, 0) }, Vector2.new(CARD.X, 150))
+-	local ownDetail = detail(ownPage, "power", "up")
+-	local empty = UiKit.label(ownPage, { Size = UDim2.new(1, -40, 0, 60), Position = UDim2.fromOffset(20, 120), Text = "Aún no tienes robots. Cómpralos en la pestaña COMPRAR o gánalos en las misiones.", TextWrapped = true, TextColor3 = COLORS.soft, Visible = false }, true)
+-	local ownCards: { [string]: any } = {} -- una por robot y situación ("Minibot/follow"), reutilizada
+-	local selectedOwn: { id: string, kind: string }? = nil
+-	local renderOwn: (boolean?) -> ()
+ 
+-	local function robots(action: string, id: string)
+-		task.spawn(function()
+-			remotes.Robots:InvokeServer(action, id)
+-		end)
+-	end
+-	-- Acciones de la ficha (las usan la versión grande y la compacta).
+-	local function mainAction()
+-		local sel = selectedOwn
+-		if not sel then
+-			return
+-		end
+-		if sel.kind == "stored" then
+-			robots("Deploy", sel.id)
+-		else
+-			callbacks.request("SetFollower", { id = sel.id, follow = sel.kind ~= "follow" })
+-		end
+-	end
+-	local function sideAction(pressed: UiKit.Button)
+-		local sel = selectedOwn
+-		if not sel then
+-			return
+-		end
+-		if sel.kind ~= "stored" then
+-			-- Mejorar: si no hay tuercas o ya está al máximo, tiembla en vez de pedirlo.
+-			local info = quest and quest.robots[sel.id]
+-			if not info or not info.upgradeCost or quest.tuercas < info.upgradeCost then
+-				pressed.shake()
+-				return
++		-- Mejorar (si lo tienes).
++		f.up.frame.Visible = mine
++		if mine then
++			if not info.upgrade then
++				f.up.setText("NIVEL MÁXIMO")
++				f.up.setColor(COLORS.grey)
++			elseif coins() < info.upgrade then
++				f.up.setText(faltan(info.upgrade - coins()))
++				f.up.setColor(COLORS.grey)
++			else
++				f.up.setText("MEJORAR " .. NumberFormat(info.upgrade))
++				f.up.setColor(COLORS.orange)
+ 			end
+ 		end
+-		robots(if sel.kind == "stored" then "Scrap" else "Upgrade", sel.id)
++		-- Si solo está COMPRAR, va donde MEJORAR (abajo del todo), como en las tarjetas.
++		f.buy.frame.Position = if mine then f.buyAt else f.upAt
+ 	end
+-	local mainButton = UiKit.button(ownDetail.box, { Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -98) }, "", COLORS.green, nil, mainAction)
+-	local sideButton: UiKit.Button
+-	sideButton = UiKit.button(ownDetail.box, { Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -50) }, "", COLORS.orange, "nut", function()
+-		sideAction(sideButton)
+-	end)
+ 
+-	local KIND_ORDER = { follow = 0, mine = 1, stored = 2 }
+-	local KIND_BADGE = { follow = { "TE SIGUE", COLORS.green }, mine = { "EN LA MINA", COLORS.blue }, stored = { "ALMACÉN", COLORS.grey } }
+-
+-	-- Un grupo por robot y situación: los que te siguen, los de la mina y los del almacén.
+-	local function ownGroups()
+-		local groups = {}
+-		for _, def in Miners.list do
+-			local info = quest.robots[def.id]
++	-- Botón de una tarjeta o fila: texto, color, icono ("coin", "up" o nil) y qué hace.
++	local function cardAction(def, info): (string, Color3, string?, string)
++		if def.currency == "robux" and not owned(info) then
++			return "Robux", COLORS.robux, nil, "buy"
++		elseif owned(info) then
++			if not info.upgrade then
++				return "MÁX", COLORS.grey, nil, "none"
++			elseif coins() < info.upgrade then
++				return faltan(info.upgrade - coins()), COLORS.grey, "up", "up"
++			end
++			return NumberFormat(info.upgrade), COLORS.orange, "up", "up"
++		elseif not info.price or not info.forSale then
++			return if info.price then "Zona " .. def.zone else "—", COLORS.grey, nil, "none"
++		elseif coins() < info.price then
++			return faltan(info.price - coins()), COLORS.grey, "coin", "buy"
++		end
++		return NumberFormat(info.price), if full() then COLORS.blue else COLORS.green, "coin", "buy"
++	end
++
++	------------------------------------------------------------------ PESTAÑA ROBOTS (GRANDE)
++	local robotsPage = window.pages[1]
++	local grid = UiKit.grid(robotsPage, { Size = UDim2.new(1, -274, 1, 0) }, CARD)
++	local fichaBox = UiKit.box(robotsPage, { Name = "Ficha", Size = UDim2.new(0, 262, 1, 0), Position = UDim2.new(1, -262, 0, 0) }, COLORS.row, 14)
++	local ficha = fichaParts(fichaBox)
++	placeFicha(ficha, 262, true)
++	local empty = UiKit.label(robotsPage, { Size = UDim2.new(1, -300, 0, 60), Position = UDim2.fromOffset(10, 110), Text = "Abre una zona para ver sus robots", TextWrapped = true, TextColor3 = COLORS.soft, Visible = false }, true)
++
++	local cells: { [string]: any } = {}
++	local function cellFor(id: string)
++		local cell = cells[id]
++		if cell then
++			return cell
++		end
++		cell = { id = id }
++		cell.frame = UiKit.new("Frame", { Name = id, BackgroundTransparency = 1 }, grid)
++		cell.card = UiKit.card(cell.frame, { Size = UDim2.new(1, 0, 0, CARD_HEIGHT) }, function()
++			selected = id
++			renderAll()
++		end)
++		cell.view = robotView(cell.card.holder, id, { Size = UDim2.fromScale(1, 1) })
++		local function press(button)
++			selected = id
++			local info = robo and robo.robots[id]
+ 			if info then
+-				local counts = { follow = info.followers, mine = info.active - info.followers, stored = info.stored }
+-				for kind, count in counts do
+-					if count > 0 then
+-						table.insert(groups, { def = def, info = info, kind = kind, count = count })
+-					end
++				local _, _, _, kind = cardAction(Miners.byId[id], info)
++				if kind == "buy" then
++					buy(id, button, ficha.buy)
++				elseif kind == "up" then
++					upgrade(id, button, ficha.up)
++				else
++					shake(button)
+ 				end
+ 			end
++			renderAll()
+ 		end
+-		table.sort(groups, function(a, b)
+-			if a.kind ~= b.kind then
+-				return KIND_ORDER[a.kind] < KIND_ORDER[b.kind]
+-			end
+-			local ra, rb = Miners.RARITY[a.def.rarity].order, Miners.RARITY[b.def.rarity].order
+-			if ra ~= rb then
+-				return ra > rb
+-			end
+-			return a.def.order < b.def.order
++		local function props()
++			return { Size = UDim2.new(1, 0, 0, BUTTON_HEIGHT), Position = UDim2.fromOffset(0, CARD_HEIGHT + 6) }
++		end
++		cell.coin = UiKit.button(cell.frame, props(), "", COLORS.green, "coin", function()
++			press(cell.coin)
++		end)
++		cell.up = UiKit.button(cell.frame, props(), "", COLORS.orange, "up", function()
++			press(cell.up)
+ 		end)
+-		return groups
++		cell.plain = UiKit.button(cell.frame, props(), "", COLORS.grey, nil, function()
++			press(cell.plain)
++		end)
++		cells[id] = cell
++		return cell
+ 	end
+ 
+-	-- skipGrid: solo elegido y ficha (la compacta no usa la cuadrícula con robots 3D).
+-	renderOwn = function(skipGrid: boolean?)
+-		if not quest then
++	local function renderRobotsTab()
++		if not robo then
+ 			return
+ 		end
+-		local groups = ownGroups()
+-		-- Primero se decide cuál va elegido, para pintar cada tarjeta una sola vez.
+-		local found = false
+-		for _, group in groups do
+-			found = found or (selectedOwn ~= nil and selectedOwn.id == group.def.id and selectedOwn.kind == group.kind)
++		local list = entries()
++		pickDefault(list)
++		local used: { [string]: boolean } = {}
++		for i, e in list do
++			local def, info = e.def, e.info
++			local cell = cellFor(def.id)
++			used[def.id] = true
++			cell.frame.Visible = true
++			cell.frame.LayoutOrder = i
++			local rarity = Miners.RARITY[def.rarity]
++			local locked = not owned(info) and info.price and not info.forSale
++			cell.card.setRarity(if def.currency == "robux" then COLORS.gold else rarity.color)
++			cell.card.setSelected(selected == def.id)
++			cell.card.setLocked(locked == true)
++			cell.card.name.Text = def.name
++			cell.card.badge.Text = if def.currency == "robux" then "ESPECIAL" else rarity.name
++			cell.card.badge.BackgroundColor3 = if def.currency == "robux" then COLORS.gold else rarity.color
++			cell.card.badge.TextColor3 = COLORS.ink
++			cell.card.badge.Visible = not locked
++			cell.card.count.Text = "x" .. (info.count + info.stored)
++			cell.card.count.Visible = owned(info)
++			cell.card.corner.Text = "Nv. " .. info.level
++			cell.card.corner.Visible = owned(info)
++			local text, color, icon = cardAction(def, info)
++			local button = if icon == "coin" then cell.coin elseif icon == "up" then cell.up else cell.plain
++			for _, b in { cell.coin, cell.up, cell.plain } do
++				b.frame.Visible = b == button
++			end
++			button.setText(text)
++			button.setColor(color)
++			button.setTextColor(if color == COLORS.grey and icon then COLORS.cantAfford else WHITE)
++		end
++		for id, cell in cells do
++			if not used[id] then
++				cell.frame.Visible = false
++			end
++		end
++		empty.Visible = #list == 0
++		paintFicha(ficha)
++	end
++
++	------------------------------------------------------------------ PESTAÑA MINAS
++	-- La misma vista sirve para la ventana grande y para la compacta (narrow: móvil en vertical).
++	local function minesView(parent: GuiObject)
++		local v: any = { rows = {}, narrow = false }
++		v.list = UiKit.grid(parent, { Size = UDim2.fromScale(1, 1) }, Vector2.zero)
++		v.list:FindFirstChildOfClass("UIGridLayout"):Destroy()
++		v.list:FindFirstChildOfClass("UIPadding"):Destroy()
++		UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, v.list)
++		UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, v.list)
++		-- Arriba: robots trabajando, botón de un sitio más, los que te acompañan y la Caja Fuerte.
++		v.info = UiKit.box(v.list, { Name = "Sitios", Size = UDim2.new(1, -12, 0, 108), LayoutOrder = 1 }, COLORS.row, 14)
++		v.used = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 28), Position = UDim2.fromOffset(12, 10), TextXAlignment = Enum.TextXAlignment.Left })
++		v.escorts = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 20), Position = UDim2.fromOffset(12, 44), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
++		v.vault = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 32), Position = UDim2.fromOffset(12, 68), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
++		v.slot = UiKit.button(v.info, { Name = "Sitio", Size = UDim2.fromOffset(176, 56), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0) }, "+1 SITIO", COLORS.blue, "robot", function()
++			if robo and robo.slotCost and coins() >= robo.slotCost then
++				callbacks.request("UpgradeMine", "Slots")
++			else
++				v.slot.shake()
++			end
++		end)
++		local function placeRow(r)
++			if v.narrow then
++				-- Nombre arriba a todo lo ancho; debajo, robots y monedas por minuto.
++				r.frame.Size = UDim2.new(1, -12, 0, 76)
++				r.name.Size = UDim2.new(1, -64, 0, 24)
++				r.sub.Position = UDim2.fromOffset(56, 44)
++				r.sub.Size = UDim2.new(1, -184, 0, 18)
++				r.tag.Position = UDim2.new(1, -8, 1, -8)
++				r.tag.AnchorPoint = Vector2.new(1, 1)
++				r.tag.Size = UDim2.fromOffset(116, 36)
++			else
++				r.frame.Size = UDim2.new(1, -12, 0, 56)
++				r.name.Size = UDim2.new(1, -204, 0, 24)
++				r.sub.Position = UDim2.fromOffset(56, 32)
++				r.sub.Size = UDim2.new(1, -204, 0, 18)
++				r.tag.Position = UDim2.new(1, -8, 0.5, 0)
++				r.tag.AnchorPoint = Vector2.new(1, 0.5)
++				r.tag.Size = UDim2.fromOffset(132, 40)
++			end
+ 		end
+-		if not found then
+-			selectedOwn = if groups[1] then { id = groups[1].def.id, kind = groups[1].kind } else nil
++		function v.row(key: string)
++			local r = v.rows[key]
++			if r then
++				return r
++			end
++			local box = UiKit.box(v.list, { Name = "Mina", Size = UDim2.new(1, -12, 0, 56) }, COLORS.row, 12)
++			r = { frame = box }
++			Icons.new(box, "mine", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(8, 8) })
++			r.name = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 24), Position = UDim2.fromOffset(56, 6), TextXAlignment = Enum.TextXAlignment.Left })
++			r.sub = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 18), Position = UDim2.fromOffset(56, 32), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
++			r.tag = UiKit.box(box, { Size = UDim2.fromOffset(132, 40) }, COLORS.grey, 10, true)
++			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromOffset(5, 6) })
++			placeRow(r)
++			v.rows[key] = r
++			return r
+ 		end
+-		local used: { [string]: boolean } = {}
+-		for i, group in (if skipGrid then {} else groups) do
+-			local def, rarity = group.def, Miners.RARITY[group.def.rarity]
+-			local key = def.id .. "/" .. group.kind
+-			local item = ownCards[key]
+-			if not item then
+-				-- El robot 3D se crea una vez por tarjeta y no se rehace al cambiar el orden.
+-				item = {}
+-				item.card = UiKit.card(ownGrid, { LayoutOrder = i }, function()
+-					selectedOwn = { id = def.id, kind = group.kind }
+-					renderOwn()
+-				end)
+-				item.view = robotView(item.card.holder, def.id, { Size = UDim2.fromScale(1, 1) })
+-				ownCards[key] = item
+-			end
+-			used[key] = true
+-			-- Si solo cambia de puesto, basta con mover la tarjeta.
+-			if item.order ~= i then
+-				item.order = i
+-				item.card.frame.LayoutOrder = i
+-			end
+-			if not item.visible then
+-				item.visible = true
+-				item.card.frame.Visible = true
+-			end
+-			local selected = selectedOwn ~= nil and selectedOwn.id == def.id and selectedOwn.kind == group.kind
+-			local signature = string.format("%s|%d|%d", tostring(selected), group.info.level, group.count)
+-			if item.signature ~= signature then
+-				item.signature = signature
+-				item.card.setRarity(rarity.color)
+-				item.card.setSelected(selected)
+-				item.card.name.Text = string.format("%s  Nv. %d", def.name, group.info.level)
+-				item.card.badge.Text = KIND_BADGE[group.kind][1]
+-				item.card.badge.BackgroundColor3 = KIND_BADGE[group.kind][2]
+-				item.card.badge.Visible = true
+-				item.card.count.Text = "x" .. group.count
+-				item.card.count.Visible = group.count > 1
+-			end
+-		end
+-		for key, item in (if skipGrid then {} else ownCards) do
+-			if not used[key] and item.visible then
+-				item.visible = false
+-				item.card.frame.Visible = false
+-			end
+-		end
+-		if changed("ownEmpty", tostring(#groups == 0)) then
+-			empty.Visible = #groups == 0
+-		end
+-		local sel = selectedOwn
+-		local info = sel and quest.robots[sel.id]
+-		local signature = if sel and info
+-			then table.concat({ sel.id, sel.kind, info.level, info.power, tostring(info.upgradeCost), tostring(quest.tuercas) }, "|")
+-			else "-"
+-		if not changed("ownDetail", signature) then
+-			return
++		function v.layout(narrow: boolean)
++			v.narrow = narrow
++			v.info.Size = UDim2.new(1, -12, 0, if narrow then 168 else 108)
++			for _, l in { v.used, v.escorts, v.vault } do
++				l.Size = UDim2.new(1, if narrow then -24 else -208, 0, l.Size.Y.Offset)
++			end
++			if narrow then
++				at(v.slot.frame, 12, 106, 0, 52)
++				v.slot.frame.Size = UDim2.new(1, -24, 0, 52)
++			else
++				v.slot.frame.AnchorPoint = Vector2.new(1, 0.5)
++				v.slot.frame.Position = UDim2.new(1, -12, 0.5, 0)
++				v.slot.frame.Size = UDim2.fromOffset(176, 56)
++			end
++			for _, r in v.rows do
++				placeRow(r)
++			end
+ 		end
+-		ownDetail.box.Visible = sel ~= nil
+-		if sel then
+-			local def = Miners.byId[sel.id]
+-			local rarity = Miners.RARITY[def.rarity]
+-			showRobot(ownDetail, def)
+-			ownDetail.stat1.Text = NumberFormat(info.power, true)
+-			-- MAX_LEVEL puede ser math.huge (sin tope): entonces solo el nivel («%d» de huge da basura).
+-			ownDetail.stat2.Text = if Miners.MAX_LEVEL == math.huge
+-				then string.format("Nv. %d", info.level)
+-				else string.format("Nv. %d / %d", info.level, Miners.MAX_LEVEL)
+-			if sel.kind == "stored" then
+-				mainButton.setText("SACAR A LA MINA")
+-				mainButton.setColor(COLORS.blue)
+-				sideButton.setText("DESGUAZAR  +" .. rarity.scrap)
+-				sideButton.setColor(COLORS.red)
++		function v.render()
++			if not robo then
++				return
++			end
++			v.used.Text = string.format("Robots trabajando: %d de %d", robo.used, robo.slots)
++			v.escorts.Text = string.format("Te acompañan %d de %d", robo.escorts, robo.maxEscorts)
++			v.vault.Text = if robo.full then "¡La Caja Fuerte está llena! Ve a vender" else "Lo que pican va a la Caja Fuerte"
++			v.vault.TextColor3 = if robo.full then COLORS.cantAfford else COLORS.soft
++			if not robo.slotCost then
++				v.slot.setText("NO HAY MÁS")
++				v.slot.setColor(COLORS.grey)
++			elseif coins() < robo.slotCost then
++				v.slot.setText(faltan(robo.slotCost - coins()))
++				v.slot.setColor(COLORS.grey)
+ 			else
+-				mainButton.setText(if sel.kind == "follow" then "DEJAR EN LA MINA" else "QUE ME SIGA")
+-				mainButton.setColor(if sel.kind == "follow" then COLORS.red else COLORS.green)
+-				local cost = info.upgradeCost
+-				if not cost then
+-					sideButton.setText("NIVEL MÁXIMO")
+-				elseif quest.tuercas >= cost then
+-					sideButton.setText("MEJORAR  " .. NumberFormat(cost))
+-				else
+-					sideButton.setText("Faltan " .. NumberFormat(cost - quest.tuercas) .. " tuercas")
++				v.slot.setText("+1 SITIO " .. NumberFormat(robo.slotCost))
++				v.slot.setColor(COLORS.blue)
++			end
++			local used = {}
++			for i, p in robo.places do
++				local key = tostring(p.id)
++				used[key] = true
++				local r = v.row(key)
++				r.frame.Visible = true
++				r.frame.LayoutOrder = 10 + i
++				r.name.Text = p.name
++				r.sub.Text = if p.robots == 1 then "1 robot" elseif p.robots == 0 then "Sin robots" else p.robots .. " robots"
++				r.tagText.Text = "+" .. NumberFormat(p.perMinute) .. " /min"
++				r.tag.BackgroundColor3 = if p.perMinute > 0 then COLORS.green else COLORS.grey
++			end
++			for key, r in v.rows do
++				if not used[key] then
++					r.frame.Visible = false
+ 				end
+-				sideButton.setColor(if cost and quest.tuercas >= cost then COLORS.orange else COLORS.grey)
+ 			end
+ 		end
++		return v
+ 	end
++	local bigMines = minesView(window.pages[2])
+ 
+ 	------------------------------------------------------------------ VERSIÓN COMPACTA (MÓVIL)
+ 	-- Como la de DrillShop: si la ventana grande, encogida para caber, deja los botones por debajo
+-	-- de 44 px reales, se pone esta a pantalla completa y tamaño real. Cada pestaña es una lista:
+-	-- arriba la ficha del robot elegido con su botón (siempre a la vista) y debajo una fila por
+-	-- robot, que se toca para elegirlo. Sin modelos 3D en las filas, solo en la ficha.
+-	local compactMode = false
+-	local cp: any = {}
++	-- de 44 px reales, se pone esta a pantalla completa y tamaño real. ROBOTS es una lista: arriba
++	-- la ficha del robot elegido con sus botones y debajo una fila por robot.
++	local cp: any = { rows = {} }
+ 	do
+ 		local root = UiKit.new("Frame", { Name = "Compacta", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, window.frame)
+ 		UiKit.new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, root)
+@@ -462,18 +660,10 @@
+ 		cp.close = UiKit.button(root, { Name = "CerrarCompacta", Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0) }, "X", COLORS.red, nil, function()
+ 			window.close()
+ 		end)
+-		local function smallPill(icon: string, width: number)
+-			local box = UiKit.box(root, { Size = UDim2.fromOffset(width, 40) }, COLORS.well, 20, true)
+-			Icons.new(box, icon, { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
+-			local text = UiKit.label(box, { Size = UDim2.new(1, -44, 0, 26), Position = UDim2.fromOffset(38, 7), TextXAlignment = Enum.TextXAlignment.Left })
+-			return box, text
+-		end
+-		cp.coinsBox, cp.coins = smallPill("coin", 112)
+-		cp.nutsBox, cp.nuts = smallPill("nut", 96)
+-		cp.tabs = {}
+-		cp.pages = {}
+-		cp.lists = {}
+-		-- La pestaña la sigue llevando la ventana (window.setTab llama a onTab, que llama a esto).
++		cp.coinsBox = UiKit.box(root, { Size = UDim2.fromOffset(120, 40) }, COLORS.well, 20, true)
++		Icons.new(cp.coinsBox, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
++		cp.coins = UiKit.label(cp.coinsBox, { Size = UDim2.new(1, -44, 0, 26), Position = UDim2.fromOffset(38, 7), TextXAlignment = Enum.TextXAlignment.Left })
++		cp.tabs, cp.pages = {}, {}
+ 		function cp.showPages(index: number)
+ 			for i, page in cp.pages do
+ 				page.Visible = i == index
+@@ -481,95 +671,65 @@
+ 				cp.tabs[i].setTextColor(if i == index then WHITE else COLORS.soft)
+ 			end
+ 		end
+-		for i, text in { "COMPRAR", "MIS ROBOTS" } do
++		for i, text in { "ROBOTS", "MINAS" } do
+ 			cp.tabs[i] = UiKit.button(root, { Size = UDim2.fromOffset(130, 48) }, text, COLORS.row, nil, function()
+ 				window.setTab(i)
+ 			end)
+-			local page = UiKit.new("Frame", { Name = "Pagina" .. i, BackgroundTransparency = 1, Visible = false }, root)
+-			local scroll = UiKit.grid(page, { Size = UDim2.fromScale(1, 1), ScrollBarThickness = 6 }, Vector2.new(0, 0))
+-			scroll:FindFirstChildOfClass("UIGridLayout"):Destroy()
+-			scroll:FindFirstChildOfClass("UIPadding"):Destroy()
+-			UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
+-			UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, scroll)
+-			cp.pages[i] = page
+-			cp.lists[i] = scroll
+-		end
+-
+-		-- Ficha del robot elegido: escenario, nombre, rareza y función, datos, aviso y botones.
+-		local function card(list: ScrollingFrame, withHint: boolean)
+-			local c = { box = UiKit.box(list, { Size = UDim2.new(1, 0, 0, 200), LayoutOrder = 1 }, COLORS.row, 14) }
+-			c.box.Name = "Ficha"
+-			c.stage = UiKit.box(c.box, { Size = UDim2.fromOffset(72, 72), Position = UDim2.fromOffset(8, 8) }, COLORS.well, 12)
+-			c.name = UiKit.label(c.box, { Size = UDim2.new(1, -96, 0, 26), Position = UDim2.fromOffset(88, 8), TextXAlignment = Enum.TextXAlignment.Left })
+-			c.kind = UiKit.label(c.box, { Size = UDim2.new(1, -96, 0, 18), Position = UDim2.fromOffset(88, 36), TextXAlignment = Enum.TextXAlignment.Left }, true)
+-			c.stats = UiKit.label(c.box, { Size = UDim2.new(1, -96, 0, 18), Position = UDim2.fromOffset(88, 56), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
+-			if withHint then
+-				c.hint = UiKit.label(c.box, { Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 86) }, true)
+-			end
+-			return c
+-		end
+-		cp.buyCard = card(cp.lists[1], true)
+-		cp.buyButton = UiKit.button(cp.buyCard.box, { Name = "Comprar", Size = UDim2.new(1, -16, 0, 56), Position = UDim2.fromOffset(8, 112) }, "COMPRAR", COLORS.green, "coin", function()
+-			local def = selectedBuy and Miners.byId[selectedBuy]
+-			if def then
+-				buy(def, cp.buyButton)
+-			end
+-		end)
+-		cp.slots = UiKit.label(cp.lists[1], { Size = UDim2.new(1, -8, 0, 22), LayoutOrder = 2, TextColor3 = COLORS.soft }, true)
+-		cp.ownCard = card(cp.lists[2], false)
+-		cp.mainButton = UiKit.button(cp.ownCard.box, { Size = UDim2.new(1, -16, 0, 50), Position = UDim2.fromOffset(8, 88) }, "", COLORS.green, nil, mainAction)
+-		cp.sideButton = UiKit.button(cp.ownCard.box, { Size = UDim2.new(1, -16, 0, 50), Position = UDim2.fromOffset(8, 146) }, "", COLORS.orange, "nut", function()
+-			sideAction(cp.sideButton)
+-		end)
+-		cp.empty = UiKit.label(cp.lists[2], { Size = UDim2.new(1, -8, 0, 60), LayoutOrder = 2, Text = "Aún no tienes robots. Cómpralos en COMPRAR o gánalos en las misiones.", TextWrapped = true, TextColor3 = COLORS.soft, Visible = false }, true)
+-
+-		-- Fila tocable de la lista (56 de alto): nombre, línea pequeña y etiqueta a la derecha.
+-		cp.rows = { {}, {} }
+-		function cp.row(tab: number, key: string, onPick: () -> ())
+-			local r = cp.rows[tab][key]
++			cp.pages[i] = UiKit.new("Frame", { Name = "Pagina" .. i, BackgroundTransparency = 1, Visible = false }, root)
++		end
++		cp.list = UiKit.grid(cp.pages[1], { Size = UDim2.fromScale(1, 1), ScrollBarThickness = 6 }, Vector2.zero)
++		cp.list:FindFirstChildOfClass("UIGridLayout"):Destroy()
++		cp.list:FindFirstChildOfClass("UIPadding"):Destroy()
++		UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, cp.list)
++		UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, cp.list)
++		cp.fichaBox = UiKit.box(cp.list, { Name = "Ficha", Size = UDim2.new(1, 0, 0, 298), LayoutOrder = 1 }, COLORS.row, 14)
++		cp.ficha = fichaParts(cp.fichaBox)
++		cp.mines = minesView(cp.pages[2])
++
++		-- Fila tocable (56 de alto): nombre, nivel o rareza, y precio o mejora a la derecha.
++		function cp.row(id: string)
++			local r = cp.rows[id]
+ 			if r then
+ 				return r
+ 			end
+-			local button = UiKit.new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = COLORS.row, BorderSizePixel = 0 }, cp.lists[tab])
++			local button = UiKit.new("TextButton", { Name = "Fila", Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = COLORS.row, BorderSizePixel = 0 }, cp.list)
+ 			UiKit.new("UICorner", { CornerRadius = UDim.new(0, 12) }, button)
+ 			local stroke = UiKit.new("UIStroke", { Thickness = 2.5, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
+ 			r = {
+ 				frame = button, stroke = stroke,
+-				name = UiKit.label(button, { Size = UDim2.new(1, -132, 0, 24), Position = UDim2.fromOffset(10, 5), TextXAlignment = Enum.TextXAlignment.Left }),
+-				sub = UiKit.label(button, { Size = UDim2.new(1, -132, 0, 18), Position = UDim2.fromOffset(10, 31), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true),
+-				tag = UiKit.box(button, { Size = UDim2.fromOffset(110, 40), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, COLORS.grey, 10, true),
++				name = UiKit.label(button, { Size = UDim2.new(1, -142, 0, 24), Position = UDim2.fromOffset(10, 5), TextXAlignment = Enum.TextXAlignment.Left }),
++				sub = UiKit.label(button, { Size = UDim2.new(1, -142, 0, 18), Position = UDim2.fromOffset(10, 31), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true),
++				tag = UiKit.box(button, { Size = UDim2.fromOffset(120, 40), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, COLORS.grey, 10, true),
+ 			}
+ 			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromOffset(5, 6) })
+ 			button.Activated:Connect(function()
+-				onPick()
+-				cp.lists[tab].CanvasPosition = Vector2.zero -- la ficha, con su botón, queda a la vista
++				selected = id
++				renderAll()
++				cp.list.CanvasPosition = Vector2.zero -- la ficha, con sus botones, queda a la vista
+ 			end)
+-			cp.rows[tab][key] = r
++			cp.rows[id] = r
+ 			return r
+ 		end
+ 
+ 		-- Coloca todo según el espacio libre (píxeles reales).
+ 		function cp.arrange(space: Vector2)
+ 			local inner = space.X - 12 - 16
+-			local content = inner - 6
+ 			local top
+-			if inner >= 480 then
+-				-- [COMPRAR][MIS ROBOTS][monedas][tuercas] ...... [X]
+-				local tab = math.min(160, math.floor((inner - 48 - 8 - 112 - 8 - 96 - 8 - 8) / 2))
++			if inner >= NARROW then
++				-- [ROBOTS][MINAS][monedas] ...... [X]
++				local tab = math.min(160, math.floor((inner - 48 - 8 - 120 - 8 - 8) / 2))
+ 				cp.tabs[1].frame.Position = UDim2.fromOffset(0, 0)
+ 				cp.tabs[2].frame.Position = UDim2.fromOffset(tab + 8, 0)
+ 				cp.coinsBox.Position = UDim2.fromOffset(tab * 2 + 16, 4)
+-				cp.nutsBox.Position = UDim2.fromOffset(tab * 2 + 16 + 112 + 8, 4)
+ 				for i = 1, 2 do
+ 					cp.tabs[i].frame.Size = UDim2.fromOffset(tab, 48)
+ 				end
+ 				top = 56
+ 			else
+-				-- [monedas][tuercas] ......... [X]
+-				-- [  COMPRAR  ][ MIS ROBOTS ]
++				-- [monedas] ......... [X]
++				-- [ ROBOTS ][ MINAS ]
+ 				local tab = math.floor((inner - 8) / 2)
+ 				cp.coinsBox.Position = UDim2.fromOffset(0, 4)
+-				cp.nutsBox.Position = UDim2.fromOffset(120, 4)
+ 				cp.tabs[1].frame.Position = UDim2.fromOffset(0, 56)
+ 				cp.tabs[2].frame.Position = UDim2.fromOffset(tab + 8, 56)
+ 				for i = 1, 2 do
+@@ -581,192 +741,46 @@
+ 				page.Position = UDim2.fromOffset(0, top)
+ 				page.Size = UDim2.new(1, 0, 1, -top)
+ 			end
+-			local wide = content >= 420
+-			for _, c in { cp.buyCard, cp.ownCard } do
+-				local right = if wide then 176 + 8 else 8
+-				c.stage.Size = if wide then UDim2.fromOffset(88, 88) else UDim2.fromOffset(72, 72)
+-				c.stage.Position = if wide then UDim2.fromOffset(8, 18) else UDim2.fromOffset(8, 8)
+-				local x = if wide then 104 else 88
+-				c.name.Position = UDim2.fromOffset(x, 8)
+-				c.kind.Position = UDim2.fromOffset(x, 36)
+-				c.stats.Position = UDim2.fromOffset(x, 56)
+-				for _, l in { c.name, c.kind, c.stats } do
+-					l.Size = UDim2.new(1, -(x + right), 0, l.Size.Y.Offset)
+-				end
+-				if c.hint then
+-					c.hint.Position = if wide then UDim2.fromOffset(x, 80) else UDim2.fromOffset(8, 86)
+-					c.hint.Size = if wide then UDim2.new(1, -(x + right), 0, 20) else UDim2.new(1, -16, 0, 20)
+-					c.hint.TextXAlignment = if wide then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
+-				end
+-			end
+-			if wide then
+-				cp.buyCard.box.Size = UDim2.new(1, 0, 0, 124)
+-				cp.buyButton.frame.AnchorPoint = Vector2.new(1, 0.5)
+-				cp.buyButton.frame.Position = UDim2.new(1, -8, 0.5, 0)
+-				cp.buyButton.frame.Size = UDim2.fromOffset(176, 60)
+-				cp.ownCard.box.Size = UDim2.new(1, 0, 0, 124)
+-				cp.mainButton.frame.AnchorPoint = Vector2.new(1, 0)
+-				cp.mainButton.frame.Position = UDim2.new(1, -8, 0, 8)
+-				cp.mainButton.frame.Size = UDim2.fromOffset(176, 50)
+-				cp.sideButton.frame.AnchorPoint = Vector2.new(1, 0)
+-				cp.sideButton.frame.Position = UDim2.new(1, -8, 0, 66)
+-				cp.sideButton.frame.Size = UDim2.fromOffset(176, 50)
+-			else
+-				cp.buyCard.box.Size = UDim2.new(1, 0, 0, 176)
+-				cp.buyButton.frame.AnchorPoint = Vector2.new(0, 0)
+-				cp.buyButton.frame.Position = UDim2.fromOffset(8, 112)
+-				cp.buyButton.frame.Size = UDim2.new(1, -16, 0, 56)
+-				cp.ownCard.box.Size = UDim2.new(1, 0, 0, 204)
+-				cp.mainButton.frame.AnchorPoint = Vector2.new(0, 0)
+-				cp.mainButton.frame.Position = UDim2.fromOffset(8, 88)
+-				cp.mainButton.frame.Size = UDim2.new(1, -16, 0, 50)
+-				cp.sideButton.frame.AnchorPoint = Vector2.new(0, 0)
+-				cp.sideButton.frame.Position = UDim2.fromOffset(8, 146)
+-				cp.sideButton.frame.Size = UDim2.new(1, -16, 0, 50)
+-			end
+-		end
+-	end
+-
+-	-- Ficha compacta: escenario 3D (solo se rehace si cambia el robot) y textos.
+-	local function compactCard(c, def)
+-		local rarity = Miners.RARITY[def.rarity]
+-		c.name.Text = def.name
+-		c.kind.Text = string.upper(rarity.name) .. "  ·  " .. string.upper(Miners.ROLES[def.role].name)
+-		c.kind.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
+-		c.stage.BackgroundColor3 = UiKit.tint(rarity.color, 0.6)
+-		if c.shown ~= def.id then
+-			c.shown = def.id
+-			if c.view then
+-				c.view:Destroy()
+-			end
+-			c.view, c.spin = robotView(c.stage, def.id, { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
++			local content = inner - 6 -- menos la barra de la lista
++			cp.fichaBox.Size = UDim2.new(1, 0, 0, placeFicha(cp.ficha, content, content < NARROW))
++			cp.mines.layout(content < NARROW)
+ 		end
+ 	end
+ 
+-	local function renderCompactBuy()
+-		if not state then
++	local function renderCompactRobots()
++		if not robo then
+ 			return
+ 		end
+-		local free = state.minerCount < state.minerSlots
+-		if not selectedBuy then
+-			for _, def in Miners.list do
+-				if buyCards[def.id] and state.miners[def.id].forSale then
+-					selectedBuy = def.id
+-					break
+-				end
+-			end
+-		end
+-		cp.slots.Text = string.format("Huecos para robots: %d de %d", state.minerCount, state.minerSlots)
+-		local order = 10
+-		for _, def in Miners.list do
+-			if buyCards[def.id] then
+-				order += 1
+-				local info = state.miners[def.id]
+-				local id = def.id
+-				local r = cp.row(1, id, function()
+-					selectedBuy = id
+-					renderCompactBuy()
+-				end)
+-				r.frame.LayoutOrder = order
+-				local rarity = Miners.RARITY[def.rarity]
+-				-- El nombre va del color de su rareza; la ficha la dice con palabras.
+-				r.name.Text = def.name .. (if info.count > 0 then "  x" .. info.count else "")
+-				r.name.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
+-				r.sub.Text = "Potencia " .. NumberFormat(info.power, true)
+-				r.stroke.Color = if selectedBuy == id then WHITE else COLORS.ink
+-				r.stroke.Thickness = if selectedBuy == id then 4 else 2.5
+-				if def.currency == "robux" then
+-					r.tagText.Text, r.tag.BackgroundColor3 = "Robux", COLORS.robux
+-				elseif not info.forSale then
+-					r.tagText.Text, r.tag.BackgroundColor3 = "Zona " .. def.zone, COLORS.grey
+-				elseif state.coins < info.price then
+-					r.tagText.Text, r.tag.BackgroundColor3 = "Faltan " .. NumberFormat(info.price - state.coins), COLORS.grey
+-				else
+-					r.tagText.Text, r.tag.BackgroundColor3 = NumberFormat(info.price), if free then COLORS.green else COLORS.grey
+-				end
+-			end
+-		end
+-		local def = selectedBuy and Miners.byId[selectedBuy]
+-		cp.buyCard.box.Visible = def ~= nil
+-		if not def then
+-			return
+-		end
+-		local info = state.miners[def.id]
+-		compactCard(cp.buyCard, def)
+-		cp.buyCard.stats.Text = "Potencia " .. NumberFormat(info.power, true) .. string.format("  ·  cada %.1f s", def.interval)
+-		local why = blocker(def)
+-		cp.buyCard.hint.Text = why or (if def.currency == "robux" then "Se paga con Robux" else "¡Puedes comprarlo!")
+-		cp.buyCard.hint.TextColor3 = if why then COLORS.cantAfford else COLORS.green
+-		if def.currency == "robux" then
+-			cp.buyButton.setText("COMPRAR")
+-			cp.buyButton.setColor(COLORS.robux)
+-		elseif not info.forSale then
+-			cp.buyButton.setText("ZONA " .. def.zone)
+-			cp.buyButton.setColor(COLORS.grey)
+-		elseif not free then
+-			cp.buyButton.setText("SIN HUECOS")
+-			cp.buyButton.setColor(COLORS.grey)
+-		elseif state.coins < info.price then
+-			cp.buyButton.setText("Faltan " .. NumberFormat(info.price - state.coins))
+-			cp.buyButton.setColor(COLORS.grey)
+-		else
+-			cp.buyButton.setText("COMPRAR " .. NumberFormat(info.price))
+-			cp.buyButton.setColor(COLORS.green)
+-		end
+-	end
+-
+-	local function renderCompactOwn()
+-		if not quest then
+-			return
+-		end
+-		-- renderOwn (versión grande) decide el elegido y pone los textos de sus botones; aquí se
+-		-- copian para no repetir la lógica de seguir, sacar, mejorar y desguazar.
+-		local groups = ownGroups()
++		local list = entries()
++		pickDefault(list)
+ 		local used = {}
+-		for i, group in groups do
+-			local def = group.def
+-			local key = def.id .. "/" .. group.kind
+-			used[key] = true
+-			local r = cp.row(2, key, function()
+-				selectedOwn = { id = def.id, kind = group.kind }
+-				renderOwn(true)
+-				renderCompactOwn()
+-			end)
++		for i, e in list do
++			local def, info = e.def, e.info
++			used[def.id] = true
++			local r = cp.row(def.id)
+ 			r.frame.Visible = true
+ 			r.frame.LayoutOrder = 10 + i
+-			local selected = selectedOwn ~= nil and selectedOwn.id == def.id and selectedOwn.kind == group.kind
+-			r.name.Text = string.format("%s  Nv. %d", def.name, group.info.level)
+-			r.name.TextColor3 = Miners.RARITY[def.rarity].color:Lerp(WHITE, 0.35)
+-			r.sub.Text = "Potencia " .. NumberFormat(group.info.power, true)
+-			r.tagText.Text = KIND_BADGE[group.kind][1] .. (if group.count > 1 then " x" .. group.count else "")
+-			r.tag.BackgroundColor3 = KIND_BADGE[group.kind][2]
+-			r.stroke.Color = if selected then WHITE else COLORS.ink
+-			r.stroke.Thickness = if selected then 4 else 2.5
++			local rarity = Miners.RARITY[def.rarity]
++			r.name.Text = def.name .. (if owned(info) then "  x" .. (info.count + info.stored) else "")
++			r.name.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
++			r.sub.Text = if owned(info) then "Nv. " .. info.level else rarity.name
++			local text, color = cardAction(def, info)
++			r.tagText.Text = text
++			r.tag.BackgroundColor3 = color
++			r.stroke.Color = if selected == def.id then WHITE else COLORS.ink
++			r.stroke.Thickness = if selected == def.id then 4 else 2.5
+ 		end
+-		for key, r in cp.rows[2] do
+-			if not used[key] then
++		for id, r in cp.rows do
++			if not used[id] then
+ 				r.frame.Visible = false
+ 			end
+ 		end
+-		cp.empty.Visible = #groups == 0
+-		local sel = selectedOwn
+-		local info = sel and quest.robots[sel.id]
+-		cp.ownCard.box.Visible = sel ~= nil and info ~= nil
+-		if sel and info then
+-			compactCard(cp.ownCard, Miners.byId[sel.id])
+-			cp.ownCard.name.Text = string.format("%s  Nv. %d", Miners.byId[sel.id].name, info.level)
+-			cp.ownCard.stats.Text = KIND_BADGE[sel.kind][1] .. "  ·  Potencia " .. NumberFormat(info.power, true)
+-			cp.mainButton.setText(mainButton.label.Text)
+-			cp.mainButton.setColor(mainButton.frame.BackgroundColor3)
+-			cp.sideButton.setText(sideButton.label.Text)
+-			cp.sideButton.setColor(sideButton.frame.BackgroundColor3)
+-		end
++		paintFicha(cp.ficha)
+ 	end
+ 
+-	-- Elige versión para el espacio real de pantalla. El botón más pequeño de la grande es el
+-	-- de precio de las tarjetas (44 de diseño).
++	-- Elige versión para el espacio real de pantalla.
+ 	local function applyLayout()
+-		local wantCompact = window.needsCompact(PRICE_HEIGHT)
++		local wantCompact = window.needsCompact(BUTTON_HEIGHT)
+ 		if wantCompact ~= compactMode or wantCompact then
+ 			compactMode = wantCompact
+ 			window.setFill(wantCompact)
+@@ -779,69 +793,59 @@
+ 	end
+ 
+ 	------------------------------------------------------------------ COMÚN
+-	-- Solo con la ventana abierta; al abrirla se pinta con lo último (ver onTab).
+-	local function renderHeader()
++	-- Solo con la ventana abierta; al abrirla se pinta con lo último (onTab).
++	renderAll = function()
+ 		if not window.frame.Visible then
+ 			return
+ 		end
+-		if state and changed("header", string.format("%s|%d|%d", tostring(state.coins), state.minerCount, state.minerSlots)) then
+-			coins.Text = NumberFormat(state.coins)
+-			cp.coins.Text = NumberFormat(state.coins)
+-			slots.Text = string.format("Huecos %d / %d", state.minerCount, state.minerSlots)
++		if state then
++			coinText.Text = NumberFormat(coins())
++			cp.coins.Text = NumberFormat(coins())
+ 		end
+-		if quest and changed("nuts", tostring(quest.tuercas)) then
+-			nuts.Text = NumberFormat(quest.tuercas)
+-			cp.nuts.Text = NumberFormat(quest.tuercas)
++		if robo then
++			slotsLabel.Text = string.format("Robots %d / %d", robo.used, robo.slots)
+ 		end
+-	end
+-
+-	-- La ventana llama a onTab al abrirse y al cambiar de pestaña: ahí se repinta lo que se ve.
+-	window.onTab = function(index: number)
+-		if compactMode then
+-			cp.showPages(index)
+-		end
+-		renderHeader()
+-		if index == 1 then
++		if window.tab == 1 then
+ 			if compactMode then
+-				renderCompactBuy()
++				renderCompactRobots()
+ 			else
+-				renderBuy()
++				renderRobotsTab()
+ 			end
++		elseif compactMode then
++			cp.mines.render()
+ 		else
+-			-- renderOwn también decide el elegido y los textos que copia la compacta.
+-			renderOwn(compactMode)
+-			if compactMode then
+-				renderCompactOwn()
+-			end
++			bigMines.render()
++		end
++	end
++	window.onTab = function(index: number)
++		if compactMode then
++			cp.showPages(index)
+ 		end
++		renderAll()
+ 	end
+ 
+-	-- El robot de la ficha gira despacio mientras la ventana está abierta. Solo se escucha
+-	-- PreRender (sustituto de RenderStepped, ver documentación de RunService) con la ventana a la
+-	-- vista: cerrada no cuesta nada por fotograma.
++	-- El robot de la ficha gira despacio mientras la ventana está abierta (PreRender solo entonces).
+ 	local angle = 0
+ 	local spinning: RBXScriptConnection? = nil
+ 	local function step(dt: number)
+ 		angle += dt * SPIN_SPEED
+-		local d = if compactMode then (if window.tab == 1 then cp.buyCard else cp.ownCard) elseif window.tab == 1 then buyDetail else ownDetail
+-		if d.spin then
+-			d.spin(angle)
++		local f = if compactMode then cp.ficha else ficha
++		if f.spin then
++			f.spin(angle)
+ 		end
+ 	end
+-	local function syncSpin()
++	window.frame:GetPropertyChangedSignal("Visible"):Connect(function()
+ 		if window.frame.Visible and not spinning then
+ 			spinning = RunService.PreRender:Connect(step)
+ 		elseif not window.frame.Visible and spinning then
+ 			spinning:Disconnect()
+ 			spinning = nil
+ 		end
+-	end
+-	window.frame:GetPropertyChangedSignal("Visible"):Connect(syncSpin)
+-	syncSpin()
+-	-- Versión según la pantalla: al abrir y al girar el móvil con la ventana abierta.
+-	window.frame:GetPropertyChangedSignal("Visible"):Connect(function()
+ 		if window.frame.Visible then
+ 			applyLayout()
++			if not robo then
++				ask("State")
++			end
+ 		end
+ 	end)
+ 	Ui.onResize(gui, function()
+@@ -855,25 +859,10 @@
+ 		open = window.open,
+ 		render = function(newState)
+ 			state = newState
+-			renderHeader()
+-			if window.frame.Visible and window.tab == 1 then
+-				if compactMode then
+-					renderCompactBuy()
+-				else
+-					renderBuy()
+-				end
+-			end
+-		end,
+-		renderQuest = function(newQuest)
+-			quest = newQuest
+-			renderHeader()
+-			if window.frame.Visible and window.tab == 2 then
+-				renderOwn(compactMode)
+-				if compactMode then
+-					renderCompactOwn()
+-				end
+-			end
++			renderAll()
+ 		end,
++		renderRobots = setRobots,
++		renderQuest = function() end, -- antes: tuercas para mejorar; ahora se mejora con monedas
+ 	}
+ end
+ 
+diff -ruN a/studio/src/server/Services/MinerService.lua b/studio/src/server/Services/MinerService.lua
+--- a/studio/src/server/Services/MinerService.lua	2026-12-19 22:11:26.903874709 +0000
++++ b/studio/src/server/Services/MinerService.lua	2026-12-19 22:11:26.905047138 +0000
+@@ -1,7 +1,17 @@
+--- Robots mineros. Por defecto pican sin parar en la mina privada de su dueño, esté
+--- donde esté. Los que él elige (data.followers) le siguen en formación, pican las rocas
+--- de la zona en la que esté y le ayudan en los combates. Lo que rompen va a la Caja Fuerte
+--- (CajaFuerteService): minerales con su valor, que el jugador vende allí o en un vendedor.
++-- Robots mineros (rehecho el 19-12-2026 para el mapa nuevo, sin parcela «Mi mina»).
++-- Cada robot trabaja en una MINA o te ACOMPAÑA:
++--   * Mina de una zona abierta (Shared.RobotWork): se ponen en la boca de esa mina picando y lo que
++--     sacan (la cuenta de RobotWork.rate) va a la Caja Fuerte, estés donde estés. Si la Caja está
++--     llena, paran («mira») hasta que vendas.
++--   * Mina privada (cuando el mapa tenga parcelas: PlotService): pican sus rocas de verdad, como antes.
++--   * Los que te acompañan (data.followers) te siguen en formación, pican las rocas de la zona en la
++--     que estés y ayudan en los combates. Lo que rompen también va a la Caja Fuerte.
++-- Antes, sin parcela no aparecía ningún robot (rebuildSquad salía sin hacer nada).
++--
++-- Tienda de robots (RobotShop): remoto RobotWork (RemoteFunction) con "State" (estado de la
++-- tienda), "Upgrade" (mejorar con monedas) y "Work" ({ id, where = "conmigo" | zona |
++-- "privada" }), y RobotState (RemoteEvent) con lo que enseña la tienda (MinerService.state).
++-- La compra sigue en GameService (Request "BuyMiner").
+ --
+ -- API para el combate (la usa CombatService; MinerService no reparte daño a enemigos):
+ --   getFollowers(player)              -> { { id, model, power }, ... }
+@@ -12,11 +22,18 @@
+ --   setSpectating(player, false)      -> vuelven a lo suyo.
+ local Players = game:GetService("Players")
+ local RunService = game:GetService("RunService")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
+-local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
++local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local Formulas = require(Shared.Formulas)
+ local Models = require(Shared.Models)
+ local Miners = require(Shared.Config.Miners)
++local Fields = require(Shared.Config.Fields)
++local Products = require(Shared.Config.Products)
++local CajaFuerte = require(Shared.Config.CajaFuerte)
++local Zonas = require(Shared.Zonas)
++local RobotWork = require(Shared.RobotWork)
++local NumberFormat = require(Shared.NumberFormat)
+ 
+ local DataService = require(script.Parent.DataService)
+ local MapService = require(script.Parent.MapService)
+@@ -34,13 +51,22 @@
+ local SPECTATE_RADIUS = 18
+ local TICK = 1 / 20
+ local SYNC_EVERY = 0.3   -- como mucho, un aviso de monedas cada 0,3 s
++local RATE_EVERY = 5     -- cada cuánto se rehace la cuenta de lo que sacan las minas (y si la Caja está llena)
++local STATE_EVERY = 2    -- cada cuánto se mira si ha cambiado lo que enseña la tienda
++local REQUEST_GAP = 0.15 -- entre dos peticiones de la tienda del mismo jugador
+ local FLAT = Vector3.new(1, 0, 1)
++local WITH_ME = "conmigo"
+ 
+ local MinerService = {}
+ local folder
+--- [Player] = { list = robots, groundY, target, onHit, focus, dirty }
+--- robot = { id, interval, model, escort, slot, home, position, target, nextHit, phase }
++-- [Player] = { list = robots, groundY, target, onHit, focus, dirty, crews, rates, carry, full, nextRate }
++-- robot = { id, interval, model, escort, slot, place, home, position, target, nextHit, phase }
++--   place = mina donde trabaja (zona o "privada"); home = su sitio allí (CFrame mirando a la roca)
+ local squads = {}
++local remotes = {} -- RobotWork y RobotState (se crean al arrancar GameService)
++local shown = {} -- [Player] = firma de lo último que se mandó a la tienda
++local lastAsk = {} -- [Player] = os.clock() de su última petición
++local rng = Random.new()
+ 
+ local function clearSquad(player)
+ 	local squad = squads[player]
+@@ -52,6 +78,11 @@
+ 	end
+ end
+ 
++local function forget(player)
++	clearSquad(player)
++	shown[player], lastAsk[player] = nil, nil
++end
++
+ local function rootOf(player)
+ 	return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+ end
+@@ -66,25 +97,82 @@
+ 	return Vector3.new(at.X, groundY + Models.MINER_HEIGHT[miner.id], at.Z), look
+ end
+ 
++-- Suelo bajo un punto (las bocas de mina están en el terreno del mapa). Sin suelo, el punto tal cual.
++local rayParams
++local function ground(at: Vector3): Vector3
++	local ok, hit = pcall(function()
++		if not rayParams then
++			rayParams = RaycastParams.new()
++			rayParams.FilterType = Enum.RaycastFilterType.Exclude
++		end
++		local ignore = { folder }
++		for _, other in Players:GetPlayers() do
++			if other.Character then
++				table.insert(ignore, other.Character)
++			end
++		end
++		rayParams.FilterDescendantsInstances = ignore
++		return workspace:Raycast(at + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), rayParams)
++	end)
++	return if ok and hit then hit.Position else at
++end
++
++-- Sitio del robot número k de una mina de zona: en la boca de sus cuevas, mirando hacia dentro.
++-- Se reparten entre las cuevas de la zona (Zonas.mines); en las zonas cuadradas, junto a su centro.
++local function zoneSpot(zone: number, k: number, id: string): CFrame
++	local field = Fields[math.clamp(zone, 1, #Fields)]
++	local mines = Zonas.mines(field)
++	local at, look
++	if #mines > 0 then
++		local mine = mines[(k - 1) % #mines + 1]
++		local n = math.floor((k - 1) / #mines)
++		local side = mine.out:Cross(Vector3.yAxis)
++		at = mine.mouth - mine.out * (8 + math.floor(n / 3) * 4.5) + side * ((n % 3) - 1) * 5
++		look = -mine.out
++	else
++		at = field.center + Vector3.new(-12 + ((k - 1) % 5) * 6, 0, -30 - math.floor((k - 1) / 5) * 4.5)
++		look = -Vector3.zAxis
++	end
++	at = ground(at)
++	at = Vector3.new(at.X, at.Y + Models.MINER_HEIGHT[id], at.Z)
++	return CFrame.lookAt(at, at + look)
++end
++
+ local function rebuildSquad(player)
+ 	local old = squads[player]
+ 	clearSquad(player)
+-	local data, mine = DataService.get(player), PlotService.get(player)
+-	if not data or not mine then
++	local data = DataService.get(player)
++	if not data then
+ 		return
+ 	end
++	local mine = PlotService.get(player) -- mina privada, solo si el mapa tiene parcelas
++	local hasPrivate = mine ~= nil
+ 	local root = rootOf(player)
+-	local squad = { list = {}, groundY = root and root.Position.Y - 3 or 0, target = old and old.target, onHit = old and old.onHit, focus = old and old.focus }
++	local squad = {
++		list = {}, groundY = root and root.Position.Y - 3 or 0, target = old and old.target, onHit = old and old.onHit, focus = old and old.focus,
++		carry = old and old.carry or {}, rates = {}, crews = RobotWork.crews(data, hasPrivate), nextRate = 0, full = false,
++	}
+ 	local atMine, escorts = 0, 0
++	local perPlace = {}
+ 	for _, def in Formulas.ownedDefs(data) do
+ 		for n = 1, data.miners[def.id] or 0 do
+ 			local escort = n <= (data.followers[def.id] or 0)
+-			-- Sitio de descanso: filas junto a la entrada de la mina.
+-			local offset = Vector3.new(-15 + atMine % 5 * 4, MapService.PLOT_FLOOR + Models.MINER_HEIGHT[def.id], -13.5 - math.floor(atMine / 5) * 3.5)
++			local place = RobotWork.placeOf(data, def.id, hasPrivate)
+ 			local miner = {
+-				id = def.id, interval = def.interval, escort = escort, nextHit = 0, phase = math.random() * 6,
+-				home = mine.plot.cf * CFrame.new(offset) * CFrame.Angles(0, math.pi, 0),
++				id = def.id, interval = def.interval, escort = escort, nextHit = 0, phase = math.random() * 6, place = place,
+ 			}
++			-- Sitio en su mina (los que te acompañan vuelven ahí cuando vas en mecha).
++			perPlace[place] = (perPlace[place] or 0) + 1
++			if place == RobotWork.PRIVATE then
++				-- Sitio de descanso: filas junto a la entrada de la parcela.
++				local offset = Vector3.new(-15 + atMine % 5 * 4, MapService.PLOT_FLOOR + Models.MINER_HEIGHT[def.id], -13.5 - math.floor(atMine / 5) * 3.5)
++				miner.home = mine.plot.cf * CFrame.new(offset) * CFrame.Angles(0, math.pi, 0)
++				if not escort then
++					atMine += 1
++				end
++			else
++				miner.home = zoneSpot(place, perPlace[place], def.id)
++			end
+ 			miner.position = miner.home.Position
+ 			if escort then
+ 				escorts += 1
+@@ -92,13 +180,15 @@
+ 				if root then
+ 					miner.position = formation(root, squad.groundY, miner)
+ 				end
+-			else
+-				atMine += 1
+ 			end
+ 			miner.model = Models.miner(def.id)
+ 			miner.model:SetAttribute("OwnerId", player.UserId)
+ 			miner.model:SetAttribute("Escort", escort)
+-			miner.model:PivotTo(CFrame.new(miner.position))
++			miner.model:SetAttribute("Mina", if type(place) == "number" then place else 0)
++			if not escort and place ~= RobotWork.PRIVATE then
++				miner.model:SetAttribute("Polvo", Fields[RobotWork.zoneOf(data, place)].rocks[1].color)
++			end
++			miner.model:PivotTo(if escort then CFrame.new(miner.position) else miner.home)
+ 			miner.model.Parent = folder
+ 			table.insert(squad.list, miner)
+ 		end
+@@ -226,6 +316,78 @@
+ 	end
+ end
+ 
++-- Robot en la boca de una mina de zona: va a su sitio y pica (solo se ve; lo que saca lo cuenta
++-- mineZones). Quieto en su sitio no se mueve la pieza en cada paso: solo al dar un golpe.
++local function workAtZone(squad, miner, now, dt)
++	local goal = miner.home.Position
++	local look = miner.home.LookVector
++	if (goal - miner.position).Magnitude > 0.05 or miner.pushed then
++		miner.pushed = nil
++		setState(miner, "anda")
++		move(miner, goal, look, MINE_SPEED * 2, dt, now)
++		if (goal - miner.position).Magnitude > 0.05 then
++			return
++		end
++	end
++	if squad.full or miner.escort then -- Caja llena (o acompañante aparcado): esperan mirando
++		setState(miner, "mira")
++		return
++	end
++	setState(miner, "pica")
++	if ready(miner, now) then
++		count(miner, "Golpes")
++		miner.pushed = true
++		move(miner, goal, look, MINE_SPEED, dt, now, 0.3)
++	end
++end
++
++-- Lo que sacan las minas de zona: rocas enteras a la Caja Fuerte, con el mineral de esa zona.
++local function mineZones(player, squad, data, now, dt)
++	if now >= squad.nextRate then
++		squad.nextRate = now + RATE_EVERY
++		local rates = {}
++		for place, crew in squad.crews do
++			if place ~= RobotWork.PRIVATE then
++				rates[place] = (RobotWork.rate(data, place, crew))
++			end
++		end
++		squad.rates = rates
++		squad.full = CajaFuerte.ENABLED and CajaFuerte.total(data) >= CajaFuerteService.capacity(data)
++	end
++	if squad.full then
++		return
++	end
++	for place, rocks in squad.rates do
++		local carry = (squad.carry[place] or 0) + rocks * dt
++		while carry >= 1 do
++			carry -= 1
++			local zone = RobotWork.zoneOf(data, place)
++			local def = RobotWork.pickRock(zone, rng:NextNumber())
++			local _, value = Formulas.mineRock(data, def)
++			if CajaFuerteService.deposit(player, data, def, value, RobotWork.ORES_PER_ROCK) <= 0 then
++				squad.full = true
++				carry = 0
++				break
++			end
++			data.rocksBroken += 1
++			MissionService.event(player, data, "mine", { amount = 1 })
++			squad.dirty = squad.dirty or now
++			-- Celebra uno de los que trabajan ahí (por turnos).
++			squad.cheer = (squad.cheer or 0) + 1
++			local workers = {}
++			for _, miner in squad.list do
++				if miner.place == place and not miner.escort then
++					table.insert(workers, miner)
++				end
++			end
++			if #workers > 0 then
++				count(workers[(squad.cheer - 1) % #workers + 1], "Rotas")
++			end
++		end
++		squad.carry[place] = carry
++	end
++end
++
+ local function escort(player, squad, miner, data, root, rocks, taken, now, dt)
+ 	local goal, look = formation(root, squad.groundY, miner)
+ 	if (miner.position - root.Position).Magnitude > SNAP_DISTANCE then
+@@ -315,10 +477,11 @@
+ 	elapsed = 0
+ 	local now = os.clock()
+ 	for player, squad in squads do
+-		local data, mine = DataService.get(player), PlotService.get(player)
+-		if not data or not mine then
++		local data = DataService.get(player)
++		if not data then
+ 			continue
+ 		end
++		local mine = PlotService.get(player)
+ 		local root = rootOf(player)
+ 		local humanoid = root and player.Character:FindFirstChildOfClass("Humanoid")
+ 		if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+@@ -329,8 +492,10 @@
+ 		end
+ 		local rocks
+ 		local fieldId = root and MapService.fieldAt(root.Position)
+-		if fieldId and Formulas.fieldUnlocked(data, fieldId) then
+-			rocks = MapService.fields[fieldId].Rocks:GetChildren()
++		local field = fieldId and Formulas.fieldUnlocked(data, fieldId) and MapService.fields[fieldId]
++		local rockFolder = field and field:FindFirstChild("Rocks")
++		if rockFolder then
++			rocks = rockFolder:GetChildren()
+ 		end
+ 		local taken = {}
+ 		for _, miner in squad.list do
+@@ -341,7 +506,7 @@
+ 				taken[miner.target] = true
+ 			end
+ 		end
+-		-- En mecha los robots no te siguen: se quedan en la mina hasta que bajes.
++		-- En mecha los robots no te siguen: vuelven a su mina hasta que bajes.
+ 		local parked = player:GetAttribute("CombatDisabled") == true
+ 		for _, miner in squad.list do
+ 			if miner.escort and parked and not miner.parked then
+@@ -350,12 +515,17 @@
+ 			elseif miner.escort and not parked then
+ 				miner.parked = nil
+ 			end
+-			if not miner.escort or parked then
++			if miner.escort and not parked then
++				if root then
++					escort(player, squad, miner, data, root, rocks, taken, now, delta)
++				end
++			elseif miner.place == RobotWork.PRIVATE and mine then
+ 				workAtMine(player, squad, miner, data, mine, taken, now, delta)
+-			elseif root then
+-				escort(player, squad, miner, data, root, rocks, taken, now, delta)
++			else
++				workAtZone(squad, miner, now, delta)
+ 			end
+ 		end
++		mineZones(player, squad, data, now, delta)
+ 		spread(squad.list)
+ 		if squad.dirty and now - squad.dirty > SYNC_EVERY then
+ 			squad.dirty = nil
+@@ -364,6 +534,188 @@
+ 	end
+ end
+ 
++------------------------------------------------------------------ TIENDA DE ROBOTS
++-- Lo que enseña la tienda: cada robot que se puede comprar (zonas abiertas y la siguiente, con
++-- candado) o que ya tienes, con su precio, su mejora con monedas y dónde trabaja; y las minas.
++function MinerService.state(player, data)
++	local hasPrivate = PlotService.get(player) ~= nil
++	local robots = {}
++	local function add(def)
++		local active, stored = data.miners[def.id] or 0, data.stored[def.id] or 0
++		robots[def.id] = {
++			count = active, stored = stored, followers = math.min(data.followers[def.id] or 0, active),
++			level = data.minerLevels[def.id] or 0,
++			power = Formulas.minerPower(data, def.id),
++			price = if def.currency == "coins" then Formulas.minerPrice(def) else false,
++			forSale = Formulas.minerForSale(data, def),
++			upgrade = (active + stored > 0) and RobotWork.upgradeCost(data, def.id) or false,
++			place = RobotWork.placeOf(data, def.id, hasPrivate),
++		}
++	end
++	for _, def in Miners.list do
++		local owned = (data.miners[def.id] or 0) + (data.stored[def.id] or 0) > 0
++		if owned or (def.currency == "coins" and def.zone <= data.zones + 1) or (def.currency == "robux" and Products.onSale(def.id)) then
++			add(def)
++		end
++	end
++	for _, def in Formulas.ownedDefs(data) do
++		if def.mutation then
++			add(def)
++		end
++	end
++	local mult = Formulas.coinMultiplier(data)
++	local crews = RobotWork.crews(data, hasPrivate)
++	local places = {}
++	for _, place in RobotWork.places(data, hasPrivate) do
++		local crew, robotsThere = crews[place], 0
++		for _, n in crew or {} do
++			robotsThere += n
++		end
++		local perSecond = if crew then select(2, RobotWork.rate(data, place, crew)) else 0
++		table.insert(places, {
++			id = place, name = RobotWork.placeName(data, place), zone = RobotWork.zoneOf(data, place),
++			robots = robotsThere, perMinute = math.floor(perSecond * 60 * mult),
++		})
++	end
++	return {
++		robots = robots, places = places, zones = data.zones,
++		used = Formulas.minerCount(data), slots = Formulas.mineSlots(data), slotCost = RobotWork.slotCost(data) or false,
++		escorts = Formulas.escortCount(data), maxEscorts = Formulas.maxEscorts(data),
++		full = CajaFuerte.ENABLED and CajaFuerte.total(data) >= CajaFuerteService.capacity(data),
++	}
++end
++
++local function signature(packet): string
++	local parts = { packet.zones, packet.used, packet.slots, tostring(packet.slotCost), packet.escorts, packet.maxEscorts, tostring(packet.full) }
++	local ids = {}
++	for id in packet.robots do
++		table.insert(ids, id)
++	end
++	table.sort(ids)
++	for _, id in ids do
++		local r = packet.robots[id]
++		table.insert(parts, string.format("%s:%d:%d:%d:%d:%s:%s:%s:%s:%.4g", id, r.count, r.stored, r.followers, r.level, tostring(r.place), tostring(r.price), tostring(r.forSale), tostring(r.upgrade), r.power))
++	end
++	for _, p in packet.places do
++		table.insert(parts, string.format("%s:%d:%d", tostring(p.id), p.robots, p.perMinute))
++	end
++	return table.concat(parts, "|")
++end
++
++-- Manda el estado a la tienda si ha cambiado (o siempre, con force).
++function MinerService.pushState(player, force: boolean?)
++	local data = DataService.get(player)
++	if not data or not remotes.RobotState then
++		return
++	end
++	local packet = MinerService.state(player, data)
++	local sig = signature(packet)
++	if force or shown[player] ~= sig then
++		shown[player] = sig
++		remotes.RobotState:FireClient(player, packet)
++	end
++end
++
++local actions = {}
++
++-- Mejorar con monedas (todos los robots de ese tipo suben juntos).
++function actions.Upgrade(player, data, id)
++	local def = type(id) == "string" and Miners.byId[id]
++	if not def or (data.miners[id] or 0) + (data.stored[id] or 0) == 0 then
++		return false, "Primero consigue ese robot"
++	end
++	local cost = RobotWork.upgradeCost(data, id)
++	if not cost then
++		return false, "Nivel máximo"
++	end
++	if data.coins < cost then
++		return false, "Te faltan " .. NumberFormat(cost - data.coins) .. " monedas"
++	end
++	data.coins -= cost
++	data.minerLevels[id] = (data.minerLevels[id] or 0) + 1
++	return true, string.format("¡%s sube a nivel %d!", def.name, data.minerLevels[id])
++end
++
++-- Dónde trabajan los robots de ese tipo: arg = { id, where = "conmigo" | zona | "privada" }.
++function actions.Work(player, data, arg)
++	local id = type(arg) == "table" and arg.id
++	local def = type(id) == "string" and Miners.byId[id]
++	if not def then
++		return false
++	end
++	local where = arg.where
++	local hasPrivate = PlotService.get(player) ~= nil
++	if where ~= WITH_ME and not RobotWork.valid(data, where, hasPrivate) then
++		return false, "Esa mina aún está cerrada"
++	end
++	-- Uno guardado en el almacén sale a trabajar si cabe.
++	if (data.miners[id] or 0) == 0 then
++		if (data.stored[id] or 0) == 0 then
++			return false, "Primero consigue ese robot"
++		elseif Formulas.minerCount(data) >= Formulas.mineSlots(data) then
++			return false, "No caben más robots trabajando: compra un sitio más"
++		end
++		data.stored[id] -= 1
++		data.miners[id] = (data.miners[id] or 0) + 1
++	end
++	local count, following = data.miners[id], math.min(data.followers[id] or 0, data.miners[id])
++	if where == WITH_ME then
++		local free = Formulas.maxEscorts(data) - Formulas.escortCount(data)
++		if free <= 0 and following == 0 then
++			return false, "Ya te acompañan " .. Formulas.maxEscorts(data) .. " robots: no caben más"
++		end
++		data.followers[id] = math.min(count, following + math.max(free, 0))
++		return true
++	end
++	if type(data.robotMine) ~= "table" then
++		data.robotMine = {}
++	end
++	data.robotMine[id] = where
++	data.followers[id] = 0
++	return true
++end
++
++local function onRobotWork(player, action, arg)
++	local data = DataService.get(player)
++	if data and action == "State" then
++		-- La tienda lo pide al abrirse por primera vez (luego le llega por RobotState).
++		return MinerService.state(player, data)
++	end
++	local handler = type(action) == "string" and actions[action]
++	if not data or not handler then
++		return false
++	end
++	local now = os.clock()
++	if now - (lastAsk[player] or -math.huge) < REQUEST_GAP then
++		return false
++	end
++	lastAsk[player] = now
++	local ok, message = handler(player, data, arg)
++	if message then
++		GameService.notify(player, message)
++	end
++	if ok then
++		GameService.MinersChangedFire(player) -- rehace la cuadrilla y manda la tienda
++		GameService.syncNow(player)
++	end
++	return ok == true
++end
++
++local function bindRemotes()
++	local remotesFolder = ReplicatedStorage:WaitForChild("Remotes")
++	local work = Instance.new("RemoteFunction")
++	work.Name = "RobotWork"
++	work.OnServerInvoke = onRobotWork
++	work.Parent = remotesFolder
++	local state = Instance.new("RemoteEvent")
++	state.Name = "RobotState"
++	state.Parent = remotesFolder
++	remotes.RobotWork, remotes.RobotState = work, state
++	for _, player in Players:GetPlayers() do
++		MinerService.pushState(player, true)
++	end
++end
++
+ ------------------------------------------------------------------ API DE COMBATE
+ function MinerService.getFollowers(player)
+ 	local result = {}
+@@ -403,9 +755,38 @@
+ 	folder = Instance.new("Folder")
+ 	folder.Name = "Miners"
+ 	folder.Parent = workspace
+-	GameService.MinersChanged:Connect(rebuildSquad)
+-	Players.PlayerRemoving:Connect(clearSquad)
++	GameService.MinersChanged:Connect(function(player)
++		rebuildSquad(player)
++		MinerService.pushState(player, true)
++	end)
++	Players.PlayerRemoving:Connect(forget)
+ 	RunService.Heartbeat:Connect(step)
++	-- La tienda: cada STATE_EVERY s se mira si ha cambiado algo (zona nueva, mejoras de mina...).
++	task.spawn(bindRemotes) -- la carpeta Remotes la crea GameService.start, que arranca después
++	task.spawn(function()
++		while true do
++			task.wait(STATE_EVERY)
++			for player in squads do
++				local ok, err = pcall(MinerService.pushState, player)
++				if not ok then
++					warn("[MinerService] estado de la tienda:", err)
++				end
++				-- Si al abrir zona cambia la mina de alguno («la mejor»), se recolocan.
++				local data = DataService.get(player)
++				local squad = squads[player]
++				if data and squad then
++					local crews = RobotWork.crews(data, PlotService.get(player) ~= nil)
++					local moved = false
++					for place in crews do
++						moved = moved or squad.crews[place] == nil
++					end
++					if moved then
++						rebuildSquad(player)
++					end
++				end
++			end
++		end
++	end)
+ end
+ 
+ return MinerService
+diff -ruN a/studio/src/shared/Config/Enganche.lua b/studio/src/shared/Config/Enganche.lua
+--- a/studio/src/shared/Config/Enganche.lua	2026-12-19 22:11:26.892271673 +0000
++++ b/studio/src/shared/Config/Enganche.lua	2026-12-19 22:11:26.893430777 +0000
+@@ -154,37 +154,15 @@
+ 	TANK = 0.25,
+ 	TANK_ANTES = 0.5,    -- tope con el que se guardaron los depósitos anteriores: se respeta
+ }
+--- Como en MinerService, que es lo que los robots pagan de verdad. El jugador saca 3,586 de media
+--- (Config/Drops). Si MinerService pasa a Drops, cambiar los dos a la vez.
+-local ORES_PER_ROCK = 4
+-local WALK_SECONDS = 2  -- de una roca a otra
++-- Lo que pagan los robots: RobotWork.rate (4 minerales por roca y 2 s de paseo entre rocas, como
++-- antes aquí). El jugador saca 3,586 de media (Config/Drops).
+ 
+ -- Monedas por segundo, de media, de los robots que se quedan en la mina.
+ function Enganche.mineRate(data)
+-	local field = Fields[Formulas.mineTier(data)]
+-	local total, value = 0, 0
+-	local rocks = {}
+-	for _, def in field.rocks do
+-		local hp, worth = Formulas.mineRock(data, def)
+-		total += def.weight
+-		value += worth * def.weight
+-		table.insert(rocks, { hp = hp, weight = def.weight })
+-	end
+-	local perSecond = 0
+-	for id, count in data.miners do
+-		local def = Miners.byId[id]
+-		local working = def and count - math.min(data.followers[id] or 0, count) or 0
+-		if working > 0 then
+-			local damage, seconds = Formulas.minerPower(data, id), 0
+-			for _, rock in rocks do
+-				seconds += (math.ceil(rock.hp / damage) * def.interval + WALK_SECONDS) * rock.weight / total
+-			end
+-			perSecond += working / seconds
+-		end
+-	end
+-	-- No pueden romper más rocas de las que vuelven a salir.
+-	perSecond = math.min(perSecond, Formulas.mineRocks(data) / Formulas.mineRespawn(data))
+-	return perSecond * value / total * ORES_PER_ROCK * Formulas.coinMultiplier(data)
++	-- Desde el 19-12-2026 los robots trabajan en las minas de cada zona (Shared.RobotWork): la cuenta
++	-- es la misma de antes, pero por mina. Se pide aquí dentro para no hacer un ciclo de require.
++	local RobotWork = require(script.Parent.Parent.RobotWork)
++	return (RobotWork.total(data)) * Formulas.coinMultiplier(data)
+ end
+ 
+ -- Tope en monedas. promised = parte del taladro que ya se prometió a lo guardado (premios.tope):
+diff -ruN a/studio/src/shared/Config/Miners.lua b/studio/src/shared/Config/Miners.lua
+--- a/studio/src/shared/Config/Miners.lua	2026-12-19 22:11:26.879031605 +0000
++++ b/studio/src/shared/Config/Miners.lua	2026-12-19 22:11:26.880285284 +0000
+@@ -1,17 +1,21 @@
+ -- Robots mineros. Hay dos familias:
+---   * Robots de misión: se ganan con misiones y cajas; los comunes también se compran.
++--   * Robots de zona: tres por zona (común, raro y épico). Desde el 19-12-2026 los tres se compran
++--     con monedas cuando abres su zona (antes solo el común; josemi: «no salen robots para comprar»).
++--     Las misiones y las cajas los siguen regalando.
+ --   * Robotillos de cápsula (currency = "gacha"): salen de las máquinas de cápsulas
+ --     (ver Config/Gacha). 15 por cápsula: 4 comunes, 4 poco comunes, 3 raros, 2 épicos,
+ --     1 legendario y 1 mítico.
+ -- Su potencia sigue a tu zona más alta, así nunca se quedan viejos:
+ --   potencia = potencia de tu zona más alta x rareza x función x mutación x (1 + 0,1 x nivel)
+--- Los niveles no tienen tope y se suben con tuercas (ver Formulas.minerUpgradeCost).
++-- Los niveles no tienen tope. En la tienda de robots se suben con MONEDAS (RobotWork.upgradeCost);
++-- en el inventario siguen pudiéndose subir con tuercas (Formulas.minerUpgradeCost).
+ --
+ -- zone   = zona de la que es el robot (paleta, tienda y especialidad)
+ -- rarity = C común, PC poco común, R raro, E épico, L legendario, M mítico
+ -- role   = picador, acarreador, buscador, mecanico, especialista, guardian
+--- currency: "coins" = la tienda lo vende cuando abres su zona; "quest" = solo misiones y
+---           cajas; "gacha" = cápsulas; "robux" = producto de desarrollador.
++-- currency: "coins" = la tienda lo vende cuando abres su zona (precio según su rareza);
++--           "quest" = solo misiones y cajas (legendarios y míticos); "gacha" = cápsulas;
++--           "robux" = producto de desarrollador.
+ -- interval = segundos entre golpes. El modelo está en RobotModels.
+ --
+ -- Mutaciones: cualquier robot puede salir Dorado o Arcoíris. Se guardan como un robot
+@@ -24,15 +28,20 @@
+ Miners.UPGRADE_POWER = 1.6
+ Miners.SHOP_PRICE = 0.5      -- precio en tienda = precio del taladro de su zona x 0,5 + SHOP_BASE
+ Miners.SHOP_BASE = 40        -- el Minibot (zona 1) sigue a 40: es la primera compra de robots
++-- Mejorar con monedas en la tienda (RobotWork.upgradeCost): la mitad de lo que vale un robot de esa
++-- rareza en tu zona más alta, y un 35 % más cada nivel. Como su potencia, sigue a tu zona más alta.
++Miners.UPGRADE_COINS = 0.5
++Miners.UPGRADE_COINS_GROWTH = 1.35
+ 
+ Miners.RARITY_ORDER = { "C", "PC", "R", "E", "L", "M" }
++-- price = cuántas veces el precio del común de su zona cuesta (tienda y mejoras con monedas).
+ Miners.RARITY = {
+-	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10 },
+-	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15 },
+-	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20 },
+-	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35 },
+-	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80 },
+-	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200 },
++	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10, price = 1 },
++	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15, price = 1.5 },
++	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20, price = 3 },
++	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35, price = 8 },
++	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80, price = 20 },
++	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200, price = 50 },
+ }
+ 
+ Miners.MUTATIONS = {
+@@ -43,7 +52,7 @@
+ -- bonus = lo que hace aparte, de común a mítico.
+ Miners.ROLES = {
+ 	picador      = { name = "Picador",      power = 1.0, text = "Pica más que nadie" },
+-	acarreador   = { name = "Acarreador",   power = 0.7, text = "+%d %% de valor en tu mina", bonus = { C = 2, PC = 3, R = 4, E = 6, L = 10, M = 15 } },
++	acarreador   = { name = "Acarreador",   power = 0.7, text = "+%d %% de valor en la mina donde trabaja", bonus = { C = 2, PC = 3, R = 4, E = 6, L = 10, M = 15 } },
+ 	buscador     = { name = "Buscador",     power = 0.7, text = "+%.2f puntos de suerte en cada tirada si te acompaña", bonus = { C = 0.02, PC = 0.03, R = 0.04, E = 0.07, L = 0.10, M = 0.15 } },
+ 	mecanico     = { name = "Mecánico",     power = 0.6, text = "+%d %% a tu taladro si te acompaña", bonus = { C = 3, PC = 4, R = 5, E = 8, L = 12, M = 18 } },
+ 	especialista = { name = "Especialista", power = 0.8, text = "Triple daño en la mecánica de su zona" },
+@@ -53,52 +62,52 @@
+ local list = {
+ 	-- Pradera
+ 	{ id = "Minibot",      name = "Minibot",          zone = 1,  rarity = "C", role = "picador",      currency = "coins", interval = 1.2 },
+-	{ id = "Topo",         name = "Topo Mecánico",    zone = 1,  rarity = "R", role = "picador",      currency = "quest", interval = 1.0 },
+-	{ id = "Espantabot",   name = "Espantabot",       zone = 1,  rarity = "E", role = "especialista", currency = "quest", interval = 1.0 },
++	{ id = "Topo",         name = "Topo Mecánico",    zone = 1,  rarity = "R", role = "picador",      currency = "coins", interval = 1.0 },
++	{ id = "Espantabot",   name = "Espantabot",       zone = 1,  rarity = "E", role = "especialista", currency = "coins", interval = 1.0 },
+ 	-- Bosque de Setas
+ 	{ id = "Champibot",    name = "Champibot",        zone = 2,  rarity = "C", role = "picador",      currency = "coins", interval = 1.1 },
+-	{ id = "Esporatron",   name = "Esporatrón",       zone = 2,  rarity = "R", role = "buscador",     currency = "quest", interval = 1.0 },
+-	{ id = "Micelia",      name = "Micelia",          zone = 2,  rarity = "E", role = "mecanico",     currency = "quest", interval = 1.0 },
++	{ id = "Esporatron",   name = "Esporatrón",       zone = 2,  rarity = "R", role = "buscador",     currency = "coins", interval = 1.0 },
++	{ id = "Micelia",      name = "Micelia",          zone = 2,  rarity = "E", role = "mecanico",     currency = "coins", interval = 1.0 },
+ 	-- Playa de Coral
+ 	{ id = "Cangrebot",    name = "Cangrebot",        zone = 3,  rarity = "C", role = "acarreador",   currency = "coins", interval = 1.1 },
+-	{ id = "Buzo",         name = "Buzo de Latón",    zone = 3,  rarity = "R", role = "acarreador",   currency = "quest", interval = 1.0 },
+-	{ id = "Pulpotron",    name = "Pulpotrón",        zone = 3,  rarity = "E", role = "picador",      currency = "quest", interval = 0.8 },
++	{ id = "Buzo",         name = "Buzo de Latón",    zone = 3,  rarity = "R", role = "acarreador",   currency = "coins", interval = 1.0 },
++	{ id = "Pulpotron",    name = "Pulpotrón",        zone = 3,  rarity = "E", role = "picador",      currency = "coins", interval = 0.8 },
+ 	-- Cantera Vieja
+ 	{ id = "Dron",         name = "Dron Perforador",  zone = 4,  rarity = "C", role = "picador",      currency = "coins", interval = 0.8 },
+-	{ id = "Excavadora",   name = "Mini Excavadora",  zone = 4,  rarity = "R", role = "picador",      currency = "quest", interval = 1.0 },
+-	{ id = "Dinamitero",   name = "Dinamitero",       zone = 4,  rarity = "E", role = "especialista", currency = "quest", interval = 1.0 },
++	{ id = "Excavadora",   name = "Mini Excavadora",  zone = 4,  rarity = "R", role = "picador",      currency = "coins", interval = 1.0 },
++	{ id = "Dinamitero",   name = "Dinamitero",       zone = 4,  rarity = "E", role = "especialista", currency = "coins", interval = 1.0 },
+ 	-- Cueva de Cristal
+ 	{ id = "Prismabot",    name = "Prismabot",        zone = 5,  rarity = "C", role = "buscador",     currency = "coins", interval = 1.0 },
+-	{ id = "Geodron",      name = "Geodrón",          zone = 5,  rarity = "R", role = "buscador",     currency = "quest", interval = 0.9 },
+-	{ id = "LaserAmatista", name = "Láser Amatista",  zone = 5,  rarity = "E", role = "especialista", currency = "quest", interval = 0.9 },
++	{ id = "Geodron",      name = "Geodrón",          zone = 5,  rarity = "R", role = "buscador",     currency = "coins", interval = 0.9 },
++	{ id = "LaserAmatista", name = "Láser Amatista",  zone = 5,  rarity = "E", role = "especialista", currency = "coins", interval = 0.9 },
+ 	-- Mina Abandonada
+ 	{ id = "Vagonetin",    name = "Vagonetín",        zone = 6,  rarity = "C", role = "acarreador",   currency = "coins", interval = 1.1 },
+-	{ id = "Farolillo",    name = "Farolillo",        zone = 6,  rarity = "R", role = "mecanico",     currency = "quest", interval = 1.0 },
+-	{ id = "TopoJefe",     name = "Topo Jefe",        zone = 6,  rarity = "E", role = "picador",      currency = "quest", interval = 0.9 },
++	{ id = "Farolillo",    name = "Farolillo",        zone = 6,  rarity = "R", role = "mecanico",     currency = "coins", interval = 1.0 },
++	{ id = "TopoJefe",     name = "Topo Jefe",        zone = 6,  rarity = "E", role = "picador",      currency = "coins", interval = 0.9 },
+ 	-- Gruta Helada
+ 	{ id = "Pinguibot",    name = "Pingüibot",        zone = 7,  rarity = "C", role = "picador",      currency = "coins", interval = 1.0 },
+-	{ id = "Quitanieves",  name = "Quitanieves",      zone = 7,  rarity = "R", role = "especialista", currency = "quest", interval = 1.0 },
+-	{ id = "Yeti",         name = "Yeti Mecánico",    zone = 7,  rarity = "E", role = "guardian",     currency = "quest", interval = 1.1 },
++	{ id = "Quitanieves",  name = "Quitanieves",      zone = 7,  rarity = "R", role = "especialista", currency = "coins", interval = 1.0 },
++	{ id = "Yeti",         name = "Yeti Mecánico",    zone = 7,  rarity = "E", role = "guardian",     currency = "coins", interval = 1.1 },
+ 	-- Volcán Burbujeante
+ 	{ id = "Salamandron",  name = "Salamandrón",      zone = 8,  rarity = "C", role = "picador",      currency = "coins", interval = 0.9 },
+-	{ id = "Termobot",     name = "Termobot",         zone = 8,  rarity = "R", role = "acarreador",   currency = "quest", interval = 1.0 },
+-	{ id = "Forjador",     name = "Forjador",         zone = 8,  rarity = "E", role = "mecanico",     currency = "quest", interval = 1.0 },
++	{ id = "Termobot",     name = "Termobot",         zone = 8,  rarity = "R", role = "acarreador",   currency = "coins", interval = 1.0 },
++	{ id = "Forjador",     name = "Forjador",         zone = 8,  rarity = "E", role = "mecanico",     currency = "coins", interval = 1.0 },
+ 	-- Desierto de Ruinas
+ 	{ id = "Escarabot",    name = "Escarabot",        zone = 9,  rarity = "C", role = "buscador",     currency = "coins", interval = 1.0 },
+-	{ id = "Momitron",     name = "Momitrón",         zone = 9,  rarity = "R", role = "guardian",     currency = "quest", interval = 1.1 },
+-	{ id = "Esfinge",      name = "Esfinge de Cobre", zone = 9,  rarity = "E", role = "buscador",     currency = "quest", interval = 1.0 },
++	{ id = "Momitron",     name = "Momitrón",         zone = 9,  rarity = "R", role = "guardian",     currency = "coins", interval = 1.1 },
++	{ id = "Esfinge",      name = "Esfinge de Cobre", zone = 9,  rarity = "E", role = "buscador",     currency = "coins", interval = 1.0 },
+ 	-- Islas Flotantes
+ 	{ id = "Globot",       name = "Globot",           zone = 10, rarity = "C", role = "acarreador",   currency = "coins", interval = 1.1 },
+-	{ id = "Colibri",      name = "Colibrí-dron",     zone = 10, rarity = "R", role = "buscador",     currency = "quest", interval = 0.7 },
+-	{ id = "Ballena",      name = "Ballena Celeste",  zone = 10, rarity = "E", role = "acarreador",   currency = "quest", interval = 1.2 },
++	{ id = "Colibri",      name = "Colibrí-dron",     zone = 10, rarity = "R", role = "buscador",     currency = "coins", interval = 0.7 },
++	{ id = "Ballena",      name = "Ballena Celeste",  zone = 10, rarity = "E", role = "acarreador",   currency = "coins", interval = 1.2 },
+ 	-- Chatarrería de Robots
+ 	{ id = "Chatarrin",    name = "Chatarrín",        zone = 11, rarity = "C", role = "picador",      currency = "coins", interval = 1.0 },
+-	{ id = "Recicladora",  name = "Recicladora",      zone = 11, rarity = "R", role = "acarreador",   currency = "quest", interval = 1.0 },
+-	{ id = "MechaChatarra", name = "Mecha Chatarrero", zone = 11, rarity = "E", role = "picador",     currency = "quest", interval = 0.9 },
++	{ id = "Recicladora",  name = "Recicladora",      zone = 11, rarity = "R", role = "acarreador",   currency = "coins", interval = 1.0 },
++	{ id = "MechaChatarra", name = "Mecha Chatarrero", zone = 11, rarity = "E", role = "picador",     currency = "coins", interval = 0.9 },
+ 	-- Cumbre de la Tormenta
+ 	{ id = "Pararrayos",   name = "Pararrayos",       zone = 12, rarity = "C", role = "especialista", currency = "coins", interval = 1.0 },
+-	{ id = "Nubetron",     name = "Nubetrón",         zone = 12, rarity = "R", role = "mecanico",     currency = "quest", interval = 1.0 },
+-	{ id = "Titan",        name = "Titán de Tormenta", zone = 12, rarity = "E", role = "guardian",    currency = "quest", interval = 1.1 },
++	{ id = "Nubetron",     name = "Nubetrón",         zone = 12, rarity = "R", role = "mecanico",     currency = "coins", interval = 1.0 },
++	{ id = "Titan",        name = "Titán de Tormenta", zone = 12, rarity = "E", role = "guardian",    currency = "coins", interval = 1.1 },
+ 	-- Legendarios (cadenas completas de las zonas 4, 8 y 12)
+ 	{ id = "Golem",        name = "Gólem de Cantera", zone = 4,  rarity = "L", role = "picador",      currency = "quest", interval = 1.2 },
+ 	{ id = "Dragon",       name = "Dragón de Magma",  zone = 8,  rarity = "L", role = "guardian",     currency = "quest", interval = 1.0 },
+diff -ruN a/studio/src/shared/Formulas.lua b/studio/src/shared/Formulas.lua
+--- a/studio/src/shared/Formulas.lua	2026-12-19 22:11:26.885800894 +0000
++++ b/studio/src/shared/Formulas.lua	2026-12-19 22:11:26.887143893 +0000
+@@ -254,9 +254,10 @@
+ 	return total
+ end
+ 
+--- Precio en monedas de un robot de tienda: según el taladro de su zona.
++-- Precio en monedas de un robot de tienda: según el taladro de su zona y su rareza (el común, x1;
++-- el raro, x3; el épico, x8: Miners.RARITY[r].price).
+ function Formulas.minerPrice(def)
+-	return math.floor(Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE)
++	return math.floor((Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE) * (Miners.RARITY[def.rarity].price or 1))
+ end
+ 
+ -- Los comunes salen en la tienda cuando abres su zona.
+diff -ruN a/studio/src/shared/RobotWork.lua b/studio/src/shared/RobotWork.lua
+--- a/studio/src/shared/RobotWork.lua	1970-01-01 00:00:00.000000000 +0000
++++ b/studio/src/shared/RobotWork.lua	2026-12-19 22:11:26.898504215 +0000
+@@ -0,0 +1,172 @@
++-- Dónde trabaja cada robot y cuánto saca (docs/regiones/PLAN.md §5, decisión de josemi del 19-12:
++-- «los robots farmean dentro de las minas y dejan los materiales en la Caja Fuerte»).
++--
++-- Cada robot que no te acompaña trabaja en una MINA: la de una zona que ya has abierto (1 a 12) o,
++-- cuando el mapa la tenga, tu MINA PRIVADA ("privada", la parcela de PlotService). Se guarda por
++-- tipo de robot en data.robotMine[id] (campo nuevo, se crea al elegir; si falta, va a la mejor mina).
++--   * En la mina privada pican rocas de verdad (MinerService.workAtMine, como siempre).
++--   * En las minas de zona la cuenta es la de abajo (rate) y lo que sacan va a la Caja Fuerte;
++--     MinerService pone los robots en la boca de esa mina para que se vea que trabajan.
++-- Compartido por servidor y cliente (la tienda enseña lo mismo que cobra el servidor).
++local Shared = script.Parent
++local Fields = require(Shared.Config.Fields)
++local Drills = require(Shared.Config.Drills)
++local Miners = require(Shared.Config.Miners)
++local Formulas = require(Shared.Formulas)
++
++local RobotWork = {}
++RobotWork.PRIVATE = "privada"
++RobotWork.ORES_PER_ROCK = 4 -- minerales por roca (los mismos que en la mina privada)
++RobotWork.WALK_SECONDS = 2 -- de una roca a otra (el mismo supuesto que Enganche y robots.py)
++
++local function deepest(data): number
++	return math.clamp(math.floor(tonumber(data.zones) or 1), 1, #Fields)
++end
++
++-- ¿Se puede trabajar ahí? hasPrivate = el jugador tiene parcela en el mapa.
++function RobotWork.valid(data, place: any, hasPrivate: boolean?): boolean
++	if place == RobotWork.PRIVATE then
++		return hasPrivate == true
++	end
++	return type(place) == "number" and place == math.floor(place) and place >= 1 and place <= deepest(data)
++end
++
++-- Minas donde se puede dejar robots, de la más honda a la primera (la privada delante, si hay).
++function RobotWork.places(data, hasPrivate: boolean?): { any }
++	local list = {}
++	if hasPrivate then
++		table.insert(list, RobotWork.PRIVATE)
++	end
++	for zone = deepest(data), 1, -1 do
++		table.insert(list, zone)
++	end
++	return list
++end
++
++-- Mina en la que trabajan los robots de ese tipo que no te acompañan.
++function RobotWork.placeOf(data, minerId: string, hasPrivate: boolean?): any
++	local wanted = type(data.robotMine) == "table" and data.robotMine[minerId]
++	if RobotWork.valid(data, wanted, hasPrivate) then
++		return wanted
++	end
++	return if hasPrivate then RobotWork.PRIVATE else deepest(data)
++end
++
++-- Zona cuyos minerales salen en esa mina (la privada saca los de su nivel, Formulas.mineTier).
++function RobotWork.zoneOf(data, place: any): number
++	if place == RobotWork.PRIVATE then
++		return Formulas.mineTier(data)
++	end
++	return math.clamp(tonumber(place) or 1, 1, #Fields)
++end
++
++function RobotWork.placeName(data, place: any): string
++	if place == RobotWork.PRIVATE then
++		return "Mi mina"
++	end
++	local field = Fields[RobotWork.zoneOf(data, place)]
++	return field and field.name or "Mina"
++end
++
++-- Robots que trabajan en cada mina: { [mina] = { [id] = cuántos } }. Los que te acompañan, no.
++function RobotWork.crews(data, hasPrivate: boolean?)
++	local crews = {}
++	for id, count in data.miners do
++		local working = Miners.byId[id] and count - math.min(data.followers[id] or 0, count) or 0
++		if working > 0 then
++			local place = RobotWork.placeOf(data, id, hasPrivate)
++			crews[place] = crews[place] or {}
++			crews[place][id] = working
++		end
++	end
++	return crews
++end
++
++-- Rocas por segundo y monedas por segundo (sin multiplicador) de una cuadrilla en una mina.
++-- La misma cuenta que validó tools/economia/robots.py para la mina privada: cada robot tarda
++-- golpes x intervalo + el paseo por roca, y no pueden romper más rocas de las que vuelven a salir
++-- (Formulas.mineRocks / mineRespawn: las mejoras de mina valen en todas las minas).
++function RobotWork.rate(data, place: any, crew: { [string]: number }): (number, number)
++	local field = Fields[RobotWork.zoneOf(data, place)]
++	local total, value = 0, 0
++	local rocks = {}
++	for _, def in field.rocks do
++		local hp, worth = Formulas.mineRock(data, def)
++		total += def.weight
++		value += worth * def.weight
++		table.insert(rocks, { hp = hp, weight = def.weight })
++	end
++	local perSecond = 0
++	for id, count in crew do
++		local def = Miners.byId[id]
++		if def and count > 0 then
++			local damage, seconds = math.max(Formulas.minerPower(data, id), 1e-6), 0
++			for _, rock in rocks do
++				seconds += (math.ceil(rock.hp / damage) * def.interval + RobotWork.WALK_SECONDS) * rock.weight / total
++			end
++			perSecond += count / seconds
++		end
++	end
++	perSecond = math.min(perSecond, Formulas.mineRocks(data) / Formulas.mineRespawn(data))
++	return perSecond, perSecond * value / total * RobotWork.ORES_PER_ROCK
++end
++
++-- Lo que sacan todas tus minas: monedas por segundo sin multiplicador, y el detalle por mina.
++function RobotWork.total(data, hasPrivate: boolean?): (number, { [any]: { rocks: number, coins: number } })
++	local sum, detail = 0, {}
++	for place, crew in RobotWork.crews(data, hasPrivate) do
++		local rocks, coins = RobotWork.rate(data, place, crew)
++		detail[place] = { rocks = rocks, coins = coins }
++		sum += coins
++	end
++	return sum, detail
++end
++
++-- Elige el mineral de una roca de esa zona según sus pesos. roll en [0, 1).
++function RobotWork.pickRock(zone: number, roll: number)
++	local field = Fields[math.clamp(zone, 1, #Fields)]
++	local total = 0
++	for _, def in field.rocks do
++		total += def.weight
++	end
++	local at = roll * total
++	for _, def in field.rocks do
++		at -= def.weight
++		if at < 0 then
++			return def
++		end
++	end
++	return field.rocks[#field.rocks]
++end
++
++------------------------------------------------------------------ PRECIOS CON MONEDAS
++-- Lo que vale un robot de esa rareza en tu zona más alta (con su mutación).
++function RobotWork.worth(data, minerId: string): number
++	local def = Miners.byId[minerId]
++	if not def then
++		return math.huge
++	end
++	local drill = Drills[math.clamp(deepest(data), 1, #Drills)]
++	local mutation = def.mutation and Miners.MUTATIONS[def.mutation].mult or 1
++	return (drill.price * Miners.SHOP_PRICE + Miners.SHOP_BASE) * (Miners.RARITY[def.rarity].price or 1) * mutation
++end
++
++-- Monedas del siguiente nivel en la tienda (todos los robots de ese tipo suben juntos).
++function RobotWork.upgradeCost(data, minerId: string): number?
++	local def = Miners.byId[minerId]
++	if not def then
++		return nil
++	end
++	local level = (type(data.minerLevels) == "table" and data.minerLevels[minerId]) or 0
++	if level >= Miners.MAX_LEVEL then
++		return nil
++	end
++	return math.max(math.floor(RobotWork.worth(data, minerId) * Miners.UPGRADE_COINS * Miners.UPGRADE_COINS_GROWTH ^ level), 1)
++end
++
++-- Precio de un hueco más (la mejora «Huecos de robots» de la mina), o nil si ya no hay más.
++function RobotWork.slotCost(data): number?
++	return Formulas.mineUpgradeCost(data, "Slots")
++end
++
++return RobotWork
+diff -ruN a/tests/luau/qa_robots.luau b/tests/luau/qa_robots.luau
+--- a/tests/luau/qa_robots.luau	1970-01-01 00:00:00.000000000 +0000
++++ b/tests/luau/qa_robots.luau	2026-12-19 22:11:26.913349754 +0000
+@@ -0,0 +1,273 @@
++-- Robots (rehechos el 19-12-2026): comprar los tres de cada zona con monedas, mejorar con monedas,
++-- elegir dónde trabajan (contigo o en la mina de una zona) y que trabajen SIN parcela «Mi mina».
++-- Código real: MinerService, RobotWork, Formulas, Config/Miners, CajaFuerteService, GameService y
++-- DataService. Dobles: mapa sin parcelas (PlotService.get = nil), modelos de robot y misiones.
++-- Ejecutar: py tests/luau/qa_correr.py robots
++local V = H.Vector3
++
++-- El doble de CFrame no gira: basta con que Lerp exista para mover las piezas.
++CF.Lerp = function(_, b)
++	return b
++end
++
++local function setup(o)
++	o = o or {}
++	local models = {}
++	local modelStub = {
++		drillTool = function(def)
++			local tool = Instance.new("Tool")
++			tool.Name = def.name
++			tool:SetAttribute("DrillId", def.id)
++			return tool
++		end,
++		applySkin = function() end,
++		miner = function(id)
++			local model = Instance.new("Model")
++			model.Name = id
++			local root = Instance.new("Part", model)
++			root.Name = "Root"
++			root.CFrame = CFrame.new(0, 0, 0)
++			model.PrimaryPart = root
++			table.insert(models, model)
++			return model
++		end,
++		MINER_HEIGHT = setmetatable({}, { __index = function() return 1.5 end }),
++		isFlyer = function() return false end,
++		rewrite = function() end,
++	}
++	local mapCalls = {}
++	local W = H.server({
++		realMissions = o.realMissions,
++		extraStubs = {
++			["shared/Models"] = modelStub,
++			["server/Services/PlotService"] = {
++				assign = function() end, rockBroken = function() end, release = function() end,
++				ownerOf = function() return nil end, refresh = function() end, get = function() return nil end,
++			},
++		},
++	})
++	-- El MapService del doble no tiene zonas: el jugador está lejos de las rocas públicas.
++	local map = W.STUBS["server/Services/MapService"]
++	map.fieldAt = function() return nil end
++	map.fields = {}
++	map.PLOT_FLOOR = 0.6
++	W.MS = W.require("server/Services/MinerService")
++	W.MS.start()
++	H.run(0)
++	W.RobotWork = W.require("shared/RobotWork")
++	W.Miners = W.require("shared/Config/Miners")
++	W.models = models
++	W.mapCalls = mapCalls
++	local player, data = W.join({ userId = o.userId or 9100, position = V.new(0, 5, 0) })
++	return W, player, data
++end
++
++local function robotWork(W, player, action, arg)
++	local remote = W.remotes.Request.Parent:FindFirstChild("RobotWork")
++	local result
++	task.spawn(function()
++		result = remote.OnServerInvoke(player, action, arg)
++	end)
++	H.run(0.2) -- también deja pasar el freno entre peticiones
++	return result
++end
++
++local function minersOf(W, player)
++	local out = {}
++	for _, model in W.workspace:FindFirstChild("Miners"):GetChildren() do
++		if model:GetAttribute("OwnerId") == player.UserId then
++			table.insert(out, model)
++		end
++	end
++	return out
++end
++
++local function give(W, player, data, id, n, followers)
++	data.miners[id] = (data.miners[id] or 0) + n
++	data.followers[id] = followers or 0
++	W.GS.MinersChangedFire(player)
++	H.run(0)
++end
++
++H.case("sin parcela «Mi mina» los robots aparecen y trabajan en la mina de su zona", function()
++	local W, player, data = setup()
++	give(W, player, data, "Minibot", 2)
++	local list = minersOf(W, player)
++	H.eq(#list, 2, "dos robots en el mundo (antes: ninguno sin parcela)")
++	H.eq(list[1]:GetAttribute("Mina"), 1, "trabajan en la mina de la Pradera")
++	H.eq(list[1]:GetAttribute("Escort"), false, "no te acompañan")
++	local coins = data.coins
++	H.run(240)
++	H.truthy((data.silo.count or 0) > 0, "han guardado minerales en la Caja Fuerte")
++	H.eq(data.coins, coins, "no pagan monedas directas")
++	H.truthy((list[1]:GetAttribute("Golpes") or 0) > 10, "se les ve picar (Golpes)")
++	H.eq(list[1]:GetAttribute("Estado"), "pica", "estado pica")
++	H.eq(#H.badNumbers(data), 0, "sin números raros")
++end)
++
++H.case("en la mina sacan lo que dice RobotWork.rate (±25 %) y Enganche usa la misma cuenta", function()
++	local W, player, data = setup({ userId = 9101 })
++	data.zones = 2
++	give(W, player, data, "Minibot", 3)
++	local crew = W.RobotWork.crews(data, false)
++	local place = 2
++	H.truthy(crew[place] and crew[place].Minibot == 3, "van a la mina más honda abierta (zona 2)")
++	local rocks, perSecond = W.RobotWork.rate(data, place, crew[place])
++	H.truthy(rocks > 0 and perSecond > 0, "sacan algo")
++	local before = data.silo.count
++	local seconds = 600
++	H.run(seconds)
++	local got = (data.silo.count - before) / W.RobotWork.ORES_PER_ROCK
++	H.near(got, rocks * seconds, rocks * seconds * 0.25 + 2, "rocas en 10 minutos")
++	local Enganche = W.require("shared/Config/Enganche")
++	H.near(Enganche.mineRate(data), perSecond * W.Formulas.coinMultiplier(data), 1e-6, "Enganche.mineRate = RobotWork")
++end)
++
++H.case("Caja Fuerte llena: los robots paran y no se pierde nada", function()
++	local W, player, data = setup({ userId = 9102 })
++	give(W, player, data, "Minibot", 3)
++	local CF = W.require("server/Services/CajaFuerteService")
++	local def = W.Fields[1].rocks[1]
++	CF.deposit(player, data, def, CF.capacity(data), 1) -- la llena de golpe
++	local count = data.silo.count
++	H.run(60)
++	H.eq(data.silo.count, count, "no guardan más")
++	for _, model in minersOf(W, player) do
++		H.eq(model:GetAttribute("Estado"), "mira", "esperan mirando")
++	end
++end)
++
++H.case("se compran los tres robots de la zona con monedas (común x1, raro x3, épico x8)", function()
++	local W, player, data = setup({ userId = 9103 })
++	local F = W.Formulas
++	local topo, espanta = W.Miners.byId.Topo, W.Miners.byId.Espantabot
++	H.eq(F.minerPrice(W.Miners.byId.Minibot), 40, "Minibot sigue a 40")
++	H.eq(F.minerPrice(topo), 120, "Topo (raro) 120")
++	H.eq(F.minerPrice(espanta), 320, "Espantabot (épico) 320")
++	H.truthy(F.minerForSale(data, topo) and F.minerForSale(data, espanta), "a la venta en la zona 1")
++	H.truthy(not F.minerForSale(data, W.Miners.byId.Esporatron), "el raro de la zona 2, aún no")
++	H.truthy(not F.minerForSale(data, W.Miners.byId.Golem), "los legendarios siguen siendo de misión")
++	data.coins = 119
++	H.eq(W.request(player, "BuyMiner", "Topo"), false, "sin monedas no")
++	H.eq(data.miners.Topo or 0, 0, "no lo tiene")
++	data.coins = 500
++	H.eq(W.request(player, "BuyMiner", "Topo"), true, "con monedas sí")
++	H.eq(data.coins, 380, "cobra 120")
++	H.eq(data.miners.Topo, 1, "lo tiene")
++	H.eq(#minersOf(W, player), 1, "y aparece")
++end)
++
++H.case("mejorar con monedas: cobra, sube el nivel y sin monedas no hace nada", function()
++	local W, player, data = setup({ userId = 9104 })
++	give(W, player, data, "Minibot", 1)
++	local cost = W.RobotWork.upgradeCost(data, "Minibot")
++	H.eq(cost, 20, "nivel 1 del Minibot: 20 monedas en la zona 1")
++	data.coins = 19
++	H.eq(robotWork(W, player, "Upgrade", "Minibot"), false, "sin monedas no")
++	H.eq(data.minerLevels.Minibot or 0, 0, "nivel 0")
++	data.coins = 100
++	H.eq(robotWork(W, player, "Upgrade", "Minibot"), true, "con monedas sí")
++	H.eq(data.coins, 80, "cobra 20")
++	H.eq(data.minerLevels.Minibot, 1, "nivel 1")
++	H.eq(W.RobotWork.upgradeCost(data, "Minibot"), 27, "el siguiente, un 35 % más")
++	H.eq(robotWork(W, player, "Upgrade", "Topo"), false, "uno que no tienes, no")
++	local power0 = W.Formulas.minerPower(data, "Minibot")
++	data.zones = 3
++	H.truthy(W.RobotWork.upgradeCost(data, "Minibot") > 27 and W.Formulas.minerPower(data, "Minibot") > power0, "precio y potencia siguen a tu zona")
++end)
++
++H.case("dónde trabaja: contigo, en otra mina abierta, y nunca en una cerrada", function()
++	local W, player, data = setup({ userId = 9105 })
++	data.zones = 3
++	give(W, player, data, "Minibot", 2)
++	H.eq(robotWork(W, player, "Work", { id = "Minibot", where = "conmigo" }), true, "conmigo")
++	H.eq(data.followers.Minibot, 2, "te siguen los dos")
++	local escorts = 0
++	for _, model in minersOf(W, player) do
++		escorts += if model:GetAttribute("Escort") then 1 else 0
++	end
++	H.eq(escorts, 2, "en el mundo, como acompañantes")
++	H.eq(robotWork(W, player, "Work", { id = "Minibot", where = 1 }), true, "a la mina de la Pradera")
++	H.eq(data.followers.Minibot, 0, "ya no te siguen")
++	H.eq(data.robotMine.Minibot, 1, "se guarda la mina")
++	H.eq(minersOf(W, player)[1]:GetAttribute("Mina"), 1, "y allí aparecen")
++	H.eq(robotWork(W, player, "Work", { id = "Minibot", where = 4 }), false, "la zona 4 está cerrada")
++	H.eq(robotWork(W, player, "Work", { id = "Minibot", where = "privada" }), false, "sin parcela no hay mina privada")
++	H.eq(data.robotMine.Minibot, 1, "sigue en la Pradera")
++	data.zones = 1 -- partida dañada o renacer: la mina guardada ya no vale y va a la mejor
++	H.eq(W.RobotWork.placeOf(data, "Minibot", false), 1, "la mejor abierta")
++end)
++
++H.case("acompañantes: no pasan del tope", function()
++	local W, player, data = setup({ userId = 9106 })
++	data.mine.Slots = 2
++	give(W, player, data, "Minibot", 5)
++	H.eq(W.Formulas.maxEscorts(data), 3, "tope de 3")
++	H.eq(robotWork(W, player, "Work", { id = "Minibot", where = "conmigo" }), true, "conmigo")
++	H.eq(data.followers.Minibot, 3, "solo 3")
++	data.miners.Topo = 1
++	H.eq(robotWork(W, player, "Work", { id = "Topo", where = "conmigo" }), false, "no cabe otro")
++end)
++
++H.case("un robot del almacén sale a trabajar si hay sitio", function()
++	local W, player, data = setup({ userId = 9107 })
++	data.stored.Topo = 1
++	H.eq(robotWork(W, player, "Work", { id = "Topo", where = 1 }), true, "sale")
++	H.eq(data.stored.Topo, 0, "deja el almacén")
++	H.eq(data.miners.Topo, 1, "trabaja")
++	data.miners.Minibot = 2 -- ya hay 3 de 3
++	data.stored.Champibot = 1
++	H.eq(robotWork(W, player, "Work", { id = "Champibot", where = 1 }), false, "sin sitio no sale")
++	H.eq(data.stored.Champibot, 1, "sigue guardado")
++end)
++
++H.case("la tienda recibe RobotState: los 3 de la zona, la siguiente con candado y las minas", function()
++	local W, player, data = setup({ userId = 9108 })
++	local mark = H.mark()
++	give(W, player, data, "Minibot", 1)
++	local sent = H.sent("RobotState", player, mark)
++	H.truthy(#sent >= 1, "llega al cambiar los robots")
++	local state = sent[#sent][1]
++	for _, id in { "Minibot", "Topo", "Espantabot", "Champibot", "Esporatron", "Micelia" } do
++		H.truthy(state.robots[id] ~= nil, "sale " .. id)
++	end
++	H.truthy(state.robots.Cangrebot == nil, "la zona 3 aún no sale")
++	H.eq(state.robots.Topo.price, 120, "precio del raro")
++	H.eq(state.robots.Champibot.forSale, false, "la zona 2, con candado")
++	H.eq(state.robots.Minibot.upgrade, 20, "mejora en monedas")
++	H.eq(state.robots.Topo.upgrade, false, "sin tenerlo no se mejora")
++	H.eq(state.robots.Minibot.place, 1, "dónde trabaja")
++	H.eq(#state.places, 1, "una mina abierta")
++	H.eq(state.places[1].robots, 1, "con un robot")
++	H.truthy(state.places[1].perMinute >= 0, "lo que saca por minuto")
++	H.eq(state.used, 1, "huecos usados")
++	H.eq(state.slots, 3, "huecos")
++	H.eq(state.slotCost, 400, "un hueco más")
++	local mark2 = H.mark()
++	H.run(5)
++	H.eq(#H.sent("RobotState", player, mark2), 0, "si nada cambia, no se repite")
++	data.zones = 2
++	H.run(3)
++	H.truthy(#H.sent("RobotState", player, mark2) >= 1, "al abrir zona se manda otra vez")
++	-- La tienda también lo pide al abrirse (State), sin el freno entre peticiones.
++	local pulled = robotWork(W, player, "State")
++	H.truthy(type(pulled) == "table" and pulled.robots.Minibot ~= nil and #pulled.places == 2, "State devuelve lo mismo que RobotState")
++end)
++
++H.case("peticiones con basura no rompen nada", function()
++	local W, player, data = setup({ userId = 9109 })
++	give(W, player, data, "Minibot", 1)
++	local junk = { nil, 1, 0 / 0, math.huge, "x", {}, { id = 5 }, { id = "Minibot", where = 0 / 0 }, { id = "Minibot", where = 1.5 },
++		{ id = "Minibot", where = -1 }, { id = "Minibot", where = "PRIVADA" }, { id = "NoExiste", where = 1 }, { id = {}, where = {} } }
++	for _, action in { "Upgrade", "Work", "Scrap", 7, {} } do
++		for i = 1, #junk + 1 do
++			robotWork(W, player, action, junk[i])
++		end
++	end
++	H.eq(data.coins, 0, "sin cobros")
++	H.eq(data.miners.Minibot, 1, "el robot sigue")
++	H.eq(data.followers.Minibot or 0, 0, "sigue en la mina")
++	H.eq(#H.badNumbers(data), 0, "sin números raros")
++end)
++
++H.finish("Robots")
+diff -ruN a/tests/luau/tiendas_ui.luau b/tests/luau/tiendas_ui.luau
+--- a/tests/luau/tiendas_ui.luau	2026-12-19 22:11:26.922297608 +0000
++++ b/tests/luau/tiendas_ui.luau	2026-12-19 22:11:26.923613439 +0000
+@@ -1299,8 +1299,54 @@
+ setScreen(Vector2.new(812, 375))
+ 
+ ------------------------------------------------------------------ ROBOTSHOP
++-- Tienda de robots para peques (19-12-2026): ROBOTS (tarjeta + un botón: comprar o mejorar con
++-- monedas; ficha con dónde trabaja) y MINAS (sitios y monedas por minuto de cada mina).
+ print("RobotShop · versión grande (PC 1280x720)")
+ setScreen(Vector2.new(1280, 720))
++local robotWorkCalls = {}
++local robotWorkReply = nil
++local robotWork = make("RemoteFunction")
++robotWork.Name = "RobotWork"
++function robotWork:InvokeServer(action, arg)
++	table.insert(robotWorkCalls, { action, arg })
++	return if action == "State" then robotWorkReply else false
++end
++robotWork.Parent = remotesFolder
++local robotStateRemote = make("RemoteEvent")
++robotStateRemote.Name = "RobotState"
++robotStateRemote.Parent = remotesFolder
++
++-- Robots de monedas por zona, en el orden de la lista.
++local byZone = {}
++for _, def in Miners.list do
++	if def.currency == "coins" then
++		byZone[def.zone] = byZone[def.zone] or {}
++		table.insert(byZone[def.zone], def)
++	end
++end
++local firstBot, secondBot, lockedBot = byZone[1][1], byZone[1][2], byZone[3][1]
++-- Estado como el de MinerService.state: zonas 1 y 2 abiertas, el primero lo tienes y te acompaña.
++local function robotPacket(o)
++	o = o or {}
++	local robotsInfo = {}
++	for zone = 1, 3 do
++		for _, def in byZone[zone] do
++			robotsInfo[def.id] = {
++				count = 0, stored = 0, followers = 0, level = 0, power = 5, price = 100 * zone,
++				forSale = zone <= 2, upgrade = false, place = 2,
++			}
++		end
++	end
++	local mine = robotsInfo[firstBot.id]
++	mine.count, mine.followers, mine.level, mine.upgrade = 1, o.followers or 1, 3, 40
++	mine.place = o.place or 2
++	return {
++		robots = robotsInfo,
++		places = { { id = 2, name = "Bosque de Setas", zone = 2, robots = 0, perMinute = 0 }, { id = 1, name = "Pradera Pedrusca", zone = 1, robots = o.inMine or 0, perMinute = o.perMinute or 0 } },
++		zones = 2, used = o.used or 1, slots = o.slots or 3, slotCost = 400, escorts = 1, maxEscorts = 2, full = o.full or false,
++	}
++end
++robotWorkReply = robotPacket()
+ local RobotShop = load("client/Controllers/RobotShop")
+ local robotGui = newGui()
+ requests = {}
+@@ -1308,21 +1354,8 @@
+ 	request = function(action, arg) table.insert(requests, { action, arg }) end,
+ 	buyProduct = function() end,
+ })
+-local function minerState(coins, count, slots)
+-	local miners = {}
+-	for _, def in Miners.list do
+-		miners[def.id] = { forSale = def.zone == nil or def.zone <= 2, count = 0, price = 100, power = 5 }
+-	end
+-	return { coins = coins, minerCount = count, minerSlots = slots, miners = miners }
+-end
+-local function questState(tuercas)
+-	local list2 = {}
+-	local first = Miners.list[1]
+-	list2[first.id] = { followers = 1, active = 2, stored = 1, level = 3, power = 12, upgradeCost = 40 }
+-	return { robots = list2, tuercas = tuercas }
+-end
+-robots.render(minerState(30, 1, 3))
+-robots.renderQuest(questState(10))
++check("al crearse pide el estado de robots al servidor (State)", #robotWorkCalls >= 1 and robotWorkCalls[1][1] == "State")
++robots.render({ coins = 30 })
+ robots.open(1)
+ flush()
+ local window = robots.frame
+@@ -1337,19 +1370,17 @@
+ 	end
+ 	return nil
+ end
+-local function detailBoxes()
+-	local out = {}
+-	for _, d in window:GetDescendants() do
+-		if d.__props.ClassName == "Frame" and d.Size == UDim2.new(0, 262, 1, 0) then
+-			table.insert(out, d)
+-		end
++local function press(text)
++	local label = robotText(text)
++	if label then
++		label.Parent.Activated:Fire()
+ 	end
+-	return out
++	return label ~= nil
+ end
+-local function detailProblems()
++local function fichaProblems(root)
+ 	local out = {}
+-	for _, box in detailBoxes() do
+-		if shown(box) then
++	for _, box in { root:FindFirstChild("Ficha", true), root:FindFirstChild("Donde", true) } do
++		if box and shown(box) then
+ 			for _, o in overlapsIn(box) do
+ 				table.insert(out, o)
+ 			end
+@@ -1360,9 +1391,10 @@
+ 	end
+ 	return out
+ end
+-problems = detailProblems()
+-check("ficha de COMPRAR sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
+-check("la ficha dice cuánto falta y el botón «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
++check("con el estado pedido ya salen los robots (sin esperar a RobotState)", robotText(firstBot.name) ~= nil and robotText(secondBot.name) ~= nil)
++check("los robots raros y épicos de la zona se compran con monedas (no salen con candado)", #byZone[1] >= 3)
++problems = fichaProblems(window)
++check("ficha sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
+ small = {}
+ for _, b in buttonsOf(window) do
+ 	local _, _, w, h = rect(b)
+@@ -1371,35 +1403,86 @@
+ 	end
+ end
+ check("en PC todos los botones de robots miden 44 px o más", #small == 0, table.concat(small, "; "))
++local tinyBig = smallText(window)
++check("en PC sin textos de menos de 11 px (sin contar la escala 1,3)", #tinyBig == 0, table.concat(tinyBig, "; "))
++check("el que tienes sale elegido, con su nivel, y te acompaña", robotText(firstBot.name .. "  Nv. 3") ~= nil and robotText("Contigo") ~= nil)
++check("mejorar cuesta monedas: «Faltan 10» (tienes 30, cuesta 40)", robotText("Faltan 10") ~= nil)
++robotWorkCalls = {}
++press("Faltan 10")
++check("sin monedas no se pide la mejora", #robotWorkCalls == 0)
++
++-- Uno que no tienes: COMPRAR.
++local secondCard = robotText(secondBot.name)
++secondCard.Parent.Parent.Activated:Fire()
++flush()
++check("al tocar otro robot, la ficha dice cuánto falta y el botón «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
++check("si no lo tienes no salen las flechas de dónde trabaja", not shown(window:FindFirstChild("Donde", true)))
++local buyButton = window:FindFirstChild("Ficha", true):FindFirstChild("Comprar")
++local upButton = window:FindFirstChild("Ficha", true):FindFirstChild("Mejorar")
++check("solo COMPRAR: va abajo del todo, donde suele estar MEJORAR", buyButton.Position == upButton.Position and not shown(upButton))
+ requests = {}
+-robotText("Faltan 70").Parent.Activated:Fire()
++buyButton.Activated:Fire()
+ check("sin monedas no se pide el robot", #requests == 0)
+-robots.render(minerState(500, 1, 3))
++robots.render({ coins = 500 })
+ flush()
+-local buyText = robotText("COMPRAR 100")
+-if buyText then
+-	buyText.Parent.Activated:Fire()
+-end
+-check("con monedas «COMPRAR 100» pide BuyMiner", buyText ~= nil and #requests == 1 and requests[1][1] == "BuyMiner")
+-robots.render(minerState(500, 3, 3))
++check("con monedas «COMPRAR 100» pide BuyMiner de ese robot", press("COMPRAR 100") and #requests == 1 and requests[1][1] == "BuyMiner" and requests[1][2] == secondBot.id)
++
++-- Uno de una zona cerrada: candado y «Zona 3».
++requests = {}
++local lockedCard = robotText(lockedBot.name)
++check("los de la zona siguiente salen con «Zona 3»", lockedCard ~= nil and robotText("Zona 3") ~= nil)
++press("Zona 3")
++check("tocar «Zona 3» no compra nada", #requests == 0)
++
++-- Sin sitio: el botón compra un sitio más.
++robots.renderRobots(robotPacket({ used = 3, slots = 3 }))
++secondCard.Parent.Parent.Activated:Fire()
++flush()
++check("sin sitio lo dice y ofrece «+1 SITIO 400»", robotText("No caben más robots: compra un sitio") ~= nil and robotText("+1 SITIO 400") ~= nil)
++requests = {}
++press("+1 SITIO 400")
++check("«+1 SITIO» pide UpgradeMine Slots", #requests == 1 and requests[1][1] == "UpgradeMine" and requests[1][2] == "Slots")
++
++-- El que tienes: MEJORAR y dónde trabaja.
++robots.renderRobots(robotPacket())
++robotText(firstBot.name).Parent.Parent.Activated:Fire()
++flush()
++robotWorkCalls = {}
++check("con monedas «MEJORAR 40» pide Upgrade", press("MEJORAR 40") and #robotWorkCalls == 1 and robotWorkCalls[1][1] == "Upgrade" and robotWorkCalls[1][2] == firstBot.id)
++robotWorkCalls = {}
++window:FindFirstChild("Siguiente", true).Activated:Fire()
+ flush()
+-check("sin huecos lo dice", robotText("No te quedan huecos para robots") ~= nil)
++local call = robotWorkCalls[1]
++check("[>] lo manda a la primera mina (Work) y se ve al momento", call ~= nil and call[1] == "Work" and call[2].id == firstBot.id and call[2].where == 2 and robotText("Bosque de Setas") ~= nil)
++robotStateRemote.OnClientEvent:Fire(robotPacket({ followers = 0, place = 1, inMine = 1, perMinute = 12 }))
++flush()
++check("con el estado nuevo (RobotState) dice dónde trabaja de verdad", robotText("Pradera Pedrusca") ~= nil)
++robotWorkCalls = {}
++window:FindFirstChild("Anterior", true).Activated:Fire()
++check("[<] desde la última mina pasa a la anterior", robotWorkCalls[1] ~= nil and robotWorkCalls[1][2].where == 2)
++problems = fichaProblems(window)
++check("ficha del que tienes sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
+ 
++-- MINAS
+ robots.open(2)
+ flush()
+-problems = detailProblems()
+-check("ficha de MIS ROBOTS sin solapes (antes los botones pisaban «Nivel»)", #problems == 0, table.concat(problems, "; "))
+-check("el nivel se lee bien aunque no haya tope", robotText("Nv. 3") ~= nil)
+-robotsCalls = {}
+-robotText("Faltan 30 tuercas").Parent.Activated:Fire()
+-check("sin tuercas no se pide la mejora", #robotsCalls == 0)
+-robots.renderQuest(questState(100))
+-flush()
+-local upgrade = robotText("MEJORAR  40")
+-if upgrade then
+-	upgrade.Parent.Activated:Fire()
++check("MINAS dice cuántos robots trabajan y cuántos te acompañan", robotText("Robots trabajando: 1 de 3") ~= nil and robotText("Te acompañan 1 de 2") ~= nil)
++check("MINAS enseña cada mina con sus monedas por minuto", robotText("Pradera Pedrusca") ~= nil and robotText("+12 /min") ~= nil and robotText("1 robot") ~= nil)
++problems = {}
++for _, box in { window:FindFirstChild("Sitios", true), window:FindFirstChild("Mina", true) } do
++	for _, o in overlapsIn(box) do
++		table.insert(problems, o)
++	end
++	for _, o in outside(box) do
++		table.insert(problems, "fuera: " .. o)
++	end
+ end
+-check("con tuercas «MEJORAR  40» pide Upgrade", upgrade ~= nil and #robotsCalls == 1 and robotsCalls[1][1] == "Upgrade")
++check("MINAS sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
++requests = {}
++check("«+1 SITIO 400» de MINAS pide UpgradeMine", press("+1 SITIO 400") and #requests == 1 and requests[1][1] == "UpgradeMine")
++robots.renderRobots(robotPacket({ full = true }))
++flush()
++check("con la Caja Fuerte llena lo avisa", robotText("¡La Caja Fuerte está llena! Ve a vender") ~= nil)
+ local header = window:FindFirstChildWhichIsA("Frame")
+ problems = overlapsIn(header)
+ check("cabecera de robots sin solapes", #problems == 0, table.concat(problems, "; "))
+@@ -1411,21 +1494,28 @@
+ 	local name, size = phone[1], phone[2]
+ 	print("RobotShop · compacta en " .. name)
+ 	setScreen(size)
+-	robots.render(minerState(30, 1, 3))
+-	robots.renderQuest(questState(10))
++	robots.renderRobots(robotPacket())
++	robots.render({ coins = 30 })
+ 	robots.open(1)
+ 	flush()
+ 	check(name .. ": compacta a tamaño real y sin la ventana grande detrás", robotCompact.Visible and scaleOf(window) == 1 and not shown(window:FindFirstChild("Cerrar")))
+ 	local fx, fy, fw, fh = rect(window)
+ 	check(name .. ": ocupa la pantalla sin salirse", fx >= 0 and fy >= 0 and fx + fw <= size.X and fy + fh <= size.Y)
+ 	local list1 = robotCompact:FindFirstChild("Pagina1"):FindFirstChildWhichIsA("ScrollingFrame")
+-	local buyButton = robotCompact:FindFirstChild("Comprar", true)
+-	check(name .. ": el botón de comprar se ve entero sin desplazar", inWindow(buyButton, list1))
+-	check(name .. ": dice «Te faltan 70 monedas» y «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
++	local card = robotCompact:FindFirstChild("Ficha", true)
++	-- Elige el primero (el que tienes) tocando su fila.
++	for _, d in list1:GetDescendants() do
++		if d.__props.ClassName == "TextLabel" and d.Parent.Name == "Fila" and d.Text == firstBot.name .. "  x1" then
++			d.Parent.Activated:Fire()
++		end
++	end
++	flush()
++	local upC = card:FindFirstChild("Mejorar")
++	check(name .. ": MEJORAR y las flechas se ven enteras sin desplazar", inWindow(upC, list1) and inWindow(card:FindFirstChild("Donde"), list1))
+ 	local problems3 = compactProblems(robotCompact)
+-	check(name .. ": COMPRAR sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
++	check(name .. ": ROBOTS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
+ 	local tiny = smallText(robotCompact)
+-	check(name .. ": COMPRAR sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
++	check(name .. ": ROBOTS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
+ 	local small3 = {}
+ 	for _, b in buttonsOf(robotCompact) do
+ 		local _, _, w, h = rect(b)
+@@ -1434,53 +1524,49 @@
+ 		end
+ 	end
+ 	check(name .. ": todos los botones y filas miden 44 px reales o más", #small3 == 0, table.concat(small3, "; "))
+-	requests = {}
+-	buyButton.Activated:Fire()
+-	check(name .. ": sin monedas no se pide", #requests == 0)
+-	robots.render(minerState(500, 1, 3))
+-	flush()
+-	check(name .. ": con monedas dice «COMPRAR 100»", robotText("COMPRAR 100") ~= nil)
+-	buyButton.Activated:Fire()
+-	check(name .. ": y pide BuyMiner", #requests == 1 and requests[1][1] == "BuyMiner")
++	robotWorkCalls = {}
++	upC.Activated:Fire()
++	check(name .. ": sin monedas no se pide la mejora", #robotWorkCalls == 0)
+ 	-- Tocar otra fila la elige y la ficha vuelve arriba.
+-	local card = robotCompact:FindFirstChild("Ficha", true)
+-	local chosen = textOf(card)
+-	local secondRow, second
++	local secondRow
+ 	for _, d in list1:GetDescendants() do
+-		if not secondRow and d.__props.ClassName == "TextLabel" and d.Parent:IsA("GuiButton") and d.Parent.Name ~= "Comprar" and d.Parent.Size.Y.Offset == 56 and d.Text ~= "" and not string.find(d.Text, chosen, 1, true) and not string.find(d.Text, "^Potencia") then
++		if d.__props.ClassName == "TextLabel" and d.Parent.Name == "Fila" and d.Text == secondBot.name then
+ 			secondRow = d.Parent
+-			second = { name = (string.gsub(d.Text, "  x%d+$", "")) }
+ 		end
+ 	end
+ 	list1.CanvasPosition = Vector2.new(0, 120)
+ 	if secondRow then
+ 		secondRow.Activated:Fire()
+ 	end
+-	check(name .. ": tocar una fila elige ese robot y sube a la ficha", secondRow ~= nil and findText(card, second.name) ~= nil and list1.CanvasPosition.Y == 0)
++	flush()
++	check(name .. ": tocar una fila elige ese robot y sube a la ficha", secondRow ~= nil and findText(card, secondBot.name) ~= nil and list1.CanvasPosition.Y == 0)
++	local buyC = card:FindFirstChild("Comprar")
++	check(name .. ": dice «Te faltan 70 monedas» y «Faltan 70», y COMPRAR se ve sin desplazar", robotText("Te faltan 70 monedas") ~= nil and findText(buyC, "Faltan 70") ~= nil and inWindow(buyC, list1))
++	problems3 = compactProblems(robotCompact)
++	check(name .. ": ficha de comprar sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
++	requests = {}
++	buyC.Activated:Fire()
++	check(name .. ": sin monedas no se pide", #requests == 0)
++	robots.render({ coins = 500 })
++	flush()
++	buyC.Activated:Fire()
++	check(name .. ": con monedas dice «COMPRAR 100» y pide BuyMiner", findText(buyC, "COMPRAR 100") ~= nil and #requests == 1 and requests[1][1] == "BuyMiner")
+ 
+ 	robots.open(2)
+ 	flush()
+-	check(name .. ": MIS ROBOTS enseña la ficha con «Faltan 30 tuercas»", robotText("Faltan 30 tuercas") ~= nil)
++	check(name .. ": MINAS enseña sitios y minas", robotText("Robots trabajando: 1 de 3") ~= nil and robotText("Bosque de Setas") ~= nil and robotText("+1 SITIO 400") ~= nil)
+ 	problems3 = compactProblems(robotCompact)
+-	check(name .. ": MIS ROBOTS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
++	check(name .. ": MINAS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
+ 	tiny = smallText(robotCompact)
+-	check(name .. ": MIS ROBOTS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
+-	robotsCalls = {}
+-	robotText("Faltan 30 tuercas").Parent.Activated:Fire()
+-	check(name .. ": sin tuercas no se pide la mejora", #robotsCalls == 0)
+-	robots.renderQuest(questState(100))
+-	flush()
+-	local up2 = robotText("MEJORAR  40")
+-	if up2 then
+-		up2.Parent.Activated:Fire()
+-	end
+-	check(name .. ": con tuercas pide Upgrade", up2 ~= nil and #robotsCalls == 1 and robotsCalls[1][1] == "Upgrade")
+-	requests = {}
+-	local follow = robotText("DEJAR EN LA MINA")
+-	if follow then
+-		follow.Parent.Activated:Fire()
++	check(name .. ": MINAS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
++	small3 = {}
++	for _, b in buttonsOf(robotCompact) do
++		local _, _, w, h = rect(b)
++		if math.min(w, h) < TOUCH then
++			table.insert(small3, string.format("%s %.0fx%.0f", textOf(b), w, h))
++		end
+ 	end
+-	check(name .. ": «DEJAR EN LA MINA» pide SetFollower", follow ~= nil and #requests == 1 and requests[1][1] == "SetFollower")
++	check(name .. ": MINAS con botones de 44 px reales o más", #small3 == 0, table.concat(small3, "; "))
+ 	robotCompact:FindFirstChild("CerrarCompacta").Activated:Fire()
+ 	advance(0.2) -- la salida dura 0,14 s (Motion.exit)
+ 	check(name .. ": la X cierra", not window.Visible)

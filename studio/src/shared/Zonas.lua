@@ -1,7 +1,8 @@
 -- En qué zona está una posición. Antes esta cuenta (un cuadrado de 70 studs alrededor del centro)
 -- estaba repetida en MapService y en ZoneController.
 -- Las zonas 5 a 12 siguen siendo cuadradas. Las cuatro de la región 1 son mapas propios, lejos unos de
--- otros (Fields[n].area): todo su cuadrado es la zona, y dentro tienen varias minas (Zonas.mines).
+-- otros (Fields[n].area): todo su cuadrado es la zona, y dentro tienen UNA mina grande (Zonas.mines),
+-- con plantas hacia abajo: cuanto más honda, mineral más valioso (Zonas.PLANTAS).
 local Fields = require(script.Parent.Config.Fields)
 
 local Zonas = {}
@@ -19,7 +20,7 @@ function Zonas.inArea(field, position: Vector3): boolean
 		return false
 	end
 	local d = position - area.center
-	if math.abs(d.X) > area.half.X or math.abs(d.Z) > area.half.Z or d.Y < -60 or d.Y > 160 then
+	if math.abs(d.X) > area.half.X or math.abs(d.Z) > area.half.Z or d.Y < -90 or d.Y > 160 then
 		return false
 	end
 	if area.round and (d.X / area.half.X) ^ 4 + (d.Z / area.half.Z) ^ 4 > 1 then
@@ -51,16 +52,23 @@ function Zonas.at(position: Vector3): number?
 	return nil
 end
 
--- Cuevas por tamaño: mitad del ancho y fondo. La cueva empieza a CAVE_IN studs de la boca.
-Zonas.CAVES = {
-	grande = { half = 34, depth = 68 },
-	chica = { half = 22, depth = 44 },
-	honda = { half = 22, depth = 92 },
+-- La mina grande de cada zona (encargo de Josemi, 19-12: «que haya una mina, pero una mina grande […]
+-- que vayas bajando de plantas y que haya materiales más valiosos»). Todas las plantas tienen el mismo
+-- tamaño y van una debajo de otra; se baja andando por una rampa.
+--   half = mitad del ancho; depth = fondo; z0 = studs de túnel hasta la primera planta;
+--   drop = cuánto baja cada planta.
+Zonas.MINA = { half = 46, depth = 92, z0 = 28, drop = 31 }
+-- Qué mineral sale en cada planta (de 100): común, poco común, raro, épico y legendario. La media de
+-- las tres sube poco frente a las rocas de fuera (48/27/15/8/2) y, como el valor va con la vida, se
+-- gana lo mismo por golpe: abajo cada roca vale más y la mochila se llena de cosas mejores.
+Zonas.PLANTAS = {
+	{ 62, 29, 8, 1, 0 },
+	{ 26, 34, 27, 11, 2 },
+	{ 8, 18, 38, 29, 7 },
 }
-Zonas.CAVE_IN = 28
 
 -- Las minas de una zona con mapa propio, ya colocadas en el mundo. La boca mira al centro del mapa.
---   { name, kind, peak, r, h, mouth, out = hacia fuera, half, z0, z1, center, reach }
+--   { name, peak, r, h, mouth, out = hacia fuera, half, z0, z1, center, reach, floors = alturas }
 local built = {}
 function Zonas.mines(field)
 	local area = field.area
@@ -69,17 +77,21 @@ function Zonas.mines(field)
 	end
 	if not built[field] then
 		local list = {}
+		local M = Zonas.MINA
 		for i, def in area.mines or {} do
-			local cave = Zonas.CAVES[def.kind]
 			local distance = math.sqrt(def.peak.X ^ 2 + def.peak.Z ^ 2)
 			local out = Vector3.new(-def.peak.X / distance, 0, -def.peak.Z / distance)
 			local peak = area.center + def.peak
 			local mouth = peak + out * (def.r + 5)
-			local z0, z1 = Zonas.CAVE_IN, Zonas.CAVE_IN + cave.depth
+			local z0, z1 = M.z0, M.z0 + M.depth
+			local floors = {}
+			for n = 1, #Zonas.PLANTAS do
+				floors[n] = area.center.Y - (n - 1) * M.drop
+			end
 			list[i] = {
-				index = i, zone = field.id, name = def.name, kind = def.kind, peak = peak, r = def.r, h = def.h,
-				mouth = mouth, out = out, half = cave.half, z0 = z0, z1 = z1, center = mouth - out * ((z0 + z1) / 2),
-				reach = math.sqrt(cave.half ^ 2 + (cave.depth / 2) ^ 2) + 4,
+				index = i, zone = field.id, name = def.name, peak = peak, r = def.r, h = def.h, floors = floors,
+				mouth = mouth, out = out, half = M.half, z0 = z0, z1 = z1, center = mouth - out * ((z0 + z1) / 2),
+				reach = math.sqrt(M.half ^ 2 + (M.depth / 2) ^ 2) + 4,
 			}
 		end
 		built[field] = list
@@ -100,6 +112,16 @@ function Zonas.inMine(id: number, position: Vector3): boolean
 		return false
 	end
 	return Zonas.inside(field, position)
+end
+
+-- Planta de la mina en la que está una posición (1 = la de la entrada), o nil si está fuera.
+function Zonas.planta(id: number, position: Vector3): number?
+	local field = Fields[id]
+	if not field or not field.area or not Zonas.inMine(id, position) then
+		return nil
+	end
+	local n = 1 + math.floor((field.area.center.Y + 2 - position.Y) / Zonas.MINA.drop + 0.1)
+	return math.clamp(n, 1, #Zonas.PLANTAS)
 end
 
 return Zonas

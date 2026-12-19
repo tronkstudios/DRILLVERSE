@@ -238,7 +238,10 @@ local function groundFilter(): RaycastParams
 end
 
 local function groundY(position: Vector3): number
-	local result = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -300, 0), groundFilter())
+	-- Dentro de la mina por plantas, el suelo es el de su planta: desde arriba daría con la montaña.
+	local zone = Zonas.at(position)
+	local high = if zone and Zonas.planta(zone, position) then 8 else 60
+	local result = workspace:Raycast(position + Vector3.new(0, high, 0), Vector3.new(0, -300, 0), groundFilter())
 	return result and result.Position.Y or position.Y
 end
 

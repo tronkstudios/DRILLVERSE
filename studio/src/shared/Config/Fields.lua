@@ -26,15 +26,12 @@ local Fields = {
 	-------------------------------------------------------------- Región 1: Superficie
 	{
 		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 8, -350), entry = "E",
-		-- Mapa propio, lejos del campamento (19-12, Josemi: cada sitio es un mapa aparte con muchas minas).
-		-- mines = sus montañas con cueva: peak = cima desde el centro, r y h = radio y altura. Ver Zonas.mines.
+		-- Mapa propio, lejos del campamento (19-12, Josemi: cada sitio es un mapa aparte).
+		-- mines = su mina grande por plantas, dentro de una montaña: peak = cima desde el centro, r y h = radio
+		-- y altura. Ver Zonas.mines y Zonas.PLANTAS.
 		area = {
 			center = V(3600, 4, -100), half = V(256, 0, 256),
-			mines = {
-				{ name = "MINA GRANDE", kind = "grande", peak = V(10, 0, -140), r = 100, h = 130 },
-				{ name = "MINA CHICA", kind = "chica", peak = V(-165, 0, 10), r = 72, h = 78 },
-				{ name = "MINA HONDA", kind = "honda", peak = V(168, 0, -20), r = 82, h = 100 },
-			},
+			mines = { { name = "MINA PEDRUSCA", peak = V(0, 0, -132), r = 112, h = 132 } },
 		},
 		ground = RGB(98, 204, 66), accent = RGB(255, 190, 40), soil = RGB(156, 104, 62), stone = RGB(150, 152, 162),
 		mechanic = "streak", hint = "Rompe la roca marcada antes de 8 segundos para subir la racha",
@@ -52,11 +49,7 @@ local Fields = {
 		-- Mapa propio: el bosque de setas gigantes. Ver la zona 1.
 		area = {
 			center = V(5000, 4, -100), half = V(256, 0, 256),
-			mines = {
-				{ name = "MINA GRANDE", kind = "grande", peak = V(-20, 0, -140), r = 100, h = 130 },
-				{ name = "MINA CHICA", kind = "chica", peak = V(165, 0, 30), r = 72, h = 78 },
-				{ name = "MINA HONDA", kind = "honda", peak = V(-168, 0, 0), r = 82, h = 100 },
-			},
+			mines = { { name = "MINA DE SETAS", peak = V(0, 0, -132), r = 112, h = 130 } },
 		},
 		ground = RGB(64, 168, 108), accent = RGB(240, 70, 90), soil = RGB(118, 80, 62), stone = RGB(120, 112, 128),
 		mechanic = "spores", hint = "Algunas rocas sueltan esporas: brotan mini rocas muy fáciles",
@@ -74,11 +67,7 @@ local Fields = {
 		-- Mapa propio: la playa, con su laguna. tide = hasta dónde llega el agua al subir la marea.
 		area = {
 			center = V(6400, 4, -100), half = V(256, 0, 256),
-			mines = {
-				{ name = "MINA GRANDE", kind = "grande", peak = V(62, 0, -145), r = 100, h = 120 },
-				{ name = "MINA CHICA", kind = "chica", peak = V(172, 0, 30), r = 72, h = 78 },
-				{ name = "MINA HONDA", kind = "honda", peak = V(-150, 0, -150), r = 82, h = 104 },
-			},
+			mines = { { name = "MINA DE CORAL", peak = V(0, 0, -132), r = 112, h = 124 } },
 			tide = { center = V(6185, 4, -40), size = 236 },
 		},
 		ground = RGB(255, 222, 150), accent = RGB(50, 190, 215), soil = RGB(226, 180, 112), stone = RGB(214, 188, 150),
@@ -97,11 +86,7 @@ local Fields = {
 		-- Mapa propio: la cantera de piedra cortada. Ver la zona 1.
 		area = {
 			center = V(7800, 4, -100), half = V(256, 0, 256),
-			mines = {
-				{ name = "MINA GRANDE", kind = "grande", peak = V(30, 0, -140), r = 100, h = 140 },
-				{ name = "MINA CHICA", kind = "chica", peak = V(-160, 0, 40), r = 72, h = 78 },
-				{ name = "MINA HONDA", kind = "honda", peak = V(172, 0, 10), r = 82, h = 104 },
-			},
+			mines = { { name = "MINA VIEJA", peak = V(0, 0, -132), r = 112, h = 140 } },
 		},
 		ground = RGB(200, 178, 142), accent = RGB(240, 120, 40), soil = RGB(160, 132, 102), stone = RGB(132, 122, 114),
 		mechanic = "explosive", hint = "Las rocas con dinamita dañan a todas las de su alrededor",

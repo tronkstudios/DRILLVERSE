@@ -85,6 +85,53 @@ local function loma(parent, ctx, hill, rng, crag)
 	return m
 end
 
+-- Lo que hace pradera a una pradera: un molino que se ve desde la llegada, vallas a los lados del
+-- sendero y unas balas de paja. Pocas piezas y lejos del paso.
+local function farm(parent, ctx, rng)
+	local wood, pale = RGB(150, 108, 70), RGB(246, 238, 220)
+	local mill = ctx.group(parent, "Molino")
+	ctx.onlyHere(mill)
+	local at = V(ctx.O.X + 128, ctx.G, ctx.O.Z + 34)
+	local cf = CFrame.lookAt(at, V(ctx.O.X, ctx.G, ctx.O.Z + 120))
+	box(mill, 22, 2, 22, cf * C(0, 1, 0), RGB(160, 156, 150), SOLID)
+	for k = 0, 5 do
+		local w = 17 - k * 1.5
+		box(mill, w, 5, w, cf * C(0, 4.5 + k * 5, 0), if k % 2 == 0 then pale else dark(pale, 0.05), SOLID)
+		box(mill, w + 0.4, 0.6, w + 0.4, cf * C(0, 2.3 + k * 5, 0), wood, SOFT)
+	end
+	for k = 0, 3 do -- tejado a escalones
+		box(mill, 12.5 - k * 3, 2, 12.5 - k * 3, cf * C(0, 33 + k * 2, 0), if k % 2 == 0 then RGB(206, 74, 58) else RGB(186, 62, 50), SOLID)
+	end
+	box(mill, 4.4, 7, 0.6, cf * C(0, 5.4, -8.6), dark(wood, 0.25), SOFT)
+	box(mill, 3, 3, 0.6, cf * C(0, 17, -6.8), RGB(120, 190, 230), SOFT)
+	box(mill, 1.8, 1.8, 5, cf * C(0, 27, -6.6), dark(wood, 0.2), SOFT)
+	for k = 0, 3 do -- aspas
+		local arm = cf * C(0, 27, -9) * A(0, 0, math.rad(20 + k * 90))
+		box(mill, 0.9, 19, 0.7, arm * C(0, 9.5, 0), dark(wood, 0.1), SOFT)
+		box(mill, 4.4, 13, 0.3, arm * C(2.2, 12, 0.1), pale, SOFT)
+	end
+	-- Vallas: dos tramos a cada lado, junto a la llegada.
+	local fence = ctx.group(parent, "Vallas")
+	for _, side in { -1, 1 } do
+		for part = 0, 1 do
+			local base = C(ctx.O + V(side * 30, 0, 62 - part * 40))
+			for k = 0, 4 do
+				box(fence, 1, 4.4, 1, base * C(0, 2.2, k * 7 - 14), wood, SOLID)
+			end
+			for _, y in { 1.8, 3.5 } do
+				box(fence, 0.5, 0.7, 29.5, base * C(0, y, 0), light(wood, 0.08), SOLID)
+			end
+		end
+	end
+	for k, p in { { 46, 74 }, { 52, 66 }, { -52, 40 } } do -- paja
+		local bale = C(ctx.O + V(p[1], 2.2, p[2])) * A(0, k * 0.8, 0)
+		box(fence, 6.4, 4.4, 4.4, bale, RGB(232, 196, 96), SOLID)
+		for _, x in { -1.8, 1.8 } do
+			box(fence, 0.5, 4.6, 4.6, bale * C(x, 0, 0), RGB(196, 150, 66), SOFT)
+		end
+	end
+end
+
 function Paisajes.lomas(parent, ctx)
 	local crag = require(script.Parent.PraderaPedrusca).crag
 	local rng = Random.new(1501)
@@ -92,18 +139,19 @@ function Paisajes.lomas(parent, ctx)
 	for _, hill in ctx.Bosque.hills do
 		loma(folder, ctx, hill, rng, crag)
 	end
+	farm(folder, ctx, rng)
 	-- Mantos de flores por el prado.
-	spread(ctx, rng, {}, 1, 26, 9, function(p, i)
+	spread(ctx, rng, {}, 1, 18, 9, function(p, i)
 		patch(ctx.group(folder, "Flores"), p, rng, 14, rng:NextNumber(5, 8), FLOWERS[i % #FLOWERS + 1])
 	end)
 	return #ctx.Bosque.hills
 end
 
 ------------------------------------------------------------------ PLAYA
--- Cascada: baja por la ladera del monte de la tercera mina y acaba en la laguna.
+-- Cascada: baja por la ladera del monte de la mina y acaba en la laguna.
 local function waterfall(parent, ctx)
 	local m = ctx.group(parent, "Cascada")
-	local mt, lake = ctx.Bosque.MINES[3], ctx.Bosque.LAKE
+	local mt, lake = ctx.Bosque.MINES[1], ctx.Bosque.LAKE
 	local len = far(lake.at, mt.peak)
 	local cf = CFrame.lookAt(V(mt.peak.X, ctx.G, mt.peak.Z), V(lake.at.X, ctx.G, lake.at.Z))
 	local blue, foam = RGB(80, 176, 232), RGB(226, 244, 252)
@@ -259,13 +307,22 @@ end
 
 ------------------------------------------------------------------ CARTEL DE ENTRADA
 -- post(parent, sitio) pone cada poste del arco (un pedrusco, una seta, una palmera, unos bloques).
+-- El cartel cuelga de una viga entre dos postes de verdad y por encima de las cabezas. Antes flotaba
+-- entre dos peñascos que le tapaban las puntas y por detrás no ponía nada (josemi: «está bugueado»).
 function Paisajes.arco(parent, ctx, cf, color, post)
 	local m = ctx.group(parent, "Arco")
-	for _, x in { -14, 14 } do
-		post(m, (cf * C(x, 0, 0)).Position)
+	local wood = RGB(120, 86, 58)
+	for _, x in { -15, 15 } do
+		post(m, (cf * C(x * 1.12, 0, 0)).Position)
+		box(m, 2.2, 20.5, 2.2, cf * C(x, 10.25, 0), wood, SOLID)
+		box(m, 3, 1, 3, cf * C(x, 20.8, 0), dark(wood, 0.25), SOFT)
+		box(m, 1, 5, 1, cf * C(x * 0.86, 17.8, 0) * A(0, 0, math.rad(if x > 0 then 45 else -45)), dark(wood, 0.15), SOFT)
 	end
-	box(m, 26, 1, 1, cf * C(0, 16, 0), RGB(120, 86, 58), SOFT)
-	ctx.sign(m, cf * C(0, 13, -0.5), 21, 4, string.upper(ctx.name), color)
+	box(m, 33, 1.6, 1.6, cf * C(0, 19.6, 0), dark(wood, 0.1), SOFT)
+	for _, x in { -8, 8 } do
+		box(m, 0.4, 1.6, 0.4, cf * C(x, 18.4, 0), RGB(70, 70, 76), SOFT)
+	end
+	ctx.sign(m, cf * C(0, 15.6, 0), 22, 4.2, string.upper(ctx.name), color, nil, true)
 	return m
 end
 

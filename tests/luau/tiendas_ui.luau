@@ -1299,8 +1299,54 @@ frame.Visible = false
 setScreen(Vector2.new(812, 375))
 
 ------------------------------------------------------------------ ROBOTSHOP
+-- Tienda de robots para peques (19-12-2026): ROBOTS (tarjeta + un botón: comprar o mejorar con
+-- monedas; ficha con dónde trabaja) y MINAS (sitios y monedas por minuto de cada mina).
 print("RobotShop · versión grande (PC 1280x720)")
 setScreen(Vector2.new(1280, 720))
+local robotWorkCalls = {}
+local robotWorkReply = nil
+local robotWork = make("RemoteFunction")
+robotWork.Name = "RobotWork"
+function robotWork:InvokeServer(action, arg)
+	table.insert(robotWorkCalls, { action, arg })
+	return if action == "State" then robotWorkReply else false
+end
+robotWork.Parent = remotesFolder
+local robotStateRemote = make("RemoteEvent")
+robotStateRemote.Name = "RobotState"
+robotStateRemote.Parent = remotesFolder
+
+-- Robots de monedas por zona, en el orden de la lista.
+local byZone = {}
+for _, def in Miners.list do
+	if def.currency == "coins" then
+		byZone[def.zone] = byZone[def.zone] or {}
+		table.insert(byZone[def.zone], def)
+	end
+end
+local firstBot, secondBot, lockedBot = byZone[1][1], byZone[1][2], byZone[3][1]
+-- Estado como el de MinerService.state: zonas 1 y 2 abiertas, el primero lo tienes y te acompaña.
+local function robotPacket(o)
+	o = o or {}
+	local robotsInfo = {}
+	for zone = 1, 3 do
+		for _, def in byZone[zone] do
+			robotsInfo[def.id] = {
+				count = 0, stored = 0, followers = 0, level = 0, power = 5, price = 100 * zone,
+				forSale = zone <= 2, upgrade = false, place = 2,
+			}
+		end
+	end
+	local mine = robotsInfo[firstBot.id]
+	mine.count, mine.followers, mine.level, mine.upgrade = 1, o.followers or 1, 3, 40
+	mine.place = o.place or 2
+	return {
+		robots = robotsInfo,
+		places = { { id = 2, name = "Bosque de Setas", zone = 2, robots = 0, perMinute = 0 }, { id = 1, name = "Pradera Pedrusca", zone = 1, robots = o.inMine or 0, perMinute = o.perMinute or 0 } },
+		zones = 2, used = o.used or 1, slots = o.slots or 3, slotCost = 400, escorts = 1, maxEscorts = 2, full = o.full or false,
+	}
+end
+robotWorkReply = robotPacket()
 local RobotShop = load("client/Controllers/RobotShop")
 local robotGui = newGui()
 requests = {}
@@ -1308,21 +1354,8 @@ local robots = RobotShop.create(robotGui, {
 	request = function(action, arg) table.insert(requests, { action, arg }) end,
 	buyProduct = function() end,
 })
-local function minerState(coins, count, slots)
-	local miners = {}
-	for _, def in Miners.list do
-		miners[def.id] = { forSale = def.zone == nil or def.zone <= 2, count = 0, price = 100, power = 5 }
-	end
-	return { coins = coins, minerCount = count, minerSlots = slots, miners = miners }
-end
-local function questState(tuercas)
-	local list2 = {}
-	local first = Miners.list[1]
-	list2[first.id] = { followers = 1, active = 2, stored = 1, level = 3, power = 12, upgradeCost = 40 }
-	return { robots = list2, tuercas = tuercas }
-end
-robots.render(minerState(30, 1, 3))
-robots.renderQuest(questState(10))
+check("al crearse pide el estado de robots al servidor (State)", #robotWorkCalls >= 1 and robotWorkCalls[1][1] == "State")
+robots.render({ coins = 30 })
 robots.open(1)
 flush()
 local window = robots.frame
@@ -1337,19 +1370,17 @@ local function robotText(text)
 	end
 	return nil
 end
-local function detailBoxes()
-	local out = {}
-	for _, d in window:GetDescendants() do
-		if d.__props.ClassName == "Frame" and d.Size == UDim2.new(0, 262, 1, 0) then
-			table.insert(out, d)
-		end
+local function press(text)
+	local label = robotText(text)
+	if label then
+		label.Parent.Activated:Fire()
 	end
-	return out
+	return label ~= nil
 end
-local function detailProblems()
+local function fichaProblems(root)
 	local out = {}
-	for _, box in detailBoxes() do
-		if shown(box) then
+	for _, box in { root:FindFirstChild("Ficha", true), root:FindFirstChild("Donde", true) } do
+		if box and shown(box) then
 			for _, o in overlapsIn(box) do
 				table.insert(out, o)
 			end
@@ -1360,9 +1391,10 @@ local function detailProblems()
 	end
 	return out
 end
-problems = detailProblems()
-check("ficha de COMPRAR sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
-check("la ficha dice cuánto falta y el botón «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
+check("con el estado pedido ya salen los robots (sin esperar a RobotState)", robotText(firstBot.name) ~= nil and robotText(secondBot.name) ~= nil)
+check("los robots raros y épicos de la zona se compran con monedas (no salen con candado)", #byZone[1] >= 3)
+problems = fichaProblems(window)
+check("ficha sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
 small = {}
 for _, b in buttonsOf(window) do
 	local _, _, w, h = rect(b)
@@ -1371,35 +1403,86 @@ for _, b in buttonsOf(window) do
 	end
 end
 check("en PC todos los botones de robots miden 44 px o más", #small == 0, table.concat(small, "; "))
-requests = {}
-robotText("Faltan 70").Parent.Activated:Fire()
-check("sin monedas no se pide el robot", #requests == 0)
-robots.render(minerState(500, 1, 3))
-flush()
-local buyText = robotText("COMPRAR 100")
-if buyText then
-	buyText.Parent.Activated:Fire()
-end
-check("con monedas «COMPRAR 100» pide BuyMiner", buyText ~= nil and #requests == 1 and requests[1][1] == "BuyMiner")
-robots.render(minerState(500, 3, 3))
-flush()
-check("sin huecos lo dice", robotText("No te quedan huecos para robots") ~= nil)
+local tinyBig = smallText(window)
+check("en PC sin textos de menos de 11 px (sin contar la escala 1,3)", #tinyBig == 0, table.concat(tinyBig, "; "))
+check("el que tienes sale elegido, con su nivel, y te acompaña", robotText(firstBot.name .. "  Nv. 3") ~= nil and robotText("Contigo") ~= nil)
+check("mejorar cuesta monedas: «Faltan 10» (tienes 30, cuesta 40)", robotText("Faltan 10") ~= nil)
+robotWorkCalls = {}
+press("Faltan 10")
+check("sin monedas no se pide la mejora", #robotWorkCalls == 0)
 
+-- Uno que no tienes: COMPRAR.
+local secondCard = robotText(secondBot.name)
+secondCard.Parent.Parent.Activated:Fire()
+flush()
+check("al tocar otro robot, la ficha dice cuánto falta y el botón «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
+check("si no lo tienes no salen las flechas de dónde trabaja", not shown(window:FindFirstChild("Donde", true)))
+local buyButton = window:FindFirstChild("Ficha", true):FindFirstChild("Comprar")
+local upButton = window:FindFirstChild("Ficha", true):FindFirstChild("Mejorar")
+check("solo COMPRAR: va abajo del todo, donde suele estar MEJORAR", buyButton.Position == upButton.Position and not shown(upButton))
+requests = {}
+buyButton.Activated:Fire()
+check("sin monedas no se pide el robot", #requests == 0)
+robots.render({ coins = 500 })
+flush()
+check("con monedas «COMPRAR 100» pide BuyMiner de ese robot", press("COMPRAR 100") and #requests == 1 and requests[1][1] == "BuyMiner" and requests[1][2] == secondBot.id)
+
+-- Uno de una zona cerrada: candado y «Zona 3».
+requests = {}
+local lockedCard = robotText(lockedBot.name)
+check("los de la zona siguiente salen con «Zona 3»", lockedCard ~= nil and robotText("Zona 3") ~= nil)
+press("Zona 3")
+check("tocar «Zona 3» no compra nada", #requests == 0)
+
+-- Sin sitio: el botón compra un sitio más.
+robots.renderRobots(robotPacket({ used = 3, slots = 3 }))
+secondCard.Parent.Parent.Activated:Fire()
+flush()
+check("sin sitio lo dice y ofrece «+1 SITIO 400»", robotText("No caben más robots: compra un sitio") ~= nil and robotText("+1 SITIO 400") ~= nil)
+requests = {}
+press("+1 SITIO 400")
+check("«+1 SITIO» pide UpgradeMine Slots", #requests == 1 and requests[1][1] == "UpgradeMine" and requests[1][2] == "Slots")
+
+-- El que tienes: MEJORAR y dónde trabaja.
+robots.renderRobots(robotPacket())
+robotText(firstBot.name).Parent.Parent.Activated:Fire()
+flush()
+robotWorkCalls = {}
+check("con monedas «MEJORAR 40» pide Upgrade", press("MEJORAR 40") and #robotWorkCalls == 1 and robotWorkCalls[1][1] == "Upgrade" and robotWorkCalls[1][2] == firstBot.id)
+robotWorkCalls = {}
+window:FindFirstChild("Siguiente", true).Activated:Fire()
+flush()
+local call = robotWorkCalls[1]
+check("[>] lo manda a la primera mina (Work) y se ve al momento", call ~= nil and call[1] == "Work" and call[2].id == firstBot.id and call[2].where == 2 and robotText("Bosque de Setas") ~= nil)
+robotStateRemote.OnClientEvent:Fire(robotPacket({ followers = 0, place = 1, inMine = 1, perMinute = 12 }))
+flush()
+check("con el estado nuevo (RobotState) dice dónde trabaja de verdad", robotText("Pradera Pedrusca") ~= nil)
+robotWorkCalls = {}
+window:FindFirstChild("Anterior", true).Activated:Fire()
+check("[<] desde la última mina pasa a la anterior", robotWorkCalls[1] ~= nil and robotWorkCalls[1][2].where == 2)
+problems = fichaProblems(window)
+check("ficha del que tienes sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
+
+-- MINAS
 robots.open(2)
 flush()
-problems = detailProblems()
-check("ficha de MIS ROBOTS sin solapes (antes los botones pisaban «Nivel»)", #problems == 0, table.concat(problems, "; "))
-check("el nivel se lee bien aunque no haya tope", robotText("Nv. 3") ~= nil)
-robotsCalls = {}
-robotText("Faltan 30 tuercas").Parent.Activated:Fire()
-check("sin tuercas no se pide la mejora", #robotsCalls == 0)
-robots.renderQuest(questState(100))
-flush()
-local upgrade = robotText("MEJORAR  40")
-if upgrade then
-	upgrade.Parent.Activated:Fire()
+check("MINAS dice cuántos robots trabajan y cuántos te acompañan", robotText("Robots trabajando: 1 de 3") ~= nil and robotText("Te acompañan 1 de 2") ~= nil)
+check("MINAS enseña cada mina con sus monedas por minuto", robotText("Pradera Pedrusca") ~= nil and robotText("+12 /min") ~= nil and robotText("1 robot") ~= nil)
+problems = {}
+for _, box in { window:FindFirstChild("Sitios", true), window:FindFirstChild("Mina", true) } do
+	for _, o in overlapsIn(box) do
+		table.insert(problems, o)
+	end
+	for _, o in outside(box) do
+		table.insert(problems, "fuera: " .. o)
+	end
 end
-check("con tuercas «MEJORAR  40» pide Upgrade", upgrade ~= nil and #robotsCalls == 1 and robotsCalls[1][1] == "Upgrade")
+check("MINAS sin solapes ni piezas fuera", #problems == 0, table.concat(problems, "; "))
+requests = {}
+check("«+1 SITIO 400» de MINAS pide UpgradeMine", press("+1 SITIO 400") and #requests == 1 and requests[1][1] == "UpgradeMine")
+robots.renderRobots(robotPacket({ full = true }))
+flush()
+check("con la Caja Fuerte llena lo avisa", robotText("¡La Caja Fuerte está llena! Ve a vender") ~= nil)
 local header = window:FindFirstChildWhichIsA("Frame")
 problems = overlapsIn(header)
 check("cabecera de robots sin solapes", #problems == 0, table.concat(problems, "; "))
@@ -1411,21 +1494,28 @@ for _, phone in PHONES do
 	local name, size = phone[1], phone[2]
 	print("RobotShop · compacta en " .. name)
 	setScreen(size)
-	robots.render(minerState(30, 1, 3))
-	robots.renderQuest(questState(10))
+	robots.renderRobots(robotPacket())
+	robots.render({ coins = 30 })
 	robots.open(1)
 	flush()
 	check(name .. ": compacta a tamaño real y sin la ventana grande detrás", robotCompact.Visible and scaleOf(window) == 1 and not shown(window:FindFirstChild("Cerrar")))
 	local fx, fy, fw, fh = rect(window)
 	check(name .. ": ocupa la pantalla sin salirse", fx >= 0 and fy >= 0 and fx + fw <= size.X and fy + fh <= size.Y)
 	local list1 = robotCompact:FindFirstChild("Pagina1"):FindFirstChildWhichIsA("ScrollingFrame")
-	local buyButton = robotCompact:FindFirstChild("Comprar", true)
-	check(name .. ": el botón de comprar se ve entero sin desplazar", inWindow(buyButton, list1))
-	check(name .. ": dice «Te faltan 70 monedas» y «Faltan 70»", robotText("Te faltan 70 monedas") ~= nil and robotText("Faltan 70") ~= nil)
+	local card = robotCompact:FindFirstChild("Ficha", true)
+	-- Elige el primero (el que tienes) tocando su fila.
+	for _, d in list1:GetDescendants() do
+		if d.__props.ClassName == "TextLabel" and d.Parent.Name == "Fila" and d.Text == firstBot.name .. "  x1" then
+			d.Parent.Activated:Fire()
+		end
+	end
+	flush()
+	local upC = card:FindFirstChild("Mejorar")
+	check(name .. ": MEJORAR y las flechas se ven enteras sin desplazar", inWindow(upC, list1) and inWindow(card:FindFirstChild("Donde"), list1))
 	local problems3 = compactProblems(robotCompact)
-	check(name .. ": COMPRAR sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
+	check(name .. ": ROBOTS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
 	local tiny = smallText(robotCompact)
-	check(name .. ": COMPRAR sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
+	check(name .. ": ROBOTS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
 	local small3 = {}
 	for _, b in buttonsOf(robotCompact) do
 		local _, _, w, h = rect(b)
@@ -1434,53 +1524,49 @@ for _, phone in PHONES do
 		end
 	end
 	check(name .. ": todos los botones y filas miden 44 px reales o más", #small3 == 0, table.concat(small3, "; "))
-	requests = {}
-	buyButton.Activated:Fire()
-	check(name .. ": sin monedas no se pide", #requests == 0)
-	robots.render(minerState(500, 1, 3))
-	flush()
-	check(name .. ": con monedas dice «COMPRAR 100»", robotText("COMPRAR 100") ~= nil)
-	buyButton.Activated:Fire()
-	check(name .. ": y pide BuyMiner", #requests == 1 and requests[1][1] == "BuyMiner")
+	robotWorkCalls = {}
+	upC.Activated:Fire()
+	check(name .. ": sin monedas no se pide la mejora", #robotWorkCalls == 0)
 	-- Tocar otra fila la elige y la ficha vuelve arriba.
-	local card = robotCompact:FindFirstChild("Ficha", true)
-	local chosen = textOf(card)
-	local secondRow, second
+	local secondRow
 	for _, d in list1:GetDescendants() do
-		if not secondRow and d.__props.ClassName == "TextLabel" and d.Parent:IsA("GuiButton") and d.Parent.Name ~= "Comprar" and d.Parent.Size.Y.Offset == 56 and d.Text ~= "" and not string.find(d.Text, chosen, 1, true) and not string.find(d.Text, "^Potencia") then
+		if d.__props.ClassName == "TextLabel" and d.Parent.Name == "Fila" and d.Text == secondBot.name then
 			secondRow = d.Parent
-			second = { name = (string.gsub(d.Text, "  x%d+$", "")) }
 		end
 	end
 	list1.CanvasPosition = Vector2.new(0, 120)
 	if secondRow then
 		secondRow.Activated:Fire()
 	end
-	check(name .. ": tocar una fila elige ese robot y sube a la ficha", secondRow ~= nil and findText(card, second.name) ~= nil and list1.CanvasPosition.Y == 0)
+	flush()
+	check(name .. ": tocar una fila elige ese robot y sube a la ficha", secondRow ~= nil and findText(card, secondBot.name) ~= nil and list1.CanvasPosition.Y == 0)
+	local buyC = card:FindFirstChild("Comprar")
+	check(name .. ": dice «Te faltan 70 monedas» y «Faltan 70», y COMPRAR se ve sin desplazar", robotText("Te faltan 70 monedas") ~= nil and findText(buyC, "Faltan 70") ~= nil and inWindow(buyC, list1))
+	problems3 = compactProblems(robotCompact)
+	check(name .. ": ficha de comprar sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
+	requests = {}
+	buyC.Activated:Fire()
+	check(name .. ": sin monedas no se pide", #requests == 0)
+	robots.render({ coins = 500 })
+	flush()
+	buyC.Activated:Fire()
+	check(name .. ": con monedas dice «COMPRAR 100» y pide BuyMiner", findText(buyC, "COMPRAR 100") ~= nil and #requests == 1 and requests[1][1] == "BuyMiner")
 
 	robots.open(2)
 	flush()
-	check(name .. ": MIS ROBOTS enseña la ficha con «Faltan 30 tuercas»", robotText("Faltan 30 tuercas") ~= nil)
+	check(name .. ": MINAS enseña sitios y minas", robotText("Robots trabajando: 1 de 3") ~= nil and robotText("Bosque de Setas") ~= nil and robotText("+1 SITIO 400") ~= nil)
 	problems3 = compactProblems(robotCompact)
-	check(name .. ": MIS ROBOTS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
+	check(name .. ": MINAS sin solapes ni piezas fuera", #problems3 == 0, table.concat(problems3, "; "))
 	tiny = smallText(robotCompact)
-	check(name .. ": MIS ROBOTS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
-	robotsCalls = {}
-	robotText("Faltan 30 tuercas").Parent.Activated:Fire()
-	check(name .. ": sin tuercas no se pide la mejora", #robotsCalls == 0)
-	robots.renderQuest(questState(100))
-	flush()
-	local up2 = robotText("MEJORAR  40")
-	if up2 then
-		up2.Parent.Activated:Fire()
+	check(name .. ": MINAS sin textos de menos de 11 px", #tiny == 0, table.concat(tiny, "; "))
+	small3 = {}
+	for _, b in buttonsOf(robotCompact) do
+		local _, _, w, h = rect(b)
+		if math.min(w, h) < TOUCH then
+			table.insert(small3, string.format("%s %.0fx%.0f", textOf(b), w, h))
+		end
 	end
-	check(name .. ": con tuercas pide Upgrade", up2 ~= nil and #robotsCalls == 1 and robotsCalls[1][1] == "Upgrade")
-	requests = {}
-	local follow = robotText("DEJAR EN LA MINA")
-	if follow then
-		follow.Parent.Activated:Fire()
-	end
-	check(name .. ": «DEJAR EN LA MINA» pide SetFollower", follow ~= nil and #requests == 1 and requests[1][1] == "SetFollower")
+	check(name .. ": MINAS con botones de 44 px reales o más", #small3 == 0, table.concat(small3, "; "))
 	robotCompact:FindFirstChild("CerrarCompacta").Activated:Fire()
 	advance(0.2) -- la salida dura 0,14 s (Motion.exit)
 	check(name .. ": la X cierra", not window.Visible)

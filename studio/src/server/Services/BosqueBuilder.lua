@@ -4,7 +4,7 @@
 --   * El campamento (hub): el árbol gigante en medio, Bujía, Chispa, las tiendas, la Caja Fuerte y una
 --     entrada pequeña a cada zona (E), todo unido por senderos.
 --   * Pradera Pedrusca, Bosque de Setas, Playa de Coral y Cantera Vieja: un mapa por zona, con sus
---     montañas, tres minas (Zonas.mines), rocas al aire libre y la puerta de vuelta.
+--     mina grande por plantas dentro de una montaña (MinaGrande) y la puerta de vuelta.
 --   * El Bosque Salvaje (PvE y taller de Brainbots); se entra desde el Bosque de Setas.
 -- La misma tubería construye todos: useMap(id) cambia el mapa en curso (O, HALF, MINES...).
 --
@@ -65,11 +65,12 @@ end
 -- Pocas y bien puestas: josemi lo quiere sencillo, y cada zona no debe pasar de unas 6.000 piezas.
 local STYLES = {
 	hub = { half = 128, soil = "grass", trees = 20, bushes = 10, tufts = 24, floor = 0.1, crags = 0 },
-	[1] = { half = 224, soil = "grass", trees = 34, bushes = 22, tufts = 50, floor = 0.45, crags = 10, veins = 8, gap = 42, hills = 5, lake = { at = V(-150, 0, 150), r = 40 } },
-	[2] = { half = 224, soil = "fungal", trees = 0, bushes = 0, tufts = 30, floor = 0.3, crags = 4, veins = 7, gap = 42, hills = 0, lake = { at = V(150, 0, 150), r = 34 } },
+	-- La Pradera, despejada (josemi: «que no metas tantas cosas»): hierba, lomas, flores y su mina.
+	[1] = { half = 224, soil = "grass", trees = 16, bushes = 10, tufts = 60, floor = 0.2, crags = 5, veins = 0, gap = 42, hills = 4, lake = { at = V(-150, 0, 150), r = 40 } },
+	[2] = { half = 224, soil = "fungal", trees = 0, bushes = 0, tufts = 30, floor = 0.3, crags = 4, veins = 3, gap = 42, hills = 0, lake = { at = V(150, 0, 150), r = 34 } },
 	-- La laguna de la Playa es una bahía: entra por todo el lado oeste.
-	[3] = { half = 224, soil = "beach", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 0, veins = 7, gap = 42, hills = 0, lake = { at = V(-215, 0, 60), r = 105 } },
-	[4] = { half = 224, soil = "quarry", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 8, veins = 7, gap = 42, hills = 0 },
+	[3] = { half = 224, soil = "beach", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 0, veins = 3, gap = 42, hills = 0, lake = { at = V(-215, 0, 60), r = 105 } },
+	[4] = { half = 224, soil = "quarry", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 8, veins = 3, gap = 42, hills = 0 },
 	salvaje = { half = 192, soil = "leafy", trees = 46, bushes = 18, tufts = 30, floor = 0.3, crags = 8 },
 }
 -- Campamentos de bichos del Bosque Salvaje (PvE, PLAN §1.4). Cada uno es una pieza con la etiqueta
@@ -136,24 +137,28 @@ local function prompt(parent, action, object, distance)
 end
 
 -- Cartel de madera con texto grande por delante (la cara Front mira hacia donde mira cf).
-local function sign(parent, cf, w, h, text, color, textColor)
+-- both = también se lee por detrás (los carteles por los que se pasa por debajo).
+local function sign(parent, cf, w, h, text, color, textColor, both)
 	local board = box(parent, w, h, 0.6, cf, color or RGB(96, 68, 46), { Name = "Cartel", CanCollide = false })
-	box(parent, w + 0.6, h + 0.6, 0.4, cf * C(0, 0, 0.25), dark(color or RGB(96, 68, 46), 0.35), { CanCollide = false })
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 40
-	gui.LightInfluence = 0
-	gui.Parent = board
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.Text = text
-	label.TextColor3 = textColor or Color3.new(1, 1, 1)
-	label.TextStrokeTransparency = 0.3
-	label.Parent = gui
+	local back = box(parent, w + 0.6, h + 0.6, 0.4, cf * C(0, 0, 0.25), dark(color or RGB(96, 68, 46), 0.35), { CanCollide = false })
+	for _, side in if both then { { board, "Front" }, { back, "Back" } } else { { board, "Front" } } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId[side[2]]
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 40
+		gui.LightInfluence = 0
+		gui.Parent = side[1]
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(0.88, 0.78) -- con margen: el texto llegaba al borde de la madera
+		label.Position = UDim2.fromScale(0.06, 0.11)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.Text = text
+		label.TextColor3 = textColor or Color3.new(1, 1, 1)
+		label.TextStrokeTransparency = 0.3
+		label.Parent = gui
+	end
 	return board
 end
 
@@ -210,12 +215,34 @@ end
 local function mountainHeight(mt, p)
 	local d = dist2(p, mt.peak)
 	local R = mt.r + 8
-	if d >= R then
+	if d >= R + 40 then
 		return 0
 	end
-	local t = 1 - d / R
+	local t = math.max(0, 1 - d / R)
 	local h = mt.h * t ^ 1.25 + noise(p.X * 3, p.Z * 3) * 10 * t
+	-- La falda sube lo bastante para tapar la mina y su túnel: un cerro ancho, no cajas asomando.
+	local l = CFrame.lookAt(mt.mouth, mt.mouth + mt.out):PointToObjectSpace(V(p.X, mt.mouth.Y, p.Z))
+	local side, back = math.max(0, math.abs(l.X) - mt.half - 12), math.max(0, l.Z - mt.z1 - 12)
+	local rough = (hash(p.X, p.Z) - 0.5) * 14 -- la pared, a escalones desiguales
+	if l.Z > 22 then
+		h = math.max(h, 46 - side * 1.5 - back * 1.5 + rough)
+	elseif l.Z > 4 then
+		h = math.max(h, (if math.abs(l.X) < 30 then 40 else 33) - side * 1.6 + rough * 0.7)
+	elseif l.Z > -14 and math.abs(l.X) > 36 then -- peldaños al pie, a los lados de la boca
+		h = math.max(h, 15 - side * 1.2 + rough)
+	end
 	return math.max(0, math.floor(h / 4 + 0.5) * 4)
+end
+
+-- ¿Cae dentro de la mina? Ahí no va el suelo del prado: la mina trae el suyo, con el hueco de la rampa.
+local function dug(p)
+	for _, mt in Bosque.MINES do
+		local l = CFrame.lookAt(mt.mouth, mt.mouth + mt.out):PointToObjectSpace(V(p.X, mt.mouth.Y, p.Z))
+		if math.abs(l.X) < mt.half + 4 and l.Z > mt.z0 - 2 and l.Z < mt.z1 + 4 then
+			return true
+		end
+	end
+	return false
 end
 
 -- Columnas de 16 x 16: cuerpo de roca y una tapa del color de su altura (hierba, roca o nieve).
@@ -234,7 +261,7 @@ local function columns(parent, name, center, radius, heightAt, corridor, rock)
 				if cut == "open" then
 					h = 0
 				elseif cut == "tunnel" then
-					base = G + 18 -- puente de roca por encima del túnel
+					base = G + 24 -- puente de roca por encima del túnel
 				elseif cut == "room" then
 					base = G + 28 -- la bóveda de la cueva
 				end
@@ -265,14 +292,14 @@ local function mouthCut(mouth, depth, width, front)
 		local l = cf:PointToObjectSpace(V(p.X, mouth.Y, p.Z))
 		if math.abs(l.X) < width and l.Z < front then
 			return "open"
-		elseif math.abs(l.X) < 12 and l.Z < depth then
+		elseif math.abs(l.X) < 15 and l.Z < depth then
 			return "tunnel"
 		end
 		return nil
 	end
 end
 
--- Todos los montes son huecos: detrás de la boca está la cueva de su mina (Bosque.cave). "room" deja
+-- Todos los montes son huecos: detrás de la boca está su mina (MinaGrande). "room" deja
 -- libre hasta HIGH y por encima sigue la montaña.
 local HIGH = 24
 local function caveCut(mt)
@@ -347,6 +374,10 @@ function Bosque.ground(parent)
 					break
 				end
 			end
+			local mined = false
+			for _, c in corners do
+				mined = mined or dug(V(x0 + c[1], 0, z0 + c[2]))
+			end
 			-- ¿Esta losa cruza un borde (lago, campamento, bosque salvaje)? Entonces en losas de 16.
 			local kinds, n = {}, 0
 			for _, c in corners do
@@ -358,6 +389,18 @@ function Bosque.ground(parent)
 			end
 			if hidden then
 				flush()
+			elseif mined then -- al borde de la mina, en casillas de 8
+				flush()
+				for sx = 0, 24, 8 do
+					for sz = 0, 24, 8 do
+						local p = V(x0 + sx + 4, 0, z0 + sz + 4)
+						if not dug(p) and not covered(p) then
+							local color = paint(soilAt(p), x0, z0)
+							slab(m, x0 + sx, z0 + sz, 8, 8, G, 6, color)
+							count += 1
+						end
+					end
+				end
 			elseif n == 1 then
 				local kind = soilAt(V(x0 + 16, 0, z0 + 16))
 				local color, dy = paint(kind, x0, z0)
@@ -396,7 +439,7 @@ local MOUNT = { RGB(196, 120, 72), RGB(120, 190, 100), RGB(80, 170, 230), RGB(20
 function Bosque.mountains(parent)
 	local count = 0
 	for i, mt in Bosque.MINES do
-		local _, n = columns(parent, "Monte" .. i, mt.peak, mt.r + 8, function(p)
+		local _, n = columns(parent, "Monte" .. i, mt.peak, mt.r + 24, function(p)
 			return mountainHeight(mt, p), mt.h
 		end, caveCut(mt), ROCKS[1]:Lerp(MOUNT[zone], 0.12))
 		count += n
@@ -513,9 +556,10 @@ local function routes()
 		local side = V(-dir.Z, 0, dir.X).Unit
 		table.insert(list, { points = { a, (a * 2 + b) / 3 + side * push, (a + b * 2) / 3 + side * push * 0.7, b }, width = width, color = color })
 	end
-	bend(Bosque.ARRIVAL, O, 7, 12)
-	for i, mt in Bosque.MINES do
-		bend(O, mt.mouth + mt.out * 2, if i % 2 == 0 then 5 else -5, 10)
+	if zone then -- un solo sendero: de la llegada a la mina
+		bend(Bosque.ARRIVAL, Bosque.MINES[1].mouth + Bosque.MINES[1].out * 2, 8, 14)
+	else
+		bend(Bosque.ARRIVAL, O, 7, 12)
 	end
 	if Bosque.MAP == "salvaje" then
 		for i, camp in Bosque.PVE do
@@ -572,27 +616,27 @@ local function mouth(parent, m)
 	-- Se ve desde la llegada aunque esté lejos (40 piezas por boca).
 	local model = onlyHere(group(parent, "Mina" .. m.index))
 	-- Marco de vigas: dos postes, dintel y tornapuntas.
-	for _, x in { -8.6, 8.6 } do
-		box(model, 2.4, 15, 2.4, cf * C(x, 7.5, 0), WOOD, SOLID)
-		box(model, 3.2, 1.2, 3.2, cf * C(x, 0.6, 0), dark(WOOD, 0.3), SOLID)
-		box(model, 1.2, 4.6, 1.2, cf * C(x * 0.82, 12.4, 0) * A(0, 0, math.rad(x > 0 and 40 or -40)), BEAM)
+	for _, x in { -11, 11 } do
+		box(model, 2.8, 17, 2.8, cf * C(x, 8.5, 0), WOOD, SOLID)
+		box(model, 3.8, 1.2, 3.8, cf * C(x, 0.6, 0), dark(WOOD, 0.3), SOLID)
+		box(model, 1.3, 5.4, 1.3, cf * C(x * 0.82, 14, 0) * A(0, 0, math.rad(x > 0 and 40 or -40)), BEAM)
 	end
-	box(model, 21, 2.6, 2.8, cf * C(0, 15.6, 0), BEAM, SOLID)
-	box(model, 22, 0.8, 3.2, cf * C(0, 17.1, 0), light(WOOD, 0.1))
+	box(model, 26.4, 2.8, 3.2, cf * C(0, 17.6, 0), BEAM, SOLID)
+	box(model, 27.6, 0.9, 3.6, cf * C(0, 19.4, 0), light(WOOD, 0.1))
 	-- Paredes y techo del túnel (las columnas de la montaña dejan un hueco más ancho).
 	local tunnelRock = RGB(70, 64, 60)
 	local long = m.z0
-	for _, x in { -9.8, 9.8 } do
-		box(model, 2.4, 18, long, cf * C(x, 9, long / 2), tunnelRock, SOLID)
+	for _, x in { -13.1, 13.1 } do
+		box(model, 2.4, 20, long, cf * C(x, 10, long / 2), tunnelRock, SOLID)
 	end
-	box(model, 22, 2.4, long, cf * C(0, 17.4, long / 2), dark(tunnelRock, 0.15), SOLID)
-	box(model, 17.4, 0.3, long, cf * C(0, 0.15, long / 2), RGB(58, 50, 44), SOFT)
+	box(model, 28.6, 2.4, long, cf * C(0, 19.8, long / 2), dark(tunnelRock, 0.15), SOLID)
+	box(model, 23.8, 0.3, long, cf * C(0, 0.15, long / 2), RGB(58, 50, 44), SOFT)
 	for z = 16, long - 10, 14 do -- puntales y farolillos en los túneles largos
-		for _, x in { -8, 8 } do
-			box(model, 1.2, 16, 1.2, cf * C(x, 8, z), WOOD, SOFT)
+		for _, x in { -11, 11 } do
+			box(model, 1.2, 18, 1.2, cf * C(x, 9, z), WOOD, SOFT)
 			box(model, 0.7, 1.1, 0.7, cf * C(x * 0.87, 10, z), RGB(255, 214, 120), { Material = Enum.Material.Neon, CastShadow = false })
 		end
-		box(model, 17, 1.2, 1.2, cf * C(0, 15.6, z), BEAM, SOFT)
+		box(model, 23, 1.2, 1.2, cf * C(0, 18, z), BEAM, SOFT)
 	end
 	-- Raíles hacia dentro.
 	for _, x in { -2, 2 } do
@@ -602,8 +646,8 @@ local function mouth(parent, m)
 		box(model, 5.6, 0.25, 0.9, cf * C(0, 0.12, -4 + i * 4), BEAM, SOFT)
 	end
 	-- Farol con luz (la cosa más brillante de su sitio, PLAN §1.3).
-	local lamp = box(model, 1.4, 1.8, 1.4, cf * C(0, 13.2, -1.8), RGB(255, 214, 120), { Material = Enum.Material.Neon, CastShadow = false })
-	box(model, 0.3, 1.6, 0.3, cf * C(0, 14.6, -1.8), RGB(60, 60, 66), SOFT)
+	local lamp = box(model, 1.4, 1.8, 1.4, cf * C(0, 14.8, -1.8), RGB(255, 214, 120), { Material = Enum.Material.Neon, CastShadow = false })
+	box(model, 0.3, 1.6, 0.3, cf * C(0, 16.2, -1.8), RGB(60, 60, 66), SOFT)
 	local glow = Instance.new("PointLight")
 	glow.Range = 18
 	glow.Brightness = 1.6
@@ -611,18 +655,18 @@ local function mouth(parent, m)
 	glow.Shadows = false
 	glow.Parent = lamp
 	-- Cartel con el nombre de la mina y la franja del color del mapa.
-	local board = sign(model, cf * C(0, 20.6, -0.4), 24, 5.6, m.name, dark(color, 0.35))
-	box(model, 20.6, 0.7, 0.7, cf * C(0, 18.2, -0.8), color, SOFT)
+	local board = sign(model, cf * C(0, 23.6, -0.6), 28, 6.6, m.name, dark(color, 0.35))
+	box(model, 26, 0.8, 0.8, cf * C(0, 20.6, -1), color, SOFT)
 	board.Name = "CartelMina"
 	-- Vagoneta con mineral del color de la mina, a un lado.
-	local cart = cf * C(12.5, 0, -4)
+	local cart = cf * C(17, 0, -5)
 	box(model, 4.6, 2.6, 3.2, cart * C(0, 2.1, 0), RGB(90, 92, 100), SOLID)
 	box(model, 4, 0.8, 2.6, cart * C(0, 3.6, 0), color)
 	for _, x in { -1.5, 1.5 } do
 		box(model, 1.1, 1.1, 3.6, cart * C(x, 0.55, 0), RGB(40, 40, 44), SOFT)
 	end
 	-- Se entra andando. La pieza «Boca» la usa el decorado de Navidad para colgar la guirnalda.
-	local door = box(model, 16, 13, 1, cf * C(0, 7.5, 1.5), RGB(0, 0, 0), { Name = "Boca", Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+	local door = box(model, 21, 15, 1, cf * C(0, 8, 1.5), RGB(0, 0, 0), { Name = "Boca", Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
 	door:SetAttribute("Mina", m.zone)
 	return model
 end
@@ -900,8 +944,8 @@ function Bosque.openZone(m, Props, QuestNpcs)
 	rocks.Parent = m
 	local rng = Random.new(3030 + id)
 	local count = 0
-	local function rock(at)
-		local _, place = MapService.spawnRock(field, at, rocks)
+	local function rock(at, planta)
+		local _, place = MapService.spawnRock(field, at, rocks, { planta = planta })
 		place()
 		count += 1
 	end
@@ -922,11 +966,12 @@ function Bosque.openZone(m, Props, QuestNpcs)
 			rock(vein.at + V(math.cos(a), 0, math.sin(a)) * rng:NextNumber(12.5, 15.5))
 		end
 	end
+	local ctx = { group = group, sign = sign }
 	for _, mine in Bosque.MINES do
-		for _, spot in Bosque.cave(m, mine, CFrame.lookAt(mine.mouth, mine.mouth + mine.out)) do
-			rock(spot)
+		local cf = CFrame.lookAt(mine.mouth, mine.mouth + mine.out) -- +Z hacia dentro
+		for _, spot in require(script.Parent.MinaGrande).build(m, mine, ctx, cf) do
+			rock(spot.at, spot.planta)
 		end
-		task.wait()
 	end
 	-- En la llegada, a los lados y de cara a quien llega: encargos, el personaje, VENDER y carretillas.
 	local at = CFrame.lookAt(Bosque.ARRIVAL, O)
@@ -944,153 +989,6 @@ function Bosque.openZone(m, Props, QuestNpcs)
 		travelDoor(m, (at * C(-40, 0, 24)).Position, Bosque.ARRIVAL, "salvaje", "BOSQUE SALVAJE", RGB(84, 130, 66))
 	end
 	return count
-end
-
-local CAVE_STYLE = {
-	{ rock = { RGB(104, 96, 90), RGB(92, 85, 80), RGB(116, 107, 99) }, floor = RGB(122, 100, 78), light = RGB(255, 222, 170) },
-	{ rock = { RGB(92, 84, 112), RGB(80, 76, 100), RGB(84, 98, 100) }, floor = RGB(84, 116, 92), light = RGB(190, 255, 224) },
-	{ rock = { RGB(112, 124, 132), RGB(96, 114, 126), RGB(134, 128, 116) }, floor = RGB(226, 200, 148), light = RGB(196, 240, 255) },
-	{ rock = { RGB(136, 122, 110), RGB(120, 108, 98), RGB(150, 136, 122) }, floor = RGB(168, 148, 122), light = RGB(255, 226, 180) },
-}
--- La cueva de una mina, dentro de su montaña: una sala (Zonas.CAVES) con paredes de bloques, vigas,
--- faroles, cristales y raíles. cf = la boca (+Z hacia dentro). Devuelve dónde van las rocas.
-function Bosque.cave(parent, mine, cf)
-	local look = CAVE_STYLE[mine.zone]
-	local field = Fields[mine.zone]
-	local H, X, Z0, Z1 = HIGH, mine.half, mine.z0, mine.z1
-	local m = group(parent, "Cueva")
-	local rng = Random.new(5149 + mine.zone * 10 + mine.index)
-	local rockTones = look.rock
-	local function tone()
-		return rockTones[rng:NextInteger(1, 3)]
-	end
-	local mid = (Z0 + Z1) / 2
-	-- Suelo de losas de tierra y roca, un pelo por encima del terreno.
-	for x = -X - 2, X - 8, 12 do
-		for z = Z0 - 2, Z1 - 8, 12 do
-			box(m, 12, 2, 12, cf * C(x + 6, -0.64, z + 6), look.floor:Lerp(tone(), rng:NextNumber(0.1, 0.55)), { Name = "Suelo", CanCollide = true })
-		end
-	end
-	-- Paredes: pilares de 8 con distinto saliente, en dos alturas, para que no sea una caja lisa.
-	local function pillar(at, yaw, out)
-		local low = rng:NextNumber(7, 14)
-		local jut = rng:NextNumber(0, 3.4)
-		local base = cf * C(at.X, 0, at.Z) * A(0, yaw, 0)
-		box(m, 8.2, low, 10 + jut, base * C(0, low / 2 - 0.5, out - jut / 2), tone(), SOLID)
-		box(m, 8.2, H + 4 - low, 10 + jut * 0.35, base * C(0, low + (H + 4 - low) / 2 - 0.5, out - jut * 0.35 / 2), dark(tone(), 0.07), SOLID)
-		if rng:NextNumber() < 0.5 then -- repisa con un canto
-			box(m, rng:NextNumber(2.5, 5), 1.6, 2.4, base * C(rng:NextNumber(-1.5, 1.5), low + 0.2, out - 5 - jut * 0.6), light(tone(), 0.08), SOFT)
-		end
-	end
-	for s = Z0 + 4, Z1 - 4, 8 do
-		pillar(V(X, 0, s), math.rad(90), 5)
-		pillar(V(-X, 0, s), math.rad(-90), 5)
-	end
-	for s = -X + 4, X - 4, 8 do
-		pillar(V(s, 0, Z1), 0, 5)
-		if math.abs(s) > 12 then
-			pillar(V(s, 0, Z0), math.rad(180), 5)
-		end
-	end
-	-- Junto al túnel: jambas y dintel.
-	for _, side in { -1, 1 } do
-		box(m, 7, H + 4, 10, cf * C(side * 12.4, (H + 4) / 2 - 0.5, Z0 - 5), tone(), SOLID)
-	end
-	box(m, 20, H - 12, 10, cf * C(0, 16 + (H - 12) / 2, Z0 - 5), tone(), SOLID)
-	-- Esquinas en chaflán.
-	for _, x in { -1, 1 } do
-		for _, z in { Z0, Z1 } do
-			box(m, 15, H + 3, 15, cf * C(x * X, H / 2, z) * A(0, math.rad(45), 0), tone(), SOLID)
-			box(m, 8, rng:NextNumber(5, 9), 8, cf * C(x * (X - 8), 2.4, z + (if z == Z0 then 8 else -8)) * A(0, math.rad(20), 0), light(tone(), 0.05), SOLID)
-		end
-	end
-	-- Bóveda de losas a distinta altura y estalactitas de cubos.
-	for x = -X - 4, X - 8, 12 do
-		for z = Z0 - 4, Z1 - 4, 12 do
-			local edge = math.max(math.abs(x + 6) / X, math.abs(z + 6 - mid) / (mid - Z0))
-			local y = H - (if edge > 0.75 then 3 else 0) + rng:NextInteger(0, 2)
-			box(m, 12.1, H + 5 - y, 12.1, cf * C(x + 6, (y + H + 5) / 2, z + 6), dark(tone(), 0.16), SOLID)
-			if edge < 0.8 and rng:NextNumber() < 0.4 then
-				for k = 0, 2 do
-					local w = 2.6 - k * 0.8
-					box(m, w, 1.8, w, cf * C(x + 6, y - 0.9 - k * 1.7, z + 6) * A(0, math.rad(k * 20), 0), tone(), SOFT)
-				end
-			end
-		end
-	end
-	local post = if X > 30 then 18 else X - 7 -- pies de los pórticos
-	-- Pórticos de vigas con su farol: la única luz fuerte, para que se vean las rocas.
-	for _, z in if Z1 - Z0 > 50 then { Z0 + 12, mid, Z1 - 12 } else { Z0 + 11, Z1 - 11 } do
-		for _, x in { -post, post } do
-			box(m, 2, H - 2, 2, cf * C(x, (H - 2) / 2, z), WOOD, SOLID)
-			box(m, 2.8, 1, 2.8, cf * C(x, 0.6, z), dark(WOOD, 0.3), SOLID)
-			box(m, 1.1, 6, 1.1, cf * C(x * 0.86, H - 4.6, z) * A(0, 0, math.rad(if x > 0 then 45 else -45)), BEAM, SOFT)
-		end
-		box(m, post * 2 + 4, 2, 2.2, cf * C(0, H - 2, z), BEAM, SOLID)
-		box(m, 0.3, 2.6, 0.3, cf * C(0, H - 4.2, z), RGB(60, 60, 66), SOFT)
-		local lamp = box(m, 1.8, 2.2, 1.8, cf * C(0, H - 6.4, z), RGB(255, 214, 120), { Material = Enum.Material.Neon, CastShadow = false })
-		box(m, 2.4, 0.4, 2.4, cf * C(0, H - 5.1, z), RGB(60, 60, 66), SOFT)
-		local glow = Instance.new("PointLight")
-		glow.Range = 46
-		glow.Brightness = 1.7
-		glow.Color = look.light
-		glow.Shadows = false
-		glow.Parent = lamp
-	end
-	-- Vetas en la pared: racimos con los colores de los minerales de la zona.
-	local ores = { field.rocks[5].color, field.rocks[4].color, field.rocks[2].color }
-	for k = 1, 12 do
-		local side = if k % 2 == 0 then 1 else -1
-		local at = cf * C(side * (X - 2.4), rng:NextNumber(3, 13), Z0 + 8 + k * (Z1 - Z0 - 15) / 12)
-		for _ = 1, 4 do
-			local s = rng:NextNumber(0.8, 1.9)
-			box(m, s * 1.6, s, s, at * C(0, rng:NextNumber(-1.8, 1.8), rng:NextNumber(-1.8, 1.8)) * A(0, 0, math.rad(rng:NextInteger(0, 3) * 15)), ores[k % 3 + 1], SOFT)
-		end
-	end
-	-- Raíles hasta el centro, con su vagoneta llena.
-	for _, x in { -2, 2 } do
-		box(m, 0.4, 0.3, mid - Z0, cf * C(x, 0.5, (Z0 + mid) / 2), RGB(80, 80, 88), SOFT)
-	end
-	for k = 0, math.floor((mid - Z0) / 4) - 1 do
-		box(m, 5.6, 0.25, 0.9, cf * C(0, 0.4, Z0 + 2 + k * 4), BEAM, SOFT)
-	end
-	Models.cart(m, cf * C(0, 0.3, mid - 2), field.rocks[5].color, 0)
-	if mine.zone > 1 then -- al pie de las paredes: setas que brillan, corales o cajas, según la zona
-		local Setas = require(script.Parent.SetasGigantes)
-		local coral = require(script.Parent.MapThemes).props.coral
-		for k = 1, 14 do
-			local side = if k % 2 == 0 then 1 else -1
-			local spot = if k <= 10 then V(side * rng:NextNumber(X - 6, X - 4), 0.3, Z0 + 6 + k * (Z1 - Z0 - 14) / 10) else V((-22 + (k - 10) * 11) * X / 34, 0.3, Z1 - 5)
-			if k ~= 11 then -- junto al cofre
-				local at = (cf * C(spot)).Position
-				if mine.zone == 2 then
-					Setas.make(m, at, rng, { h = rng:NextNumber(3, 7), r = rng:NextNumber(1.8, 3.4), glow = true })
-				elseif mine.zone == 3 then
-					coral(m, at, field.rocks[k % 4 + 1].color, rng:NextNumber(0.8, 1.5))
-				elseif k % 3 == 0 then
-					Models.barrel(m, at, RGB(214, 60, 50))
-				elseif k % 3 == 1 then
-					Models.crate(m, at, rng:NextNumber(2.6, 3.6))
-				end
-			end
-		end
-	end
-	-- Cofre escondido de la zona (uno solo), al fondo de la mina más honda.
-	local hidden = mine.kind == "honda"
-	if hidden then
-		require(script.Parent.MapThemes).chest(m, (cf * C(10 - X, 0.3, Z1 - 5)).Position, mine.zone)
-	end
-	local spots = {}
-	for x = 10 - X, X - 10, 12 do
-		for z = Z0 + 10, Z1 - 8, 12 do
-			local aisle = math.abs(x) < 6 and z < mid + 8
-			local chest = hidden and x == 10 - X and z > Z1 - 14
-			if not aisle and not chest then
-				table.insert(spots, (cf * C(x + rng:NextNumber(-1.6, 1.6), 0.3, z + rng:NextNumber(-1.6, 1.6))).Position)
-			end
-		end
-	end
-	return spots
 end
 
 -- Las parcelas cuadradas antiguas de las zonas 1 a 4, en el mapa de siempre, se jubilan: sin rocas,
@@ -1149,15 +1047,15 @@ function Bosque.landscape(root)
 		end,
 	}
 	local rng = Random.new(77)
-	local at = CFrame.lookAt(Bosque.ARRIVAL, O) * C(-5, 0, -64) * A(0, math.pi, 0) -- de cara a quien llega
+	local at = CFrame.lookAt(Bosque.ARRIVAL, O) * C(2, 0, -40) * A(0, math.pi, 0) -- de cara a quien llega
 	if zone == 1 then
 		Paisajes.arco(root, ctx, at, RGB(196, 120, 60), function(m, p)
-			crag(m, p, rng, 4.4, 12, 2)
+			crag(m, p, rng, 3.4, 4, 1.7)
 		end)
 		return Paisajes.lomas(root, ctx)
 	elseif zone == 2 then
 		Paisajes.arco(root, ctx, at, RGB(150, 50, 60), function(m, p)
-			Setas.make(m, p, rng, { h = 17, r = 7.5, cap = Setas.CAPS[1], light = true, glow = Setas.GLOW[4] })
+			Setas.make(m, p, rng, { h = 9, r = 5, cap = Setas.CAPS[1], light = true, glow = Setas.GLOW[4] })
 		end)
 		return Bosque.fungi(root)
 	elseif zone == 3 then

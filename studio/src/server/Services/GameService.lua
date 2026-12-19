@@ -40,7 +40,12 @@ local GameService = {}
 local remotes
 local lastHit = {}
 local fullNotice = {} -- último aviso de mochila llena al intentar picar
-local FULL_NOTICE_GAP = 2.5
+-- El cliente pregunta como mucho cada 2,5 s con la mochila llena (DrillController); con 2 s aquí
+-- cada pregunta recibe su aviso aunque llegue un poco antes por la red (antes se perdía una de cada dos).
+local FULL_NOTICE_GAP = 2
+-- Vida que se considera cero: el daño puede llevar decimales (multiplicadores, críticos) y una
+-- roca con 0,0000001 de vida enseñaba «1» y pedía otro golpe más.
+local HP_EPSILON = 1e-3
 local lastRescue = {}
 local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
 local syncDirty = {}
@@ -234,7 +239,7 @@ function GameService.damageRock(rock, damage, player)
 	end
 	if rock:GetAttribute("Lucky") then -- Bloque de la Suerte: sin mecánicas, vetas ni parcela
 		local hp = (rock:GetAttribute("HP") or 0) - damage
-		if hp > 0 then
+		if hp > HP_EPSILON then
 			rock:SetAttribute("HP", hp)
 			MapService.updateRockLabel(rock)
 			return nil
@@ -254,7 +259,7 @@ function GameService.damageRock(rock, damage, player)
 	end
 	MechanicsService.damaged(player, rock, damage)
 	local hp = rock:GetAttribute("HP") - damage
-	if hp > 0 then
+	if hp > HP_EPSILON then
 		rock:SetAttribute("HP", hp)
 		MapService.updateRockLabel(rock)
 		return nil
@@ -528,7 +533,8 @@ local sellState = setmetatable({}, { __mode = "k" }) -- [player] = { last, notic
 local function spotReach(spot)
 	local prompt = spot:FindFirstChildOfClass("ProximityPrompt")
 	local base = if prompt then prompt.MaxActivationDistance else math.max(spot.Size.X, spot.Size.Y, spot.Size.Z) / 2
-	return math.max(base + SELL_MARGIN, SELL_REACH_MIN)
+	-- Los puestos de dentro de la mina llevan «Alcance»: se vende desde cualquier sitio de la planta.
+	return math.max(base + SELL_MARGIN, SELL_REACH_MIN, tonumber(spot:GetAttribute("Alcance")) or 0)
 end
 
 local function nearSellSpot(player)

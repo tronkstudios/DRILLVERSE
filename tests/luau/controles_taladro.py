@@ -14,6 +14,7 @@ local Vector2 = {new=function(x,y) return {X=x,Y=y} end}
 local workspace = {CurrentCamera={ViewportSize=800}}
 local Enum = {UserInputType={MouseButton1=1,Touch=2,MouseMovement=3},KeyCode={ButtonR2=12}}
 local holding,pointer,selected,walking=false,nil,false,false
+local pressId=0 -- cada pulsación nueva (el «no» de la mochila llena suena al momento)
 local function releaseRock() selected=false end
 local function stopApproach() walking=false end
 """
@@ -27,6 +28,7 @@ local joystick,rock,other=input(2,20),input(2,320),input(2,500)
 start(joystick,true)
 assert(not holding)
 start(rock,false)
+assert(pressId==1)
 selected,walking=true,true
 start(other,false)
 move(joystick)

@@ -86,7 +86,9 @@ local function nearest(list)
 	local best, bestDistance = nil, math.huge
 	for _, item in list do
 		local at = if item:IsA("Model") then item:GetPivot().Position else item.Position
-		local distance = (at - root.Position).Magnitude
+		local away = at - root.Position
+		-- Otra planta de la mina cuenta como lejos, aunque esté justo debajo.
+		local distance = away.Magnitude + (if math.abs(away.Y) > 14 then 120 else 0)
 		if distance < bestDistance then
 			best, bestDistance = item, distance
 		end
@@ -188,6 +190,10 @@ local function objective()
 		local point = nearest(shops("Sell"))
 		if root and point and (point.Position - root.Position).Magnitude <= 22 then
 			return head or "¡Vende aquí!", how.sell
+		end
+		-- Dentro de la mina (puestos con Alcance) el botón vende sin llevarte a ningún sitio.
+		if root and point and (point.Position - root.Position).Magnitude <= (point:GetAttribute("Alcance") or 0) then
+			return head or "¡Toca VENDER!", "Aquí dentro vendes sin moverte"
 		end
 		return head or "¡Toca VENDER!", "El botón VENDER te lleva al puesto"
 	end

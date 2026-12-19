@@ -154,37 +154,15 @@ Enganche.OFFLINE = {
 	TANK = 0.25,
 	TANK_ANTES = 0.5,    -- tope con el que se guardaron los depósitos anteriores: se respeta
 }
--- Como en MinerService, que es lo que los robots pagan de verdad. El jugador saca 3,586 de media
--- (Config/Drops). Si MinerService pasa a Drops, cambiar los dos a la vez.
-local ORES_PER_ROCK = 4
-local WALK_SECONDS = 2  -- de una roca a otra
+-- Lo que pagan los robots: RobotWork.rate (4 minerales por roca y 2 s de paseo entre rocas, como
+-- antes aquí). El jugador saca 3,586 de media (Config/Drops).
 
 -- Monedas por segundo, de media, de los robots que se quedan en la mina.
 function Enganche.mineRate(data)
-	local field = Fields[Formulas.mineTier(data)]
-	local total, value = 0, 0
-	local rocks = {}
-	for _, def in field.rocks do
-		local hp, worth = Formulas.mineRock(data, def)
-		total += def.weight
-		value += worth * def.weight
-		table.insert(rocks, { hp = hp, weight = def.weight })
-	end
-	local perSecond = 0
-	for id, count in data.miners do
-		local def = Miners.byId[id]
-		local working = def and count - math.min(data.followers[id] or 0, count) or 0
-		if working > 0 then
-			local damage, seconds = Formulas.minerPower(data, id), 0
-			for _, rock in rocks do
-				seconds += (math.ceil(rock.hp / damage) * def.interval + WALK_SECONDS) * rock.weight / total
-			end
-			perSecond += working / seconds
-		end
-	end
-	-- No pueden romper más rocas de las que vuelven a salir.
-	perSecond = math.min(perSecond, Formulas.mineRocks(data) / Formulas.mineRespawn(data))
-	return perSecond * value / total * ORES_PER_ROCK * Formulas.coinMultiplier(data)
+	-- Desde el 19-12-2026 los robots trabajan en las minas de cada zona (Shared.RobotWork): la cuenta
+	-- es la misma de antes, pero por mina. Se pide aquí dentro para no hacer un ciclo de require.
+	local RobotWork = require(script.Parent.Parent.RobotWork)
+	return (RobotWork.total(data)) * Formulas.coinMultiplier(data)
 end
 
 -- Tope en monedas. promised = parte del taladro que ya se prometió a lo guardado (premios.tope):
