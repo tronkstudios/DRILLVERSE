@@ -1,13 +1,14 @@
--- Decorado de Navidad: el gran abeto del campamento del Bosque, la plaza de alrededor, los puntos
--- de venta y las tiendas, los árboles de las zonas cuadradas, y los gorros y regalos de las rocas.
+-- Decorado de Navidad del campamento (el hub, el único sitio decorado por ahora): el gran abeto en
+-- medio (tronco grande, luces, bolas, guirnaldas, estrella y regalos al pie), guirnaldas y coronas en
+-- las tres casas, arco de luces en la Caja Fuerte, luces bajo los carteles de las entradas y escarcha
+-- en lo alto; y los gorros y regalos de las rocas. Josemi (19-12, 14:12): «un árbol gigante en medio
+-- [...] y no metas muchos elementos», así que nada de bastones, muñecos ni regalos sueltos.
 -- Solo crea piezas; quien enciende y apaga es el script Navidad (build al encender, Destroy al
 -- apagar). Casi todo es de adorno: sin colisión, sin sombra y fuera de los raycasts. Lo que se
 -- pisa (el pedestal y el propio abeto, que se puede escalar) sí choca y da sombra.
--- Mientras está puesto, el Roble Abuelo y las cajas de debajo se guardan en ServerStorage y
--- vuelven a su sitio al quitar el decorado.
--- Nieve (josemi: «quiero nieve, pero no tanto blanco»): el prado sigue verde (SNOW_BY_ZONE del Bosque,
--- que pone el mapa); aquí solo escarcha encima de vallas, farolas, poste y troncos, puntas del abeto y
--- cumbreras, y unos montones al pie de casas y valla. Nada de nieve en arena, setas ni cuevas.
+-- Mientras está puesto, el Roble Abuelo se guarda en ServerStorage y vuelve al quitar el decorado.
+-- Nieve (josemi: «quiero nieve, pero no tanto blanco»): el prado sigue verde (SNOW_BY_ZONE, que pone
+-- el mapa); aquí solo escarcha encima de vallas, farolas, poste y troncos, puntas del abeto y cumbreras.
 -- Bóveda: «World Composition and Set Dressing» (un protagonista por zona, mucho más alto que lo
 -- demás; despejado alrededor de caminos, avisos y aparición; grupos impares; todo apoyado),
 -- «Lobby and Hub Design» (el decorado de evento va en su carpeta y no mueve puestos ni avisos) y
@@ -17,21 +18,16 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config.Navidad)
-local Fields = require(Shared.Config.Fields)
 local Models = require(Shared.Models)
-local Zonas = require(Shared.Zonas)
 
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local RAD = math.rad
 local WHITE = Color3.new(1, 1, 1)
-local WOOD = RGB(106, 72, 46)
-local COAL = RGB(38, 40, 52)
 local BARK = { RGB(92, 62, 42), RGB(76, 50, 34), RGB(108, 74, 50) }
 -- Hojas del abeto: sombra azulada, base, claro y punta amarillenta.
 local LEAF = { RGB(24, 74, 62), RGB(32, 96, 66), RGB(42, 116, 72), RGB(58, 138, 78), RGB(90, 162, 84) }
 local FIR = { RGB(34, 96, 64), RGB(48, 120, 72) }
 local TINSEL = RGB(255, 204, 80)
-local SNOW_SHADE = RGB(198, 214, 236)
 local SNOW_LIGHT = RGB(242, 247, 252)
 local STONE = { RGB(150, 146, 138), RGB(134, 131, 124), RGB(164, 159, 150) }
 local BAUBLES = { Config.RED, RGB(255, 192, 56), RGB(64, 124, 226), RGB(226, 232, 242), RGB(150, 84, 206) }
@@ -131,40 +127,6 @@ local function gift(parent, cf, w, h, d, color, ribbon, solid)
 	end
 end
 
--- Bastón de caramelo: caña a franjas y gancho de cubos. cf en el suelo; el gancho cae hacia +X.
-local function candyCane(parent, cf, height, thick)
-	height = height or 8
-	thick = thick or 1
-	local segs = math.max(4, math.round(height / (thick * 1.25)))
-	local each = height / segs
-	for i = 0, segs - 1 do
-		box(parent, thick, each, thick, cf * C(0, each * (i + 0.5), 0), i % 2 == 0 and Config.RED or WHITE)
-	end
-	local r = thick * 1.45
-	local center = cf * C(r, height, 0)
-	local n = 5
-	for k = 1, n do
-		local a = math.pi * (k - 0.5) / n
-		local at = center * C(-math.cos(a) * r, math.sin(a) * r, 0) * A(0, 0, -(a - math.pi / 2))
-		box(parent, thick * 1.02, thick * 1.12, thick, at, (segs + k) % 2 == 0 and Config.RED or WHITE)
-	end
-	box(parent, thick, thick * 1.1, thick, cf * C(2 * r, height - thick * 0.45, 0), (segs + n + 1) % 2 == 0 and Config.RED or WHITE)
-end
-
--- Montón de nieve de cubos (bajo, sin colisión). size = ancho.
-local function mound(parent, at, size, turn)
-	-- Tres bultos redondeados de distinto tamaño y giro: se lee como nieve amontonada, no como un
-	-- escalón. Cada bulto es una cruz baja y un remate; la base se hunde un poco en el suelo.
-	local cf = C(at) * A(0, turn or 0, 0)
-	for k, lump in { { 0, 0, 0.62, 0.26 }, { 0.34, 0.14, 0.44, 0.19 }, { -0.31, -0.17, 0.36, 0.15 } } do
-		local s, h = size * lump[3], size * lump[4]
-		local base = cf * C(size * lump[1], -0.15, size * lump[2]) * A(0, k * 0.7, 0)
-		box(parent, s, h * 0.6, s * 0.62, base * C(0, h * 0.3, 0), Config.SNOW)
-		box(parent, s * 0.62, h * 0.6, s, base * C(0, h * 0.3, 0), Config.SNOW)
-		box(parent, s * 0.56, h * 0.45, s * 0.56, base * C(0, h * 0.6 + h * 0.2, 0), SNOW_LIGHT)
-	end
-end
-
 -- Disco escalonado de celdas (filas a lo largo de X). Para el pedestal.
 local function disc(parent, center, r, y0, height, colors, props, cell)
 	cell = cell or 2
@@ -174,117 +136,6 @@ local function disc(parent, center, r, y0, height, colors, props, cell)
 		local imax = math.floor(math.sqrt(math.max(0, r * r - z * z)) / cell)
 		box(parent, (2 * imax + 1) * cell, height, cell, center * C(0, y0 + height / 2, z), colors[k % #colors + 1], props)
 	end
-end
-
--- Abeto pequeño en sierra: cada piso, una losa ancha y otra estrecha, en cruz (unas 35 piezas).
-local function fir(parent, at, height, width)
-	local model = Instance.new("Model")
-	model.Name = "Abeto"
-	local trunk = math.max(0.8, height * 0.1)
-	box(model, width * 0.2, trunk + 0.6, width * 0.2, C(at + V(0, (trunk + 0.6) / 2, 0)), WOOD, { CanCollide = true })
-	local star = math.max(0.8, width * 0.16)
-	local tiers = math.max(4, math.round(height / 1.9))
-	local step = (height - trunk - star * 0.5) / tiers
-	local n = 0
-	for i = 0, tiers - 1 do
-		local w = width * (1 - i / tiers * 0.78)
-		local y = trunk + step * i
-		for k, f in { 1, 0.7 } do
-			local cf = C(at + V(0, y + step * (k - 0.5) * 0.5, 0))
-			local color = LEAF[k == 1 and 4 or 3]
-			box(model, w * f, step * 0.5, w * f * 0.66, cf, color)
-			box(model, w * f * 0.66, step * 0.5, w * f, cf, color)
-			box(model, w * f * 0.84, step * 0.5 - 0.06, w * f * 0.84, cf, LEAF[2])
-		end
-		n += 1
-		local turn = C(at + V(0, y + step * 0.2, 0)) * A(0, RAD(i * 97), 0)
-		bulb(model, (turn * C(0, 0, w / 2 + 0.05)).Position, n + i, math.max(0.4, width * 0.08))
-		if i % 2 == 0 then
-			box(model, width * 0.1 + 0.3, width * 0.1 + 0.3, width * 0.1 + 0.3, turn * C(w * 0.33, -step * 0.05, -w * 0.33), BAUBLES[i % #BAUBLES + 1])
-		end
-	end
-	local top = C(at + V(0, height - star * 0.5, 0))
-	box(model, star, star, star * 0.4, top * A(0, 0, RAD(45)), Config.GOLD, { Material = Enum.Material.Neon })
-	box(model, star * 0.4, star, star, top * A(RAD(45), 0, 0), Config.GOLD, { Material = Enum.Material.Neon })
-	model.Parent = parent
-	return model
-end
-
--- Muñeco de nieve grande, de cubos. cf en el suelo, mirando a -Z.
-local function ball(parent, cf, r, h, color, solid)
-	local props = solid and SOLID or nil
-	box(parent, r * 2, h * 0.62, r * 1.24, cf, color, props)
-	box(parent, r * 1.24, h * 0.62, r * 2, cf, color, props)
-	box(parent, r * 1.52, h, r * 1.52, cf, color, props)
-end
-local function snowman(parent, cf)
-	local model = Instance.new("Model")
-	model.Name = "MunecoNieve"
-	box(model, 7.2, 0.4, 6.4, cf * C(0, 0.2, 0), SNOW_SHADE) -- nieve al pie
-	ball(model, cf * C(0, 2.5, 0), 2.8, 4.6, Config.SNOW, true)
-	ball(model, cf * C(0, 6.3, 0), 2.1, 3.6, Config.SNOW)
-	ball(model, cf * C(0, 9.3, 0), 1.55, 2.8, SNOW_LIGHT)
-	-- Cara: ojos, nariz de zanahoria y sonrisa de carbón.
-	for _, s in { -1, 1 } do
-		box(model, 0.42, 0.48, 0.3, cf * C(s * 0.55, 9.75, -1.6), COAL)
-	end
-	box(model, 0.5, 0.5, 1.2, cf * C(0, 9.25, -2.1), RGB(255, 136, 44))
-	box(model, 0.3, 0.3, 0.7, cf * C(0, 9.25, -2.95), RGB(240, 110, 30))
-	for i, p in { { -0.75, 8.75 }, { -0.3, 8.5 }, { 0.3, 8.5 }, { 0.75, 8.75 } } do
-		box(model, 0.3, 0.3, 0.25, cf * C(p[1], p[2], -1.58 - (i % 2) * 0.02), COAL)
-	end
-	for i = 0, 2 do -- botones
-		box(model, 0.45, 0.45, 0.3, cf * C(0, 5.3 + i * 0.85, -2.18), COAL)
-	end
-	-- Bufanda roja con su punta y gorro de copa con cinta.
-	box(model, 3.1, 0.6, 3.1, cf * C(0, 7.95, 0), Config.RED)
-	box(model, 0.7, 1.7, 0.35, cf * C(0.75, 7.05, -2.05) * A(0, 0, RAD(-8)), Config.RED)
-	box(model, 0.7, 0.25, 0.37, cf * C(0.66, 6.3, -2.06) * A(0, 0, RAD(-8)), WHITE)
-	box(model, 3.4, 0.3, 3.4, cf * C(0, 10.82, 0), COAL)
-	box(model, 2.2, 2.1, 2.2, cf * C(0, 11.97, 0), COAL)
-	box(model, 2.26, 0.45, 2.26, cf * C(0, 11.25, 0), Config.RED)
-	box(model, 0.5, 0.5, 0.3, cf * C(0.6, 11.25, -1.2), Config.GREEN)
-	-- Brazos de rama.
-	for _, s in { -1, 1 } do
-		local arm = cf * C(s * 3.2, 7.0, 0) * A(0, 0, RAD(s * 28))
-		box(model, 2.8, 0.3, 0.3, arm, WOOD)
-		box(model, 0.9, 0.22, 0.22, arm * C(s * 1.2, 0.35, 0) * A(0, 0, RAD(s * 40)), WOOD)
-	end
-	model.Parent = parent
-	return model
-end
-
------------------------------------------------------------------- SUELO Y SITIO LIBRE
-local ground = RaycastParams.new()
-ground.FilterType = Enum.RaycastFilterType.Include
-
-local function floorAt(x, z, near)
-	local hit = workspace:Raycast(V(x, near + 24, z), V(0, -34, 0), ground)
-	return hit and math.abs(hit.Position.Y - near) < 7 and hit.Position or nil
-end
-
--- Sitio sin nada que estorbe (el suelo y las matas pequeñas no cuentan).
-local function free(at, width)
-	for _, part in workspace:GetPartBoundsInBox(C(at + V(0, 8, 0)), V(width, 13, width)) do
-		if part.Name ~= "Ground" and part.Name ~= "Tile" and part.Name ~= "Limit" and part.Size.Magnitude > 3 then
-			return false
-		end
-	end
-	return true
-end
-
--- Hueco libre de sx x sy x sz encima de at: no cuenta lo que no sobresale del suelo.
-local function clear(at, sx, sy, sz)
-	for _, part in workspace:GetPartBoundsInBox(C(at + V(0, sy / 2 + 0.3, 0)), V(sx, sy, sz)) do
-		if part.Transparency < 1 then
-			local cf, s = part.CFrame, part.Size
-			local top = cf.Y + 0.5 * (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z)
-			if top > at.Y + 0.4 then
-				return false
-			end
-		end
-	end
-	return true
 end
 
 ------------------------------------------------------------------ EL GRAN ABETO
@@ -323,11 +174,19 @@ local function granAbeto(parent, at)
 	-- Pedestal de piedra en dos escalones: se pisa (sitio para la foto).
 	disc(model, base, 20, 0, 1, { STONE[2] }, SOLID)
 	disc(model, base, 17.5, 1, 1, { STONE[3] }, SOLID)
-	-- Tronco con raíces.
-	box(model, 4, 8, 4, base * C(0, 6, 0), BARK[1], SOLID)
-	box(model, 1, 3, 4.2, base * C(1, 3.6, 0), BARK[3])
+	-- Tronco grande y a la vista (josemi: «un tronco grande»): 6 x 6, con surcos de corteza, raíces
+	-- que se abren sobre el pedestal y una tira de luces alrededor.
+	box(model, 6, 11, 6, base * C(0, 2 + 5.5, 0), BARK[1], SOLID)
 	for k = 0, 3 do
-		box(model, 1.4, 1.2, 1.7, base * A(0, k * math.pi / 2, 0) * C(0.4, 2.6, -2.6), BARK[2], SOLID)
+		local face = base * A(0, k * math.pi / 2, 0)
+		box(model, 1.1, 6.4, 0.4, face * C(-1.5, 2 + 3.4, -3.1), BARK[2]) -- surcos
+		box(model, 0.9, 5.2, 0.4, face * C(1.6, 2 + 2.9, -3.1), BARK[3])
+		box(model, 2.6, 1.6, 2.2, face * C(0.5, 2 + 0.8, -3.6), BARK[2], SOLID) -- raíz
+		box(model, 1.6, 0.9, 1.6, face * C(1.3, 2 + 0.45, -5.1), BARK[3], SOLID)
+	end
+	for k = 0, 11 do -- tira de luces en espiral, a media altura del tronco
+		local a = k * math.pi / 6
+		bulb(model, (base * C(math.cos(a) * 3.25, 2 + 3.2 + k * 0.22, math.sin(a) * 3.25)).Position, k + 2, 0.6)
 	end
 	-- Copa: capas de 2 studs hechas de celdas de 2 x 2. Lo de dentro va en filas de un color;
 	-- lo que se ve (por arriba o de lado) va celda a celda con su tono.
@@ -340,7 +199,7 @@ local function granAbeto(parent, at)
 			j += 1
 		end
 	end
-	local F0 = 5 -- altura de la primera capa sobre el suelo
+	local F0 = 8 -- altura de la primera capa sobre el suelo (deja ver 6 studs de tronco)
 	local sets, sizes = {}, {}
 	for idx, layer in layers do
 		sets[idx], sizes[idx] = cellsOf(layer.r)
@@ -374,9 +233,9 @@ local function granAbeto(parent, at)
 						local h = hash(i, k, idx)
 						local tone
 						if top then
-							tone = if layer.first then (h > 0.6 and 5 or 4) else (h > 0.68 and 4 or 3)
+							tone = if layer.first then (h > 0.72 and 5 or 4) else (h > 0.75 and 4 or 3)
 						else -- de lado y tapada por arriba: a la sombra del piso de encima
-							tone = h > 0.62 and 2 or 1
+							tone = h > 0.7 and 2 or 1
 						end
 						color = LEAF[tone]
 						if side then
@@ -400,7 +259,7 @@ local function granAbeto(parent, at)
 								end
 							end
 						end
-					else
+					elseif idx == 1 then -- la capa de abajo se ve desde debajo: relleno en filas
 						color = LEAF[1]
 					end
 				end
@@ -415,6 +274,14 @@ local function granAbeto(parent, at)
 				end
 			end
 			flush()
+		end
+		if idx > 1 then -- relleno de dentro: no se ve; tres bloques en vez de una fila por celda
+			local ri = math.max(0, layer.r - CELL * 1.5)
+			if ri > 1 then
+				box(foliage, ri * 1.84, 2, ri * 0.78, base * C(0, yc, 0), LEAF[1], SOLID)
+				box(foliage, ri * 0.78, 2, ri * 1.84, base * C(0, yc, 0), LEAF[1], SOLID)
+				box(foliage, ri * 1.41, 2, ri * 1.41, base * C(0, yc, 0), LEAF[1], SOLID)
+			end
 		end
 	end
 	local topY = F0 + #layers * 2
@@ -487,8 +354,8 @@ local function granAbeto(parent, at)
 			end
 			local sag = 0.7 + span * a.r * 0.06
 			local last
-			for u = 0, 6 do
-				local f = u / 6
+			for u = 0, 4 do
+				local f = u / 4
 				local angle = a.a + span * f
 				local radius = a.r + (b.r - a.r) * f + 0.35 + math.sin(f * math.pi) * 0.3
 				local p = V(math.cos(angle) * radius, a.y + (b.y - a.y) * f - math.sin(f * math.pi) * sag, math.sin(angle) * radius)
@@ -598,141 +465,6 @@ local function granAbeto(parent, at)
 	return model, topY
 end
 
------------------------------------------------------------------- PLAZA ANTIGUA
-local function oldPlaza(folder)
-	local map = workspace:FindFirstChild("Map")
-	if not (map and map:FindFirstChild("Plaza")) then
-		return
-	end
-	local model = Instance.new("Model")
-	model.Name = "Plaza"
-	local at = floorAt(-36, -8, 2)
-	if at and free(at, 13) then
-		fir(model, at, 22, 12)
-		for i, p in { { 6, 6.5 }, { 2, 8 }, { -4.5, 7 }, { 8, 1.5 }, { 7.4, -4.5 } } do
-			local s = 1.6 + i % 3 * 0.45
-			gift(model, C(at + V(p[1], 0, p[2])) * A(0, RAD(i * 37), 0), s, s * 0.8, s, GIFTS[i % #GIFTS + 1], RIBBONS[i % #RIBBONS + 1])
-		end
-	end
-	local man = floorAt(24, 46, 2)
-	if man then
-		snowman(model, CFrame.lookAt(man, V(0, man.Y, 62)))
-	end
-	local sign = floorAt(16, 78, 2)
-	if sign then
-		Models.postSign(model, CFrame.lookAt(sign, V(0, sign.Y, 60)), 13, 4, "¡Feliz Navidad!", Config.RED)
-	end
-	for _, s in { -1, 1 } do -- de farola a farola y del castillete a cada farola
-		garland(model, V(-25, 10, s * 27), V(25, 10, s * 27), 2.2, { lights = true, step = 3 })
-		for _, x in { -1, 1 } do
-			garland(model, V(x * 5, 26, s * 5), V(x * 25, 10.4, s * 27), 2, { step = 3 })
-		end
-	end
-	model.Parent = folder
-end
-
--- Dos abetos con luces a los lados del camino de cada puerta (solo zonas cuadradas).
-local function gate(folder, field)
-	local f = field.entry == "E" and 1 or -1
-	local model = Instance.new("Model")
-	model.Name = "Puerta" .. field.id
-	local tops = {}
-	for _, s in { -1, 1 } do
-		for _, spot in { { 84, 15 }, { 80, 19 }, { 90, 14 }, { 96, 14 }, { 102, 14 } } do
-			local at = floorAt(field.center.X + spot[1] * f, field.center.Z + spot[2] * s, field.center.Y)
-			if at and free(at, 6) then
-				fir(model, at, 12, 6)
-				gift(model, C(at + V(-f * 1, 0, -s * 4)), 1.5, 1.2, 1.5, s > 0 and Config.RED or Config.GREEN, Config.GOLD)
-				tops[s] = at + V(0, 11.5, 0)
-				break
-			end
-		end
-		local cane = floorAt(field.center.X + 76 * f, field.center.Z + 12.5 * s, field.center.Y)
-		if cane and free(cane, 1.5) then
-			candyCane(model, C(cane) * A(0, RAD(s > 0 and 90 or -90), 0), 6, 0.8)
-		end
-	end
-	if tops[1] and tops[-1] then
-		lightString(model, tops[1], tops[-1], 1.6, 3)
-	end
-	model.Parent = folder
-end
-
--- Dentro de cada zona cuadrada: abetos, regalos y nieve en sitios libres, lejos de la puerta.
-local function inside(folder, field)
-	local f = field.entry == "E" and 1 or -1
-	local model = Instance.new("Model")
-	model.Name = "Zona" .. field.id
-	local islands = field.theme == "islands"
-	local rng = Random.new(2026 + field.id)
-	local list = {}
-	if islands then
-		for x = -64, 64, 8 do
-			for z = -64, 64, 8 do
-				table.insert(list, { x, z })
-			end
-		end
-	else
-		for i = -62, 62, 4 do
-			table.insert(list, { i, -62 })
-			table.insert(list, { i, 62 })
-			table.insert(list, { -62, i })
-		end
-	end
-	rng:Shuffle(list)
-	local used, trees, piles = {}, 0, 0
-	for _, p in list do
-		if trees >= 4 and piles >= 5 then
-			break
-		end
-		local wantTree = trees < 4
-		local at = floorAt(field.center.X + p[1] * f, field.center.Z + p[2], field.center.Y)
-		local ok = at ~= nil
-		for _, other in used do
-			ok = ok and (other - at).Magnitude > (islands and 18 or 24)
-		end
-		if ok and free(at, wantTree and 7 or 4) then
-			table.insert(used, at)
-			if wantTree then
-				trees += 1
-				fir(model, at, 10 + trees * 1.5, 6)
-				if trees % 2 == 0 then
-					gift(model, C(at + V(3.6, 0, 1)), 1.8, 1.4, 1.8, trees == 2 and Config.RED or Config.GREEN, Config.GOLD)
-				end
-			else
-				piles += 1
-				if field.theme ~= "volcano" and field.theme ~= "coral" then
-					mound(model, at, 3 + piles % 3, piles)
-				end
-				gift(model, C(at + V(2.8, 0, 2)) * A(0, piles, 0), 1.5, 1.2, 1.5, piles % 2 == 0 and Config.RED or RGB(64, 124, 226), Config.GOLD)
-			end
-		end
-	end
-	model.Parent = folder
-end
-
--- Camino a las zonas: guirnaldas de farola a farola sobre la avenida y abetos en la superficie.
-local function avenue(folder)
-	local map = workspace:FindFirstChild("Map")
-	if not (map and map:FindFirstChild("Plaza")) then
-		return
-	end
-	local model = Instance.new("Model")
-	model.Name = "Avenida"
-	for _, row in { { -900, -1380, -40 }, { -1620, -2030, 40 } } do
-		for z = row[1], row[2], -64 do
-			lightString(model, V(-14, row[3] + 9.6, z), V(14, row[3] + 9.6, z), 1.4, 3)
-		end
-	end
-	for i, p in { { -15, -112 }, { -40, -150 }, { -66, -200 }, { -30, -262 }, { -34, -330 }, { 12, -440 }, { 12, -540 }, { -14, -680 }, { 15, 112 }, { -15, 124 }, { 17, 136 } } do
-		local hit = workspace:Raycast(V(p[1], 60, p[2]), V(0, -80, 0), ground)
-		if hit and hit.Instance.Name == "Ground" and free(hit.Position, 6) then
-			fir(model, hit.Position, 11 + i % 3, 6)
-		end
-	end
-	model.Parent = folder
-end
-
 ------------------------------------------------------------------ PUNTOS DE VENTA Y TIENDAS
 -- Casas de MapProps (house): medidas y dónde está el mostrador respecto al centro de la base.
 local HOUSES = {
@@ -740,26 +472,6 @@ local HOUSES = {
 	Robots = { w = 26, d = 18, h = 12, counter = 5 },
 	Vender = { w = 22, d = 14, h = 11, counter = 3.4, highSign = true, pad = true },
 }
-
--- Unos regalos delante, donde haya sitio (lista de sitios en coordenadas de cf, por orden).
-local function giftsAt(model, cf, spots, want)
-	local placed = 0
-	for i, p in spots do
-		if placed >= want then
-			break
-		end
-		local at = (cf * C(p[1], 0, p[2])).Position
-		local y = floorAt(at.X, at.Z, at.Y)
-		if y then
-			at = V(at.X, y.Y, at.Z)
-			if clear(at, 2.6, 2.4, 2.6) then
-				placed += 1
-				local s = 1 + (i % 3) * 0.2
-				gift(model, C(at) * (cf - cf.Position) * A(0, RAD(i * 23), 0), 1.8 * s, 1.4 * s, 1.7 * s, GIFTS[(i + 2) % #GIFTS + 1], RIBBONS[i % #RIBBONS + 1])
-			end
-		end
-	end
-end
 
 local function house(folder, shop, counter, spec)
 	local model = Instance.new("Model")
@@ -794,10 +506,8 @@ local function house(folder, shop, counter, spec)
 	local layers = math.max(3, math.round(D / 2 / 2.4))
 	local top = base + layers * 1.5
 	box(model, W - 1.4, 0.3, 1.1, cf * C(0, top + 1.1, 0), SNOW_LIGHT)
-	-- Regalos junto a la entrada, donde quepan.
-	giftsAt(model, cf, { { -w / 2 + 1.6, -d / 2 - 3.4 }, { w / 2 - 1.6, -d / 2 - 3.4 }, { -w / 2 - 1.8, -d / 2 + 1 }, { w / 2 + 1.8, -d / 2 + 1 }, { -w / 2 + 4, -d / 2 - 4.6 } }, 2)
 	if spec.pad then
-		-- Báscula de Don Bellota: luces por el borde, bastones en las esquinas y un abeto.
+		-- Báscula de Don Bellota: luces por el borde (se ve dónde pisar para vender).
 		local pad = cf * C(0, 0, -16)
 		local seed = 0
 		for _, s in { -1, 1 } do
@@ -810,55 +520,18 @@ local function house(folder, shop, counter, spec)
 				bulb(model, (pad * C(s * 4.9, 1.4, -1 + k * 2)).Position, seed, 0.5)
 			end
 		end
-		for _, s in { -1, 1 } do
-			candyCane(model, pad * C(s * 6.9, 0, -5.3) * A(0, RAD(s > 0 and 0 or 180), 0), 6.2, 0.8)
-		end
-		local tree = (pad * C(9.6, 0, -1.6)).Position
-		local spot = floorAt(tree.X, tree.Z, tree.Y)
-		if spot and clear(spot, 5.6, 6, 5.6) then
-			fir(model, spot, 9, 6)
-		end
 	end
 	model.Parent = folder
 end
 
--- Puesto pequeño de VENDER (MineStalls): luces bajo el toldo, bastones y regalos.
-local function stall(folder, shop, counter)
+-- Luces bajo el cartel de cada entrada a una zona (MapProps.entrada) y bajo el toldo del puesto de la
+-- Mochila (MapProps.drillShop): una tira por pieza, de punta a punta, un poco por delante.
+local function lightsUnder(folder, part, sag)
 	local model = Instance.new("Model")
-	model.Name = "Navidad_" .. shop.Name
-	local cf = counter.CFrame * C(0, -1.5, 1)
-	lightString(model, (cf * C(-5.8, 6.15, -3.7)).Position, (cf * C(5.8, 6.15, -3.7)).Position, 0.5, 1.7, 2)
-	for _, s in { -1, 1 } do
-		candyCane(model, cf * C(s * 6.3, 0, -2.6) * A(0, RAD(s > 0 and 0 or 180), 0), 5, 0.7)
-	end
-	bow(model, cf * C(0, 6.75, -4.05), 0.9)
-	giftsAt(model, cf, { { -7.2, 0.8 }, { 7.2, 1 }, { -7.6, 3.4 }, { 7.6, 3.6 } }, 2)
-	model.Parent = folder
-end
-
--- Puesto de venta de los caminos (MapProps.sellStand).
-local function stand(folder, shop, counter)
-	local model = Instance.new("Model")
-	model.Name = "Navidad_" .. shop.Name
-	local cf = counter.CFrame * C(0, -1.9, 1.4)
-	lightString(model, (cf * C(-7, 7.2, -4.3)).Position, (cf * C(7, 7.2, -4.3)).Position, 0.6, 1.8, 4)
-	for _, s in { -1, 1 } do
-		candyCane(model, cf * C(s * 7.3, 0, -3.4) * A(0, RAD(s > 0 and 0 or 180), 0), 5.5, 0.75)
-	end
-	giftsAt(model, cf, { { -8.6, 0 }, { 8.6, 0 }, { -8.6, 3 }, { 8.6, 3 } }, 2)
-	model.Parent = folder
-end
-
--- Taller de Brainbots (BosqueBuilder.taller): guirnalda bajo el tejado y regalos.
-local function taller(folder, counter)
-	local model = Instance.new("Model")
-	model.Name = "Navidad_Brainbots"
-	local cf = counter.CFrame * C(-4, -2.7, 4)
-	for _, s in { -1, 1 } do
-		garland(model, (cf * C(s * 11.4, 9.85, -9.3)).Position, (cf * C(s * 0.4, 9.85, -9.3)).Position, 0.9, { seed = s * 5 })
-	end
-	bow(model, cf * C(0, 9.6, -9.8), 1.3)
-	giftsAt(model, cf, { { -9, -11 }, { 9.5, -11 }, { -12.5, -9 } }, 2)
+	model.Name = "Navidad_" .. part.Name
+	local cf, size = part.CFrame, part.Size
+	local y, z = -size.Y / 2 - 0.35, -size.Z / 2 - 0.3
+	lightString(model, (cf * C(-size.X / 2 + 0.4, y, z)).Position, (cf * C(size.X / 2 - 0.4, y, z)).Position, sag, 1.9, math.floor(cf.X) % 7)
 	model.Parent = folder
 end
 
@@ -886,12 +559,17 @@ local function vaultDoor(folder, door)
 	model.Parent = folder
 end
 
+-- Solo el campamento (el hub): sus tres casas, la Caja Fuerte, las entradas y el puesto de la Mochila.
+-- Los demás mapas, sin decorar por ahora (josemi, 19-12).
+local LIT = { CartelEntrada = 0.5, ToldoMochila = 0.35 }
 local function shops(folder)
 	local map = workspace:FindFirstChild("Map")
-	if not map then
+	local root = map and map:FindFirstChild("Bosque")
+	local camp = root and root:FindFirstChild("Campamento")
+	if not camp then
 		return
 	end
-	for _, part in map:GetDescendants() do
+	for _, part in camp:GetDescendants() do
 		if part:IsA("BasePart") then
 			local key = part:GetAttribute("Shop")
 			local shop = part.Parent
@@ -900,15 +578,11 @@ local function shops(folder)
 				local spec = HOUSES[shop.Name]
 				if spec and part.Name == "Counter" then
 					ok, err = pcall(house, folder, shop, part, spec)
-				elseif shop.Name == "PuestoMina" then
-					ok, err = pcall(stall, folder, shop, part)
-				elseif shop.Name == "PuestoDeVenta" then
-					ok, err = pcall(stand, folder, shop, part)
 				end
-			elseif part.Name == "MostradorBrainbots" then
-				ok, err = pcall(taller, folder, part)
 			elseif part.Name == "PuertaCaja" then
 				ok, err = pcall(vaultDoor, folder, part)
+			elseif LIT[part.Name] then
+				ok, err = pcall(lightsUnder, folder, part, LIT[part.Name])
 			end
 			if not ok then
 				warn("[Navidad] decorado de", part:GetFullName(), err)
@@ -918,72 +592,6 @@ local function shops(folder)
 end
 
 ------------------------------------------------------------------ CAMPAMENTO DEL BOSQUE
--- Guarda en ServerStorage el Roble Abuelo y lo que haya bajo el abeto; vuelven al quitar el decorado.
--- Postal provisional en el tablón del cartel: un abeto de píxeles bajo la nieve (marcos de UI, no
--- piezas). Va por debajo (ZOffset -1): cuando llegue el dibujo «navidad» (CartelController), lo tapa.
-local POSTAL = {
-	"..............................",
-	"..W...........YY.........W....",
-	".............YYYY.............",
-	"......W.......LG..............",
-	".............LGGD.......W.....",
-	"............LGRGGD............",
-	"...W.......LGGGGBGD...........",
-	"............LGGGGD.........W..",
-	"...........LGYGGGGD...........",
-	"..........LGGGGGRGGD..........",
-	"..W......LGBGGGGGGYGD.....W...",
-	"...........LGGGGGGD...........",
-	"..........LGRGGGYGGD..........",
-	".........LGGGGBGGGGGD.........",
-	"........LGYGGGGGRGGGGD........",
-	"........RRYRR.TT..BBWBB.......",
-	"W.......YYYYY.TT..WWWWW.PPYP.W",
-	"WWWWWWWWRRYRRWWWWWBBWBBWPPYPWW",
-	"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-	"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-}
-local POSTAL_COLORS = {
-	W = RGB(238, 244, 252), Y = RGB(255, 206, 84), G = RGB(48, 128, 72), L = RGB(84, 160, 84),
-	D = RGB(30, 92, 60), R = RGB(206, 44, 52), B = RGB(80, 150, 240), T = RGB(110, 72, 44),
-	P = RGB(150, 84, 206),
-}
-local function postal(board)
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "CartelProvisional"
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 40
-	gui.LightInfluence = 0.35
-	gui.ZOffset = -1
-	local sky = Instance.new("Frame")
-	sky.Size = UDim2.fromScale(1, 1)
-	sky.BorderSizePixel = 0
-	sky.BackgroundColor3 = RGB(34, 48, 92)
-	sky.Parent = gui
-	local rows, cols = #POSTAL, #POSTAL[1]
-	for r, line in POSTAL do
-		local c = 1
-		while c <= cols do
-			local ch = string.sub(line, c, c)
-			local run = c
-			while run < cols and string.sub(line, run + 1, run + 1) == ch do
-				run += 1
-			end
-			local color = POSTAL_COLORS[ch]
-			if color then
-				local pixel = Instance.new("Frame")
-				pixel.BorderSizePixel = 0
-				pixel.BackgroundColor3 = color
-				pixel.Position = UDim2.fromScale((c - 1) / cols, (r - 1) / rows)
-				pixel.Size = UDim2.fromScale((run - c + 1) / cols, 1 / rows)
-				pixel.Parent = sky
-			end
-			c = run + 1
-		end
-	end
-	gui.Parent = board
-end
 
 -- Escarcha encima de las cosas del campamento (vallas, farolas, poste, troncos): una tira fina de nieve
 -- en cada cara de arriba que queda al aire. El suelo sigue verde: la nieve se ve en lo alto, no en el
@@ -1101,11 +709,6 @@ local function bosque(folder)
 		local p = B.plaza(x, z)
 		return soil(p) or p
 	end
-	-- Nieve amontonada solo en la Pradera (o fuera de las zonas): nada en arena, setas ni cantera.
-	local function snowy(p)
-		local zone = Zonas.at(V(p.X, p.Y, p.Z))
-		return zone == nil or zone == 1
-	end
 	local model = Instance.new("Model")
 	model.Name = "Bosque"
 	local function try(what, fn)
@@ -1128,99 +731,14 @@ local function bosque(folder)
 		warn("[Navidad] gran abeto:", err)
 	end
 	tree:Destroy()
-	-- Corro de bastones de caramelo con guirnaldas alrededor (dos enmarcan la llegada).
-	try("bastones", function()
-		local canes = {}
-		for k = 0, 5 do
-			local a = RAD(k * 60)
-			local p = at(math.cos(a) * 26, math.sin(a) * 26)
-			-- el gancho mira hacia fuera, del lado de la x de cada bastón (los de delante, simétricos)
-			local tangent = V(-math.sin(a), 0, math.cos(a))
-			if math.abs(math.cos(a)) > 0.9 then
-				tangent = V(0, 0, 1)
-			elseif tangent.X * math.cos(a) < 0 then
-				tangent = -tangent
-			end
-			candyCane(model, C(p) * A(0, math.atan2(-tangent.Z, tangent.X), 0), 8.2, 1.1)
-			table.insert(canes, p)
-		end
-		for k = 1, #canes do
-			local a, b = canes[k], canes[k % #canes + 1]
-			garland(model, a + V(0, 7.6, 0), b + V(0, 7.6, 0), 1.6, { seed = k * 7, step = 2.6 }) -- lo más bajo, a 6 studs: no roza cabezas
-			local outward = V(a.X - center.X, 0, a.Z - center.Z).Unit
-			bow(model, CFrame.lookAt(a + V(0, 7.4, 0), a + V(0, 7.4, 0) + outward) * C(0, 0, -0.75), 1.2)
-		end
-	end)
+	-- Josemi (19-12, 14:12): en el hub, casi solo el gran abeto. Fuera bastones, muñeco, cartel,
+	-- montones de nieve y regalos sueltos; las regiones, sin decorar por ahora.
 	-- Escarcha encima de vallas, farolas, el poste de flechas y los troncos.
 	if camp then
 		try("escarcha", function()
 			frost(model, camp)
 		end)
 	end
-	-- Muñeco de nieve entre el abeto y Don Bellota, mirando a la aparición.
-	try("muñeco", function()
-		local man = at(36, -10)
-		snowman(model, CFrame.lookAt(man, V(B.SPAWN.X, man.Y, B.SPAWN.Z)))
-		gift(model, CFrame.lookAt(man, V(B.SPAWN.X, man.Y, B.SPAWN.Z)) * C(-4.6, 0, -1.4) * A(0, RAD(18), 0), 1.8, 1.4, 1.8, Config.RED, Config.GOLD)
-	end)
-	-- Cartel de ¡Feliz Navidad! junto a la aparición: tablón con el dibujo (CartelDibujado) y rótulo.
-	try("cartel", function()
-		local spot = at(-32, 64)
-		local face = CFrame.lookAt(spot, V(B.SPAWN.X, spot.Y, B.SPAWN.Z))
-		local sign = Instance.new("Model")
-		sign.Name = "CartelNavidad"
-		for _, s in { -1, 1 } do
-			box(sign, 0.8, 8.6, 0.8, face * C(s * 4.25, 4.3, 0.5), WOOD, { CanCollide = true })
-		end
-		box(sign, 8.3, 5.8, 0.4, face * C(0, 4.9, 0.25), Models.dark(WOOD, 0.25))
-		local board = box(sign, 7.5, 5, 0.5, face * C(0, 4.9, 0), RGB(196, 150, 96), { Name = "Cartel" })
-		board:AddTag("CartelDibujado")
-		board:SetAttribute("Dibujo", "navidad")
-		board:SetAttribute("Cara", "Front")
-		local drawn, why = pcall(postal, board)
-		if not drawn then
-			warn("[Navidad] postal del cartel:", why)
-		end
-		local header = box(sign, 9.2, 1.5, 0.6, face * C(0, 8.4, 0.1), Config.RED, { Name = "Sign" })
-		Models.writeOn(header, "¡Feliz Navidad!", RGB(255, 248, 228))
-		garland(sign, (face * C(-4.7, 9.42, 0.1)).Position, (face * C(4.7, 9.42, 0.1)).Position, 0, { lights = false, step = 1.6, thick = 0.55 })
-		for k = 0, 4 do
-			bulb(sign, (face * C(-3.6 + k * 1.8, 9.92, 0.05)).Position, k + 1, 0.5)
-		end
-		bow(sign, face * C(0, 9.3, -0.5), 1.1)
-		sign.Parent = model
-	end)
-	-- Montones de nieve en los bordes de la plaza y al pie de las casas (pocos: que siga verde).
-	try("nieve", function()
-		local turn = 0
-		-- (al pie de las casas, de la valla y de la caja fuerte; sueltos en el prado parecían papeles)
-		for _, p in { { -73, -63 }, { -35, -71 }, { 73, -63 }, { 35, -71 }, { 75, 25 }, { -71, -4 }, { -71, 22 }, { -66, 56 }, { -30, -36 } } do
-			turn += 1
-			local q = at(p[1], p[2])
-			if (V(q.X, 0, q.Z) - V(B.SPAWN.X, 0, B.SPAWN.Z)).Magnitude > 30 and snowy(q) and clear(q, 5, 2, 5) then
-				mound(model, q, 3.8 + turn % 3 * 0.7, turn * 1.3)
-			end
-		end
-	end)
-	-- Bocas de mina: guirnalda de poste a poste, bastones a los lados y nieve al pie.
-	try("bocas de mina", function()
-		for _, mouth in root:GetDescendants() do
-			if mouth:IsA("BasePart") and mouth.Name == "Boca" then
-				local cf = mouth.CFrame * C(0, -7.5, -1.5)
-				garland(model, (cf * C(-8.6, 15, -1.4)).Position, (cf * C(8.6, 15, -1.4)).Position, 1.8, { step = 2.2 })
-				for _, x in { -11.5, 11.5 } do
-					local cane = soil((cf * C(x, 0, -3)).Position)
-					if cane then
-						candyCane(model, CFrame.lookAt(cane, cane + cf.LookVector) * A(0, RAD(x > 0 and -90 or 90), 0), 6.5, 0.9)
-					end
-					local pile = soil((cf * C(x * 1.2, 0, -8)).Position)
-					if pile and snowy(pile) then
-						mound(model, pile, 3.4, x)
-					end
-				end
-			end
-		end
-	end)
 	model.Parent = folder
 end
 
@@ -1228,9 +746,6 @@ function Decorado.build()
 	local folder = Instance.new("Folder")
 	folder.Name = "DecoradoNavidad"
 	folder.Parent = workspace
-	ground.FilterDescendantsInstances = { workspace.Map }
-	oldPlaza(folder)
-	avenue(folder)
 	local ok, err = pcall(bosque, folder)
 	if not ok then
 		warn("[Navidad] decorado del Bosque:", err)
@@ -1238,13 +753,6 @@ function Decorado.build()
 	ok, err = pcall(shops, folder)
 	if not ok then
 		warn("[Navidad] decorado de las tiendas:", err)
-	end
-	for _, field in Fields do
-		if not field.area then -- las zonas abiertas (Pradera, Setas) ya no son parcelas cuadradas
-			gate(folder, field)
-			inside(folder, field)
-			task.wait()
-		end
 	end
 	return folder
 end

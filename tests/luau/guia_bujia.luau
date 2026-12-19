@@ -178,7 +178,7 @@ local r = #RINGS
 tick()
 check("después pide una mochila más grande y señala TALADROS", lastSaid() == "mochila" and RINGS[#RINGS].key == "drills", ringKeys(r + 1))
 local key, head, _, _, where, place = BujiaGuia.objetivo(questState(3, 30).npcs.Bujia, state({ coins = 30 }), { shop = "Acércate y pulsa E" })
-check("la tarjeta: «¡Mochila más grande!» con flecha a la tienda de taladros", key == "paso3m" and head == "¡Mochila más grande!" and where == "Drills" and place == "Taller", tostring(key))
+check("la tarjeta: «¡Mochila más grande!» con flecha a la al puesto de la Mochila", key == "paso3m" and head == "¡Mochila más grande!" and where == "Mochila" and place == "Taller", tostring(key))
 
 local hud = make("ScreenGui")
 hud.Name = "DrillverseHUD"

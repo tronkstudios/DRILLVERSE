@@ -306,6 +306,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local pages: { [string]: Frame } = {}
 	local tabs: { [string]: TextButton } = {}
 	local currentTab = "Upgrade"
+	local asked: string? = nil -- pestaña pedida con shop.open al abrir (gana a la de arranque)
 	local scrollToNext: () -> ()
 	local compactTab: ((string) -> ())? = nil -- lo pone la versión compacta
 	local function selectTab(key: string)
@@ -982,6 +983,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 	function shop.open(tab: string?)
 		if tab and pages[tab] then
+			asked = if frame.Visible then nil else tab
 			selectTab(tab)
 		end
 		frame.Visible = true
@@ -1039,7 +1041,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local goal = applyLayout()
 			-- La pestaña de arranque: la que pide el tutorial (AbrirEn) o, si ya puedes pagar el
 			-- taladro siguiente, «Comprar»; si no, la que tenías.
-			local wanted = frame:GetAttribute("AbrirEn")
+			local wanted = asked or frame:GetAttribute("AbrirEn")
+			asked = nil
 			local upcoming = state and Drills[state.drill + 1]
 			if type(wanted) == "string" and pages[wanted] then
 				selectTab(wanted)

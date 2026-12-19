@@ -217,8 +217,9 @@ local function link(map)
 			elseif shop then
 				table.insert(MapService.shopCounters, { key = shop, part = d })
 				-- Los viajes y la guía van a la tienda del campamento del Bosque, si existe.
+				-- El puesto de la Mochila (AbrirEn) no cuenta: el botón TALADROS va al taller.
 				local current = MapService.shops[shop]
-				if not current or not (bosque and current:IsDescendantOf(bosque)) then
+				if not d:GetAttribute("AbrirEn") and (not current or not (bosque and current:IsDescendantOf(bosque))) then
 					MapService.shops[shop] = d
 				end
 			elseif d:GetAttribute("Chest") then

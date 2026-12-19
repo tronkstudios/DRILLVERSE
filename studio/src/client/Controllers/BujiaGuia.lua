@@ -75,7 +75,7 @@ function BujiaGuia.objetivo(info, s, how)
 	if player:GetAttribute("OpenPanel") or player:GetAttribute("VentanaCentro") then
 		text = "Toca el botón de la Mochila"
 	end
-	return "paso" .. tostring(info.step) .. "m", "¡Mochila más grande!", text, nil, "Drills", "Taller"
+	return "paso" .. tostring(info.step) .. "m", "¡Mochila más grande!", text, nil, "Mochila", "Taller"
 end
 
 ------------------------------------------------------------------ PANTALLA

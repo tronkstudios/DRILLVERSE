@@ -63,8 +63,15 @@ end
 -- Con el dedo no se pone: en móvil la tarjeta ya enseña el encargo que toca (y al tocarla salen
 -- todos) y la columna llegaría al botón de saltar. Se aparta con una ventana abierta, al
 -- taladrar y con el menú, como el resto de lo secundario.
+-- Con la guía de Bujía en marcha sale solo desde su paso 4 (cumplir los 3 encargos): antes, una sola
+-- orden a la vez en pantalla (la tarjeta). El tablón del mapa sigue ahí para quien quiera mirarlo.
+local GUIDE_STEP = 4
+local function guiding(): boolean
+	local bujia = quest and quest.npcs and quest.npcs.Bujia
+	return player:GetAttribute("GuiaBujia") == "nueva" and (bujia == nil or (bujia.step or 1) < GUIDE_STEP)
+end
 local function panelShown(field): boolean
-	return field ~= nil and not HudLayout.profile().touch and not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen()
+	return field ~= nil and not guiding() and not HudLayout.profile().touch and not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen()
 end
 
 -- Cuántas líneas de encargo caben antes del botón de saltar o de la habilidad (en ventanas
@@ -211,6 +218,7 @@ function ZoneController.start()
 	})
 	HudLayout.adopt(panel, HudLayout.rightColumn(), 3)
 	HudLayout.Changed:Connect(refreshPanel)
+	player:GetAttributeChangedSignal("GuiaBujia"):Connect(refreshPanel)
 	panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fitLines)
 	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), TextColor3 = GOLD })
 	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 27), TextWrapped = true, TextStrokeTransparency = 1 })

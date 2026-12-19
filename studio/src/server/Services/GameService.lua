@@ -924,7 +924,7 @@ function GameService.start()
 	for _, shop in counters do
 		local key = shop.key
 		shop.part:FindFirstChildOfClass("ProximityPrompt").Triggered:Connect(function(player)
-			remotes.OpenShop:FireClient(player, key)
+			remotes.OpenShop:FireClient(player, key, shop.part:GetAttribute("AbrirEn"))
 		end)
 	end
 	for _, counter in MapService.sellPoints do

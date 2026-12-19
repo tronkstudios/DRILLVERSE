@@ -631,6 +631,8 @@ end
 -- Todas llevan la pieza «Viaje» (atributo Zona = id del mapa, etiqueta PuertaViaje) con su aviso
 -- «Viajar»; BosqueService las conecta. Las entradas las dibuja MapProps.entrada; este arco de troncos
 -- es la puerta de vuelta, y el respaldo por si aquella no estuviera.
+-- Dibujo encima del nombre de cada entrada (assets/carteles): se entiende sin saber leer.
+local DIBUJOS = { "minaPedrusco", "minaSeta", "zonaPlaya", "zonaCantera" }
 local function arch(parent, cf, id, text, color)
 	local m = group(parent, "Puerta")
 	local tones = { RGB(110, 80, 56), RGB(92, 66, 46) }
@@ -644,6 +646,12 @@ local function arch(parent, cf, id, text, color)
 	end
 	local pad = box(m, 9.6, 11.4, 0.6, cf * C(0, 5.8, 0), color, { Name = "Viaje", Material = Enum.Material.Neon, Transparency = 0.5, CanCollide = false, CastShadow = false })
 	sign(m, cf * C(0, 17, -0.6), 17, 3.2, text, color)
+	if DIBUJOS[id] then
+		box(m, 9, 6.2, 0.4, cf * C(0, 21.8, -0.2), tones[2])
+		local board = box(m, 8.4, 5.6, 0.4, cf * C(0, 21.8, -0.5), tones[1], { Name = "Cartel" })
+		board:SetAttribute("Dibujo", DIBUJOS[id])
+		board:AddTag("CartelDibujado")
+	end
 	return pad
 end
 
@@ -723,8 +731,8 @@ function Bosque.camp(parent, Props, QuestNpcs)
 	QuestNpcs.build(camp, CFrame.lookAt(plaza(13, 104), plaza(4, 120)), "Chispa")
 	-- El Roble Abuelo: el árbol enorme que se ve desde todo el bosque (Bosque.grandOak).
 	Bosque.grandOak(camp, plaza(0, 0))
-	-- Cuatro faroles en la avenida y las entradas a cada mapa. Nada más: el campamento va despejado.
-	for i, p in { { -11, 42 }, { 11, 42 }, { -11, 78 }, { 11, 78 } } do
+	-- Dos faroles junto al árbol y las entradas a cada mapa. Nada más: el campamento va despejado.
+	for i, p in { { -11, 42 }, { 11, 42 } } do
 		Props.lamp(camp, C(plaza(p[1], p[2])) * A(0, math.rad(i % 2 == 1 and 90 or -90), 0))
 	end
 	for _, door in Bosque.PUERTAS do
@@ -1336,6 +1344,9 @@ end
 function Bosque.paths(parent)
 	local rng = Random.new(77)
 	local folder = group(parent, "Caminos")
+	if Bosque.MAP == "hub" then
+		return folder -- MapProps.sendero ya trae sus piedras: el hub, despejado
+	end
 	for r, route in routes() do
 		local m = group(folder, "Camino" .. r)
 		local step = 0
@@ -1353,7 +1364,7 @@ function Bosque.paths(parent)
 						pebbles(m, V(at.X, G, at.Z), rng, rng:NextNumber(0.7, 1.1))
 					end
 				end
-				if Bosque.MAP ~= "hub" and step % 9 == 5 then
+				if step % 9 == 5 then
 					local post = from + dir * d + side * (if step % 2 == 0 then 1 else -1) * (route.width / 2 + 3)
 					if offPath(post) > 2 then
 						waypost(m, V(post.X, G, post.Z), route.color)

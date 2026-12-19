@@ -2,11 +2,16 @@
 
 ## 19 de diciembre de 2026 · Un solo hub y cada zona en su mapa
 
-Hilo del mapa, solo en archivos (josemi estaba jugando en Studio). Sin hornear y sin probar en Play.
+Hilo del mapa.
 
 - Motivo: josemi pidió un solo hub, muy básico, solo para ir a los sitios (árbol gigante, Bujía, Chispa, tiendas y senderos), con entradas pequeñas ambientadas y «Viajar» (E). Pradera, Setas, Playa y Cantera debían ser mapas aparte, grandes y con varias minas. «No pongas todo aquí en el hub porque queda muy mal».
 - Cambios: `Config/Mapas` (nuevo) lista los seis mapas (campamento, zonas 1 a 4 y Bosque Salvaje), en el mismo mundo a 1.400 studs. `Fields[n].area` trae el cuadrado de cada zona y sus tres minas; `Zonas.mines` las coloca. `BosqueBuilder` construye todos con la misma tubería (`useMap`). `BosqueService` atiende las puertas (etiqueta `PuertaViaje`) y deja cargado a cada jugador solo el relieve de su mapa (`PersistentPerPlayer`). `TravelService` llega a la pieza «Llegada», vende en el puesto de la zona y pone el atributo `Viajando`; `BosqueController` pinta candados y el cartel «Viajando a...». La guía y Bujía mandan primero a la Pradera. Brainbots y PvE pasan al Bosque Salvaje, al que se entra desde las Setas.
 - Quitado: plaza antigua, cantera de bienvenida del hub (sus rocas están en la llegada a la Pradera), hoguera, tiendas de lona, poste de flechas, parterres y túneles cerrados.
+- Simplificado después (josemi: «que entiendan bien que hay que hacer y farmear»), con una revisión de la distribución hecha por Fable: hub de 320 de lado con las tiendas a los lados del árbol, llegada a cada zona 56 studs más cerca de las minas, rocas junto al sendero, la Playa con mar al oeste y la Cantera sin cumbres verdes. De 40.931 a 29.298 piezas en total. Pradera (6.974) y Setas (8.202) siguen por encima de las 5.000 que proponía la revisión.
+- La tarjeta de guía (`GuideController`) ya no se vacía al acabar los pasos de Bujía: «Mochila llena», «¡Taladro nuevo!» si llega el dinero, o «¡A picar!» en el hub.
+- Integradas las entradas y los senderos del hilo de la plaza (`MapProps.entrada` y `sendero`). Cada entrada lleva su dibujo. El puesto de la Mochila abre la tienda en «Mejorar» (`AbrirEn` viaja en `OpenShop`), y la guía señala ese puesto; el botón TALADROS sigue yendo al taller.
+- Horneado en `snapshots/Bosque-Studio.rbxl` a las 16:10 (32.674 piezas; la plaza antigua ya no está) y guardado. En Play (PC): la comprobación de mapas da OK (puertas, llegadas, rocas y relieve por jugador) y se ha ido andando a la Pradera, pulsado E y llegado. Sin probar aún con este mapa: picar, vender, mochila, vuelta, móvil, mando, dos jugadores y guardado real.
+- Pendiente de instalar (en archivos): candado de las puertas cerradas por delante de la luz del portal, y la lista de encargos de la zona oculta hasta el paso 4 de la guía, para que haya una sola orden a la vez.
 - Sin tocar precios, vidas, premios, probabilidades ni `data`.
 - Pruebas sin Studio: `tiendas_ui` 377, `guia_bujia` 68, `audio_cliente` 1.086, `cajas_apertura` 74 y `menu_principal` 47, sin fallos; `qa_correr` bien salvo `qa_tutorial`, que falla igual que antes. Vistas con `tools/regiones/vista_region.py`. En Studio: `tests/studio/bosque_play_check.luau` está reescrito para estos mapas, sin ejecutar.
 

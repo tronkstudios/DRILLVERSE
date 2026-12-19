@@ -102,7 +102,7 @@ local function indexPart(item)
 	if item:IsA("BasePart") then
 		local key = item:GetAttribute("Shop")
 		if key then
-			shopIndex[item] = key
+			shopIndex[item] = if item:GetAttribute("AbrirEn") then "Mochila" else key
 		end
 	end
 end
@@ -145,9 +145,9 @@ end
 -- Cómo se hace cada cosa con el control que se está usando (se mira en cada refresco, así que
 -- cambia solo si el jugador pasa del ratón al mando o al dedo).
 local DEVICE = {
-	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Acércate y pulsa E", shop = "Acércate y pulsa E" },
-	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Toca el botón del puesto", shop = "Toca el botón del taller" },
-	Gamepad = { pick = "Mantén RT ante la roca", sell = "Acércate y pulsa X", shop = "Acércate y pulsa X" },
+	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Acércate y pulsa E", shop = "Acércate y pulsa E", travel = "Acércate y pulsa E" },
+	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Toca el botón del puesto", shop = "Toca el botón de la tienda", travel = "Acércate y toca Viajar" },
+	Gamepad = { pick = "Mantén RT ante la roca", sell = "Acércate y pulsa X", shop = "Acércate y pulsa X", travel = "Acércate y pulsa X" },
 }
 local function device()
 	local ok, name = pcall(function()
@@ -200,6 +200,16 @@ local function objective()
 			local head, text = selling("Mochila llena")
 			return "llena", head, text, nil, nil, "Vender"
 		end
+		-- Acabada la guía, el mismo bucle siempre a la vista: vender, mejorar, ir a picar.
+		if state.nextDrillPrice and state.coins >= state.nextDrillPrice then
+			return "mejora", "¡Taladro nuevo!", "Ya te llega. ¡Toca TALADROS!", 1, nearest(shops("Drills")), "Taller"
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local here = root and Mapas.at(root.Position)
+		if here and here.id == "hub" then
+			return "viaja", "¡A picar!", "Elige una entrada o toca MINAS", nil, nil, "Viaje"
+		end
 		return nil
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
@@ -209,7 +219,7 @@ local function objective()
 	if GuideController.extra and not full then
 		local ok, k, h, t, p, w, pl = pcall(GuideController.extra, info, state, how)
 		if ok and k then
-			return k, h, t, p, if type(w) == "string" then nearest(shops(w)) else w, pl
+			return k, h, t, p, if type(w) == "string" then nearest(shops(w)) or nearest(shops("Drills")) else w, pl
 		end
 	end
 	-- Una sola orden, corta y con verbo; el detalle dice cómo con el control real.
@@ -242,7 +252,7 @@ local function objective()
 			local head, text = selling()
 			return key .. "v", head, text, progress, nil, "Vender"
 		end
-		return key, "¡Abre la segunda zona!", "Pica: 3 encargos abren el Bosque de Setas", progress, nearest(rocks(true)), "Rocas"
+		return key, "¡Abre el Bosque de Setas!", "Pica y cumple los 3 encargos", progress, nearest(rocks(true)), "Rocas"
 	elseif info.step == 5 then
 		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots", progress, nearest(shops("Miners")), "Tienda de robots"
 	end
@@ -755,7 +765,7 @@ local function viaMapa(root, head, text, where, place)
 		return head, text, where, place
 	end
 	if here.id == "hub" and place == "Rocas" then
-		return "¡Viaja a " .. Mapas.byId(1).name .. "!", device().shop, door(1), "Viaje"
+		return "¡Viaja a " .. Mapas.byId(1).name .. "!", device().travel, door(1), "Viaje"
 	elseif here.id ~= "hub" and SHOPS[place] then
 		return head, SHOPS[place], door("hub"), place
 	end
@@ -774,6 +784,7 @@ local function panelOpen()
 	return false
 end
 
+local LOOP = { llena = true, mejora = true, viaja = true } -- no son pasos: no se celebran
 local function refresh()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -811,7 +822,7 @@ local function refresh()
 	-- Paso de la misión cumplido (no cuenta pasar de picar a vender dentro del mismo paso).
 	local stepNow, stepBefore = key:match("^paso(%d+)"), lastKey and lastKey:match("^paso(%d+)")
 	local advanced = if stepNow and stepBefore then stepNow ~= stepBefore else key ~= lastKey
-	if lastKey and advanced and key ~= "llena" and lastKey ~= "llena" then
+	if lastKey and advanced and not LOOP[key] and not LOOP[lastKey] then
 		celebrate(stepBefore)
 	end
 	if lastKey and key ~= lastKey then

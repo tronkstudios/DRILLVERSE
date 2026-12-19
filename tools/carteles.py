@@ -4,9 +4,12 @@ Cada dibujo se recorta al centro a 3:2, se reduce (mapa 768x512, el resto 384x25
 base64(zstd(paleta RGBA de 256 colores + un índice por píxel)), el mismo formato que IconHD.
 Lo pinta client/Controllers/CartelController en las piezas con la etiqueta «CartelDibujado».
 
+Solo viajan al jugador los dibujos cuyo nombre aparece entre comillas en studio/src; el resto queda en reserva.
+
 Uso, desde la raíz del repo:  py tools/carteles.py [--check]
 """
 import base64
+import re
 import sys
 from compression import zstd
 from pathlib import Path
@@ -28,9 +31,21 @@ def encode(path: Path) -> tuple[int, int, str]:
     return w, h, base64.b64encode(zstd.compress(palette + q.tobytes(), level=19)).decode()
 
 
+def used() -> set[str]:
+    names = set()
+    for path in (REPO / "studio" / "src").rglob("*.lua"):
+        if path != LUA and not path.stem.startswith("Icon"):
+            names.update(n for pair in re.findall(r'Dibujo",? ?=?\s*"(\w+)"|"((?:mina|zona|mapa)[A-Z]\w*)"', re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))) for n in pair if n)
+    return names
+
+
 def render() -> str:
+    names = used()
     lines = ["-- GENERADO por tools/carteles.py a partir de assets/carteles: no editar a mano.", "return {"]
     for path in sorted(p for p in SRC.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg")):
+        if path.stem not in names:
+            print("en reserva (ninguna pieza lo usa):", path.stem)
+            continue
         w, h, data = encode(path)
         lines.append(f'\t{path.stem} = {{ w = {w}, h = {h}, data = "{data}" }},')
     return "\n".join([*lines, "}", ""])

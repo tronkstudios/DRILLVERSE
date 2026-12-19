@@ -761,7 +761,19 @@ function HudController.start(onState)
 		-- Una sola ganancia visible: «+N» junto a las monedas (Juice.sold), sin aviso repetido.
 		pcall(Juice.sold, ui.coinBox, amount, HudLayout.compact())
 	end)
-	remotes.OpenShop.OnClientEvent:Connect(showPanel)
+	remotes.OpenShop.OnClientEvent:Connect(function(key, tab)
+		-- El puesto de la Mochila pide la pestaña de mejoras de la tienda de taladros.
+		if key == "Drills" and type(tab) == "string" then
+			for name, p in ui.panels do
+				if name ~= key and p.Visible then
+					Motion.exit(p)
+				end
+			end
+			ui.shop.open(tab)
+		else
+			showPanel(key)
+		end
+	end)
 end
 
 return HudController

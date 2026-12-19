@@ -25,7 +25,7 @@ local function badge(door)
 	gui = Instance.new("BillboardGui")
 	gui.Name = "Candado"
 	gui.Size = UDim2.fromOffset(150, 110)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+	gui.StudsOffset = Vector3.new(0, 1, 3) -- 3 studs hacia la cámara: la luz del portal no lo corta
 	gui.MaxDistance = 130
 	gui.LightInfluence = 0
 	gui.Parent = door
