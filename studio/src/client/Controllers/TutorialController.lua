@@ -114,7 +114,8 @@ local function override()
 			if game_ and game_.backpackCount == 0 then
 				return "repllena", "Llena la mochila", "Rompe una roca y luego véndela", nil, GuideController.nearestRock()
 			end
-			return "repvende", "Vende tus minerales", "Ve al puesto de VENDER", nil, GuideController.nearestShop("Sell")
+			-- Sin flecha al puesto: el botón VENDER del HUD lleva (encargo de Josemi, 19-12).
+			return "repvende", "¡Toca VENDER!", "El botón VENDER te lleva al puesto", nil, nil
 		elseif step == "shop" then
 			return "reptienda", "Visita la tienda", "Taladros, en la plaza", nil, GuideController.nearestShop("Drills")
 		end

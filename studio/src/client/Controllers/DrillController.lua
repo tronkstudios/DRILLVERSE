@@ -32,6 +32,7 @@ local lastRockPosition = nil -- última roca que has golpeado tú (para saber si
 local lastRockName = nil -- su mineral, para el "+1 Oro" al romperla
 local lastRockMaterial = nil -- y de qué estaba hecha (chispas, fragmentos y sonido)
 local bagFull = false -- mochila llena: las gemas no vuelan hacia ti, porque no te llevas nada
+local lastFullAsk = -math.huge
 local approaching = false -- el personaje está caminando solo hacia la roca pulsada
 local standPoint = Vector3.zero -- hasta dónde tiene que acercarse
 
@@ -280,6 +281,15 @@ function DrillController.start()
 			return
 		end
 		if now - lastHit < 1 / hitsPerSecond then
+			return
+		end
+		if bagFull then
+			-- Mochila llena: no se pica. Se pregunta al servidor de vez en cuando, que es quien
+			-- decide y manda el aviso «¡Mochila llena!» (no se anima un golpe que no cuenta).
+			if now - lastFullAsk >= 2.5 then
+				lastFullAsk = now
+				remotes.Drill:FireServer(rock, weak)
+			end
 			return
 		end
 		lastHit = now

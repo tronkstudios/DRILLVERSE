@@ -35,6 +35,8 @@ local CHEST_REWARD = 0.15 -- monedas = 15 % del precio del taladro siguiente al 
 local GameService = {}
 local remotes
 local lastHit = {}
+local fullNotice = {} -- último aviso de mochila llena al intentar picar
+local FULL_NOTICE_GAP = 2.5
 local lastRescue = {}
 local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
 local syncDirty = {}
@@ -329,7 +331,7 @@ function GameService.collect(player, data, rock, def, value)
 		rarity = rarityOf(fieldId, def), album = albumNew, full = data.backpackCount >= capacity, results = shown,
 	})
 	if gained == 0 and data.backpackCount >= capacity then
-		GameService.notify(player, "¡Mochila llena! Ve a un puesto de VENDER")
+		GameService.notify(player, "¡Mochila llena! Pulsa VENDER para vaciarla")
 	elseif gained > 0 then -- mineral nuevo, raro del álbum o brillante: tarjeta de revelación
 		VeinService.discovered(player, data, rock, def, albumNew, shinies)
 	end
@@ -405,6 +407,15 @@ local function onDrill(player, rock, weakHit)
 		end
 	elseif not Formulas.fieldUnlocked(data, fieldId) then
 		GameService.notify(player, "Esta zona está cerrada: mira lo que pide su puerta")
+		return
+	end
+	-- Mochila llena: el taladro no pica (antes rompía la roca y tiraba lo que soltaba). Un aviso
+	-- cada FULL_NOTICE_GAP segundos como mucho, aunque se mantenga pulsado.
+	if data.backpackCount >= Formulas.backpackCapacity(data) then
+		if now - (fullNotice[player] or -math.huge) >= FULL_NOTICE_GAP then
+			fullNotice[player] = now
+			GameService.notify(player, "¡Mochila llena! Pulsa VENDER para vaciarla")
+		end
 		return
 	end
 
@@ -908,6 +919,7 @@ function GameService.start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		lastHit[player] = nil
+		fullNotice[player] = nil
 		lastRescue[player] = nil
 		syncDirty[player] = nil
 		lastSync[player] = nil

@@ -1705,7 +1705,7 @@ local arrival = TravelService.zoneArrival(bosque, function() return true end, fu
 check("llegada a una zona: dentro, junto a su entrada", arrival and fieldAt(arrival.Position) == bosque.id and math.abs(arrival.Position.X - bosque.center.X) > 40)
 
 print("Viajes · petición completa (TravelService.request)")
-local openShops, sold = {}, { result = "far" }
+local openShops, sold = {}, { result = "far", calls = 0 }
 local OpenShop = make("RemoteEvent")
 OpenShop.Name = "OpenShop"
 function OpenShop:FireClient(_, key) table.insert(openShops, key) end
@@ -1714,7 +1714,10 @@ workspace.GetPartBoundsInBox = function() return {} end
 workspace.Raycast = function(_, origin) return { Position = Vector3.new(origin.X, origin.Y - 12 - 1, origin.Z) } end
 local travelState = { data = data2 }
 TravelService.start(
-	{ sell = function() return sold.result == true, sold.result end },
+	{ sell = function()
+		sold.calls += 1
+		return sold.result == true, sold.result
+	end },
 	{ get = function() return travelState.data end },
 	{ shops = { Drills = drillCounter }, sellPoints = points, fieldAt = fieldAt }
 )
@@ -1733,16 +1736,36 @@ local ok, text = TravelService.request(player, "Drills")
 check("TALADROS desde la aparición: llega al lado de la tienda", ok and (hrp.Position - drillCounter.Position).Magnitude <= 16, tostring(text))
 ok = TravelService.request(player, "Drills")
 check("TALADROS ya al lado: abre la tienda (OpenShop) sin moverse", ok and openShops[#openShops] == "Drills")
+data2.backpack, data2.backpackCount = { ["ore@1"] = { normal = 3, shiny = 0, value = 1 } }, 3
 hrp.Position = pradera.center + Vector3.new(-20, 3, 0)
 ok = TravelService.request(player, "Sell")
-check("VENDER lejos: llega al puesto de la zona donde está", ok and (hrp.Position - meadowSell.Position).Magnitude <= 16)
+check("VENDER lejos con la mochila vacía: teletransporte igual al puesto de la zona", ok and (hrp.Position - meadowSell.Position).Magnitude <= 16)
+local arrivalSide = hrp.Position - meadowSell.Position
+check("llega por delante del mostrador (su LookVector), no por detrás", arrivalSide.Z < 0, tostring(arrivalSide.Z))
+-- Con mineral y lejos: teletransporte sin cobrar nada por el camino.
+data2.backpackCount, data2.backpack = 12, { Cobre = 12 }
+hrp.Position = pradera.center + Vector3.new(-30, 3, 20)
+sold.calls = 0
+ok = TravelService.request(player, "Sell")
+check("VENDER lejos con mineral: llega al puesto y no vende por el camino", ok and (hrp.Position - meadowSell.Position).Magnitude <= 16 and sold.result == "far")
+sold.calls = 0
+sold.result = true
+ok = TravelService.request(player, "Sell")
+check("VENDER ya en el puesto con mineral: vende una sola vez (sin doble cobro)", ok and sold.calls == 1)
+sold.result = "far"
+data2.backpackCount, data2.backpack = 0, {}
 sold.result = true
 local before = hrp.Position
 ok = TravelService.request(player, "Sell")
 check("VENDER al lado del puesto: vende ahí (GameService.sell) y no se mueve", ok and hrp.Position == before)
 sold.result = "empty"
+data2.backpack, data2.backpackCount = {}, 0
 ok = TravelService.request(player, "Sell")
 check("VENDER con la mochila vacía al lado: el aviso de siempre, sin viajar", ok and hrp.Position == before)
+hrp.Position = pradera.center + Vector3.new(-20, 3, 0)
+ok = TravelService.request(player, "Sell")
+check("VENDER con la mochila vacía lejos: también lleva al puesto (decisión del 19-12)", ok and (hrp.Position - meadowSell.Position).Magnitude <= 16)
+before = hrp.Position
 sold.result = "far"
 ok, text = TravelService.request(player, "Mine", 3)
 check("MINAS a una zona cerrada: no va y lo dice", not ok and text == "Esa mina aún está cerrada" and hrp.Position == before)

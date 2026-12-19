@@ -244,6 +244,16 @@ local function buildTop(gui)
 	ui.bagFill = make("Frame", bagBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0, ZIndex = 2 })
 	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(1, 0) })
 	ui.bagBox, ui.bag = bagChip, bag
+	-- Con la mochila llena la cifra dice «VENDER»: tocarla también lleva al puesto (como el botón).
+	local bagTap = make("TextButton", bagChip, {
+		Name = "TocarVender", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 3, Visible = false,
+	})
+	bagTap.Activated:Connect(function()
+		if ui.travel then
+			ui.travel.go("Sell")
+		end
+	end)
+	ui.bagTap = bagTap
 	-- Potencia
 	local powerChip, power = chip(band, 5, "power", 80)
 	power.TextColor3 = RGB(205, 170, 255)
@@ -647,12 +657,32 @@ local function render()
 	end
 	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
 	local canBuy = state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and state.coins >= state.nextDrillPrice
+	local bagFull = state.backpackCount >= state.backpackCapacity
 	if changed("canBuy", canBuy) then
-		ui.menuDot.Visible = canBuy
+		ui.menuDot.Visible = canBuy or bagFull
 		pcall(Juice.affordable, ui.sideButtons and ui.sideButtons.Taladros, state)
 	end
 	local ratio = state.backpackCount / math.max(state.backpackCapacity, 1)
 	local full = ratio >= 1
+	-- Mochila llena: etiqueta «¡LLENA!» en el botón VENDER y punto en el Menú (móvil), y la cifra
+	-- de la banda se puede tocar para ir a vender. Sin flechas hasta el puesto: VENDER te lleva.
+	if changed("bagFull", full) then
+		ui.menuDot.Visible = canBuy or full
+		ui.bagTap.Visible = full
+		local sellButton = ui.sideButtons and ui.sideButtons.Vender
+		if sellButton then
+			local badge = sellButton:FindFirstChild("Llena")
+			if not badge then
+				badge = make("TextLabel", sellButton, {
+					Name = "Llena", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(58, 24),
+					BackgroundColor3 = COLORS.red, Font = Enum.Font.FredokaOne, TextScaled = true, Text = "¡LLENA!", TextColor3 = WHITE, ZIndex = 20,
+				})
+				make("UICorner", badge, { CornerRadius = UDim.new(1, 0) })
+				make("UIStroke", badge, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+			end
+			badge.Visible = full
+		end
+	end
 	if changed("bag", state.backpackCount * 100000 + state.backpackCapacity) then
 		ui.bag.Text = if full then "VENDER" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
 		ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE

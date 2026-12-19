@@ -2,8 +2,10 @@
 -- jugador al sitio de verdad y allí usa el mostrador como siempre, en vez de comprar o vender
 -- desde un menú en cualquier parte.
 --   * TALADROS: delante de la tienda de taladros de la plaza. Si ya está al lado, la abre.
---   * VENDER: delante del puesto de VENDER de la zona donde está (o el más cercano que tenga
---     abierto). Si ya está al lado, vende ahí mismo con la venta de siempre (GameService.sell).
+--   * VENDER: teletransporte directo delante del puesto de VENDER de la zona donde está (o el
+--     más cercano que tenga abierto), también con la mochila vacía. Si ya está al lado, vende ahí
+--     mismo con la venta de siempre (GameService.sell, una sola vez: sin doble cobro). La guía ya
+--     no pinta flecha, rastro ni contorno verde hasta el puesto: basta con tocar VENDER.
 --   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada.
 -- El servidor decide todo: jugador vivo y a pie, destino que existe y que ya tiene abierto,
 -- y un viaje cada COOLDOWN segundos. No toca la economía ni el tutorial: sus pasos dependen de
@@ -93,8 +95,10 @@ function TravelService.standNear(part: BasePart, isFree: (Vector3) -> boolean, g
 	local cf = part.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
 	local right = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
+	-- El lado bueno es el de delante (LookVector): así están hechos todos los puestos y tiendas
+	-- del mapa (Models.stand, Props.house/sellStand, MineStalls). Detrás, solo si nada más cabe.
 	local sides = {
-		{ look, part.Size.Z / 2 }, { -look, part.Size.Z / 2 }, { right, part.Size.X / 2 }, { -right, part.Size.X / 2 },
+		{ look, part.Size.Z / 2 }, { right, part.Size.X / 2 }, { -right, part.Size.X / 2 }, { -look, part.Size.Z / 2 },
 	}
 	for _, side in sides do
 		local direction = side[1]
@@ -214,12 +218,20 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 		end
 		goal = TravelService.standNear(counter, isFree, groundAt)
 	elseif kind == "Sell" then
-		-- Al lado de un puesto: vende ahí mismo (misma venta y mismos avisos de siempre).
-		local _, result = GameService.sell(player)
-		if result ~= "far" then
+		local point = TravelService.pickSell(data, root.Position, MapService.sellPoints, MapService.fieldAt)
+		local empty = (data.backpackCount or 0) <= 0 and next(data.backpack or {}) == nil
+		if not empty then
+			-- Al lado de un puesto: vende ahí mismo (misma venta y mismos avisos de siempre).
+			local _, result = GameService.sell(player)
+			if result ~= "far" then
+				return true, nil
+			end
+		elseif point and (root.Position - point.Position).Magnitude <= TravelService.NEAR then
+			GameService.sell(player) -- ya está en el puesto: el aviso de siempre, «mochila vacía»
 			return true, nil
 		end
-		local point = TravelService.pickSell(data, root.Position, MapService.sellPoints, MapService.fieldAt)
+		-- Lejos, con mineral o sin él (decisión de Josemi, 19-12): el botón siempre lleva al puesto,
+		-- para que un niño llegue aunque aún no tenga qué vender.
 		if not point then
 			return false, "No hay ningún puesto de VENDER abierto cerca"
 		end

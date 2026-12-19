@@ -176,8 +176,18 @@ local function objective()
 		return nil
 	end
 	local full = state.backpackCount >= state.backpackCapacity
-	local sell = function()
-		return nearest(shops("Sell"))
+	local how = device()
+	-- Vender ya no se guía con flecha, rastro ni contorno verde hasta el puesto (encargo de
+	-- Josemi, 19-12): el botón VENDER del HUD te lleva. Junto a un puesto, la tarjeta dice cómo
+	-- vender; lejos, que toques VENDER. Devuelve título y detalle.
+	local function selling(head)
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local point = nearest(shops("Sell"))
+		if root and point and (point.Position - root.Position).Magnitude <= 22 then
+			return head or "¡Vende aquí!", how.sell
+		end
+		return head or "¡Toca VENDER!", "El botón VENDER te lleva al puesto"
 	end
 	if info.status == "new" then
 		return "hablar", "Habla con la Jefa Bujía", "Está en la plaza: te dará tu primera misión", nil, bujia(), "Jefa Bujía"
@@ -185,17 +195,18 @@ local function objective()
 		return "cobrar" .. info.step, "Habla con la Jefa Bujía", "¡Encargo cumplido! Te espera tu premio", 1, bujia(), "Jefa Bujía"
 	elseif info.status ~= "active" or info.step > LAST_STEP then
 		if full then
-			return "llena", "Mochila llena", "Vende en un puesto de VENDER", nil, sell(), "Vender"
+			local head, text = selling("Mochila llena")
+			return "llena", head, text, nil, nil, "Vender"
 		end
 		return nil
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
 	local key = "paso" .. info.step
-	local how = device()
 	-- Una sola orden, corta y con verbo; el detalle dice cómo con el control real.
 	if info.step == 1 then
 		if full then
-			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
+			local head, text = selling()
+			return key .. "v", head, text, progress, nil, "Vender"
 		end
 		local done = info.progress or 0
 		return key, if done == 0 then "¡Pica aquí!" else string.format("¡Sigue picando! %d/5", done), how.pick, progress, rockTarget(), "Rocas"
@@ -203,20 +214,23 @@ local function objective()
 		if state.backpackCount == 0 then
 			return key .. "p", "¡Pica aquí!", how.pick, progress, rockTarget(), "Rocas"
 		end
-		return key, "¡Vende aquí!", how.sell, progress, sell(), "Vender"
+		local head, text = selling()
+		return key, head, text, progress, nil, "Vender"
 	elseif info.step == 3 then
 		local price = state.nextDrillPrice
 		local name = state.nextDrillName or "Taladro de mano"
 		if price and state.coins < price then
-			local selling = state.backpackCount > 0 and (full or state.backpackCount * 4 >= state.backpackCapacity)
-			local where = if selling then sell() else rockTarget()
+			local toSell = state.backpackCount > 0 and (full or state.backpackCount * 4 >= state.backpackCapacity)
+			local where = if toSell then nil else rockTarget()
 			local coins = string.format("%s/%s monedas para el %s", NumberFormat(state.coins), NumberFormat(price), name)
-			return key .. (if selling then "v" else "p"), if selling then "¡Vende aquí!" else "¡Pica más rocas!", coins, math.clamp(state.coins / price, 0, 1), where, if selling then "Vender" else "Rocas"
+			local head = if toSell then (selling()) else "¡Pica más rocas!"
+			return key .. (if toSell then "v" else "p"), head, coins, math.clamp(state.coins / price, 0, 1), where, if toSell then "Vender" else "Rocas"
 		end
 		return key, "¡Compra el taladro!", how.shop, progress, nearest(shops("Drills")), "Taller"
 	elseif info.step == 4 then
 		if full then
-			return key .. "v", "¡Vende aquí!", how.sell, progress, sell(), "Vender"
+			local head, text = selling()
+			return key .. "v", head, text, progress, nil, "Vender"
 		end
 		return key, "¡Abre la segunda zona!", "Rocas de la Pradera: 3 encargos abren el Bosque de Setas", progress, nearest(rocks(true)), "Pradera"
 	elseif info.step == 5 then

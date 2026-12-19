@@ -1,7 +1,10 @@
 -- Primera cámara de la sesión: al aparecer por primera vez, la cámara normal (Custom) se coloca
 -- detrás del jugador, mirando a la primera roca marcada de la cantera y algo más inclinada que la de
 -- serie. Así la roca queda en el tercio central, por encima de la cabeza, en PC y en móvil.
--- Solo una vez: al reaparecer o al volver de un viaje la cámara sigue como la dejó el jugador.
+-- Solo una vez: al reaparecer la cámara sigue como la dejó el jugador.
+-- Tras un salto (botones TALADROS, VENDER y MINAS, rescate del agua) la cámara normal conserva su
+-- giro anterior y podía quedar delante del personaje, dentro del puesto. Al detectar el salto se
+-- pone detrás de él, mirando hacia donde mira, con la misma distancia e inclinación.
 -- El sitio lo publica el servidor en la aparición (atributo "Mira", MapSenderos.orientSpawn).
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -58,7 +61,53 @@ local function place(character: Model)
 	camera.CFrame = CFrame.lookAt(head - look * BACK, head)
 end
 
+local JUMP = 40 -- studs en un solo fotograma: eso no es andar ni caer, es un viaje
+
+local function behind(root: BasePart)
+	local camera = Workspace.CurrentCamera
+	if camera.CameraType ~= Enum.CameraType.Custom then
+		return
+	end
+	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if flat.Magnitude < 0.1 then
+		return
+	end
+	local head = root.Position + Vector3.new(0, 1.5, 0)
+	local offset = camera.CFrame.Position - camera.Focus.Position
+	local distance = math.clamp(offset.Magnitude, 10, 30)
+	local pitch = math.clamp(math.asin(math.clamp(offset.Unit.Y, -1, 1)), math.rad(10), math.rad(35))
+	local look = flat.Unit * math.cos(pitch) - Vector3.new(0, math.sin(pitch), 0)
+	-- Con la cámara táctil no basta con mover camera.CFrame: el módulo recupera su giro al fotograma
+	-- siguiente. Un fotograma en Scriptable y de vuelta a Custom hace que tome el nuevo (PC y móvil).
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(head - look * distance, head)
+	task.wait()
+	if camera.CameraType == Enum.CameraType.Scriptable then
+		camera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+local function followJumps()
+	local player = Players.LocalPlayer
+	local lastRoot: BasePart? = nil
+	local lastPos = Vector3.zero
+	game:GetService("RunService").Heartbeat:Connect(function()
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not root then
+			lastRoot = nil
+			return
+		end
+		local pos = root.Position
+		if root == lastRoot and (pos - lastPos).Magnitude > JUMP and not character:GetAttribute("OnRails") then
+			task.defer(behind, root)
+		end
+		lastRoot, lastPos = root, pos
+	end)
+end
+
 function FirstView.start()
+	followJumps()
 	local player = Players.LocalPlayer
 	local done = false
 	local function onCharacter(character)
