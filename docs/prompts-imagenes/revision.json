@@ -28,5 +28,10 @@
   "motivo": "franja blanca cortada en el extremo izquierdo",
   "pedir": "Symmetric pill, both ends identical, highlight only on the top edge.",
   "sha": "25878884e8414fae"
+ },
+ "normal/drill08.png": {
+  "motivo": "velo semitransparente gris alrededor (fondo sucio, se nota sobre fondos oscuros)",
+  "pedir": "Real fully transparent background, no haze, glow or smoke around the drill. Leave at least 12% empty margin on every side.",
+  "sha": "e60334f62d535b4d"
  }
 }
