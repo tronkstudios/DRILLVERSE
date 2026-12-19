@@ -115,6 +115,9 @@ local ALIAS = {
 
 -- Un nombre desconocido se prueba en minúsculas («Coin» → «coin») antes de caer en la estrella.
 local function resolve(name: string): string
+	if extraCell.normal[name] ~= nil then
+		return name -- un dibujo propio entregado después (p. ej. rebirth) gana al alias antiguo
+	end
 	name = ALIAS[name] or name
 	if Sprites[name] == nil and SLOTS[name] == nil and previews[name] == nil and extraCell.normal[name] == nil then
 		local lower = string.lower(name)

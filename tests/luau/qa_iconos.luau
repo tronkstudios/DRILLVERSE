@@ -208,6 +208,15 @@ assert(xmasIcon:IsA("ImageLabel") and xmasIcon:GetAttribute("Navidad") == true a
 assert(xmasIcon.ImageContent ~= normalIcon.ImageContent, "la navideña es otra imagen")
 local again = icons2.new(nil, name)
 assert(again.ImageContent == xmasIcon.ImageContent, "una imagen compartida por icono")
-local newIcon = icons2.new(nil, extra.normal.order[1])
-assert(newIcon:IsA("ImageLabel") and newIcon:GetAttribute("Navidad") == nil)
+local onlyNormal
+for _, key in extra.normal.order do
+    if not extra.navidad.icons[key] then
+        onlyNormal = key
+        break
+    end
+end
+local newIcon = icons2.new(nil, onlyNormal)
+assert(newIcon:IsA("ImageLabel") and newIcon:GetAttribute("Navidad") == nil, "sin versión navideña: la normal")
+-- Un icono nuevo con el nombre de un alias antiguo (rebirth era «star») usa su propio dibujo.
+assert(icons.has("rebirth") and icons.new(nil, "rebirth"):GetAttribute("Kind") == (if extra.normal.icons.rebirth then "rebirth" else "star"))
 print(counted.normal, "iconos nuevos y", counted.navidad, "navideños de IconExtra; la Navidad solo con NavidadActiva,", writes, "imágenes")

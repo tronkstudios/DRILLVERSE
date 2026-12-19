@@ -1,7 +1,7 @@
 -- Bloque de la Suerte (docs/minas-interiores/PROPUESTA.md §4 y decisión 3 de josemi, 19-12-2026:
 -- «que dé por ejemplo una mejora de más materiales durante 20 minutos; mide tú los premios para que
 -- sean justos pero buenos»). Números medidos con tools/economia/partida.py: ver
--- docs/minas-interiores/BLOQUE_SUERTE.md.
+-- docs/minas-interiores/IMPLEMENTACION.md §3.
 --
 -- Un cubo arcoíris con «?» que PUEDE salir al romper una roca. Solo se gana jugando: no se vende,
 -- no se venden tiradas ni suerte y ningún pase de Robux cambia su probabilidad. La tabla de abajo

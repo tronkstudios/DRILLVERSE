@@ -22,7 +22,7 @@ CajaFuerte.MINUTES = 30
 CajaFuerte.MIN_COINS = 500
 CajaFuerte.REACH = 18 -- studs desde una puerta de la Caja (o un vendedor) a los que se puede vender
 CajaFuerte.FULL_NOTICE = 60 -- segundos entre avisos de «Caja llena»
-CajaFuerte.KEEP_ON_REBIRTH = true -- PLAN §9: al renacer la Caja se conserva (ver BLOQUE_SUERTE.md, riesgos)
+CajaFuerte.KEEP_ON_REBIRTH = true -- PLAN §9: al renacer la Caja se conserva (ver docs/minas-interiores/IMPLEMENTACION.md §7)
 
 -- Tutorial (PLAN §5.3 y patrón «contextual» de la nota «Tutorial Step Design Patterns - Teach by
 -- Doing»): cada paso empieza cuando pasa algo de verdad y lo cierra el servidor, sin «Siguiente».

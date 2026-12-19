@@ -281,7 +281,7 @@ local function bosque(folder)
 	local B = require(builder)
 	local terrainOnly = RaycastParams.new()
 	terrainOnly.FilterType = Enum.RaycastFilterType.Include
-	terrainOnly.FilterDescendantsInstances = { workspace.Terrain }
+	terrainOnly.FilterDescendantsInstances = { root:FindFirstChild("Relieve") or workspace.Terrain }
 	local function soil(p)
 		local hit = workspace:Raycast(V(p.X, p.Y + 60, p.Z), V(0, -120, 0), terrainOnly)
 		return hit and hit.Position or nil
@@ -299,11 +299,11 @@ local function bosque(folder)
 			gift(model, C(at + V(p[1], 0, p[2])) * A(0, math.rad(i * 37), 0), 1.6 + i % 3 * 0.5, colors[i % 4 + 1], i % 4 == 3 and Config.RED or Config.GOLD)
 		end
 	end
-	local man = soil(B.plaza(20, 76))
+	local man = soil(B.plaza(31, 60)) -- a la derecha del enlosado de bienvenida
 	if man then
 		snowman(model, CFrame.lookAt(man, V(B.SPAWN.X, man.Y, B.SPAWN.Z)))
 	end
-	local sign = soil(B.plaza(-18, 80))
+	local sign = soil(B.plaza(-32, 64))
 	if sign then
 		Models.postSign(model, CFrame.lookAt(sign, V(B.SPAWN.X, sign.Y, B.SPAWN.Z)), 13, 4, "¡Feliz Navidad!", Config.RED)
 	end
@@ -329,7 +329,8 @@ local function bosque(folder)
 	for _ = 1, 14 do
 		local a, r = rng:NextNumber(0, math.pi * 2), rng:NextNumber(30, 90)
 		local p = soil(B.ORIGIN + V(math.cos(a) * r, 0, math.sin(a) * r))
-		if p and free(p, 5) then
+		local nearSpawn = p and (V(p.X, 0, p.Z) - V(B.SPAWN.X, 0, B.SPAWN.Z)).Magnitude < 34
+		if p and not nearSpawn and free(p, 5) then
 			drift(model, p, rng:NextNumber(3, 6), a)
 		end
 	end

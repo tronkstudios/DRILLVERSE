@@ -168,3 +168,9 @@ Cambio: nuevo menú principal (`Controllers/MainMenu`, `Config/Menu`) que sale t
 Motivo: josemi pidió menú principal (no existía) y música de verdad, pensado para un niño de 5 años, con ambiente navideño, consultando a ChatGPT.
 Pruebas: nuevo `tests/luau/menu_principal.py` 47 bien; `audio_cliente` 152 bien (antes 107); `tiendas_ui` 342, `paneles_audio`, `hud_superior`, `hud_inferior`, `hud_avisos` bien; `qa_correr` solo con el fallo viejo de `qa_tutorial`; selene sin avisos en los archivos tocados. No probado en Studio, Play, móvil ni mando.
 
+
+## 19-12-2026 · Renacer, plantas, Caja Fuerte y Bloque de la Suerte (código, sin Studio)
+
+Cambio: plantas por región (`Config/Plantas`), renacer con Taller (`Config/Rebirth`, `RebirthService`, `RenacerController`), Caja Fuerte donde guardan los robots y se vende junto a una puerta o un vendedor, con tutorial de 6 pasos (`Config/CajaFuerte`, `CajaFuerteService`, `CajaController`) y Bloque de la Suerte gratis con probabilidades a la vista (`Config/LuckyBlock`, `LuckyService`, `SuerteController`). Datos nuevos con valor por defecto: `rebirth`, `lucky`, `boosts`, `silo`. `partida.py` mide el bloque (`--sin-suerte`) y la cadena de renaceres (`--renacer`), y limpia el doble entre partidas (antes se quedaba sin memoria). Detalle, medidas y ganchos para el mapa: `docs/minas-interiores/IMPLEMENTACION.md`.
+Motivo: respuestas 1, 3, 6 y 8 de josemi y `docs/regiones/PLAN.md`.
+Pruebas: `qa_renacer` 9/9, `qa_suerte` 14/14, `qa_caja` 12/12, `tiendas_ui` 342/342; suite completa sin fallos nuevos (`qa_tutorial` ya fallaba; `qa_combate_pve` es del hilo de combate). No probado en Play.

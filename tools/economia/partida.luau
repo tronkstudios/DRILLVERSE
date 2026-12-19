@@ -57,6 +57,9 @@ local function quantile(list, q)
 end
 
 local function simulate(profile, seed)
+	-- Cada partida en limpio: sin esto, los Heartbeat y tareas de las partidas anteriores siguen
+	-- vivos y 20 partidas largas se quedan sin memoria.
+	H.reset()
 	math.randomseed(seed)
 	local W = H.server({ realMissions = true, name = "Sim" .. seed })
 	-- VeinService real en lugar del doble (GameService ya guardó la tabla del doble: se rellena).
@@ -440,8 +443,7 @@ local function simulate(profile, seed)
 					r.points -= 1
 				end
 			end
-			table.clear(opened)
-			onZone()
+			onZone() -- los cofres ya abiertos no vuelven a pagar (data.chests se conserva)
 		end
 	end
 	-- Coste y retorno de cada mejora al final de cada taladro no se guarda; sí el ingreso por zona.

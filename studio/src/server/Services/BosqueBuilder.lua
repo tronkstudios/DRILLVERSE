@@ -9,9 +9,10 @@
 -- Queda en Workspace.Map.Bosque (así MapService y la guía encuentran sus mostradores). Si se
 -- rehace el mapa entero con MapBuilder.build, hay que volver a llamar a esta función.
 --
--- Presupuesto para móvil (PLAN §1.6): suelo, montañas, lago y caminos son terreno, no piezas;
--- las piezas son el campamento, las bocas, los árboles y unas matas. Luces: una por boca y dos
--- en el campamento, sin sombras.
+-- Presupuesto para móvil (PLAN §1.6): el relieve (suelo, montañas, lago, caminos) es de cubos
+-- grandes, como el resto del mapa, en un modelo siempre cargado; el detalle fino va en trozos de
+-- 128 studs que el streaming carga y descarga. Luces: una por boca y pocas en el campamento,
+-- todas sin sombras. Tope: unas 16.000 piezas en todo el bosque.
 local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -127,99 +128,331 @@ local function sign(parent, cf, w, h, text, color, textColor)
 	return board
 end
 
------------------------------------------------------------------- TERRENO
-local terrain = Workspace.Terrain
+------------------------------------------------------------------ RELIEVE DE CUBOS
+-- Suelo, montañas, sierra del borde, lago y caminos son bloques, como el resto del mapa
+-- (el terreno liso de Roblox no pegaba con los cubos). Pocas piezas grandes: suelo en losas de
+-- 32, montañas en columnas de 16 y caminos en baldosas de 8. Todo va en Bosque.Relieve, que
+-- está siempre cargado (Persistent): así el horizonte no se queda vacío con el streaming.
+local terrain = Workspace.Terrain -- solo para borrar el terreno liso de versiones anteriores
+local relief -- Model Bosque.Relieve (se crea en build)
 
-local function mountain(m)
-	local layers = 9
-	for i = 0, layers - 1 do
-		local t = i / layers
-		local radius = m.r * (1 - t) ^ 0.85 + 6
-		local y = G + m.h * t
-		local material = if t > 0.72 then Enum.Material.Snow elseif t > 0.4 then m.rock else (if i == 0 then Enum.Material.Grass else m.rock)
-		terrain:FillCylinder(C(m.peak.X, y + m.h / layers / 2, m.peak.Z), m.h / layers + 4, radius, material)
-	end
-	-- Cuatro lomas alrededor para que no parezca una tarta de pisos.
-	for k = 0, 3 do
-		local angle = math.rad(45 + k * 90)
-		local at = m.peak + V(math.cos(angle), 0, math.sin(angle)) * m.r * 0.55
-		terrain:FillBall(V(at.X, G + m.h * 0.12, at.Z), m.r * 0.42, m.rock)
-	end
-	-- Hombro de roca en la boca: pared recta con el túnel dentro.
-	local out = flat(O - m.mouth).Unit
-	local cf = CFrame.lookAt(m.mouth, m.mouth + out)
-	terrain:FillBlock(cf * C(0, 15, 22), V(56, 30, 44), m.rock)
-	terrain:FillBlock(cf * C(0, 30, 30), V(40, 16, 40), m.rock)
-	-- Entrada despejada: un corte delante de la boca (la base de la montaña la tapaba).
-	terrain:FillBlock(cf * C(0, 14, -22), V(30, 28, 44), Enum.Material.Air)
-	-- Túnel: suelo a ras del bosque, 16 de ancho y 14 de alto.
-	terrain:FillBlock(cf * C(0, 8, 14), V(16, 16, 30), Enum.Material.Air)
-	-- Explanada delante de la boca.
-	terrain:FillBlock(cf * C(0, -2, -14), V(36, 4, 28), Enum.Material.Ground)
+local GRASS = { RGB(112, 168, 72), RGB(104, 160, 68), RGB(120, 174, 78), RGB(98, 152, 64) }
+local LEAFY = { RGB(84, 128, 60), RGB(78, 120, 56), RGB(92, 136, 64) }
+local DIRT = { RGB(176, 136, 90), RGB(166, 126, 84), RGB(184, 144, 96) }
+local SAND = RGB(222, 204, 150)
+local WATER = RGB(72, 150, 214)
+local ROCKS = { RGB(140, 136, 130), RGB(126, 122, 118), RGB(152, 146, 138) }
+local SNOW = RGB(236, 242, 248)
+
+-- Ruido suave y repetible (sin math.noise para que sea igual en todas partes).
+local function hash(x, z)
+	local n = math.sin(x * 12.9898 + z * 78.233) * 43758.5453
+	return n - math.floor(n)
+end
+local function noise(x, z)
+	return math.noise(x * 0.013, z * 0.013, 0.37) -- -1..1
 end
 
-local function path(a, b, width)
-	local mid = (a + b) / 2
-	local len = dist2(a, b)
-	terrain:FillBlock(CFrame.lookAt(V(mid.X, G - 2, mid.Z), V(b.X, G - 2, b.Z)), V(width, 4, len + width), Enum.Material.Ground)
+local function slab(parent, x0, z0, w, d, top, height, color, extra)
+	local props = { Name = "Suelo", CanCollide = true, Material = Enum.Material.SmoothPlastic }
+	for k, v in extra or {} do
+		props[k] = v
+	end
+	return box(parent, w, height, d, C(x0 + w / 2, top - height / 2, z0 + d / 2), color, props)
 end
 
-function Bosque.terrain()
-	-- Colores del terreno (solo lo usa este bosque): hierba viva y tierra cálida de camino.
-	terrain:SetMaterialColor(Enum.Material.Grass, RGB(110, 166, 70))
-	terrain:SetMaterialColor(Enum.Material.Ground, RGB(172, 132, 88))
-	terrain:SetMaterialColor(Enum.Material.Sand, RGB(222, 204, 150))
-	terrain:SetMaterialColor(Enum.Material.Rock, RGB(132, 128, 124))
-	terrain:SetMaterialColor(Enum.Material.Slate, RGB(110, 118, 104))
-	local size = Bosque.HALF * 2 + 64
-	terrain:FillBlock(C(O.X, G - 6, O.Z), V(size, 12, size), Enum.Material.Grass)
-	task.wait()
-	-- Lomas del borde: cierran el bosque sin paredes invisibles.
-	local step = 64
-	for s = -Bosque.HALF, Bosque.HALF, step do
-		for _, edge in { V(s, 0, -Bosque.HALF), V(s, 0, Bosque.HALF), V(-Bosque.HALF, 0, s), V(Bosque.HALF, 0, s) } do
-			local wobble = ((s * 7) % 23) - 11
-			terrain:FillBall(O + edge + V(0, -18 + wobble * 0.6, 0), 58 + wobble, Enum.Material.Grass)
-			terrain:FillBall(O + edge * 1.06 + V(0, -4 + wobble, 0), 40, Enum.Material.Rock)
+-- Qué hay en cada punto del suelo (sin contar montañas).
+local function soilAt(p)
+	local lake = Bosque.LAKE
+	local dl = dist2(p, lake.at)
+	if dl < lake.r then
+		return "water"
+	elseif dl < lake.r + 10 then
+		return "sand"
+	elseif dist2(p, O) < 96 and p.Z - O.Z < 60 then
+		return "dirt" -- explanada; al sur de la aparición queda el prado de bienvenida
+	elseif dist2(p, Bosque.WILD.at) < Bosque.WILD.r then
+		return "leafy"
+	end
+	return "grass"
+end
+
+-- Altura (sobre el suelo) de una montaña en un punto: cono con ruido, a escalones de 4.
+local function mountainHeight(mt, p)
+	local d = dist2(p, mt.peak)
+	local R = mt.r + 8
+	if d >= R then
+		return 0
+	end
+	local t = 1 - d / R
+	local h = mt.h * t ^ 1.25 + noise(p.X * 3, p.Z * 3) * 10 * t
+	return math.max(0, math.floor(h / 4 + 0.5) * 4)
+end
+
+-- Columnas de 16 x 16: cuerpo de roca y una tapa del color de su altura (hierba, roca o nieve).
+-- corridor(p) -> true si el punto está en el túnel o delante de la boca (no se tapa).
+local function columns(parent, name, center, radius, heightAt, corridor, rock)
+	local m = group(parent, name)
+	local n = 0
+	local R = math.ceil(radius / 16) * 16
+	for gx = -R, R - 16, 16 do
+		for gz = -R, R - 16, 16 do
+			local p = V(center.X + gx + 8, 0, center.Z + gz + 8)
+			local h, maxH = heightAt(p)
+			if h and h >= 4 then
+				local cut = corridor and corridor(p)
+				local base = G
+				if cut == "open" then
+					h = 0
+				elseif cut == "tunnel" then
+					base = G + 18 -- puente de roca por encima del túnel
+				end
+				if h > base - G + 2 then
+					local rel = h / (maxH or h)
+					local capColor = if rel > 0.78 then SNOW elseif rel > 0.4 then light(rock, 0.06) else GRASS[(gx // 16 + gz // 16) % #GRASS + 1]
+					local bodyColor = if rel > 0.4 then rock else dark(rock, 0.04)
+					local body = G + h - 2 - base
+					if body > 0.5 then
+						box(m, 16, body, 16, C(p.X, base + body / 2, p.Z), ROCKS[(gx // 16 * 3 + gz // 16) % #ROCKS + 1]:Lerp(bodyColor, 0.6), { Name = "Roca", CanCollide = true })
+					end
+					box(m, 16, 2, 16, C(p.X, G + h - 1, p.Z), capColor, { Name = "Cima", CanCollide = true })
+					n += 2
+				end
+			end
+		end
+	end
+	return m, n
+end
+
+-- Corte de la boca: devuelve "open" delante de la boca, "tunnel" dentro del túnel.
+local function mouthCut(mouth, depth, width, front)
+	width = width or 14
+	front = front or 2
+	local out = flat(O - mouth).Unit
+	local cf = CFrame.lookAt(mouth, mouth + out) -- -Z hacia el campamento
+	return function(p)
+		local l = cf:PointToObjectSpace(V(p.X, mouth.Y, p.Z))
+		if math.abs(l.X) < width and l.Z < front then
+			return "open"
+		elseif math.abs(l.X) < 12 and l.Z < depth then
+			return "tunnel"
+		end
+		return nil
+	end
+end
+
+-- Suelo: losas de 32 x 32 (las de hierba seguidas del mismo color se juntan en una sola
+-- tira); donde hay lago o campamento se parte en losas de 16 para que el borde sea redondo
+-- (de cubos). Bajo las montañas no hay suelo: no se ve.
+local function covered(p)
+	for _, mt in Bosque.MINES do
+		if mountainHeight(mt, p) >= 8 and not mouthCut(mt.mouth, 30)(p) then
+			return true
+		end
+	end
+	return false
+end
+
+function Bosque.ground(parent)
+	local m = group(parent, "Suelo")
+	local half = Bosque.HALF + 32
+	local function paint(kind, x, z)
+		if kind == "dirt" then
+			return DIRT[math.floor(hash(x, z) * #DIRT) + 1], 0
+		elseif kind == "sand" then
+			return SAND, -0.2
+		elseif kind == "water" then
+			return WATER, -0.8
+		elseif kind == "leafy" then
+			return LEAFY[math.floor(hash(x, z) * #LEAFY) + 1], 0
+		end
+		local n = noise(x, z)
+		return GRASS[math.clamp(math.floor((n + 1) * 2) + 1, 1, #GRASS)], 0
+	end
+	local function water(part)
+		part.Material = Enum.Material.Glass
+		part.Transparency = 0.15
+		part.Reflectance = 0.05
+	end
+	local count = 0
+	for gz = -half, half - 32, 32 do
+		local z0 = O.Z + gz
+		local run -- tira abierta: { x0, w, color, dy }
+		local function flush()
+			if run then
+				slab(m, run.x0, z0, run.w, 32, G + run.dy, 6, run.color)
+				count += 1
+				run = nil
+			end
+		end
+		for gx = -half, half - 32, 32 do
+			local x0 = O.X + gx
+			local corners = { { 0, 0 }, { 31, 0 }, { 0, 31 }, { 31, 31 }, { 16, 16 } }
+			local hidden = true
+			for _, c in corners do
+				if not covered(V(x0 + c[1], 0, z0 + c[2])) then
+					hidden = false
+					break
+				end
+			end
+			-- ¿Esta losa cruza un borde (lago, campamento, bosque salvaje)? Entonces en losas de 16.
+			local kinds, n = {}, 0
+			for _, c in corners do
+				local kind = soilAt(V(x0 + c[1], 0, z0 + c[2]))
+				kind = if kind == "leafy" then "grass" else kind -- el borde de hojas va en losas de 32
+				if not kinds[kind] then
+					kinds[kind] = true
+					n += 1
+				end
+			end
+			if hidden then
+				flush()
+			elseif n == 1 then
+				local kind = soilAt(V(x0 + 16, 0, z0 + 16))
+				local color, dy = paint(kind, x0, z0)
+				if kind == "water" then
+					flush()
+					water(slab(m, x0, z0, 32, 32, G + dy, 6, color))
+					count += 1
+				elseif run and run.color == color and run.dy == dy and run.w < 256 then
+					run.w += 32
+				else
+					flush()
+					run = { x0 = x0, w = 32, color = color, dy = dy }
+				end
+			else
+				flush()
+				for sx = 0, 16, 16 do
+					for sz = 0, 16, 16 do
+						local kind = soilAt(V(x0 + sx + 8, 0, z0 + sz + 8))
+						local color, dy = paint(kind, x0 + sx, z0 + sz)
+						local part = slab(m, x0 + sx, z0 + sz, 16, 16, G + dy, 6, color)
+						if kind == "water" then
+							water(part)
+						end
+						count += 1
+					end
+				end
+			end
+		end
+		flush()
+		task.wait()
+	end
+	return count
+end
+
+function Bosque.mountains(parent)
+	local count = 0
+	for _, mt in Bosque.MINES do
+		local _, n = columns(parent, "Monte" .. mt.id, mt.peak, mt.r + 8, function(p)
+			return mountainHeight(mt, p), mt.h
+		end, mouthCut(mt.mouth, 30), ROCKS[1]:Lerp(mt.color, 0.12))
+		count += n
+		task.wait()
+	end
+	-- Los dos túneles cerrados: un cerro pequeño con hueco para la puerta.
+	for _, g in Bosque.GATES do
+		local out = flat(O - g.at).Unit
+		local hill = g.at - out * 26
+		local _, n = columns(parent, "Cerro", hill, 44, function(p)
+			local d = dist2(p, hill)
+			if d > 44 then
+				return 0
+			end
+			return math.floor((40 * (1 - d / 44) ^ 0.8) / 4 + 0.5) * 4, 40
+		end, mouthCut(g.at, 18, 20, 9), ROCKS[2]) -- hueco ancho y hondo: el cartel mide 22
+		count += n
+	end
+	return count
+end
+
+-- Sierra del borde: cierra el bosque con riscos de cubos (más altos al oeste, que tapan el
+-- mapa de siempre). Dos filas de columnas de 32.
+function Bosque.border(parent)
+	local m = group(parent, "Sierra")
+	local half = Bosque.HALF + 32
+	local n = 0
+	for s = -half, half - 32, 32 do
+		for _, side in { "N", "S", "E", "W" } do
+			for row = 0, 1 do
+				local x, z
+				if side == "N" then
+					x, z = s, -half - 32 * (row + 1)
+				elseif side == "S" then
+					x, z = s, half + 32 * row
+				elseif side == "E" then
+					x, z = half + 32 * row, s
+				else
+					x, z = -half - 32 * (row + 1), s
+				end
+				local base = if side == "W" then 70 else 34
+				local h = base + math.floor((hash(x, z) * 24 + row * 18) / 4) * 4
+				local px, pz = O.X + x + 16, O.Z + z + 16
+				box(m, 32, h, 32, C(px, G + h / 2 - 6, pz), ROCKS[(row + math.floor(hash(z, x) * 3)) % #ROCKS + 1], { Name = "Risco", CanCollide = true })
+				box(m, 32, 2, 32, C(px, G + h - 5, pz), GRASS[math.floor(hash(x, z) * #GRASS) + 1], { Name = "Cima", CanCollide = true })
+				n += 2
+			end
 		end
 		task.wait()
 	end
-	-- Sierra alta al oeste: tapa el mapa de siempre, que queda detrás.
-	for s = -Bosque.HALF, Bosque.HALF, 48 do
-		local wobble = ((s * 13) % 29) - 14
-		terrain:FillBall(O + V(-Bosque.HALF - 20, 10 + wobble, s), 80 + wobble, Enum.Material.Rock)
-		terrain:FillBall(O + V(-Bosque.HALF + 24, -30, s + 20), 64, Enum.Material.Grass)
+	-- Esquinas.
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			local px, pz = O.X + sx * (half + 32), O.Z + sz * (half + 32)
+			box(m, 64, 60, 64, C(px, G + 24, pz), ROCKS[1], { Name = "Risco", CanCollide = true })
+			n += 1
+		end
 	end
-	task.wait()
-	for _, m in Bosque.MINES do
-		mountain(m)
-		task.wait()
+	return n
+end
+
+-- Caminos de tierra: baldosas de 8 un poco por encima del suelo, a escalones (estilo cubos).
+local function pathTiles(parent, a, b, width, color)
+	local m = group(parent, "Camino")
+	local dir = flat(b - a)
+	local len = dir.Magnitude
+	dir = dir.Unit
+	local side = V(-dir.Z, 0, dir.X)
+	local seen = {}
+	local n = 0
+	for d = 0, len, 4 do
+		for w = -width / 2, width / 2, 4 do
+			local p = a + dir * d + side * w
+			local kx, kz = math.floor(p.X / 8), math.floor(p.Z / 8)
+			local key = kx .. "_" .. kz
+			if not seen[key] and soilAt(V(kx * 8 + 4, 0, kz * 8 + 4)) ~= "water" then
+				seen[key] = true
+				local tone = DIRT[(kx + kz) % #DIRT + 1]
+				box(m, 8, 0.4, 8, C(kx * 8 + 4, G + 0.2, kz * 8 + 4), color and tone:Lerp(color, 0.06) or tone, { Name = "Camino", CanCollide = false, CastShadow = false })
+				n += 1
+			end
+		end
 	end
-	-- Plaza del campamento: tierra pisada, y caminos de tierra hasta cada boca.
-	terrain:FillCylinder(C(O.X, G - 2, O.Z), 4, 96, Enum.Material.Ground)
-	-- Cada camino sale del borde del campamento (dentro ya es tierra y no pasa bajo las casas).
-	for _, m in Bosque.MINES do
-		local out = flat(O - m.mouth).Unit
-		path(O - out * 88, m.mouth + out * 10, 16)
+	return n
+end
+
+function Bosque.relief(parent)
+	relief = group(parent, "Relieve")
+	relief.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	local counts = {}
+	counts.suelo = Bosque.ground(relief)
+	counts.montes = Bosque.mountains(relief)
+	counts.sierra = Bosque.border(relief)
+	-- Los caminos no hace falta verlos de lejos: van fuera del relieve (se cargan por zonas).
+	local paths = group(parent, "CaminosTierra")
+	local n = 0
+	for _, mt in Bosque.MINES do
+		local out = flat(O - mt.mouth).Unit
+		n += pathTiles(paths, O - out * 90, mt.mouth + out * 2, 14)
 	end
 	for _, g in Bosque.GATES do
 		local out = flat(O - g.at).Unit
-		path(O - out * 88, g.at, 12)
+		n += pathTiles(paths, O - out * 90, g.at + out * 2, 10)
 	end
-	-- Lago (poco hondo: se hace pie) y su orilla.
-	-- Agua de 4 studs: se cruza andando, con la cabeza fuera.
-	local lake = Bosque.LAKE
-	terrain:FillCylinder(C(lake.at.X, G - 4, lake.at.Z), 8, lake.r + 10, Enum.Material.Sand)
-	-- El agua no entra en celdas llenas: primero se vacían.
-	terrain:FillCylinder(C(lake.at.X, G - 2, lake.at.Z), 4, lake.r, Enum.Material.Air)
-	terrain:FillCylinder(C(lake.at.X, G - 2, lake.at.Z), 4, lake.r, Enum.Material.Water)
-	-- Los dos túneles cerrados: un montículo de roca con hueco.
-	for _, g in Bosque.GATES do
-		local out = flat(O - g.at).Unit
-		local cf = CFrame.lookAt(g.at, g.at + out)
-		terrain:FillBlock(cf * C(0, 14, 18), V(48, 28, 36), Enum.Material.Rock)
-		terrain:FillBlock(cf * C(0, 6, 10), V(14, 12, 20), Enum.Material.Air)
-	end
+	local out = flat(Bosque.WILD.gate - O).Unit
+	n += pathTiles(paths, O + out * 90, Bosque.WILD.gate, 10)
+	counts.caminos = n
+	return counts
 end
 
 ------------------------------------------------------------------ BOCAS DE MINA
@@ -240,6 +473,13 @@ local function mouth(parent, m)
 	end
 	box(model, 21, 2.6, 2.8, cf * C(0, 15.6, 0), BEAM, SOLID)
 	box(model, 22, 0.8, 3.2, cf * C(0, 17.1, 0), light(WOOD, 0.1))
+	-- Paredes y techo del túnel (las columnas de la montaña dejan un hueco más ancho).
+	local tunnelRock = RGB(70, 64, 60)
+	for _, x in { -9.8, 9.8 } do
+		box(model, 2.4, 18, 28, cf * C(x, 9, 14), tunnelRock, SOLID)
+	end
+	box(model, 22, 2.4, 28, cf * C(0, 17.4, 14), dark(tunnelRock, 0.15), SOLID)
+	box(model, 17.4, 0.3, 28, cf * C(0, 0.15, 14), RGB(58, 50, 44), SOFT)
 	-- Fondo oscuro dentro del túnel y raíles hacia dentro.
 	box(model, 18, 16, 1, cf * C(0, 8, 26), RGB(16, 13, 11), { Name = "Fondo", CastShadow = false })
 	for _, x in { -2, 2 } do
@@ -300,8 +540,8 @@ local function gate(parent, g)
 	box(model, 13.4, 1, 1, cf * C(0, 9, 0), BEAM, SOLID)
 	box(model, 2.4, 2.2, 0.8, cf * C(0, 6, -0.4), RGB(250, 200, 40), { Material = Enum.Material.Metal })
 	box(model, 1.6, 1.4, 0.5, cf * C(0, 7.7, -0.4), RGB(120, 120, 130))
-	sign(model, cf * C(0, 17, -0.6), 22, 3.4, g.name, g.color, RGB(30, 24, 20))
-	sign(model, cf * C(0, 14.6, -1.2), 13, 1.8, "CERRADO · " .. g.hint, RGB(60, 50, 44))
+	sign(model, cf * C(0, 17.9, -0.6), 22, 3.4, g.name, g.color, RGB(30, 24, 20))
+	sign(model, cf * C(0, 14.3, -1.4), 13, 1.8, "CERRADO · " .. g.hint, RGB(60, 50, 44))
 	return model
 end
 
@@ -339,12 +579,29 @@ local function exits(parent, map)
 	for _, m in Bosque.MINES do
 		local field = Fields[m.id]
 		if field then
+			-- Junto a la puerta de la zona, en el primer sitio libre (sin carteles, vallas ni rocas
+			-- dentro de un hueco de 16 x 14 x 14 por encima del suelo).
 			local side = if field.entry == "W" then -1 else 1
-			local spot = field.center + V(side * (70 - 22), 0, 16)
-			local hit = Workspace:Raycast(spot + V(0, 40, 0), V(0, -90, 0), ray)
-			local ground = if hit then hit.Position.Y else field.center.Y
-			local at = V(spot.X, ground, spot.Z)
-			local cf = CFrame.lookAt(at, V(field.center.X, ground, field.center.Z)) -- frente hacia el centro
+			local at, cf
+			local fewest = math.huge
+			local tries = { { 48, 30 }, { 48, -30 }, { 40, 36 }, { 40, -36 }, { 34, 26 }, { 34, -26 }, { 48, 16 } }
+			for _, t in tries do
+				local spot = field.center + V(side * t[1], 0, t[2])
+				local hit = Workspace:Raycast(spot + V(0, 40, 0), V(0, -90, 0), ray)
+				local ground = if hit then hit.Position.Y else field.center.Y
+				local here = V(spot.X, ground, spot.Z)
+				local look = CFrame.lookAt(here, V(field.center.X, ground, field.center.Z)) -- frente hacia el centro
+				local around = OverlapParams.new()
+				around.FilterType = Enum.RaycastFilterType.Include
+				around.FilterDescendantsInstances = { map }
+				local count = #Workspace:GetPartBoundsInBox(look * C(0, 8, 0), V(16, 14, 14), around)
+				if count < fewest then -- si ninguno está libre, el menos ocupado
+					fewest, at, cf = count, here, look
+				end
+				if count == 0 then
+					break
+				end
+			end
 			local model = group(folder, "Salida" .. m.id)
 			for _, x in { -4.6, 4.6 } do
 				box(model, 1.6, 10, 1.6, cf * C(x, 5, 0), WOOD, SOLID)
@@ -417,7 +674,7 @@ function Bosque.camp(parent, Props, QuestNpcs)
 	for _, m in Bosque.MINES do
 		table.insert(arrows, { m.id .. " " .. m.name, compass(m.mouth) })
 	end
-	Props.signpost(camp, plaza(16, 40), arrows)
+	Props.signpost(camp, plaza(20, 26), arrows) -- detrás de Chispa, que no lo tape
 	-- Cajas, sacos y barriles para que se note que es un campamento minero.
 	Props.crate(camp, C(plaza(12, -10)), 3.4, RGB(150, 146, 140))
 	Props.crate(camp, C(plaza(15.6, -8)), 2.8)
@@ -493,7 +750,7 @@ function Bosque.plants(parent, Props)
 			local c = groves[rng:NextInteger(1, #groves)]
 			p = c + V(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)) * rng:NextNumber(0, 46)
 		end
-		if trees < 260 and not blocked(p, 6) then
+		if trees < 240 and not blocked(p, 6) then
 			local kind = if rng:NextNumber() < 0.55 then "pine" else "oak"
 			if Props.plant(kind, woods, p, rng, rng:NextNumber(1.1, 1.6)) then
 				trees += 1
@@ -502,20 +759,6 @@ function Bosque.plants(parent, Props)
 		if i % 60 == 0 then
 			task.wait()
 		end
-	end
-	-- Muro de pinos junto a las lomas del borde.
-	for s = -Bosque.HALF + 80, Bosque.HALF - 80, 36 do
-		for _, edge in { V(s, 0, -Bosque.HALF + 66), V(s, 0, Bosque.HALF - 66), V(-Bosque.HALF + 66, 0, s), V(Bosque.HALF - 66, 0, s) } do
-			local p = O + edge + V(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
-			local near = false
-			for _, g in Bosque.GATES do
-				near = near or dist2(p, g.at) < 50
-			end
-			if not near and Props.plant("pine", woods, p, rng, rng:NextNumber(1.3, 1.8)) then
-				trees += 1
-			end
-		end
-		task.wait()
 	end
 	-- Arbustos y matas con flores a los lados de los caminos (sin estorbar).
 	for _ = 1, 500 do
@@ -539,14 +782,9 @@ end
 ------------------------------------------------------------------ BOSQUE SALVAJE (PvE) Y TALLER DE BRAINBOTS
 function Bosque.wild(parent)
 	local m = group(parent, "BosqueSalvaje")
-	-- Suelo de hojas: se nota el cambio sin paredes.
+	-- El suelo de hojas lo pone Bosque.ground (soilAt); aquí, el arco y las marcas.
 	local w = Bosque.WILD
-	terrain:FillCylinder(C(w.at.X, G - 2, w.at.Z), 4, w.r, Enum.Material.LeafyGrass)
-	terrain:SetMaterialColor(Enum.Material.LeafyGrass, RGB(86, 128, 62))
 	local out = flat(w.gate - O).Unit
-	local from = O + out * 92
-	local len = dist2(from, w.gate)
-	terrain:FillBlock(CFrame.lookAt(V((from.X + w.gate.X) / 2, G - 2, (from.Z + w.gate.Z) / 2), V(w.gate.X, G - 2, w.gate.Z)), V(12, 4, len + 12), Enum.Material.Ground)
 	-- Arco de troncos con cartel.
 	local cf = CFrame.lookAt(w.gate, w.gate - out) -- frente hacia el campamento
 	for _, x in { -8, 8 } do
@@ -607,12 +845,12 @@ end
 -- Encargo de Josemi (19-12): que nada se vea vacío ni plano. Todo son cubos pequeños, como los
 -- taladros y los robots, pero contados: sin colisión, sin sombra y agrupados por zonas para
 -- que el streaming los cargue y descargue por trozos.
-local terrainOnly = RaycastParams.new()
-terrainOnly.FilterType = Enum.RaycastFilterType.Include
-terrainOnly.FilterDescendantsInstances = { terrain }
+local reliefOnly = RaycastParams.new()
+reliefOnly.FilterType = Enum.RaycastFilterType.Include
 
 local function groundY(x, z)
-	local hit = Workspace:Raycast(V(x, G + 300, z), V(0, -400, 0), terrainOnly)
+	reliefOnly.FilterDescendantsInstances = { relief }
+	local hit = Workspace:Raycast(V(x, G + 300, z), V(0, -400, 0), reliefOnly)
 	return hit and hit.Position.Y, hit and hit.Normal, hit and hit.Material
 end
 
@@ -709,7 +947,7 @@ function Bosque.slopes(parent, Props)
 			local y, normal = groundY(x, z)
 			local nearMouth = (flat(V(x, 0, z) - mine.mouth) - out * -10).Magnitude < 34
 			if y and normal and not nearMouth and y < G + mine.h * 0.6 then
-				local p = V(x, y - 0.6, z)
+				local p = V(x, y, z)
 				if normal.Y > 0.82 and rng:NextNumber() < 0.45 then
 					if Props.plant("pine", m, p, rng, rng:NextNumber(0.9, 1.3)) then
 						placed += 1
@@ -719,7 +957,7 @@ function Bosque.slopes(parent, Props)
 					placed += 1
 				end
 			end
-			if placed >= 46 then
+			if placed >= 30 then
 				break
 			end
 		end
@@ -759,7 +997,7 @@ function Bosque.floor(parent, Props, blocked)
 		if not blocked(p, 1) then
 			local roll = rng:NextNumber()
 			local m = cell(p)
-			if roll < 0.34 and counts.flores < 200 then
+			if roll < 0.34 and counts.flores < 110 then
 				if Props.plant("tuft", m, p, rng, if rng:NextNumber() < 0.7 then colors[rng:NextInteger(1, #colors)] else nil) then
 					counts.flores += 1
 				end
@@ -849,6 +1087,109 @@ function Bosque.grandOak(parent, base)
 end
 
 -- Más vida en el campamento: hoguera, tiendas, leña, vagoneta con mineral y macetas.
+-- Prado de bienvenida al sur de la aparición: un enlosado de piedra alrededor del punto de
+-- aparición, cuatro parterres y el MAPA DEL BOSQUE, un tablón con las minas dibujadas con
+-- cubos de colores (arriba del tablón = lo que tienes delante al mirarlo).
+local STONES = { RGB(170, 166, 158), RGB(156, 152, 146), RGB(184, 178, 168), RGB(146, 142, 136) }
+local FLOWERS = { RGB(255, 214, 72), RGB(255, 120, 150), RGB(250, 250, 250), RGB(170, 120, 255), RGB(255, 150, 60) }
+
+function Bosque.welcome(camp)
+	local rng = Random.new(1225)
+	local m = group(camp, "Bienvenida")
+	local s = Bosque.SPAWN
+	-- Enlosado de 4 x 4 con juntas, menos el centro (allí está la aparición).
+	for x = -14, 14, 4 do
+		for z = -14, 14, 4 do
+			if math.abs(x) > 4 or math.abs(z) > 4 then
+				local tone = STONES[rng:NextInteger(1, #STONES)]
+				box(m, 3.7, 0.3, 3.7, C(s + V(x, 0.15, z)), tone, { Name = "Losa", CanCollide = false, CastShadow = false })
+			end
+		end
+	end
+	-- Bordillo de madera alrededor del enlosado.
+	for _, side in { -1, 1 } do
+		box(m, 32, 0.6, 0.8, C(s + V(0, 0.3, side * 16.4)), RGB(120, 86, 58), SOFT)
+		box(m, 0.8, 0.6, 32, C(s + V(side * 16.4, 0.3, 0)), RGB(120, 86, 58), SOFT)
+	end
+	-- Cuatro parterres en las esquinas, con flores de cubos.
+	for _, c in { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } } do
+		local at = s + V(c[1] * 22, 0, c[2] * 22)
+		box(m, 7, 1, 7, C(at + V(0, 0.5, 0)), RGB(110, 78, 52), SOLID)
+		box(m, 6, 0.3, 6, C(at + V(0, 1.1, 0)), RGB(86, 60, 40), SOFT)
+		for k = 1, 7 do
+			local p = at + V(rng:NextNumber(-2.4, 2.4), 1.6, rng:NextNumber(-2.4, 2.4))
+			box(m, 0.3, 1, 0.3, C(p), RGB(70, 130, 60), SOFT)
+			box(m, 0.9, 0.9, 0.9, C(p + V(0, 0.8, 0)) * A(0, rng:NextNumber(0, 1.5), 0), FLOWERS[rng:NextInteger(1, #FLOWERS)], SOFT)
+		end
+	end
+	-- Mapa del bosque: 14 x 9 de tablón, al sur del enlosado, mirando a la aparición.
+	local at = s + V(0, 0, 26)
+	local cf = CFrame.lookAt(at + V(0, 6.4, 0), at + V(0, 6.4, -1)) -- la cara mira al norte
+	for _, x in { -7.8, 7.8 } do
+		box(m, 1, 11, 1, cf * C(x, -1.4, 0.4), RGB(110, 78, 52), SOLID)
+	end
+	local W, H = 14.4, 9.2
+	box(m, W + 0.8, H + 0.8, 0.5, cf * C(0, 0, 0.35), RGB(96, 66, 44), SOLID)
+	box(m, W, H, 0.3, cf * C(0, 0, 0), RGB(150, 196, 104), SOFT) -- el bosque (verde)
+	sign(m, cf * C(0, H / 2 + 1.5, 0.1), 10, 1.8, "MAPA DEL BOSQUE", RGB(96, 66, 44))
+	-- Quien lo mira mira al sur: a su izquierda está el este y arriba, el sur (lo que tiene
+	-- delante). El eje X del tablón apunta al este y el que mira ve ese eje hacia su izquierda.
+	local scale = (H - 0.8) / (Bosque.HALF * 2)
+	local function onBoard(world)
+		local d = world - O
+		return d.X * scale, d.Z * scale
+	end
+	local function mark(world, size, color, depth)
+		local x, y = onBoard(world)
+		return box(m, size, size, depth or 0.4, cf * C(x, y, -0.25), color, SOFT)
+	end
+	-- Los caminos, como en el suelo: tierra del campamento a cada boca y a cada puerta.
+	local function road(to, width)
+		local x0, y0 = onBoard(O)
+		local x1, y1 = onBoard(to)
+		local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+		box(m, len, width, 0.34, cf * C((x0 + x1) / 2, (y0 + y1) / 2, -0.25) * A(0, 0, math.atan2(y1 - y0, x1 - x0)), RGB(196, 156, 104), SOFT)
+	end
+	for _, mt in Bosque.MINES do
+		road(mt.mouth, 0.32)
+	end
+	for _, g in Bosque.GATES do
+		road(g.at, 0.24)
+	end
+	road(Bosque.WILD.gate, 0.24)
+	mark(Bosque.LAKE.at, 1.0, RGB(72, 150, 214), 0.35)
+	local wild = mark(Bosque.WILD.at, 1.8, RGB(70, 110, 52), 0.33)
+	wild.Name = "MapaSalvaje"
+	for _, mt in Bosque.MINES do
+		local peak = mark(mt.peak, 1.2, RGB(130, 126, 120), 0.4)
+		local spot = mark(mt.mouth, 0.9, mt.color, 0.5)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Front
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 50
+		gui.LightInfluence = 0
+		gui.Parent = spot
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.Text = tostring(mt.id)
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextStrokeTransparency = 0.2
+		label.Parent = gui
+		peak.Name = "MapaMonte"
+	end
+	for _, g in Bosque.GATES do
+		mark(g.at, 0.8, g.color, 0.45)
+	end
+	-- Tú estás aquí: el campamento, con un punto rojo.
+	mark(O, 1.4, RGB(176, 136, 90), 0.42)
+	mark(Bosque.SPAWN, 0.6, RGB(230, 50, 50), 0.6)
+	sign(m, cf * C(0, -H / 2 - 1.1, 0.1), 6, 1.2, "Estás aquí ●", RGB(96, 66, 44), RGB(255, 220, 210))
+	return m
+end
+
 function Bosque.campDetail(camp, Props)
 	local rng = Random.new(808)
 	local m = group(camp, "Detalle")
@@ -935,17 +1276,17 @@ function Bosque.build()
 	if old then
 		old:Destroy()
 	end
-	-- Borra el terreno del bosque de antes (solo su cuadrado).
-	local size = Bosque.HALF * 2 + 160
-	terrain:FillBlock(C(O.X, G + 100, O.Z), V(size, 260, size), Enum.Material.Air)
+	-- Borra el terreno liso de versiones anteriores (solo su cuadrado).
+	local size = Bosque.HALF * 2 + 300
+	terrain:FillBlock(C(O.X, G + 100, O.Z), V(size, 300, size), Enum.Material.Air)
 	task.wait()
-	Bosque.terrain()
 	local root = Instance.new("Model")
 	root.Name = "Bosque"
 	root:SetAttribute("Region", 1)
 	root:SetAttribute("Origin", O)
 	root:SetAttribute("Half", Bosque.HALF)
 	root.Parent = map
+	local reliefCounts = Bosque.relief(root)
 	Bosque.camp(root, Props, QuestNpcs)
 	local mines = group(root, "Minas")
 	for _, m in Bosque.MINES do
@@ -964,6 +1305,7 @@ function Bosque.build()
 	safe:SetAttribute("Region", "bosque")
 	CollectionService:AddTag(safe, "PveSafeSpawn")
 	Bosque.campDetail(camp, Props)
+	Bosque.welcome(camp)
 	local trees, bushes, tufts = Bosque.plants(root, Props)
 	Bosque.paths(root)
 	Bosque.slopes(root, Props)
@@ -980,7 +1322,7 @@ function Bosque.build()
 			parts += 1
 		end
 	end
-	return string.format("Bosque: %d piezas (%d árboles, %d arbustos, %d matas; suelo: %d flores, %d piedras, %d setas, %d tocones, %d troncos)",
+	return string.format("Relieve: %d losas, %d de montes, %d de sierra, %d de caminos. ", reliefCounts.suelo, reliefCounts.montes, reliefCounts.sierra, reliefCounts.caminos) .. string.format("Bosque: %d piezas (%d árboles, %d arbustos, %d matas; suelo: %d flores, %d piedras, %d setas, %d tocones, %d troncos)",
 		parts, trees, bushes, tufts, floor.flores, floor.piedras, floor.setas, floor.tocones, floor.troncos)
 end
 
