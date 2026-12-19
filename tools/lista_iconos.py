@@ -420,7 +420,7 @@ for file, what, desc, deco, prio in [
     ("comboX3.png", "Aviso: combo de minerales iguales", "three identical bright blue gems in a triangle joined by a golden curved ribbon of light, with small sparkles", None, "media"),
     ("chargedRock.png", "Aviso: roca cargada y veta misteriosa", "a chunky grey cube rock with glowing electric yellow cracks and two small lightning bolts coming out of it", None, "media"),
     ("meteorRain.png", "Evento: lluvia de meteoritos", "one big round purple-brown meteor with an orange and yellow flame tail falling diagonally, with two tiny meteors behind it", None, "media"),
-    ("mechaReady.png", "Aviso: tu mecha está listo", "bust of a big heroic friendly red and white toy mecha with a golden V crest, glowing cyan eyes and a drill on its shoulder", None, "media"),
+    ("mechaReady.png", "Aviso: tu mecha está listo", "bust of a friendly chunky yellow and orange mining mecha like a toy excavator, big round miner helmet with a headlamp, one large cyan visor and a drill arm", None, "media"),
     ("mutLluvia.png", "Mutador de la Era: Lluvia de meteoritos", "three golden star coins falling like shooting stars with short orange tails", None, "media"),
     ("mutCosecha.png", "Mutador de la Era: Buena cosecha", "a small wooden basket overflowing with colourful blocky gems, like a vegetable harvest, with one green leaf", None, "media"),
     ("mutIngravidez.png", "Mutador de la Era: Gravedad baja", "a yellow miner boot with a small white wing floating above a little moon rock, with two light-blue curved lines under it", None, "media")]:

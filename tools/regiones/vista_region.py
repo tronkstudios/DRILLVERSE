@@ -214,17 +214,17 @@ M = {i: np.array([2200.0 + 1400 * i, 4.0, -100.0]) for i in range(1, 6)}
 MINES = {1: [(10, -140, 100), (-165, 10, 72), (168, -20, 82)], 2: [(-20, -140, 100), (165, 30, 72), (-168, 0, 82)],
          3: [(62, -145, 100), (172, 30, 72), (-150, -150, 82)], 4: [(30, -140, 100), (-160, 40, 72), (172, 10, 82)]}
 VIEWS = {
-    "hub_plano": dict(eye=O + [0, 420, 41], look=O + [0, 0, 40], w=1000, h=1000, fov=60),
-    "hub_llegada": dict(eye=P(0, 12, 170), look=P(0, 9, 60), fov=70),
-    "hub_alto": dict(eye=P(0, 70, 210), look=P(0, 0, 40), fov=70),
-    "hub_entradas": dict(eye=P(0, 12, 128), look=P(-60, 6, 96), fov=80),
+    "hub_plano": dict(eye=O + [0, 400, 1], look=O + [0, 0, 0], w=1000, h=1000, fov=48),
+    "hub_llegada": dict(eye=P(0, 12, 138), look=P(0, 9, 30), fov=70),
+    "hub_alto": dict(eye=P(0, 60, 170), look=P(0, 0, 20), fov=70),
+    "hub_entradas": dict(eye=P(0, 10, 100), look=P(-60, 6, 60), fov=80),
     "hub_tiendas": dict(eye=P(0, 22, 46), look=P(0, 4, -50), fov=80),
 }
 for _m, _n in {1: "pradera", 2: "setas", 3: "playa", 4: "cantera", 5: "salvaje"}.items():
     c = M[_m]
-    VIEWS[f"{_n}_plano"] = dict(eye=c + [0, 560, 1], look=c, w=1000, h=1000, fov=62)
-    VIEWS[f"{_n}_llegada"] = dict(eye=c + [0, 12, 216 if _m < 5 else 160], look=c + [0, 12, 100 if _m < 5 else 40], fov=70)
-    VIEWS[f"{_n}_puestos"] = dict(eye=c + [0, 12, 160 if _m < 5 else 104], look=c + [0, 6, 210 if _m < 5 else 150], fov=80)
+    VIEWS[f"{_n}_plano"] = dict(eye=c + [0, 520, 1], look=c, w=1000, h=1000, fov=60)
+    VIEWS[f"{_n}_llegada"] = dict(eye=c + [0, 12, 160], look=c + [0, 12, 40], fov=70)
+    VIEWS[f"{_n}_puestos"] = dict(eye=c + [0, 12, 104], look=c + [0, 6, 150], fov=80)
     VIEWS[f"{_n}_alto"] = dict(eye=c + [-90, 80, 215], look=c + [30, 0, -20], fov=70)
     for _i, (x, z, r) in enumerate(MINES.get(_m, []), 1):
         out = unit(np.array([-x, 0.0, -z])); mouth = c + [x, 0, z] + out * (r + 5)

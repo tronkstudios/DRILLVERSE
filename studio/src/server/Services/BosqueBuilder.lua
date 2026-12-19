@@ -44,17 +44,17 @@ local function plaza(x, z)
 	return V(x + 2000, G, z - 114)
 end
 Bosque.plaza = plaza
-Bosque.SPAWN = plaza(0, 150) -- aparición, mirando al norte: el gran árbol al fondo y las entradas en abanico
-Bosque.CRUCE = plaza(0, 125) -- de aquí salen los senderos a las cuatro entradas
+Bosque.SPAWN = plaza(0, 120) -- aparición, mirando al norte: el gran árbol al fondo y las entradas en abanico
+Bosque.CRUCE = plaza(0, 95) -- de aquí salen los senderos a las cuatro entradas
 Bosque.PUERTAS = {
-	{ id = 1, at = plaza(-66, 109), color = RGB(196, 120, 72) },
-	{ id = 2, at = plaza(-35, 80), color = RGB(190, 70, 90) },
-	{ id = 3, at = plaza(35, 80), color = RGB(60, 170, 220) },
-	{ id = 4, at = plaza(66, 109), color = RGB(220, 150, 70) },
+	{ id = 1, at = plaza(-66, 79), color = RGB(196, 120, 72) },
+	{ id = 2, at = plaza(-35, 50), color = RGB(190, 70, 90) },
+	{ id = 3, at = plaza(35, 50), color = RGB(60, 170, 220) },
+	{ id = 4, at = plaza(66, 79), color = RGB(220, 150, 70) },
 }
 
 -- Dónde se llega en cada mapa: al sur, mirando al centro, con la puerta de vuelta a la espalda.
-local ARRIVE = { zone = 196, salvaje = 140 }
+local ARRIVE = { zone = 140, salvaje = 140 }
 -- Primeras rocas del juego (StarterQuarry): delante de la llegada a la Pradera, a los lados del camino.
 Bosque.QUARRY = {}
 for i, p in { { -13, -20 }, { 14, -22 }, { -22, -34 }, { 22, -36 }, { -13, -48 }, { 14, -50 } } do
@@ -62,13 +62,15 @@ for i, p in { { -13, -20 }, { 14, -22 }, { -22, -34 }, { 22, -36 }, { -13, -48 }
 end
 
 -- Lo propio de cada mapa. soil = suelo; lake = laguna (desde el centro); los números, cuántas cosas.
+-- Pocas y bien puestas: josemi lo quiere sencillo, y cada zona no debe pasar de unas 6.000 piezas.
 local STYLES = {
-	hub = { half = 192, soil = "grass", trees = 44, bushes = 20, tufts = 40, floor = 0.15, crags = 0 },
-	[1] = { half = 256, soil = "grass", trees = 62, bushes = 56, tufts = 120, floor = 1, crags = 26, veins = 13, gap = 58, hills = 9, lake = { at = V(-150, 0, 150), r = 40 } },
-	[2] = { half = 256, soil = "fungal", trees = 0, bushes = 0, tufts = 60, floor = 0.8, crags = 8, veins = 8, gap = 56, hills = 0, lake = { at = V(150, 0, 150), r = 34 } },
-	[3] = { half = 256, soil = "beach", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 0, veins = 8, gap = 52, hills = 0, lake = { at = V(-150, 0, 60), r = 78 } },
-	[4] = { half = 256, soil = "quarry", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 14, veins = 8, gap = 52, hills = 0 },
-	salvaje = { half = 192, soil = "leafy", trees = 96, bushes = 40, tufts = 60, floor = 0.8, crags = 10 },
+	hub = { half = 128, soil = "grass", trees = 20, bushes = 10, tufts = 24, floor = 0.1, crags = 0 },
+	[1] = { half = 224, soil = "grass", trees = 34, bushes = 22, tufts = 50, floor = 0.45, crags = 10, veins = 8, gap = 42, hills = 5, lake = { at = V(-150, 0, 150), r = 40 } },
+	[2] = { half = 224, soil = "fungal", trees = 0, bushes = 0, tufts = 30, floor = 0.3, crags = 4, veins = 7, gap = 42, hills = 0, lake = { at = V(150, 0, 150), r = 34 } },
+	-- La laguna de la Playa es una bahía: entra por todo el lado oeste.
+	[3] = { half = 224, soil = "beach", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 0, veins = 7, gap = 42, hills = 0, lake = { at = V(-215, 0, 60), r = 105 } },
+	[4] = { half = 224, soil = "quarry", trees = 0, bushes = 0, tufts = 0, floor = 0, crags = 8, veins = 7, gap = 42, hills = 0 },
+	salvaje = { half = 192, soil = "leafy", trees = 46, bushes = 18, tufts = 30, floor = 0.3, crags = 8 },
 }
 -- Campamentos de bichos del Bosque Salvaje (PvE, PLAN §1.4). Cada uno es una pieza con la etiqueta
 -- PveCamp (Config/Pve.Camps).
@@ -172,7 +174,6 @@ local DIRT = { RGB(176, 136, 90), RGB(166, 126, 84), RGB(184, 144, 96) }
 local SAND = RGB(222, 204, 150)
 local WATER = RGB(72, 150, 214)
 local ROCKS = { RGB(140, 136, 130), RGB(126, 122, 118), RGB(152, 146, 138) }
-local SNOW = RGB(236, 242, 248)
 
 -- Ruido suave y repetible (sin math.noise para que sea igual en todas partes).
 local function hash(x, z)
@@ -239,7 +240,7 @@ local function columns(parent, name, center, radius, heightAt, corridor, rock)
 				end
 				if h > base - G + 2 then
 					local rel = h / (maxH or h)
-					local capColor = if rel > 0.78 then SNOW elseif rel > 0.4 then light(rock, 0.06) else GRASS[(gx // 16 + gz // 16) % #GRASS + 1]
+					local capColor = if rel > 0.78 then light(rock, 0.14) elseif rel > 0.4 then light(rock, 0.06) elseif zone == 4 then QUARRY[(gx // 16 + gz // 16) % #QUARRY + 1] else GRASS[(gx // 16 + gz // 16) % #GRASS + 1]
 					local bodyColor = if rel > 0.4 then rock else dark(rock, 0.04)
 					local body = G + h - 2 - base
 					if body > 0.5 then
@@ -497,7 +498,7 @@ local function routes()
 			local to = door.at + flat(Bosque.CRUCE - door.at).Unit * 8
 			table.insert(list, { points = { Bosque.CRUCE, (Bosque.CRUCE + to) / 2 + V(0, 0, 5), to }, width = 8 })
 		end
-		for _, spot in { { { -25, -24 }, { -42, -36 }, { -54, -52 } }, { { 25, -24 }, { 42, -36 }, { 54, -52 } }, { { 34, 2 }, { 52, 5 }, { 70, 8 } }, { { -34, 2 }, { -52, 5 }, { -70, 8 } } } do
+		for _, spot in { { { -33, 8 }, { -50, 18 }, { -66, 23 } }, { { 33, 8 }, { 50, 18 }, { 66, 23 } }, { { 22, -26 }, { 31, -36 }, { 37, -42 } }, { { -22, -26 }, { -31, -36 }, { -37, -42 } } } do
 			local points = {}
 			for i, p in spot do
 				points[i] = plaza(p[1], p[2])
@@ -610,7 +611,7 @@ local function mouth(parent, m)
 	glow.Shadows = false
 	glow.Parent = lamp
 	-- Cartel con el nombre de la mina y la franja del color del mapa.
-	local board = sign(model, cf * C(0, 20.6, -0.4), 20, 4.4, m.name, BEAM)
+	local board = sign(model, cf * C(0, 20.6, -0.4), 24, 5.6, m.name, dark(color, 0.35))
 	box(model, 20.6, 0.7, 0.7, cf * C(0, 18.2, -0.8), color, SOFT)
 	board.Name = "CartelMina"
 	-- Vagoneta con mineral del color de la mina, a un lado.
@@ -696,21 +697,20 @@ end
 ------------------------------------------------------------------ CAMPAMENTO
 function Bosque.camp(parent, Props, QuestNpcs)
 	local camp = group(parent, "Campamento")
-	local south = A(0, math.rad(180), 0)
 	local function shop(make, key, action, object, cf)
 		local _, counter = make(camp, cf)
 		counter:SetAttribute("Shop", key)
 		prompt(counter, action, object, 18)
 		return counter
 	end
-	shop(Props.drillShop, "Drills", "Abrir tienda", "Taller de Bujía", C(plaza(-54, -66)) * south)
-	shop(Props.robotShop, "Miners", "Abrir tienda", "Robots mineros", C(plaza(54, -66)) * south)
-	local sellCf = CFrame.lookAt(plaza(82, 8), plaza(0, 8))
+	shop(Props.drillShop, "Drills", "Abrir tienda", "Taller de Bujía", CFrame.lookAt(plaza(-78, 26), plaza(0, 50)))
+	shop(Props.robotShop, "Miners", "Abrir tienda", "Robots mineros", CFrame.lookAt(plaza(46, -54), plaza(6, 0)))
+	local sellCf = CFrame.lookAt(plaza(78, 26), plaza(0, 50))
 	local sell = shop(Props.sellShop, "Sell", "Vender mochila", "Don Bellota", sellCf)
 	sell:SetAttribute("Bellota", true)
 	-- Don Bellota detrás de su mostrador, y Bujía a un lado de la aparición.
 	QuestNpcs.build(camp, sell.CFrame * C(0, -1.9, 2.6), "Bellota")
-	vault(camp, CFrame.lookAt(plaza(-82, 8), plaza(0, 8)))
+	vault(camp, CFrame.lookAt(plaza(-46, -54), plaza(-6, 0)))
 	-- Bujía y Chispa se mudan al campamento (en la plaza no quedan dos iguales).
 	local plazaModel = parent.Parent:FindFirstChild("Plaza")
 	for _, id in { "Bujia", "Chispa" } do
@@ -719,12 +719,12 @@ function Bosque.camp(parent, Props, QuestNpcs)
 			old:Destroy()
 		end
 	end
-	QuestNpcs.build(camp, CFrame.lookAt(plaza(-13, 134), plaza(-4, 150)), "Bujia")
-	QuestNpcs.build(camp, CFrame.lookAt(plaza(13, 134), plaza(4, 150)), "Chispa")
+	QuestNpcs.build(camp, CFrame.lookAt(plaza(-13, 104), plaza(-4, 120)), "Bujia")
+	QuestNpcs.build(camp, CFrame.lookAt(plaza(13, 104), plaza(4, 120)), "Chispa")
 	-- El Roble Abuelo: el árbol enorme que se ve desde todo el bosque (Bosque.grandOak).
 	Bosque.grandOak(camp, plaza(0, 0))
 	-- Cuatro faroles en la avenida y las entradas a cada mapa. Nada más: el campamento va despejado.
-	for i, p in { { -11, 44 }, { 11, 44 }, { -11, 100 }, { 11, 100 } } do
+	for i, p in { { -11, 42 }, { 11, 42 }, { -11, 78 }, { 11, 78 } } do
 		Props.lamp(camp, C(plaza(p[1], p[2])) * A(0, math.rad(i % 2 == 1 and 90 or -90), 0))
 	end
 	for _, door in Bosque.PUERTAS do
@@ -743,7 +743,7 @@ function Bosque.camp(parent, Props, QuestNpcs)
 	spawn.TopSurface = Enum.SurfaceType.Smooth
 	spawn.Neutral = true
 	spawn.Duration = 0
-	spawn:SetAttribute("Mira", plaza(0, 60))
+	spawn:SetAttribute("Mira", plaza(0, 40))
 	spawn.Parent = camp
 	return camp
 end
@@ -755,9 +755,9 @@ function Bosque.blocked(p, margin)
 		return true
 	end
 	if Bosque.MAP == "hub" then
-		return dist2(p, O) < 118 + margin or dist2(p, plaza(0, 112)) < 100 + margin
+		return dist2(p, plaza(0, 0)) < 96 + margin or dist2(p, plaza(0, 70)) < 92 + margin
 	end
-	if dist2(p, Bosque.ARRIVAL) < 60 + margin or dist2(p, O) < 34 + margin then
+	if dist2(p, Bosque.ARRIVAL) < 50 + margin or dist2(p, O) < 34 + margin then
 		return true
 	end
 	for _, c in Bosque.veins do -- corros de rocas para picar
@@ -844,7 +844,7 @@ function Bosque.findVeins()
 			break
 		end
 		local p = O + V(rng:NextNumber(-reach, reach), 0, rng:NextNumber(-reach, reach))
-		local ok = not Bosque.blocked(p, 14)
+		local ok = not Bosque.blocked(p, 14) and offPath(p) < 66 -- cerca del sendero: se ven y se llega enseguida
 		for _, other in list do
 			ok = ok and dist2(p, other.at) > style.gap
 		end
@@ -1141,7 +1141,7 @@ function Bosque.landscape(root)
 		end,
 	}
 	local rng = Random.new(77)
-	local at = CFrame.lookAt(Bosque.ARRIVAL, O) * C(-5, 0, -76) * A(0, math.pi, 0) -- de cara a quien llega
+	local at = CFrame.lookAt(Bosque.ARRIVAL, O) * C(-5, 0, -64) * A(0, math.pi, 0) -- de cara a quien llega
 	if zone == 1 then
 		Paisajes.arco(root, ctx, at, RGB(196, 120, 60), function(m, p)
 			crag(m, p, rng, 4.4, 12, 2)
@@ -1185,7 +1185,7 @@ function Bosque.fungi(parent)
 			end
 			local p = area.center + V(rng:NextNumber(-area.half.X, area.half.X), 0, rng:NextNumber(-area.half.Z, area.half.Z))
 			local r = rng:NextNumber(rMin, rMax)
-			local ok = not Bosque.blocked(p, if r > 5 then r * 0.3 else -3)
+			local ok = not Bosque.blocked(p, if r > 5 then r * 0.3 else -3) and (r < 10 or offPath(p) > 26) -- las gigantes no tapan las bocas
 			for _, u in used do
 				ok = ok and dist2(p, u.at) > (u.r + r) * spread
 			end
@@ -1202,14 +1202,14 @@ function Bosque.fungi(parent)
 		end
 		count += done
 	end
-	scatter(26, 3000, 26, 46, 13, 20, 0.72, function(n, h, r)
+	scatter(16, 3000, 26, 46, 13, 20, 0.72, function(n, h, r)
 		local kind = KINDS[n % #KINDS + 1]
 		return { h = h, r = if kind == "cono" then r * 0.8 else r, kind = kind, cap = if kind == "plana" then nil else Setas.CAPS[(n % #Setas.CAPS) + 1], spores = true, glow = n % 3 == 0, light = n % 3 == 0 }
 	end)
-	scatter(56, 2500, 8, 17, 5.2, 9, 0.72, function(n, h, r)
+	scatter(34, 2500, 8, 17, 5.2, 9, 0.72, function(n, h, r)
 		return { h = h, r = r, kind = KINDS[(n + 1) % #KINDS + 1], glow = n % 3 == 0 }
 	end)
-	scatter(110, 2500, 1.6, 5, 1.2, 3, 0.8, function(n, h, r)
+	scatter(50, 2500, 1.6, 5, 1.2, 3, 0.8, function(n, h, r)
 		return { h = h, r = r, kind = if n % 5 == 0 then "cono" elseif n % 4 == 0 then "plana" else "cupula", glow = n % 2 == 0 }
 	end)
 	-- Luciérnagas de colores por todo el bosque (y más cerca del camino).
@@ -1415,7 +1415,7 @@ function Bosque.slopes(parent, Props)
 				if zone == 2 and normal.Y > 0.82 and rng:NextNumber() < 0.6 then -- Monte Seta: setas en la ladera
 					require(script.Parent.SetasGigantes).make(m, p, rng, { h = rng:NextNumber(5, 12), r = rng:NextNumber(3, 7) })
 					placed += 1
-				elseif zone ~= 3 and normal.Y > 0.82 and rng:NextNumber() < 0.45 then
+				elseif (zone == 1 or zone == 2) and normal.Y > 0.82 and rng:NextNumber() < 0.4 then
 					if Props.plant("pine", m, p, rng, rng:NextNumber(0.9, 1.3)) then
 						placed += 1
 					end
@@ -1424,7 +1424,7 @@ function Bosque.slopes(parent, Props)
 					placed += 1
 				end
 			end
-			if placed >= 22 then
+			if placed >= 12 then
 				break
 			end
 		end

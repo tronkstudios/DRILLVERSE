@@ -29,7 +29,7 @@ local Fields = {
 		-- Mapa propio, lejos del campamento (19-12, Josemi: cada sitio es un mapa aparte con muchas minas).
 		-- mines = sus montañas con cueva: peak = cima desde el centro, r y h = radio y altura. Ver Zonas.mines.
 		area = {
-			center = V(3600, 4, -100), half = V(288, 0, 288),
+			center = V(3600, 4, -100), half = V(256, 0, 256),
 			mines = {
 				{ name = "MINA GRANDE", kind = "grande", peak = V(10, 0, -140), r = 100, h = 130 },
 				{ name = "MINA CHICA", kind = "chica", peak = V(-165, 0, 10), r = 72, h = 78 },
@@ -51,7 +51,7 @@ local Fields = {
 		name = "Bosque de Setas", region = 1, requiredPower = 3, theme = "mushroom", center = V(160, 2, -350), entry = "W",
 		-- Mapa propio: el bosque de setas gigantes. Ver la zona 1.
 		area = {
-			center = V(5000, 4, -100), half = V(288, 0, 288),
+			center = V(5000, 4, -100), half = V(256, 0, 256),
 			mines = {
 				{ name = "MINA GRANDE", kind = "grande", peak = V(-20, 0, -140), r = 100, h = 130 },
 				{ name = "MINA CHICA", kind = "chica", peak = V(165, 0, 30), r = 72, h = 78 },
@@ -73,13 +73,13 @@ local Fields = {
 		name = "Playa de Coral", region = 1, requiredPower = 8, theme = "coral", center = V(-160, 2, -610), entry = "E",
 		-- Mapa propio: la playa, con su laguna. tide = hasta dónde llega el agua al subir la marea.
 		area = {
-			center = V(6400, 4, -100), half = V(288, 0, 288),
+			center = V(6400, 4, -100), half = V(256, 0, 256),
 			mines = {
 				{ name = "MINA GRANDE", kind = "grande", peak = V(62, 0, -145), r = 100, h = 120 },
 				{ name = "MINA CHICA", kind = "chica", peak = V(172, 0, 30), r = 72, h = 78 },
 				{ name = "MINA HONDA", kind = "honda", peak = V(-150, 0, -150), r = 82, h = 104 },
 			},
-			tide = { center = V(6250, 4, -40), size = 190 },
+			tide = { center = V(6185, 4, -40), size = 236 },
 		},
 		ground = RGB(255, 222, 150), accent = RGB(50, 190, 215), soil = RGB(226, 180, 112), stone = RGB(214, 188, 150),
 		mechanic = "tide", hint = "Cada minuto sube la marea y deja perlas que duran poco",
@@ -96,7 +96,7 @@ local Fields = {
 		name = "Cantera Vieja", region = 1, requiredPower = 20, theme = "quarry", center = V(160, 2, -610), entry = "W",
 		-- Mapa propio: la cantera de piedra cortada. Ver la zona 1.
 		area = {
-			center = V(7800, 4, -100), half = V(288, 0, 288),
+			center = V(7800, 4, -100), half = V(256, 0, 256),
 			mines = {
 				{ name = "MINA GRANDE", kind = "grande", peak = V(30, 0, -140), r = 100, h = 140 },
 				{ name = "MINA CHICA", kind = "chica", peak = V(-160, 0, 40), r = 72, h = 78 },

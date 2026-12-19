@@ -9,7 +9,7 @@ local Fields = require(script.Parent.Fields)
 local V = Vector3.new
 
 local Mapas = {}
-Mapas.HUB = { id = "hub", name = "Campamento", center = V(2000, 4, -100), half = 224 }
+Mapas.HUB = { id = "hub", name = "Campamento", center = V(2000, 4, -100), half = 160 }
 Mapas.SALVAJE = { id = "salvaje", name = "Bosque Salvaje", center = V(9200, 4, -100), half = 224, minZone = 2 }
 Mapas.LIST = { Mapas.HUB }
 for id = 1, 4 do

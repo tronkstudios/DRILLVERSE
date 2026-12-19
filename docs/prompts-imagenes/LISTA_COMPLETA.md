@@ -623,7 +623,7 @@ Prioridad: alta, media.
 | `comboX3.png` | Aviso: combo de minerales iguales | 1024 × 1024 | no | Icon: three identical bright blue gems in a triangle joined by a golden curved ribbon of light, with small sparkles. |
 | `chargedRock.png` | Aviso: roca cargada y veta misteriosa | 1024 × 1024 | no | Icon: a chunky grey cube rock with glowing electric yellow cracks and two small lightning bolts coming out of it. |
 | `meteorRain.png` | Evento: lluvia de meteoritos | 1024 × 1024 | no | Icon: one big round purple-brown meteor with an orange and yellow flame tail falling diagonally, with two tiny meteors behind it. |
-| `mechaReady.png` | Aviso: tu mecha está listo | 1024 × 1024 | no | Icon: bust of a big heroic friendly red and white toy mecha with a golden V crest, glowing cyan eyes and a drill on its shoulder. |
+| `mechaReady.png` | Aviso: tu mecha está listo | 1024 × 1024 | no | Icon: bust of a friendly chunky yellow and orange mining mecha like a toy excavator, big round miner helmet with a headlamp, one large cyan visor and a drill arm. |
 | `mutLluvia.png` | Mutador de la Era: Lluvia de meteoritos | 1024 × 1024 | no | Icon: three golden star coins falling like shooting stars with short orange tails. |
 | `mutCosecha.png` | Mutador de la Era: Buena cosecha | 1024 × 1024 | no | Icon: a small wooden basket overflowing with colourful blocky gems, like a vegetable harvest, with one green leaf. |
 | `mutIngravidez.png` | Mutador de la Era: Gravedad baja | 1024 × 1024 | no | Icon: a yellow miner boot with a small white wing floating above a little moon rock, with two light-blue curved lines under it. |
