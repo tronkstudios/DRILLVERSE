@@ -322,7 +322,7 @@ function MissionService.npcStatus(data, npc)
 	if not quest then
 		return "done"
 	end
-	if quest.mastery and data.zones < npc.place + Quests.MASTERY_GAP then
+	if quest.mastery and data.zones < Quests.masteryZone(npc) then
 		return "locked"
 	end
 	return questProgress(data, quest, entry.progress) >= goalOf(data, quest) and "ready" or "active"
@@ -418,7 +418,7 @@ function MissionService.talk(player, npcId)
 		if status == "done" then
 			table.insert(lines, "Ya has hecho todo lo que te podía pedir. ¡Gracias!")
 		elseif status == "locked" then
-			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[npc.place + Quests.MASTERY_GAP].name .. ".")
+			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[Quests.masteryZone(npc)].name .. ".")
 		else
 			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest, goalOf(data, quest))))
 		end

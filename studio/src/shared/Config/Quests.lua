@@ -25,11 +25,18 @@ Quests.REGION_CRATE = { "Chatarra", "Engranajes", "Estelar" }
 
 ------------------------------------------------------------------ TABLONES
 -- Los 3 encargos de cada zona son siempre los de Fields[zona].missions. Nivel n:
---   meta   = meta base x GOAL_GROWTH^(n-1)
+--   meta   = meta base x GOAL_GROWTH^(n-1), y al menos una más que la del nivel anterior
 --   premio = precio del taladro siguiente al de la zona x REWARD_PCT x REWARD_GROWTH^(n-1) monedas + TUERCAS x n
 -- Cada CRATE_EVERY niveles de un mismo encargo, una caja de su región.
 -- El nivel 1 de los tres abre la zona siguiente.
-Quests.BOARD = { GOAL_GROWTH = 1.5, REWARD_PCT = 0.06, REWARD_GROWTH = 1.3, TUERCAS = 5, CRATE_EVERY = 3 }
+--
+-- REEQUILIBRADO (19-12-2026, tools/economia/partida.py con el código real): con metas x1,5 y
+-- premios x1,3 por nivel, los tablones daban el 55-76 % de todas las monedas (vender, el 19-24 %)
+-- y en las últimas zonas un taladro llegaba antes que el anterior (de 30 a 23 min). Ahora el premio
+-- de cada nivel es el mismo (nunca baja) y la meta crece x2,5: los tablones dan el 31-51 % y el
+-- tiempo de un taladro al siguiente siempre crece. El nivel 1 (abre zona) paga lo mismo que antes.
+-- Caja cada 2 niveles (antes 3) para que sigan llegando robots con menos niveles.
+Quests.BOARD = { GOAL_GROWTH = 2.5, REWARD_PCT = 0.06, REWARD_GROWTH = 1.0, TUERCAS = 5, CRATE_EVERY = 2 }
 
 ------------------------------------------------------------------ CHISPA (sin fin)
 -- Desde que abres la zona 3. Cada misión sale al azar de estas, con tu zona más alta.
@@ -127,6 +134,12 @@ table.insert(NPCS, {
 })
 
 Quests.MASTERY_GAP = 2 -- las de maestría se abren al tener zona del personaje + 2
+-- Zona que abre la maestría de un personaje. Sin tope, las de las zonas 11 y 12 pedían las zonas
+-- 13 y 14, que no existen: no se abrían nunca (el Coloso no se podía ganar) y hablar con ellos
+-- después del camino daba un error. Las dos últimas se abren con la zona 12.
+function Quests.masteryZone(npc)
+	return math.min(npc.place + Quests.MASTERY_GAP, #Fields)
+end
 Quests.NPCS = NPCS
 Quests.byId = {}
 for _, npc in NPCS do

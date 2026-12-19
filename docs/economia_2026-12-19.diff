@@ -1,0 +1,980 @@
+diff --git a/studio/src/server/Services/MissionService.lua b/studio/src/server/Services/MissionService.lua
+index bfa9e10..55338bb 100644
+--- a/studio/src/server/Services/MissionService.lua
++++ b/studio/src/server/Services/MissionService.lua
+@@ -322,7 +322,7 @@ function MissionService.npcStatus(data, npc)
+ 	if not quest then
+ 		return "done"
+ 	end
+-	if quest.mastery and data.zones < npc.place + Quests.MASTERY_GAP then
++	if quest.mastery and data.zones < Quests.masteryZone(npc) then
+ 		return "locked"
+ 	end
+ 	return questProgress(data, quest, entry.progress) >= goalOf(data, quest) and "ready" or "active"
+@@ -418,7 +418,7 @@ function MissionService.talk(player, npcId)
+ 		if status == "done" then
+ 			table.insert(lines, "Ya has hecho todo lo que te podía pedir. ¡Gracias!")
+ 		elseif status == "locked" then
+-			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[npc.place + Quests.MASTERY_GAP].name .. ".")
++			table.insert(lines, "Tengo algo difícil para ti. Vuelve cuando hayas abierto " .. Fields[Quests.masteryZone(npc)].name .. ".")
+ 		else
+ 			table.insert(lines, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(quest, goalOf(data, quest))))
+ 		end
+diff --git a/studio/src/shared/Config/Fields.lua b/studio/src/shared/Config/Fields.lua
+index a06604c..621e189 100644
+--- a/studio/src/shared/Config/Fields.lua
++++ b/studio/src/shared/Config/Fields.lua
+@@ -10,6 +10,9 @@
+ --   ore:   nuggets (pepitas), vein (vetas), shards (cristales), blocks (bloques), rings (anillos)
+ --   rare = true: brilla, suelta partículas y cuenta para el álbum.
+ -- Vida = potencia de la zona x { 4, 8, 14, 30, 80 }. Valor = vida / 4 (algo más el raro).
++-- Encargo «ore» (19-12-2026): metas x2/3 (Cobre 4 -> 3, Jade 8 -> 5...). Pedían el mineral
++-- épico, que pasó de salir en el 12 % de las rocas al 8 % sin cambiar las metas: hacían falta
++-- un 50 % más de rocas y era lo que más tardaba en abrir las zonas 2 a 4.
+ local RGB = Color3.fromRGB
+ local V = Vector3.new
+ 
+@@ -32,7 +35,7 @@ local Fields = {
+ 			{ id = "Cobre",   shape = "pillar", ore = "vein",    color = RGB(255, 132, 52),  stone = RGB(112, 142, 128) },
+ 			{ id = "Oro",     shape = "geode",  ore = "nuggets", color = RGB(255, 208, 40),  stone = RGB(122, 92, 66) },
+ 		},
+-		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 4 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
++		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 3 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
+ 	},
+ 	{
+ 		name = "Bosque de Setas", region = 1, requiredPower = 3, theme = "mushroom", center = V(160, 2, -350), entry = "W",
+@@ -45,7 +48,7 @@ local Fields = {
+ 			{ id = "Jade",        shape = "pillar",  ore = "blocks",  color = RGB(40, 210, 140),  stone = RGB(58, 88, 84) },
+ 			{ id = "Seta lunar",  shape = "cluster", ore = "shards",  color = RGB(120, 235, 255), stone = RGB(70, 60, 120) },
+ 		},
+-		missions = { { kind = "break", goal = 20 }, { kind = "ore", ore = "Jade", goal = 8 }, { kind = "mechanic", goal = 6, text = "Rompe mini rocas de esporas" } },
++		missions = { { kind = "break", goal = 20 }, { kind = "ore", ore = "Jade", goal = 5 }, { kind = "mechanic", goal = 6, text = "Rompe mini rocas de esporas" } },
+ 	},
+ 	{
+ 		name = "Playa de Coral", region = 1, requiredPower = 8, theme = "coral", center = V(-160, 2, -610), entry = "E",
+@@ -58,7 +61,7 @@ local Fields = {
+ 			{ id = "Ámbar",        shape = "mound",   ore = "blocks",  color = RGB(255, 168, 30),  stone = RGB(150, 108, 74) },
+ 			{ id = "Perla gigante", shape = "geode",  ore = "nuggets", color = RGB(250, 244, 255), stone = RGB(240, 150, 190) },
+ 		},
+-		missions = { { kind = "break", goal = 30 }, { kind = "ore", ore = "Ámbar", goal = 10 }, { kind = "mechanic", goal = 5, text = "Recoge perlas de la marea" } },
++		missions = { { kind = "break", goal = 30 }, { kind = "ore", ore = "Ámbar", goal = 7 }, { kind = "mechanic", goal = 5, text = "Recoge perlas de la marea" } },
+ 	},
+ 	{
+ 		name = "Cantera Vieja", region = 1, requiredPower = 20, theme = "quarry", center = V(160, 2, -610), entry = "W",
+@@ -71,7 +74,7 @@ local Fields = {
+ 			{ id = "Malaquita", shape = "slab",   ore = "rings",   color = RGB(30, 200, 130),  stone = RGB(50, 80, 72) },
+ 			{ id = "Diamante",  shape = "geode",  ore = "shards",  color = RGB(150, 240, 255), stone = RGB(62, 60, 76) },
+ 		},
+-		missions = { { kind = "break", goal = 40 }, { kind = "ore", ore = "Malaquita", goal = 12 }, { kind = "mechanic", goal = 6, text = "Explota rocas con dinamita" } },
++		missions = { { kind = "break", goal = 40 }, { kind = "ore", ore = "Malaquita", goal = 8 }, { kind = "mechanic", goal = 6, text = "Explota rocas con dinamita" } },
+ 	},
+ 	-------------------------------------------------------------- Región 2: Subsuelo
+ 	{
+@@ -85,7 +88,7 @@ local Fields = {
+ 			{ id = "Zafiro",   shape = "geode",   ore = "shards",  color = RGB(40, 112, 255),  stone = RGB(58, 66, 104) },
+ 			{ id = "Ópalo",    shape = "arch",    ore = "rings",   color = RGB(120, 255, 226), stone = RGB(240, 224, 255) },
+ 		},
+-		missions = { { kind = "break", goal = 45 }, { kind = "ore", ore = "Zafiro", goal = 15 }, { kind = "mechanic", goal = 30, text = "Acierta en puntos débiles" } },
++		missions = { { kind = "break", goal = 45 }, { kind = "ore", ore = "Zafiro", goal = 10 }, { kind = "mechanic", goal = 30, text = "Acierta en puntos débiles" } },
+ 	},
+ 	{
+ 		name = "Mina Abandonada", region = 2, requiredPower = 130, theme = "mine", center = V(160, -38, -1030), entry = "W",
+@@ -98,7 +101,7 @@ local Fields = {
+ 			{ id = "Granate",     shape = "geode",  ore = "nuggets", color = RGB(220, 30, 60),   stone = RGB(90, 66, 60) },
+ 			{ id = "Oro antiguo", shape = "arch",   ore = "nuggets", color = RGB(255, 190, 30),  stone = RGB(86, 58, 40) },
+ 		},
+-		missions = { { kind = "break", goal = 50 }, { kind = "ore", ore = "Granate", goal = 15 }, { kind = "mechanic", goal = 5, text = "Asalta la vagoneta" } },
++		missions = { { kind = "break", goal = 50 }, { kind = "ore", ore = "Granate", goal = 10 }, { kind = "mechanic", goal = 5, text = "Asalta la vagoneta" } },
+ 	},
+ 	{
+ 		name = "Gruta Helada", region = 2, requiredPower = 330, theme = "ice", center = V(-160, -38, -1270), entry = "E",
+@@ -111,7 +114,7 @@ local Fields = {
+ 			{ id = "Platino",       shape = "slab",    ore = "blocks",  color = RGB(236, 240, 250), stone = RGB(96, 112, 146) },
+ 			{ id = "Corazón helado", shape = "cluster", ore = "shards", color = RGB(90, 255, 250),  stone = RGB(200, 226, 255) },
+ 		},
+-		missions = { { kind = "break", goal = 55 }, { kind = "ore", ore = "Platino", goal = 16 }, { kind = "mechanic", goal = 25, text = "Descongela rocas" } },
++		missions = { { kind = "break", goal = 55 }, { kind = "ore", ore = "Platino", goal = 11 }, { kind = "mechanic", goal = 25, text = "Descongela rocas" } },
+ 	},
+ 	{
+ 		name = "Volcán Burbujeante", region = 2, requiredPower = 850, theme = "volcano", center = V(160, -38, -1270), entry = "W",
+@@ -124,7 +127,7 @@ local Fields = {
+ 			{ id = "Magmita",         shape = "slab",   ore = "vein",    color = RGB(255, 140, 0),  stone = RGB(48, 34, 38), glow = true },
+ 			{ id = "Corazón de lava", shape = "pillar", ore = "rings",   color = RGB(255, 76, 20),  stone = RGB(30, 22, 28) },
+ 		},
+-		missions = { { kind = "break", goal = 60 }, { kind = "ore", ore = "Magmita", goal = 18 }, { kind = "mechanic", goal = 12, text = "Recoge mineral de los géiseres" } },
++		missions = { { kind = "break", goal = 60 }, { kind = "ore", ore = "Magmita", goal = 12 }, { kind = "mechanic", goal = 12, text = "Recoge mineral de los géiseres" } },
+ 	},
+ 	-------------------------------------------------------------- Región 3: Alturas
+ 	{
+@@ -138,7 +141,7 @@ local Fields = {
+ 			{ id = "Cornalina",     shape = "pillar", ore = "rings",   color = RGB(255, 90, 40),   stone = RGB(236, 210, 150) },
+ 			{ id = "Ojo del faraón", shape = "arch",  ore = "rings",   color = RGB(255, 216, 60),  stone = RGB(36, 60, 130) },
+ 		},
+-		missions = { { kind = "break", goal = 65 }, { kind = "ore", ore = "Cornalina", goal = 20 }, { kind = "mechanic", goal = 10, text = "Rompe rocas en plena tormenta" } },
++		missions = { { kind = "break", goal = 65 }, { kind = "ore", ore = "Cornalina", goal = 13 }, { kind = "mechanic", goal = 10, text = "Rompe rocas en plena tormenta" } },
+ 	},
+ 	{
+ 		name = "Islas Flotantes", region = 3, requiredPower = 5600, theme = "islands", center = V(160, 42, -1690), entry = "W",
+@@ -151,7 +154,7 @@ local Fields = {
+ 			{ id = "Celestita",    shape = "geode",   ore = "blocks",  color = RGB(110, 170, 255), stone = RGB(230, 220, 244) },
+ 			{ id = "Pluma solar",  shape = "arch",    ore = "rings",   color = RGB(255, 236, 120), stone = RGB(255, 200, 220) },
+ 		},
+-		missions = { { kind = "break", goal = 70 }, { kind = "ore", ore = "Celestita", goal = 20 }, { kind = "mechanic", goal = 1, text = "Ayuda a romper la roca gigante" } },
++		missions = { { kind = "break", goal = 70 }, { kind = "ore", ore = "Celestita", goal = 13 }, { kind = "mechanic", goal = 1, text = "Ayuda a romper la roca gigante" } },
+ 	},
+ 	{
+ 		name = "Chatarrería de Robots", region = 3, requiredPower = 14500, theme = "scrap", center = V(-160, 42, -1930), entry = "E",
+@@ -164,7 +167,7 @@ local Fields = {
+ 			{ id = "Titanio",      shape = "pillar", ore = "blocks",  color = RGB(216, 230, 244), stone = RGB(110, 124, 150) },
+ 			{ id = "Chip cuántico", shape = "geode", ore = "blocks",  color = RGB(60, 255, 220),  stone = RGB(50, 54, 80) },
+ 		},
+-		missions = { { kind = "break", goal = 75 }, { kind = "ore", ore = "Titanio", goal = 22 }, { kind = "mechanic", goal = 5, text = "Haz combos de tres iguales" } },
++		missions = { { kind = "break", goal = 75 }, { kind = "ore", ore = "Titanio", goal = 15 }, { kind = "mechanic", goal = 5, text = "Haz combos de tres iguales" } },
+ 	},
+ 	{
+ 		name = "Cumbre de la Tormenta", region = 3, requiredPower = 37000, theme = "storm", center = V(160, 42, -1930), entry = "W",
+@@ -177,7 +180,7 @@ local Fields = {
+ 			{ id = "Cristal de rayo", shape = "cluster", ore = "shards", color = RGB(130, 170, 255), stone = RGB(52, 54, 92), glow = true },
+ 			{ id = "Ojo del huracán", shape = "pillar",  ore = "rings",  color = RGB(190, 120, 255), stone = RGB(236, 240, 255) },
+ 		},
+-		missions = { { kind = "break", goal = 80 }, { kind = "ore", ore = "Cristal de rayo", goal = 24 }, { kind = "mechanic", goal = 8, text = "Rompe rocas cargadas por rayos" } },
++		missions = { { kind = "break", goal = 80 }, { kind = "ore", ore = "Cristal de rayo", goal = 16 }, { kind = "mechanic", goal = 8, text = "Rompe rocas cargadas por rayos" } },
+ 	},
+ }
+ 
+diff --git a/studio/src/shared/Config/Quests.lua b/studio/src/shared/Config/Quests.lua
+index 52ad19d..ebe8e10 100644
+--- a/studio/src/shared/Config/Quests.lua
++++ b/studio/src/shared/Config/Quests.lua
+@@ -25,11 +25,18 @@ Quests.REGION_CRATE = { "Chatarra", "Engranajes", "Estelar" }
+ 
+ ------------------------------------------------------------------ TABLONES
+ -- Los 3 encargos de cada zona son siempre los de Fields[zona].missions. Nivel n:
+---   meta   = meta base x GOAL_GROWTH^(n-1)
++--   meta   = meta base x GOAL_GROWTH^(n-1), y al menos una más que la del nivel anterior
+ --   premio = precio del taladro siguiente al de la zona x REWARD_PCT x REWARD_GROWTH^(n-1) monedas + TUERCAS x n
+ -- Cada CRATE_EVERY niveles de un mismo encargo, una caja de su región.
+ -- El nivel 1 de los tres abre la zona siguiente.
+-Quests.BOARD = { GOAL_GROWTH = 1.5, REWARD_PCT = 0.06, REWARD_GROWTH = 1.3, TUERCAS = 5, CRATE_EVERY = 3 }
++--
++-- REEQUILIBRADO (19-12-2026, tools/economia/partida.py con el código real): con metas x1,5 y
++-- premios x1,3 por nivel, los tablones daban el 55-76 % de todas las monedas (vender, el 19-24 %)
++-- y en las últimas zonas un taladro llegaba antes que el anterior (de 30 a 23 min). Ahora el premio
++-- de cada nivel es el mismo (nunca baja) y la meta crece x2,5: los tablones dan el 31-51 % y el
++-- tiempo de un taladro al siguiente siempre crece. El nivel 1 (abre zona) paga lo mismo que antes.
++-- Caja cada 2 niveles (antes 3) para que sigan llegando robots con menos niveles.
++Quests.BOARD = { GOAL_GROWTH = 2.5, REWARD_PCT = 0.06, REWARD_GROWTH = 1.0, TUERCAS = 5, CRATE_EVERY = 2 }
+ 
+ ------------------------------------------------------------------ CHISPA (sin fin)
+ -- Desde que abres la zona 3. Cada misión sale al azar de estas, con tu zona más alta.
+@@ -127,6 +134,12 @@ table.insert(NPCS, {
+ })
+ 
+ Quests.MASTERY_GAP = 2 -- las de maestría se abren al tener zona del personaje + 2
++-- Zona que abre la maestría de un personaje. Sin tope, las de las zonas 11 y 12 pedían las zonas
++-- 13 y 14, que no existen: no se abrían nunca (el Coloso no se podía ganar) y hablar con ellos
++-- después del camino daba un error. Las dos últimas se abren con la zona 12.
++function Quests.masteryZone(npc)
++	return math.min(npc.place + Quests.MASTERY_GAP, #Fields)
++end
+ Quests.NPCS = NPCS
+ Quests.byId = {}
+ for _, npc in NPCS do
+diff --git a/studio/src/shared/Formulas.lua b/studio/src/shared/Formulas.lua
+index 224e722..f0d1f51 100644
+--- a/studio/src/shared/Formulas.lua
++++ b/studio/src/shared/Formulas.lua
+@@ -128,7 +128,9 @@ end
+ -- Meta del nivel level (1 = el primero) del encargo index de la zona.
+ function Formulas.boardGoal(fieldId, index, level)
+ 	local base = Fields[fieldId].missions[index].goal
+-	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base)
++	-- Al menos una más por nivel: con metas pequeñas (la geoda gigante pide 1) el redondeo repetía
++	-- la misma meta en dos niveles seguidos y se cobraban casi gratis.
++	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base + level - 1)
+ end
+ 
+ -- Premio del nivel level: monedas (antes del multiplicador) y tuercas.
+diff --git a/tests/luau/qa_economia.luau b/tests/luau/qa_economia.luau
+new file mode 100644
+index 0000000..3417ae0
+--- /dev/null
++++ b/tests/luau/qa_economia.luau
+@@ -0,0 +1,160 @@
++-- Economía del primer bucle y de la progresión con el código real (GameService, MissionService,
++-- DataService, Formulas, Config/*). Ejecutar: py tests/luau/qa_correr.py economia
++--   * 5 rocas comunes y UNA venta pagan el Taladro de mano, también con la peor suerte posible.
++--   * El premio de Bujía por vender se cobra una vez, con reconexión y con dos jugadores.
++--   * Vender antes de tiempo no deja al jugador atascado.
++--   * Las maestrías de las zonas 11 y 12 se pueden abrir y hablar con ellos no falla.
++local V = H.Vector3
++local NEAR = V.new(78, 5, 8)
++
++local function newPlayer(W, userId)
++	local player, data = W.join({ userId = userId, position = NEAR })
++	return player, data
++end
++
++-- Rompe una roca de la Pradera con el remoto real Drill (como lo pide el cliente).
++local function mine(W, player, index)
++	local rock = W.rock(player, { index = index or 1 })
++	rock:SetAttribute("Starter", true)
++	rock:SetAttribute("Temp", true)
++	W.remotes.Drill.OnServerEvent:Fire(player, rock, false)
++	H.run(0.5)
++	return rock
++end
++
++local function sell(W, player)
++	return W.request(player, "Sell")
++end
++
++H.case("5 Piedras (la roca común más barata) y una venta: llega para el Taladro de mano en 300 cuentas nuevas", function()
++	local W = H.server({ realMissions = true })
++	local Drills = W.require("shared/Config/Drills")
++	local worst, worstSale = math.huge, math.huge
++	for i = 1, 300 do
++		local player, data = newPlayer(W, 7000 + i)
++		for _ = 1, 5 do
++			mine(W, player, 1)
++		end
++		H.eq(data.rocksBroken, 5, "rocas")
++		H.eq(data.quests.Bujia.step, 2, "Bujía pide vender")
++		local before = data.coins
++		H.truthy(sell(W, player), "venta")
++		worstSale = math.min(worstSale, data.coins - before)
++		worst = math.min(worst, data.coins)
++		H.truthy(data.coins >= Drills[2].price, "monedas tras la primera venta: " .. data.coins)
++		H.truthy(W.request(player, "Drill"), "compra el Taladro de mano sin volver a picar")
++		H.eq(data.drill, 2, "taladro")
++		H.eq(data.quests.Bujia.step, 4, "Bujía pasa a «Abre el Bosque»")
++		W.leave(player)
++	end
++	print(string.format("        peor caso: %d monedas tras la venta (venta + Bujía = %d); el taladro cuesta %d", worst, worstSale, Drills[2].price))
++end)
++
++H.case("peor suerte posible (las 15 tiradas «Mineral x1»): 15 Piedras + Bujía siguen llegando", function()
++	local W = H.server({ realMissions = true })
++	local Drops = W.require("shared/Config/Drops")
++	local Drills = W.require("shared/Config/Drills")
++	local real = Drops.roll
++	local base = Drops.byId.ore1
++	Drops.roll = function()
++		return { base, base, base }
++	end
++	local player, data = newPlayer(W, 7400)
++	for _ = 1, 5 do
++		mine(W, player, 1)
++	end
++	H.eq(data.backpackCount, 15, "minerales")
++	sell(W, player)
++	Drops.roll = real
++	H.truthy(data.coins >= Drills[2].price, "monedas " .. data.coins)
++	H.truthy(W.request(player, "Drill"), "compra")
++	print(string.format("        peor caso absoluto: %d monedas para un taladro de %d", data.coins + Drills[2].price, Drills[2].price))
++end)
++
++H.case("vende con 3 rocas (antes de tiempo): con las otras 2 y otra venta llega, sin más rocas", function()
++	local W = H.server({ realMissions = true })
++	local Drills = W.require("shared/Config/Drills")
++	local player, data = newPlayer(W, 7500)
++	for _ = 1, 3 do
++		mine(W, player, 1)
++	end
++	sell(W, player)
++	H.eq(data.quests.Bujia.step, 1, "la venta temprana no cuenta para Bujía")
++	H.run(2)
++	for _ = 1, 2 do
++		mine(W, player, 1)
++	end
++	H.eq(data.quests.Bujia.step, 2, "Bujía pide vender")
++	H.truthy(sell(W, player), "segunda venta")
++	H.truthy(data.coins >= Drills[2].price, "monedas " .. data.coins)
++	H.truthy(W.request(player, "Drill"), "compra")
++end)
++
++H.case("el premio de vender se cobra una vez: dos ventas, reconexión entre venta y compra", function()
++	local backend = H.newBackend()
++	local W = H.server({ realMissions = true, backend = backend, name = "Uno" })
++	local Drills = W.require("shared/Config/Drills")
++	local profile = { userId = 7600, position = NEAR }
++	local player, data = W.join(profile)
++	for _ = 1, 5 do
++		mine(W, player, 1)
++	end
++	local before = data.coins
++	sell(W, player)
++	local first = data.coins - before
++	H.run(2)
++	mine(W, player, 1)
++	before = data.coins
++	sell(W, player)
++	H.truthy(data.coins - before < first, "la segunda venta no repite el premio de Bujía")
++	local coins = data.coins
++	W.leave(player)
++	W = H.server({ realMissions = true, backend = backend, name = "Dos" })
++	player, data = W.join(profile)
++	H.eq(data.coins, coins, "monedas tras reconectar")
++	H.eq(data.quests.Bujia.step, 3, "Bujía sigue en «Compra el Taladro de mano»")
++	H.truthy(W.request(player, "Drill"), "compra tras reconectar")
++	H.eq(data.coins, coins - Drills[2].price, "cobra el precio exacto")
++end)
++
++H.case("dos jugadores a la vez: cada uno cobra su venta y su premio, sin tocar al otro", function()
++	local W = H.server({ realMissions = true })
++	local Drills = W.require("shared/Config/Drills")
++	local a, da = newPlayer(W, 7701)
++	local b, db = newPlayer(W, 7702)
++	for _ = 1, 5 do
++		mine(W, a, 1)
++		mine(W, b, 1)
++	end
++	local ca, cb = db.coins, da.coins
++	H.eq(ca, 0, "monedas de B antes")
++	sell(W, a)
++	H.eq(db.coins, ca, "vender A no toca a B")
++	sell(W, b)
++	H.truthy(da.coins >= Drills[2].price and db.coins >= Drills[2].price, "los dos llegan")
++	H.truthy(W.request(a, "Drill") and W.request(b, "Drill"), "los dos compran")
++	H.eq(da.quests.Bujia.step, 4, "A")
++	H.eq(db.quests.Bujia.step, 4, "B")
++end)
++
++H.case("maestría de las zonas 11 y 12: se abre con la zona 12 y hablar no da error", function()
++	local W = H.server({ realMissions = true })
++	local Quests = W.require("shared/Config/Quests")
++	local Fields = W.require("shared/Config/Fields")
++	local player, data = newPlayer(W, 7800)
++	for _, id in { "Chatarron", "Voltio" } do
++		local npc = Quests.byId[id]
++		data.zones = npc.place
++		data.quests[id] = { step = 4, progress = 0 }
++		local ok = pcall(W.Missions.talk, player, id)
++		H.truthy(ok, id .. ": hablar en su zona")
++		if npc.place < #Fields then
++			H.eq(W.Missions.npcStatus(data, npc), "locked", id .. " cerrada hasta la zona 12")
++		end
++		data.zones = #Fields
++		H.truthy(W.Missions.npcStatus(data, npc) ~= "locked", id .. ": abierta con la última zona")
++		H.truthy(pcall(W.Missions.talk, player, id), id .. ": hablar con la última zona")
++	end
++end)
++
++H.finish("Economía")
+diff --git a/tools/economia/partida.py b/tools/economia/partida.py
+new file mode 100644
+index 0000000..13e15fb
+--- /dev/null
++++ b/tools/economia/partida.py
+@@ -0,0 +1,148 @@
++"""Simula partidas de DRILLVERSE con el código real de studio/src (tools/economia/partida.luau).
++
++Monta, como tests/luau/qa_correr.py: SOURCES (studio/src/shared y server) + el doble de Roblox
++(tests/luau/qa_roblox.luau) + partida.luau, y lo ejecuta con el `luau` del PATH. No usa Studio.
++
++Uso:
++  py tools/economia/partida.py                    4 perfiles, 20 partidas, 8 h de juego activo
++  py tools/economia/partida.py --runs 40 --hours 4
++  py tools/economia/partida.py --src C:/otra/src  otra copia del código (para comparar antes/después)
++  py tools/economia/partida.py --guardar fichero.txt   guarda las líneas SIM en bruto
++"""
++import argparse
++import os
++import pathlib
++import statistics
++import subprocess
++import sys
++import tempfile
++
++ROOT = pathlib.Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT / "tests" / "luau"))
++
++
++PERFILES = ["nuevo", "medio", "avanzado", "malasuerte"]
++
++
++def run_all(src, runs, hours, only=None):
++    """Un proceso por perfil, a la vez (cada partida deja tareas vivas en el doble: así va lineal)."""
++    from concurrent.futures import ThreadPoolExecutor
++    perfiles = [only] if only else PERFILES
++    with ThreadPoolExecutor(len(perfiles)) as pool:
++        parts = list(pool.map(lambda p: run(src, runs, hours, p), perfiles))
++    rows = [r for part in parts for r in part[0]]
++    return rows, "\n".join(part[1] for part in parts)
++
++
++def run(src, runs, hours, only=None):
++    import qa_correr
++    qa_correr.SRC = pathlib.Path(src).resolve()
++    cfg = f"SIM_CFG = {{ runs = {runs}, hours = {hours}{', only = %r' % only if only else ''} }}\n".replace("'", '"')
++    program = qa_correr.sources_table() + (ROOT / "tests/luau/qa_roblox.luau").read_text(encoding="utf-8")
++    program += "\n" + cfg + (ROOT / "tools/economia/partida.luau").read_text(encoding="utf-8")
++    with tempfile.TemporaryDirectory() as folder:
++        path = pathlib.Path(folder) / "partida.luau"
++        path.write_text(program, encoding="utf-8")
++        done = subprocess.run([qa_correr.LUAU, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=3600)
++    if done.returncode != 0:
++        print(done.stdout[-3000:])
++        print(done.stderr[-3000:])
++        raise SystemExit("La simulación ha fallado")
++    rows = []
++    for line in done.stdout.splitlines():
++        if line.startswith("SIM "):
++            row = {}
++            for part in line[4:].split():
++                k, v = part.split("=", 1)
++                try:
++                    row[k] = float(v)
++                except ValueError:
++                    row[k] = v
++            rows.append(row)
++    return rows, done.stdout
++
++
++def q(values, p):
++    values = sorted(v for v in values if v is not None)
++    if not values:
++        return None
++    return values[min(len(values) - 1, max(0, int(round(p * (len(values) - 1)))))]
++
++
++def fmt_t(s):
++    if s is None:
++        return "  —  "
++    if s < 120:
++        return f"{s:4.0f} s"
++    if s < 7200:
++        return f"{s/60:4.1f} min"
++    return f"{s/3600:4.1f} h"
++
++
++def summary(rows, title):
++    print(f"\n######## {title}")
++    perfiles = []
++    for r in rows:
++        if r["perfil"] not in perfiles:
++            perfiles.append(r["perfil"])
++    for perfil in perfiles:
++        rs = [r for r in rows if r["perfil"] == perfil]
++        print(f"\n== {perfil} ({len(rs)} partidas). Mediana [P90 = el 10 % más lento]")
++        def line(label, key):
++            vals = [r.get(key) for r in rs]
++            got = [v for v in vals if v is not None]
++            miss = len(vals) - len(got)
++            extra = f"  ({miss} no llegan)" if miss else ""
++            print(f"  {label:<26} {fmt_t(q(got, .5))}  [{fmt_t(q(got, .9))}]{extra}")
++        line("primera venta", "firstSale")
++        line("taladro 2 (de mano)", "drills2")
++        line("primera mejora", "firstUpgrade")
++        line("primer robot comprado", "first_robots")
++        for d in range(3, 15):
++            if any(f"drills{d}" in r for r in rs):
++                line(f"taladro {d}", f"drills{d}")
++        for z in range(2, 13):
++            if any(f"zones{z}" in r for r in rs):
++                line(f"zona {z}", f"zones{z}")
++        med = [q([r.get(f"drills{d}") for r in rs if r.get(f"drills{d}") is not None], .5) for d in range(2, 15)]
++        gaps = [(d + 3, b - a) for d, (a, b) in enumerate(zip(med, med[1:])) if a is not None and b is not None]
++        if gaps:
++            bajadas = [f"{d}" for (d, g), (_, prev) in zip(gaps[1:], gaps) if g < prev * 0.8]
++            print("  minutos de un taladro al siguiente (medianas): " + ", ".join(f"{d}: {g/60:.0f}" for d, g in gaps)
++                  + (f"   <- se acorta en {', '.join(bajadas)}" if bajadas else "   (siempre igual o más largo)"))
++        v1 = [r for r in rs if "venta1_llega" in r]
++        if v1:
++            llega = sum(r["venta1_llega"] for r in v1)
++            print(f"  1.ª venta: alcanza el taladro 2 en {int(llega)}/{len(v1)}; monedas tras ella min {min(r['venta1_monedas'] for r in v1):.0f}, mediana {q([r['venta1_monedas'] for r in v1], .5):.0f}; cobro de la venta+Bujía min {min(r['venta1_cobro'] for r in v1):.0f}; rocas min {min(r['venta1_rocas'] for r in v1):.0f}")
++        mpm = []
++        for z in range(1, 13):
++            vals = [r.get(f"mpm{z}") for r in rs if r.get(f"mpm{z}")]
++            if vals:
++                mpm.append(f"z{z} {q(vals, .5):,.0f}")
++        print("  monedas/min por zona (mediana): " + ", ".join(mpm))
++        tot = {k: statistics.mean(r.get(k, 0) for r in rs) for k in rs[0] if k.startswith("src_") or k.startswith("gasto_")}
++        ganado = sum(v for k, v in tot.items() if k.startswith("src_")) or 1
++        print("  de dónde salen las monedas: " + ", ".join(f"{k[4:]} {v/ganado:.0%}" for k, v in tot.items() if k.startswith("src_")))
++        gasto = sum(v for k, v in tot.items() if k.startswith("gasto_")) or 1
++        print("  en qué se gastan: " + ", ".join(f"{k[6:]} {v/gasto:.0%}" for k, v in tot.items() if k.startswith("gasto_")))
++        print(f"  al acabar: taladro {q([r['taladro'] for r in rs], .5):.0f}, zona {q([r['zonas'] for r in rs], .5):.0f}, tiempo {fmt_t(q([r['t'] for r in rs], .5))}, rocas {q([r['rocas'] for r in rs], .5):.0f}")
++
++
++def main():
++    sys.stdout.reconfigure(encoding="utf-8")
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--src", default=str(ROOT / "studio" / "src"))
++    ap.add_argument("--runs", type=int, default=20)
++    ap.add_argument("--hours", type=float, default=8)
++    ap.add_argument("--perfil")
++    ap.add_argument("--guardar")
++    ap.add_argument("--titulo", default="")
++    a = ap.parse_args()
++    rows, raw = run_all(a.src, a.runs, a.hours, a.perfil)
++    if a.guardar:
++        pathlib.Path(a.guardar).write_text("\n".join(l for l in raw.splitlines() if l.startswith("SIM ")), encoding="utf-8")
++    summary(rows, a.titulo or a.src)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/economia/partida.luau b/tools/economia/partida.luau
+new file mode 100644
+index 0000000..eccd459
+--- /dev/null
++++ b/tools/economia/partida.luau
+@@ -0,0 +1,457 @@
++-- Simulador de partidas de DRILLVERSE con el código REAL de studio/src (sin Studio).
++-- Lo monta tools/economia/partida.py: SOURCES + tests/luau/qa_roblox.luau (doble de Roblox) + esto.
++--
++-- Qué es real: DataService (partida nueva), GameService (romper, recoger, vender, comprar taladro,
++-- mejoras, robots y mina por el remoto Request), MissionService (Bujía, personajes, tablones,
++-- Chispa, cajas, experiencia), VeinService (vetas, vetas escondidas y tesoros con sus seguros),
++-- Formulas, Config/* y Enganche.mineRate (lo que pagan los robots de la mina por segundo).
++-- Qué es modelo (supuestos, ver PERFILES): el tiempo de andar, de ir a vender y de volver; qué
++-- roca elige el jugador (al azar con los pesos de la zona); la mecánica de cada zona (cada roca
++-- tiene MECH de probabilidad de sumar 1 a su encargo «mechanic»); MechanicsService paga x1.
++local CFG = SIM_CFG or {}
++local RUNS = CFG.runs or 20
++local HORIZON = (CFG.hours or 8) * 3600 -- tiempo activo máximo por partida
++-- Mecánica de cada zona (MechanicsService no corre en el doble): cuánto suma al encargo
++-- «mechanic». perRock = probabilidad por roca rota; every = un punto cada tantos segundos de juego
++-- en la zona (eventos con temporizador). Leído de MechanicsService: marcas, esporas (35 %),
++-- marea (45 s), dinamita (28 %), punto débil (varios por roca), vagoneta, hielo (50 %), géiseres,
++-- tormenta (30 s de cada 90), geoda gigante (500 x potencia de vida y 45 s de espera), combos y rayos.
++local MECH = {
++	{ every = 20 }, { perRock = 0.5 }, { every = 15 }, { perRock = 0.28 }, { perRock = 1 }, { every = 60 },
++	{ perRock = 0.5 }, { every = 20 }, { perRock = 0.33 }, { every = 150 }, { perRock = 0.3 }, { perRock = 0.25 },
++}
++
++-- Perfiles. walk = s de roca a roca; trip = s de ir a vender y volver (hay puestos junto a cada
++-- mina; en la plaza, el viaje medido en Play el 19-12 fue de 18 s de ida); talk = habla con los
++-- personajes de zona y con Chispa; chest = parte de los cofres escondidos que encuentra;
++-- smart = compra mejoras y robots solo si se amortizan (si no, compra a lo loco lo que pueda).
++local PERFILES = {
++	{ id = "nuevo", walk = 6.0, trip = 30, shop = 45, talk = true, chest = 0, smart = false },
++	{ id = "medio", walk = 4.0, trip = 18, shop = 25, talk = true, chest = 0.5, smart = true },
++	{ id = "avanzado", walk = 2.5, trip = 10, shop = 12, talk = true, chest = 1, smart = true, mine = true },
++	{ id = "malasuerte", walk = 4.0, trip = 18, shop = 25, talk = true, chest = 0.5, smart = true, bad = true },
++}
++if CFG.only then
++	local keep = {}
++	for _, p in PERFILES do
++		if p.id == CFG.only then
++			table.insert(keep, p)
++		end
++	end
++	PERFILES = keep
++end
++
++local function quantile(list, q)
++	if #list == 0 then
++		return nil
++	end
++	table.sort(list)
++	return list[math.clamp(math.ceil(#list * q), 1, #list)]
++end
++
++local function simulate(profile, seed)
++	math.randomseed(seed)
++	local W = H.server({ realMissions = true, name = "Sim" .. seed })
++	-- VeinService real en lugar del doble (GameService ya guardó la tabla del doble: se rellena).
++	local stub = W.STUBS["server/Services/VeinService"]
++	W.STUBS["server/Services/VeinService"] = nil
++	local Veins = W.require("shared/Config/Veins")
++	local Treasures = W.require("shared/Config/Treasures")
++	local Drops = W.require("shared/Config/Drops")
++	if profile.bad then
++		-- Mala suerte extrema: las tres tiradas siempre «Mineral x1», la veta siempre la peor que
++		-- dejen sus seguros y tesoros solo por el seguro. Las rocas de zona salen igual que siempre.
++		local base = Drops.byId.ore1
++		Drops.roll = function()
++			return { base, base, base }
++		end
++		local realRoll = Veins.roll
++		Veins.roll = function(_, state)
++			return realRoll({ NextNumber = function(_, a) return a or 0 end }, state)
++		end
++		local realT = Treasures.roll
++		Treasures.roll = function(_, state)
++			return realT({ NextNumber = function() return 1 end }, state)
++		end
++	end
++	local VS = W.require("server/Services/VeinService")
++	for k, v in VS do
++		stub[k] = v
++	end
++	W.STUBS["server/Services/MapService"].fields = {} -- sin mapa: las vetas a la vista se ponen abajo
++	VS.start(W.GS)
++	local veinCoins = 0
++	local realOpen = VS.open
++	VS.open = function(player_, data_, ...)
++		local before = data_.coins
++		local prize = realOpen(player_, data_, ...)
++		veinCoins += data_.coins - before
++		return prize
++	end
++	local Formulas, Fields = W.Formulas, W.Fields
++	local Drills = W.require("shared/Config/Drills")
++	local Upgrades = W.require("shared/Config/Upgrades")
++	local Miners = W.require("shared/Config/Miners")
++	local Mine = W.require("shared/Config/Mine")
++	local Quests = W.require("shared/Config/Quests")
++	local Enganche = W.require("shared/Config/Enganche")
++	local M = W.Missions
++	local player, data = W.join({ userId = 9000 + seed, position = H.Vector3.new(78, 5, 8) })
++	local rng = Random.new(seed * 31 + 7)
++
++	local t = 0
++	local ev = { drills = { [1] = 0 }, zones = { [1] = 0 } }
++	local src = { venta = 0, misiones = 0, vetas = 0, cofres = 0, robots = 0, personajes = 0 }
++	local boardCoins = 0
++	local realBoard = Formulas.boardReward
++	Formulas.boardReward = function(fieldId, level)
++		local coins, tuercas = realBoard(fieldId, level)
++		boardCoins += math.max(math.floor(coins * Formulas.coinMultiplier(data)), 1)
++		return coins, tuercas
++	end
++	local spent = { taladros = 0, mejoras = 0, robots = 0, mina = 0 }
++	local zoneIncome = {}
++	local mineCarry = 0
++	local rocks = 0
++	local firstLoop -- monedas tras la primera venta y si alcanza para el taladro 2
++
++	local function credit(kind, before)
++		local gained = data.coins - before
++		if gained > 0 then
++			src[kind] += gained
++			local z = data.zones
++			zoneIncome[z] = zoneIncome[z] or { coins = 0, time = 0 }
++			zoneIncome[z].coins += gained
++		end
++	end
++	local function advance(dt)
++		t += dt
++		H.run(dt) -- el reloj del doble va con el de la partida (esperas entre ventas, autoguardado)
++		local z = data.zones
++		zoneIncome[z] = zoneIncome[z] or { coins = 0, time = 0 }
++		zoneIncome[z].time += dt
++		-- Robots de la mina mientras juegas (Enganche.mineRate: la fórmula que valida robots.py).
++		if next(data.miners) then
++			mineCarry += Enganche.mineRate(data) * dt
++			if mineCarry >= 1 then
++				local before = data.coins
++				local whole = math.floor(mineCarry)
++				mineCarry -= whole
++				data.coins += whole -- mineRate ya lleva el multiplicador
++				data.lifetimeEarned += whole
++				credit("robots", before)
++			end
++		end
++	end
++	local function request(action, arg, kind, cost)
++		local before = data.coins
++		local ok = W.request(player, action, arg)
++		if ok and kind then
++			spent[kind] += before - data.coins
++		end
++		return ok
++	end
++
++	-- Ingreso esperado por segundo jugando en la zona z con esta partida (para decidir compras).
++	local function income(d)
++		local z = d.zones
++		local field = Fields[z]
++		local power, hps = Formulas.power(d), Formulas.hitsPerSecond(d)
++		local total, value, seconds = 0, 0, 0
++		for _, def in field.rocks do
++			total += def.weight
++			value += def.value * def.weight
++			seconds += (math.ceil(def.hp / power) / hps) * def.weight
++		end
++		value, seconds = value / total, seconds / total + profile.walk
++		local ores = Drops.expectedOres(Formulas.dropLuck(d), false)
++		local shiny = 3 * Formulas.shinyChance(d) * 5
++		local cap = Formulas.backpackCapacity(d)
++		local cycle = seconds + profile.trip / (cap / ores)
++		return value * (ores + shiny) * Formulas.coinMultiplier(d) / cycle + Enganche.mineRate(d)
++	end
++	local function nextPrice()
++		local nxt = Drills[data.drill + 1]
++		return nxt and nxt.price
++	end
++	local function upgradeGain(kind)
++		local trial = table.clone(data)
++		trial.upgrades = table.clone(data.upgrades)
++		trial.upgrades[kind] += 1
++		return income(trial) - income(data)
++	end
++
++	local function shopping()
++		local bought = true
++		while bought do
++			bought = false
++			local price = nextPrice()
++			-- 1) Taladro siguiente si llega (es lo que abre la zona siguiente).
++			if price and data.coins >= price then
++				if request("Drill", nil, "taladros") then
++					ev.drills[data.drill] = t
++					advance(profile.shop)
++					bought = true
++					continue
++				end
++			end
++			local inc = math.max(income(data), 1e-9)
++			local remaining = price and math.max(price - data.coins, 0) / inc or math.huge
++			-- 2) Mejoras.
++			local best
++			for kind in Upgrades do
++				local cost = Formulas.upgradeCost(data, kind)
++				if cost and cost <= data.coins then
++					local gain = upgradeGain(kind)
++					local payback = gain > 0 and cost / gain or math.huge
++					local ok = if profile.smart then payback < remaining * 0.5 or not price else data.coins - cost >= cost
++					if ok and (not best or payback < best.payback) then
++						best = { kind = kind, payback = payback, cost = cost }
++					end
++				end
++			end
++			if best and request("Upgrade", best.kind, "mejoras") then
++				ev.firstUpgrade = ev.firstUpgrade or t
++				bought = true
++				continue
++			end
++			-- 3) Robots de la tienda y mina (avanzado con mine; medio solo robots; nuevo a lo loco).
++			if data.drill >= 2 then
++				local before = Enganche.mineRate(data)
++				local options = {}
++				if Formulas.minerCount(data) < Formulas.mineSlots(data) then
++					for _, def in Miners.list do
++						if Formulas.minerForSale(data, def) then
++							table.insert(options, { action = "BuyMiner", arg = def.id, cost = Formulas.minerPrice(def), kind = "robots", def = def })
++						end
++					end
++				end
++				if profile.mine then
++					for kind in Mine.upgrades do
++						local cost = Formulas.mineUpgradeCost(data, kind)
++						if cost and kind ~= "Escort" then
++							table.insert(options, { action = "UpgradeMine", arg = kind, cost = cost, kind = "mina" })
++						end
++					end
++				end
++				local pick
++				for _, o in options do
++					if o.cost <= data.coins then
++						local trial = table.clone(data)
++						if o.action == "BuyMiner" then
++							trial.miners = table.clone(data.miners)
++							trial.miners[o.arg] = (trial.miners[o.arg] or 0) + 1
++						else
++							trial.mine = table.clone(data.mine)
++							trial.mine[o.arg] += 1
++						end
++						local gain = Enganche.mineRate(trial) - before
++						local payback = gain > 0 and o.cost / gain or math.huge
++						local ok = if profile.smart then payback < remaining * 0.5 or not price else data.coins - o.cost >= o.cost
++						if ok and (not pick or payback < pick.payback) then
++							o.payback = payback
++							pick = o
++						end
++					end
++				end
++				if pick and request(pick.action, pick.arg, pick.kind) then
++					ev["first_" .. pick.kind] = ev["first_" .. pick.kind] or t
++					bought = true
++				end
++			end
++		end
++	end
++
++	local function sell()
++		advance(profile.trip)
++		local before = data.coins
++		local beforeSales = src.venta
++		request("Sell")
++		local gained = data.coins - before
++		-- La venta y lo que paga Bujía por ella llegan juntos (la misión automática de vender).
++		credit("venta", before)
++		if not ev.firstSale then
++			ev.firstSale = t
++			firstLoop = { coins = data.coins, rocks = rocks, gained = gained, ok = data.coins >= Drills[2].price }
++		end
++		shopping()
++		return beforeSales
++	end
++
++	local talked = {}
++	local talkErrors = 0
++	local function talkAll()
++		if not profile.talk then
++			return
++		end
++		for _, npc in Quests.NPCS do
++			local here = npc.place == data.zones or (npc.repeatable and data.zones >= Quests.CHISPA.unlockZone)
++				or (npc.id == Quests.GUIDE_NPC and data.drill >= 2)
++			if here then
++				local status = M.npcStatus(data, npc)
++				if status == "new" or status == "ready" then
++					local before = data.coins
++					local ok = pcall(M.talk, player, npc.id) -- antes del arreglo, las zonas 11 y 12 fallaban aquí
++					if not ok then
++						talkErrors += 1
++					end
++					if status == "ready" then
++						advance(profile.trip) -- ir a cobrar
++					end
++					credit("personajes", before)
++					talked[npc.id] = true
++				end
++			end
++		end
++	end
++
++	local opened = {}
++	local function onZone()
++		-- Una zona puede abrirse al vender, al hablar o con la mecánica, y a veces dos seguidas.
++		for zone = 1, data.zones do
++			if not ev.zones[zone] then
++				ev.zones[zone] = t
++			end
++		end
++		local z = data.zones
++		if not opened[z] then
++			opened[z] = true
++			if rng:NextNumber() < profile.chest and Fields[z] then
++				local before = data.coins
++				data.chests[tostring(z)] = true
++				data.coins += math.floor(math.max(Drills[math.min(z + 1, #Drills)].price * 0.15, 25) * Formulas.coinMultiplier(data))
++				credit("cofres", before)
++			end
++		end
++	end
++
++	local POOL = { Piedra = 55, Arcilla = 27, ["Carbón"] = 12, Cobre = 6 } -- StarterQuarry.POOL
++	local function pickRock()
++		local inPlaza = data.drill < 2
++		local field = Fields[inPlaza and 1 or data.zones]
++		local total = 0
++		for i, def in field.rocks do
++			total += inPlaza and (POOL[def.id] or 0) or def.weight
++		end
++		local roll = rng:NextNumber() * total
++		for i, def in field.rocks do
++			roll -= inPlaza and (POOL[def.id] or 0) or def.weight
++			if roll <= 0 then
++				return field, i, def, inPlaza
++			end
++		end
++		return field, 1, field.rocks[1], inPlaza
++	end
++
++	local mechClock, lastRockT = 0, 0
++	onZone()
++	while t < HORIZON and data.drill < #Drills do
++		local field, index, def, inPlaza = pickRock()
++		local hits = math.ceil(def.hp / Formulas.power(data))
++		advance(hits / Formulas.hitsPerSecond(data) + profile.walk)
++		local rock = W.rock(player, { field = field.id, index = index, hp = 1, value = def.value })
++		if inPlaza then
++			rock:SetAttribute("Temp", true)
++			rock:SetAttribute("Starter", true)
++		elseif Veins.ENABLED and rng:NextNumber() < Veins.CHANCE and not profile.bad then
++			rock:SetAttribute("Vein", true)
++		end
++		local before = data.coins
++		local brokenDef, value = W.GS.damageRock(rock, 1e12, player)
++		credit("misiones", before) -- veta a la vista (rockBroken); se separa al final
++		before = data.coins
++		local zonesBefore = data.zones
++		W.GS.collect(player, data, rock, brokenDef, value)
++		rock:Destroy()
++		rocks += 1
++		-- collect da a la vez vetas escondidas y misiones automáticas (Bujía): se reparte después.
++		credit("misiones", before)
++		if not inPlaza then
++			local mech = MECH[field.id]
++			local points = 0
++			if mech.perRock then
++				points = rng:NextNumber() < mech.perRock and 1 or 0
++			else
++				mechClock += t - lastRockT
++				points = math.floor(mechClock / mech.every)
++				mechClock -= points * mech.every
++			end
++			if points > 0 then
++				before = data.coins
++				M.progress(player, data, field.id, "mechanic", nil, points)
++				credit("misiones", before)
++			end
++		end
++		lastRockT = t
++		talkAll()
++		if data.backpackCount >= Formulas.backpackCapacity(data) then
++			sell()
++		elseif inPlaza and data.quests.Bujia and data.quests.Bujia.step == 2 then
++			sell() -- el tutorial manda a vender en cuanto se rompen las 5 rocas
++		end
++		if rocks % 50 == 0 then
++			shopping()
++		end
++		if data.zones ~= zonesBefore or not ev.zones[data.zones] then
++			onZone()
++		end
++	end
++	-- Coste y retorno de cada mejora al final de cada taladro no se guarda; sí el ingreso por zona.
++	local perZone = {}
++	for z, info in zoneIncome do
++		perZone[z] = info.time > 0 and info.coins / info.time * 60 or 0
++	end
++	W.leave(player)
++	-- «misiones» junta lo que llega dentro de collect: tablones, vetas escondidas y Bujía automática.
++	src.tablones = boardCoins
++	src.vetas = veinCoins
++	src.misiones = math.max(src.misiones - boardCoins - veinCoins, 0)
++	Formulas.boardReward = realBoard
++	return {
++		ev = ev, src = src, spent = spent, perZone = perZone, rocks = rocks, t = t,
++		firstLoop = firstLoop, talkErrors = talkErrors, drill = data.drill, zones = data.zones, coins = data.coins,
++		lifetime = data.lifetimeEarned, upgrades = table.clone(data.upgrades), miners = Formulas.minerCount(data),
++	}
++end
++
++local out = {}
++for _, profile in PERFILES do
++	local runs = {}
++	for i = 1, RUNS do
++		table.insert(runs, simulate(profile, i))
++	end
++	table.insert(out, { profile = profile.id, runs = runs })
++end
++
++-- Salida en líneas «clave=valor» que lee partida.py (sin JSON en Luau suelto).
++for _, block in out do
++	for i, r in block.runs do
++		local parts = { "perfil=" .. block.profile, "run=" .. i, "t=" .. math.floor(r.t), "rocas=" .. r.rocks,
++			"taladro=" .. r.drill, "errores_hablar=" .. r.talkErrors, "zonas=" .. r.zones, "ganado=" .. math.floor(r.lifetime) }
++		for k, v in r.ev do
++			if type(v) == "table" then
++				for n, tt in v do
++					table.insert(parts, string.format("%s%d=%.1f", k, n, tt))
++				end
++			else
++				table.insert(parts, string.format("%s=%.1f", k, v))
++			end
++		end
++		for k, v in r.src do
++			table.insert(parts, "src_" .. k .. "=" .. math.floor(v))
++		end
++		for k, v in r.spent do
++			table.insert(parts, "gasto_" .. k .. "=" .. math.floor(v))
++		end
++		for z, v in r.perZone do
++			table.insert(parts, string.format("mpm%d=%.2f", z, v))
++		end
++		if r.firstLoop then
++			table.insert(parts, "venta1_monedas=" .. r.firstLoop.coins)
++			table.insert(parts, "venta1_cobro=" .. r.firstLoop.gained)
++			table.insert(parts, "venta1_rocas=" .. r.firstLoop.rocks)
++			table.insert(parts, "venta1_llega=" .. (r.firstLoop.ok and 1 or 0))
++		end
++		print("SIM " .. table.concat(parts, " "))
++	end
++end

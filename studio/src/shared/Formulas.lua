@@ -128,7 +128,9 @@ end
 -- Meta del nivel level (1 = el primero) del encargo index de la zona.
 function Formulas.boardGoal(fieldId, index, level)
 	local base = Fields[fieldId].missions[index].goal
-	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base)
+	-- Al menos una más por nivel: con metas pequeñas (la geoda gigante pide 1) el redondeo repetía
+	-- la misma meta en dos niveles seguidos y se cobraban casi gratis.
+	return math.max(math.floor(base * Quests.BOARD.GOAL_GROWTH ^ (level - 1) + 0.5), base + level - 1)
 end
 
 -- Premio del nivel level: monedas (antes del multiplicador) y tuercas.

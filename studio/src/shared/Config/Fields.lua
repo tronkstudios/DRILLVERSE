@@ -10,6 +10,9 @@
 --   ore:   nuggets (pepitas), vein (vetas), shards (cristales), blocks (bloques), rings (anillos)
 --   rare = true: brilla, suelta partículas y cuenta para el álbum.
 -- Vida = potencia de la zona x { 4, 8, 14, 30, 80 }. Valor = vida / 4 (algo más el raro).
+-- Encargo «ore» (19-12-2026): metas x2/3 (Cobre 4 -> 3, Jade 8 -> 5...). Pedían el mineral
+-- épico, que pasó de salir en el 12 % de las rocas al 8 % sin cambiar las metas: hacían falta
+-- un 50 % más de rocas y era lo que más tardaba en abrir las zonas 2 a 4.
 local RGB = Color3.fromRGB
 local V = Vector3.new
 
@@ -32,7 +35,7 @@ local Fields = {
 			{ id = "Cobre",   shape = "pillar", ore = "vein",    color = RGB(255, 132, 52),  stone = RGB(112, 142, 128) },
 			{ id = "Oro",     shape = "geode",  ore = "nuggets", color = RGB(255, 208, 40),  stone = RGB(122, 92, 66) },
 		},
-		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 4 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
+		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 3 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
 	},
 	{
 		name = "Bosque de Setas", region = 1, requiredPower = 3, theme = "mushroom", center = V(160, 2, -350), entry = "W",
@@ -45,7 +48,7 @@ local Fields = {
 			{ id = "Jade",        shape = "pillar",  ore = "blocks",  color = RGB(40, 210, 140),  stone = RGB(58, 88, 84) },
 			{ id = "Seta lunar",  shape = "cluster", ore = "shards",  color = RGB(120, 235, 255), stone = RGB(70, 60, 120) },
 		},
-		missions = { { kind = "break", goal = 20 }, { kind = "ore", ore = "Jade", goal = 8 }, { kind = "mechanic", goal = 6, text = "Rompe mini rocas de esporas" } },
+		missions = { { kind = "break", goal = 20 }, { kind = "ore", ore = "Jade", goal = 5 }, { kind = "mechanic", goal = 6, text = "Rompe mini rocas de esporas" } },
 	},
 	{
 		name = "Playa de Coral", region = 1, requiredPower = 8, theme = "coral", center = V(-160, 2, -610), entry = "E",
@@ -58,7 +61,7 @@ local Fields = {
 			{ id = "Ámbar",        shape = "mound",   ore = "blocks",  color = RGB(255, 168, 30),  stone = RGB(150, 108, 74) },
 			{ id = "Perla gigante", shape = "geode",  ore = "nuggets", color = RGB(250, 244, 255), stone = RGB(240, 150, 190) },
 		},
-		missions = { { kind = "break", goal = 30 }, { kind = "ore", ore = "Ámbar", goal = 10 }, { kind = "mechanic", goal = 5, text = "Recoge perlas de la marea" } },
+		missions = { { kind = "break", goal = 30 }, { kind = "ore", ore = "Ámbar", goal = 7 }, { kind = "mechanic", goal = 5, text = "Recoge perlas de la marea" } },
 	},
 	{
 		name = "Cantera Vieja", region = 1, requiredPower = 20, theme = "quarry", center = V(160, 2, -610), entry = "W",
@@ -71,7 +74,7 @@ local Fields = {
 			{ id = "Malaquita", shape = "slab",   ore = "rings",   color = RGB(30, 200, 130),  stone = RGB(50, 80, 72) },
 			{ id = "Diamante",  shape = "geode",  ore = "shards",  color = RGB(150, 240, 255), stone = RGB(62, 60, 76) },
 		},
-		missions = { { kind = "break", goal = 40 }, { kind = "ore", ore = "Malaquita", goal = 12 }, { kind = "mechanic", goal = 6, text = "Explota rocas con dinamita" } },
+		missions = { { kind = "break", goal = 40 }, { kind = "ore", ore = "Malaquita", goal = 8 }, { kind = "mechanic", goal = 6, text = "Explota rocas con dinamita" } },
 	},
 	-------------------------------------------------------------- Región 2: Subsuelo
 	{
@@ -85,7 +88,7 @@ local Fields = {
 			{ id = "Zafiro",   shape = "geode",   ore = "shards",  color = RGB(40, 112, 255),  stone = RGB(58, 66, 104) },
 			{ id = "Ópalo",    shape = "arch",    ore = "rings",   color = RGB(120, 255, 226), stone = RGB(240, 224, 255) },
 		},
-		missions = { { kind = "break", goal = 45 }, { kind = "ore", ore = "Zafiro", goal = 15 }, { kind = "mechanic", goal = 30, text = "Acierta en puntos débiles" } },
+		missions = { { kind = "break", goal = 45 }, { kind = "ore", ore = "Zafiro", goal = 10 }, { kind = "mechanic", goal = 30, text = "Acierta en puntos débiles" } },
 	},
 	{
 		name = "Mina Abandonada", region = 2, requiredPower = 130, theme = "mine", center = V(160, -38, -1030), entry = "W",
@@ -98,7 +101,7 @@ local Fields = {
 			{ id = "Granate",     shape = "geode",  ore = "nuggets", color = RGB(220, 30, 60),   stone = RGB(90, 66, 60) },
 			{ id = "Oro antiguo", shape = "arch",   ore = "nuggets", color = RGB(255, 190, 30),  stone = RGB(86, 58, 40) },
 		},
-		missions = { { kind = "break", goal = 50 }, { kind = "ore", ore = "Granate", goal = 15 }, { kind = "mechanic", goal = 5, text = "Asalta la vagoneta" } },
+		missions = { { kind = "break", goal = 50 }, { kind = "ore", ore = "Granate", goal = 10 }, { kind = "mechanic", goal = 5, text = "Asalta la vagoneta" } },
 	},
 	{
 		name = "Gruta Helada", region = 2, requiredPower = 330, theme = "ice", center = V(-160, -38, -1270), entry = "E",
@@ -111,7 +114,7 @@ local Fields = {
 			{ id = "Platino",       shape = "slab",    ore = "blocks",  color = RGB(236, 240, 250), stone = RGB(96, 112, 146) },
 			{ id = "Corazón helado", shape = "cluster", ore = "shards", color = RGB(90, 255, 250),  stone = RGB(200, 226, 255) },
 		},
-		missions = { { kind = "break", goal = 55 }, { kind = "ore", ore = "Platino", goal = 16 }, { kind = "mechanic", goal = 25, text = "Descongela rocas" } },
+		missions = { { kind = "break", goal = 55 }, { kind = "ore", ore = "Platino", goal = 11 }, { kind = "mechanic", goal = 25, text = "Descongela rocas" } },
 	},
 	{
 		name = "Volcán Burbujeante", region = 2, requiredPower = 850, theme = "volcano", center = V(160, -38, -1270), entry = "W",
@@ -124,7 +127,7 @@ local Fields = {
 			{ id = "Magmita",         shape = "slab",   ore = "vein",    color = RGB(255, 140, 0),  stone = RGB(48, 34, 38), glow = true },
 			{ id = "Corazón de lava", shape = "pillar", ore = "rings",   color = RGB(255, 76, 20),  stone = RGB(30, 22, 28) },
 		},
-		missions = { { kind = "break", goal = 60 }, { kind = "ore", ore = "Magmita", goal = 18 }, { kind = "mechanic", goal = 12, text = "Recoge mineral de los géiseres" } },
+		missions = { { kind = "break", goal = 60 }, { kind = "ore", ore = "Magmita", goal = 12 }, { kind = "mechanic", goal = 12, text = "Recoge mineral de los géiseres" } },
 	},
 	-------------------------------------------------------------- Región 3: Alturas
 	{
@@ -138,7 +141,7 @@ local Fields = {
 			{ id = "Cornalina",     shape = "pillar", ore = "rings",   color = RGB(255, 90, 40),   stone = RGB(236, 210, 150) },
 			{ id = "Ojo del faraón", shape = "arch",  ore = "rings",   color = RGB(255, 216, 60),  stone = RGB(36, 60, 130) },
 		},
-		missions = { { kind = "break", goal = 65 }, { kind = "ore", ore = "Cornalina", goal = 20 }, { kind = "mechanic", goal = 10, text = "Rompe rocas en plena tormenta" } },
+		missions = { { kind = "break", goal = 65 }, { kind = "ore", ore = "Cornalina", goal = 13 }, { kind = "mechanic", goal = 10, text = "Rompe rocas en plena tormenta" } },
 	},
 	{
 		name = "Islas Flotantes", region = 3, requiredPower = 5600, theme = "islands", center = V(160, 42, -1690), entry = "W",
@@ -151,7 +154,7 @@ local Fields = {
 			{ id = "Celestita",    shape = "geode",   ore = "blocks",  color = RGB(110, 170, 255), stone = RGB(230, 220, 244) },
 			{ id = "Pluma solar",  shape = "arch",    ore = "rings",   color = RGB(255, 236, 120), stone = RGB(255, 200, 220) },
 		},
-		missions = { { kind = "break", goal = 70 }, { kind = "ore", ore = "Celestita", goal = 20 }, { kind = "mechanic", goal = 1, text = "Ayuda a romper la roca gigante" } },
+		missions = { { kind = "break", goal = 70 }, { kind = "ore", ore = "Celestita", goal = 13 }, { kind = "mechanic", goal = 1, text = "Ayuda a romper la roca gigante" } },
 	},
 	{
 		name = "Chatarrería de Robots", region = 3, requiredPower = 14500, theme = "scrap", center = V(-160, 42, -1930), entry = "E",
@@ -164,7 +167,7 @@ local Fields = {
 			{ id = "Titanio",      shape = "pillar", ore = "blocks",  color = RGB(216, 230, 244), stone = RGB(110, 124, 150) },
 			{ id = "Chip cuántico", shape = "geode", ore = "blocks",  color = RGB(60, 255, 220),  stone = RGB(50, 54, 80) },
 		},
-		missions = { { kind = "break", goal = 75 }, { kind = "ore", ore = "Titanio", goal = 22 }, { kind = "mechanic", goal = 5, text = "Haz combos de tres iguales" } },
+		missions = { { kind = "break", goal = 75 }, { kind = "ore", ore = "Titanio", goal = 15 }, { kind = "mechanic", goal = 5, text = "Haz combos de tres iguales" } },
 	},
 	{
 		name = "Cumbre de la Tormenta", region = 3, requiredPower = 37000, theme = "storm", center = V(160, 42, -1930), entry = "W",
@@ -177,7 +180,7 @@ local Fields = {
 			{ id = "Cristal de rayo", shape = "cluster", ore = "shards", color = RGB(130, 170, 255), stone = RGB(52, 54, 92), glow = true },
 			{ id = "Ojo del huracán", shape = "pillar",  ore = "rings",  color = RGB(190, 120, 255), stone = RGB(236, 240, 255) },
 		},
-		missions = { { kind = "break", goal = 80 }, { kind = "ore", ore = "Cristal de rayo", goal = 24 }, { kind = "mechanic", goal = 8, text = "Rompe rocas cargadas por rayos" } },
+		missions = { { kind = "break", goal = 80 }, { kind = "ore", ore = "Cristal de rayo", goal = 16 }, { kind = "mechanic", goal = 8, text = "Rompe rocas cargadas por rayos" } },
 	},
 }
 
