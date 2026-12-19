@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Fields = require(Shared.Config.Fields)
+local Firmas = require(Shared.Firmas)
 
 local SoundController = {}
 local random = Random.new()
@@ -121,7 +122,7 @@ local function idOf(id): string
 end
 
 local pools: { [string]: { any } } = {} -- [id + 2D/3D] = voces
-local function voice(id: string, spatial: boolean)
+local function voice(id: string, spatial: boolean, copies: number?)
 	local key = id .. (if spatial then "|3D" else "|2D")
 	local pool = pools[key]
 	if not pool then
@@ -137,7 +138,7 @@ local function voice(id: string, spatial: boolean)
 			oldest = v
 		end
 	end
-	if #pool >= VOICES_PER_TAKE then
+	if #pool >= (copies or VOICES_PER_TAKE) then -- las melodías (Firmas) piden más para no cortarse las notas
 		return oldest
 	end
 	local sound = Instance.new("Sound")
@@ -226,7 +227,7 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 		return
 	end
 	local take = draw(layer.takes) -- { id, segundo del ataque, ganancia }
-	local v = voice(idOf(take[1]), position ~= nil)
+	local v = voice(idOf(take[1]), position ~= nil, layer.voices)
 	local sound = v.sound
 	v.token += 1
 	v.started = os.clock()
@@ -328,6 +329,7 @@ end
 local streak, streakTime = 0, 0
 local lastHitPosition: Vector3? = nil
 local lastHitTime, lastMaterial = 0, "stone"
+local lastRockId = ""
 local lastOtherBreak = -math.huge
 
 function SoundController.streak(): number
@@ -340,6 +342,7 @@ function SoundController.hit(rock: BasePart, position: Vector3?)
 	local hp, maxHp = rock:GetAttribute("HP"), rock:GetAttribute("MaxHP")
 	local broken = if hp and maxHp and maxHp > 0 then 1 - math.clamp(hp / maxHp, 0, 1) else 0
 	lastHitPosition, lastHitTime, lastMaterial = rock.Position, os.clock(), material
+	lastRockId = tostring(rock:GetAttribute("RockId"))
 	local at = position or rock.Position
 	SoundController.play("hit_" .. material, at, 1 + broken * 0.14, 1, 2)
 	if broken > 0.2 then
@@ -364,6 +367,10 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 	streakTime = now
 	SoundController.play("break_" .. lastMaterial, position, 1 + math.min(streak, 10) * 0.008, 1, 3)
 	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
+	local own = Firmas.forBreak(lastRockId) -- épico o legendario: además, el final de su melodía
+	if own then
+		SoundController.play(own)
+	end
 	if streak % 10 == 0 then
 		SoundController.play("streak_big")
 	end
@@ -473,6 +480,9 @@ function SoundController.preload()
 		end
 	end
 	add(Assets.DrillLoop.id)
+	for _, take in Firmas.takes() do
+		add(take[1])
+	end
 	for _, def in Assets.Sounds do
 		for _, layer in def.layers do
 			for _, take in layer.takes do

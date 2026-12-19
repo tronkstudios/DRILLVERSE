@@ -419,7 +419,17 @@ local function endLocal(result: string)
 			restoreCamera()
 		end
 	end
-	if result == "lose" then
+	if result == "lose" and not clash.pvp and Combat.CLASH_LOSE_KILLS == false then
+		-- Contra enemigos perder ya no mata (Config/Combat): sales despedido hacia atrás.
+		VFX.slam("¡UF! ¡OTRA VEZ!", Color3.fromRGB(255, 200, 90), 1)
+		VFX.shake(0.8, 0.3)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			task.delay(0.1, function()
+				root.AssemblyLinearVelocity = -clash.dir * 50 + Vector3.new(0, 28, 0)
+			end)
+		end
+	elseif result == "lose" then
 		VFX.screenFlash(GREEN, 0.7, 0.8)
 		VFX.slam("¡TALADRO ROTO!", Color3.fromRGB(255, 80, 80), 1.4)
 	elseif result == "draw" then
@@ -438,6 +448,7 @@ local function startLocal(world, mode: string, playerLevel: number, enemyLevel: 
 	local perPress, enemyPerSec = CombatFormulas.clashRates(playerLevel, enemyLevel)
 	local clash = {
 		mode = mode,
+		pvp = pvp == true,
 		style = style,
 		beatDone = 0,
 		revStart = nil :: number?,

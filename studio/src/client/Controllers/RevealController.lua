@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Assets = require(Shared.Config.Assets)
+local Firmas = require(Shared.Firmas)
 local Minerals = require(Shared.Config.Minerals)
 local MineralModels = require(Shared.MineralModels)
 local IconosTexto = require(Shared.IconosTexto)
@@ -31,13 +31,9 @@ local MAX_QUEUE = 6
 local gui, queue, busy = nil, {}, false
 local compact = false
 
--- Sonido propio si el audio lo tiene (reveal_1 ... reveal_5); si no, uno ya existente.
-local function sound(rarity)
-	if Assets.Sounds["reveal_" .. rarity] then
-		SoundController.play("reveal_" .. rarity)
-	else
-		SoundController.play("buy", nil, 0.9 + rarity * 0.15)
-	end
+-- Cada mineral, tesoro o premio suena con su propia melodía (Shared/Firmas).
+local function sound(info)
+	SoundController.play(Firmas.forReveal(info))
 end
 
 local function tween(object, time, goal, style, direction)
@@ -131,7 +127,7 @@ local function show(info)
 	if not reduced and rarity >= 4 and typeof(info.position) == "Vector3" then
 		beam(info.position, tier.color, rarity)
 	end
-	sound(rarity)
+	sound(info)
 	if not compact and not reduced and rarity >= 3 then
 		scale.Scale = 1.04
 		tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)

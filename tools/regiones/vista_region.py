@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "tests" / "luau"))
 import minerales_aspecto as base  # noqa: E402
 
 SRC = ROOT / "studio" / "src"
-SERVER = ["MapProps", "MapThemes", "PraderaPedrusca", "SetasGigantes", "BosqueBuilder"]
-SHARED = [m for m in base.MODULES] + ["Zonas"]
+SERVER = ["MapProps", "MapThemes", "PraderaPedrusca", "SetasGigantes", "Paisajes", "BosqueBuilder"]
+SHARED = [m for m in base.MODULES] + ["Config/Mapas", "Zonas"]
 HARNESS = r"""
 local Random = {}
 do
@@ -40,11 +40,13 @@ local map = inst("Folder"); map.Name = "Map"; map.Parent = ws
 ws._props.Terrain = { FillBlock = function() end }
 local grid
 I.Raycast = function(_, from)
-	local rel = map.Bosque:FindFirstChild("Relieve")
-	if not grid then
-		grid = {}
-		for _, d in rel:GetDescendants() do
-			if d:IsA("BasePart") then
+	if not grid or grid.root ~= map.Bosque or grid.n ~= #map.Bosque:GetChildren() then
+		grid = { root = map.Bosque, n = #map.Bosque:GetChildren() }
+		for _, d in map.Bosque:GetDescendants() do
+			local up, ours = d.Parent, d:IsA("BasePart")
+			while ours and up ~= map.Bosque and up.Name ~= "Relieve" do up = up.Parent end
+			if not ours or up == map.Bosque then continue end
+			do
 				local p, h = d.Position, d.Size / 2
 				for x = math.floor((p.X - h.X) / 16), math.floor((p.X + h.X - 0.01) / 16) do
 					for z = math.floor((p.Z - h.Z) / 16), math.floor((p.Z + h.Z - 0.01) / 16) do
@@ -110,8 +112,7 @@ local function dump(node, top)
 end
 dump(map.Bosque, "")
 """
-O = np.array([2000.0, 4.0, -100.0])
-M1, M2 = O + [112, 0, 112], O + [176, 0, -214]
+O = np.array([2000.0, 4.0, -100.0])  # campamento
 
 
 def build():
@@ -207,22 +208,28 @@ def render(data, eye, look, w=1280, h=720, fov=70, inside=False, far=1500):
 def unit(v): return v / np.linalg.norm(v)
 
 
-IN1, IN2 = unit(np.array([112.0, 0, 112])), unit(np.array([176.0, 0, -214]))
-# La boca mira al campamento: hacia dentro es el sentido contrario a (O - boca).
+P = lambda x, y, z: O + [x, y, z - 14]  # coordenadas «plaza» del campamento  # noqa: E731
+# Centro de cada mapa (Config/Mapas) y sus minas: (cima x, z, radio), como en Config/Fields.
+M = {i: np.array([2200.0 + 1400 * i, 4.0, -100.0]) for i in range(1, 6)}
+MINES = {1: [(10, -140, 100), (-165, 10, 72), (168, -20, 82)], 2: [(-20, -140, 100), (165, 30, 72), (-168, 0, 82)],
+         3: [(62, -145, 100), (172, 30, 72), (-150, -150, 82)], 4: [(30, -140, 100), (-160, 40, 72), (172, 10, 82)]}
 VIEWS = {
-    "plano": dict(eye=O + [0, 900, 1], look=O, w=1100, h=1100, fov=62),
-    "pradera": dict(eye=O + [60, 14, 150], look=O + [150, 4, 60], fov=70),
-    "pradera_alta": dict(eye=O + [-120, 90, 60], look=O + [-260, 0, 220]),
-    "boca1": dict(eye=M1 - IN1 * 62 + [0, 12, 0], look=M1 + [0, 10, 0]),
-    "cueva1": dict(eye=M1 + IN1 * 33 + [0, 7, 0], look=M1 + IN1 * 80 + [0, 6, 0], inside=True, fov=80),
-    "setas": dict(eye=O + [95, 10, -150], look=O + [150, 14, -230], fov=75),
-    "setas_alta": dict(eye=O + [20, 110, -90], look=O + [230, 20, -320]),
-    "setas_dentro": dict(eye=O + [60, 9, -260], look=O + [90, 14, -400], fov=78),
-    "boca2": dict(eye=M2 - IN2 * 62 + [0, 12, 0], look=M2 + [0, 10, 0]),
-    "cueva2": dict(eye=M2 + IN2 * 57 + [0, 7, 0], look=M2 + IN2 * 110 + [0, 6, 0], inside=True, fov=80),
-    "mapa": dict(eye=O + [4, 12, 62], look=O + [27, 6, 35]),
-    "campamento": dict(eye=O + [0, 60, 130], look=O + [60, 10, -120]),
+    "hub_plano": dict(eye=O + [0, 420, 41], look=O + [0, 0, 40], w=1000, h=1000, fov=60),
+    "hub_llegada": dict(eye=P(0, 12, 170), look=P(0, 9, 60), fov=70),
+    "hub_alto": dict(eye=P(0, 70, 210), look=P(0, 0, 40), fov=70),
+    "hub_entradas": dict(eye=P(0, 12, 128), look=P(-60, 6, 96), fov=80),
+    "hub_tiendas": dict(eye=P(0, 22, 46), look=P(0, 4, -50), fov=80),
 }
+for _m, _n in {1: "pradera", 2: "setas", 3: "playa", 4: "cantera", 5: "salvaje"}.items():
+    c = M[_m]
+    VIEWS[f"{_n}_plano"] = dict(eye=c + [0, 560, 1], look=c, w=1000, h=1000, fov=62)
+    VIEWS[f"{_n}_llegada"] = dict(eye=c + [0, 12, 216 if _m < 5 else 160], look=c + [0, 12, 100 if _m < 5 else 40], fov=70)
+    VIEWS[f"{_n}_puestos"] = dict(eye=c + [0, 12, 160 if _m < 5 else 104], look=c + [0, 6, 210 if _m < 5 else 150], fov=80)
+    VIEWS[f"{_n}_alto"] = dict(eye=c + [-90, 80, 215], look=c + [30, 0, -20], fov=70)
+    for _i, (x, z, r) in enumerate(MINES.get(_m, []), 1):
+        out = unit(np.array([-x, 0.0, -z])); mouth = c + [x, 0, z] + out * (r + 5)
+        VIEWS[f"{_n}_boca{_i}"] = dict(eye=mouth + out * 55 + [0, 12, 0], look=mouth + [0, 10, 0])
+        VIEWS[f"{_n}_cueva{_i}"] = dict(eye=mouth - out * 33 + [0, 7, 0], look=mouth - out * 80 + [0, 6, 0], inside=True, fov=80)
 
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)

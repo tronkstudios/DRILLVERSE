@@ -9,6 +9,7 @@ local Fields = require(Shared.Config.Fields)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Zonas = require(Shared.Zonas)
+local Mapas = require(Shared.Config.Mapas)
 local MapBuilder = require(script.Parent.MapBuilder)
 
 local V, RGB = Vector3.new, Color3.fromRGB
@@ -24,7 +25,7 @@ MapService.shops = {}      -- [nombre] = Part del mostrador (Drills, Miners); el
 MapService.shopCounters = {} -- todos los mostradores de tienda: { key, part } (plaza y Bosque)
 MapService.sellPads = {}   -- básculas de suelo donde se vende al pisar
 MapService.bosque = nil    -- Workspace.Map.Bosque (región 1, BosqueBuilder), si está horneado
-MapService.mouths = {}     -- [mina] = pieza «Boca» de la región 1 (atributo Salida = dónde se llega)
+MapService.arrivals = {}   -- [id de Config/Mapas] = pieza «Llegada» de ese mapa (región 1)
 MapService.sellers = {}    -- [región] = mostrador de su vendedor (región 1: Don Bellota)
 MapService.sellPoints = {} -- mostradores donde se vende
 MapService.sellPad = nil
@@ -38,7 +39,7 @@ local defs = setmetatable({}, { __mode = "k" }) -- [roca] = definición de su mi
 
 local FIELD_RESPAWN = 4
 
--- Dónde vuelve quien se cae: el principio de su región.
+-- Dónde vuelve quien se cae: la llegada de su mapa o el principio de su región.
 local RESCUE = {
 	{ z = -720, cf = MapService.spawnCFrame },
 	{ z = -1500, cf = CFrame.new(0, -35, -895) },
@@ -46,6 +47,11 @@ local RESCUE = {
 }
 
 function MapService.rescueCFrame(position)
+	local map = Mapas.at(position)
+	if map then
+		local part = MapService.arrivals[map.id]
+		return if part then part.CFrame else MapService.spawnCFrame
+	end
 	for _, point in RESCUE do
 		if position.Z > point.z then
 			return point.cf
@@ -195,7 +201,7 @@ end
 
 -- Localiza en el mapa guardado las piezas que usa el juego.
 local function link(map)
-	for _, list in { MapService.mouths, MapService.sellers, MapService.shops, MapService.shopCounters, MapService.sellPads, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
+	for _, list in { MapService.arrivals, MapService.sellers, MapService.shops, MapService.shopCounters, MapService.sellPads, MapService.sellPoints, MapService.water, MapService.plots, MapService.boards, MapService.fields, MapService.chests } do
 		table.clear(list)
 	end
 	local bosque = map:FindFirstChild("Bosque")
@@ -219,8 +225,8 @@ local function link(map)
 				table.insert(MapService.chests, d)
 			elseif d:GetAttribute("Leaderboard") then
 				MapService.boards[d:GetAttribute("Leaderboard")] = d
-			elseif d.Name == "Boca" and d:GetAttribute("Mina") then
-				MapService.mouths[d:GetAttribute("Mina")] = d
+			elseif d.Name == "Llegada" and d:GetAttribute("Mapa") then
+				MapService.arrivals[d:GetAttribute("Mapa")] = d
 			elseif d:GetAttribute("Missions") then
 				-- El texto provisional del tablón se pintaba encima de las tarjetas del cliente.
 				local list = d:FindFirstChild("List")

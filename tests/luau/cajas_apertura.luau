@@ -48,6 +48,7 @@ end
 
 local Opening = load("client/Controllers/CrateOpening")
 local Miners = load("shared/Config/Miners")
+local Assets = load("shared/Config/Assets")
 local Quests = load("shared/Config/Quests")
 local Formulas = load("shared/Formulas")
 Opening.start()
@@ -65,7 +66,7 @@ end
 local function revealsIn(list)
 	local out = {}
 	for _, s in list do
-		if string.find(s.name, "^reveal_") then
+		if string.find(s.name, "^robot_") then
 			table.insert(out, s)
 		end
 	end
@@ -161,7 +162,7 @@ for _, case in { { "Chatarra", "C" }, { "Chatarra", "R" }, { "Chatarra", "E" }, 
 	local _, root = card()
 	peak = count(root, "Confeti")
 	opens[key .. "n"] = peak
-	check(label .. "suena una sola vez la rareza, al abrirse", #revealsIn(played) == 1 and revealsIn(played)[1].name == "reveal_" .. math.min(rarity.order, 5))
+	check(label .. "suena una sola vez la rareza, al abrirse", #revealsIn(played) == 1 and string.find(revealsIn(played)[1].name, "_" .. rarity.order, 1, true) ~= nil and Assets.Sounds[revealsIn(played)[1].name] ~= nil)
 	check(label .. "vibra al abrirse", haptics[#haptics] == "break")
 	check(label .. "oscurece la pantalla solo si es legendario o mítico", (count(root, "Oscuro") > 0) == (rarity.order >= 5))
 	advance(1.5)

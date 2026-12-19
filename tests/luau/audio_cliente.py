@@ -21,6 +21,11 @@ FILES = {
     "audioclient": "audio/Audio.client.lua",
     "assets": "shared/Config/Assets.lua",
     "fields": "shared/Config/Fields.lua",
+    "zonas": "shared/Zonas.lua",
+    "firmas": "shared/Firmas.lua",
+    "treasures": "shared/Config/Treasures.lua",
+    "lucky": "shared/Config/LuckyBlock.lua",
+    "miners": "shared/Config/Miners.lua",
 }
 
 
@@ -33,6 +38,7 @@ def long_string(text: str) -> str:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
     parts = ["SRC = {}"]
     for key, rel in FILES.items():
         parts.append(f"SRC[{key!r}] = {long_string((src / rel).read_text(encoding='utf-8'))}")

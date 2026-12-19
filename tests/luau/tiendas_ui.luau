@@ -548,6 +548,7 @@ local services = {
 		BindAction = function(self, name, fn) self.bound[name] = fn end,
 		UnbindAction = function(self, name) self.bound[name] = nil end,
 	},
+	Lighting = make("Folder"),
 	MarketplaceService = { PromptProductPurchase = function() end, PromptGamePassPurchase = function() end },
 }
 -- Los servicios de tabla también avisan de cambios (HudLayout escucha TopbarInset y PreferredInput).
@@ -1755,10 +1756,13 @@ local pradera, bosque, cueva = Fields[1], Fields[2], Fields[5]
 local plazaSell = part("VenderPlaza", Vector3.new(82, 4, 8))
 local avenueSell = part("VenderAvenida", Vector3.new(-64, 7, -299))
 local meadowSell = part("PuestoPradera", pradera.center + Vector3.new(59, 1.5, 0))
+local bellota = part("DonBellota", Vector3.new(2070, 6, -106)) -- el vendedor del campamento
 local caveSell = part("PuestoCueva", cueva.center + Vector3.new(59, 1.5, 0)) -- zona 5, cerrada
 local deepSell = part("VenderSubsuelo", Vector3.new(0, -35, -900)) -- región 2, cerrada
 local points = { plazaSell, avenueSell, meadowSell, caveSell, deepSell }
 check("VENDER en la Pradera elige el puesto de la Pradera", TravelService.pickSell(data2, pradera.center + Vector3.new(0, 3, 10), points, fieldAt) == meadowSell)
+check("VENDER en la Pradera gana a Don Bellota", TravelService.pickSell(data2, pradera.center + Vector3.new(0, 3, 10), points, fieldAt, { bellota }) == meadowSell)
+check("VENDER en el campamento va a Don Bellota", TravelService.pickSell(data2, Vector3.new(2000, 7, 40), points, fieldAt, { bellota }) == bellota)
 check("VENDER en la plaza elige el más cercano abierto", TravelService.pickSell(data2, Vector3.new(60, 5, 20), points, fieldAt) == plazaSell)
 local picked = TravelService.pickSell(data2, Vector3.new(0, -35, -905), points, fieldAt)
 check("nunca un puesto de una zona o región cerrada, aunque esté al lado", picked ~= caveSell and picked ~= deepSell and picked ~= nil, picked and picked.Name)
@@ -1786,13 +1790,14 @@ OpenShop.Parent = remotesFolder
 workspace.GetPartBoundsInBox = function() return {} end
 workspace.Raycast = function(_, origin) return { Position = Vector3.new(origin.X, origin.Y - 12 - 1, origin.Z) } end
 local travelState = { data = data2 }
+local MapStub = { shops = { Drills = drillCounter }, sellPoints = points, fieldAt = fieldAt, spawnCFrame = CFrame.new(2000, 8, 36) }
 TravelService.start(
 	{ sell = function()
 		sold.calls += 1
 		return sold.result == true, sold.result
 	end },
 	{ get = function() return travelState.data end },
-	{ shops = { Drills = drillCounter }, sellPoints = points, fieldAt = fieldAt }
+	MapStub
 )
 check("crea el remoto Remotes.Viajar", remotesFolder:FindFirstChild("Viajar") ~= nil)
 local character = make("Model")
@@ -1804,7 +1809,7 @@ local humanoid = make("Humanoid")
 humanoid.Health = 100
 humanoid.Parent = character
 player.Character = character
-TravelService.COOLDOWN = 0
+TravelService.COOLDOWN, TravelService.COVER = 0, 0
 local ok, text = TravelService.request(player, "Drills")
 check("TALADROS desde la aparición: llega al lado de la tienda", ok and (hrp.Position - drillCounter.Position).Magnitude <= 16, tostring(text))
 ok = TravelService.request(player, "Drills")
@@ -1853,6 +1858,33 @@ for _, bad in { { "Teleport" }, { 7 }, { "Mine", "2" }, { "Mine", 1.5 } } do
 	local okBad = TravelService.request(player, bad[1], bad[2])
 	check("petición rara rechazada: " .. tostring(bad[1]) .. " " .. tostring(bad[2]), not okBad)
 end
+-- Mapas aparte (campamento, zonas 1 a 4 y Bosque Salvaje): se llega a la pieza «Llegada».
+local Mapas = load("shared/Config/Mapas")
+MapStub.arrivals = {}
+for _, id in { 1, 2, 3, 4, "salvaje" } do
+	MapStub.arrivals[id] = part("Llegada", Mapas.byId(id).center + Vector3.new(0, 3.5, 140))
+end
+local banner = {}
+player:GetAttributeChangedSignal("Viajando"):Connect(function()
+	table.insert(banner, player:GetAttribute("Viajando") or "fin")
+end)
+hrp.Position = Vector3.new(2000, 7, 36)
+ok, text = TravelService.request(player, "Mine", 1)
+check("del campamento a la Pradera: otro mapa", ok and Mapas.at(hrp.Position).id == 1, tostring(text))
+check("durante el viaje el cartel dice a dónde", banner[1] == pradera.name and banner[2] == "fin", table.concat(banner, ","))
+ok, text = TravelService.request(player, "Mine", 1)
+check("ya en la Pradera: no viaja", ok and text == "Ya estás en " .. pradera.name)
+ok = TravelService.request(player, "Salvaje")
+check("con la zona 2 abierta se entra en el Bosque Salvaje", ok and Mapas.at(hrp.Position).id == "salvaje")
+ok = TravelService.request(player, "Hub")
+check("y la puerta de vuelta lleva al campamento", ok and Mapas.at(hrp.Position).id == "hub")
+local zonesBefore = data2.zones
+data2.zones = 1
+ok = TravelService.request(player, "Salvaje")
+check("sin la zona 2 no se entra en el Bosque Salvaje", not ok and Mapas.at(hrp.Position).id == "hub")
+data2.zones = zonesBefore
+local BosqueService = load("server/Services/BosqueService")
+check("el candado dice qué falta, corto", BosqueService.lockText(data2, 4) == "Antes abre " .. Fields[3].name and BosqueService.lockText(data2, 1) == nil, BosqueService.lockText(data2, 4))
 character:SetAttribute("OnRails", true)
 ok, text = TravelService.request(player, "Drills")
 check("en vagoneta no viaja y explica por qué", not ok and text == "Baja antes de lo que estés montando")

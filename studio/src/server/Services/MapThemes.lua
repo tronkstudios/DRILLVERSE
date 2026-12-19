@@ -88,11 +88,12 @@ local function palm(m, p)
 	end
 end
 
-local function coral(m, p, color)
-	box(m, 3.4, 0.8, 3.4, C(p + V(0, 0.4, 0)), dark(color, 0.45))
+local function coral(m, p, color, scale)
+	local k = scale or 1
+	box(m, 3.4 * k, 0.8, 3.4 * k, C(p + V(0, 0.4, 0)), dark(color, 0.45))
 	for i, b in { { 0, 5, 0 }, { 1.4, 3.4, 0.6 }, { -1.3, 3, -0.7 }, { 0.4, 2.2, -1.5 } } do
-		box(m, 1, b[2], 1, C(p + V(b[1], b[2] / 2 + 0.6, b[3])), i % 2 == 0 and light(color, 0.2) or color)
-		box(m, 1.5, 0.9, 1.5, C(p + V(b[1], b[2] + 0.9, b[3])), light(color, 0.4))
+		box(m, k, b[2] * k, k, C(p + V(b[1] * k, b[2] * k / 2 + 0.6, b[3] * k)), i % 2 == 0 and light(color, 0.2) or color)
+		box(m, 1.5 * k, 0.9 * k, 1.5 * k, C(p + V(b[1] * k, b[2] * k + 0.9, b[3] * k)), light(color, 0.4))
 	end
 end
 
@@ -560,6 +561,8 @@ function T.storm(o)
 		end
 	end
 end
+
+MapThemes.props = { tower = tower, palm = palm, coral = coral } -- las usa Paisajes
 
 function MapThemes.build(field, o)
 	o.id = field.id

@@ -1,0 +1,498 @@
+diff -ru --strip-trailing-cr dA/studio/src/client/Controllers/DropsController.lua dB/studio/src/client/Controllers/DropsController.lua
+--- dA/studio/src/client/Controllers/DropsController.lua	2026-12-19 13:39:14.855595682 +0000
++++ dB/studio/src/client/Controllers/DropsController.lua	2026-12-19 13:39:14.901670844 +0000
+@@ -16,8 +16,8 @@
+ -- Iconos: el dibujo del mineral de la roca (assets/icons/minerales, Icons.art), con una marca
+ -- de x1/x2/x4 o de brillante; tuercas y vale con sus dibujos. Si un mineral no tiene dibujo,
+ -- vuelve el rombo de su color.
+--- Regalo: solo si la roca ha dado un premio de verdad (una tirada mejor que «Mineral» que haya
+--- entrado en la mochila, o tuercas o un vale). Sale cerrado a la izquierda de las tres tarjetas,
++-- Regalo: solo si la roca ha dado un premio de verdad (una tirada desde Drops.GIFT_TIER, «Veta
++-- rica» o mejor, que haya entrado en la mochila, o tuercas o un vale). Sale cerrado a la izquierda de las tres tarjetas,
+ -- se abre y entonces aparecen las tres tiradas reales: no enseña nada que no se haya ganado.
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+@@ -45,7 +45,7 @@
+ local MAX_QUEUE = 3
+ local RARE_TIER = 4
+ local OPEN, OPEN_RARE = 0.15, 0.35  -- lo que tarda el regalo en abrirse (normal / épico o mejor)
+-local GIFT_TIER = 2                 -- desde qué rareza de tirada sale el regalo (2 = desde «Doble»)
++local GIFT_TIER = Drops.GIFT_TIER or 3 -- desde qué rareza de tirada sale el regalo (3 = desde «Veta rica»)
+ local BADGE = { ore1 = "mineralx1", ore2 = "mineralx2", ore4 = "mineralx4", shiny = "brillante" }
+ local ART = { tuercas = "tuerca", ticket = "vale" }
+ 
+diff -ru --strip-trailing-cr dA/studio/src/navidad/Config_Navidad.lua dB/studio/src/navidad/Config_Navidad.lua
+--- dA/studio/src/navidad/Config_Navidad.lua	2026-12-19 13:39:15.140573162 +0000
++++ dB/studio/src/navidad/Config_Navidad.lua	2026-12-19 13:39:15.167902329 +0000
+@@ -12,10 +12,13 @@
+ Navidad.FINISH_TEXT = "6 de enero"
+ 
+ -- Rocas de Navidad (con nieve y regalos).
+-Navidad.ROCK_CHANCE = 1 / 12   -- parte de las rocas de las zonas
+-Navidad.QUARRY_CHANCE = 1 / 6  -- en la cantera de bienvenida, junto a la aparición
+-Navidad.ROCK_FLAKES = 3
+-Navidad.QUARRY_FLAKES = 1      -- vuelven a salir en 3 s: dan menos
++-- 19-12-2026 (josemi: «salen muchísimas»): antes 1 de cada 12 rocas (1 de cada 6 en la cantera) con
++-- 3 copos (1 en la cantera). Ahora salen menos y cada una da más copos: la misión de copos va al
++-- mismo ritmo (unos 35 copos cada 100 rocas en las zonas y 28 en la cantera, como antes).
++Navidad.ROCK_CHANCE = 1 / 30   -- parte de las rocas de las zonas
++Navidad.QUARRY_CHANCE = 1 / 12 -- en la cantera de bienvenida, junto a la aparición
++Navidad.ROCK_FLAKES = 7
++Navidad.QUARRY_FLAKES = 2      -- vuelven a salir en 3 s: dan menos
+ Navidad.ROCK_COINS = 6         -- monedas = potencia de la zona x esto
+ Navidad.ROCKS_PER_FLAKE = 8    -- sin depender de la suerte: 1 copo cada tantas rocas normales
+ 
+diff -ru --strip-trailing-cr dA/studio/src/server/Services/LuckyService.lua dB/studio/src/server/Services/LuckyService.lua
+--- dA/studio/src/server/Services/LuckyService.lua	2026-12-19 13:39:14.930050633 +0000
++++ dB/studio/src/server/Services/LuckyService.lua	2026-12-19 13:39:14.990037192 +0000
+@@ -153,7 +153,9 @@
+ 		if type(data.boosts) ~= "table" then
+ 			data.boosts = {}
+ 		end
+-		data.boosts[prize.boost] = math.min((tonumber(data.boosts[prize.boost]) or 0) + prize.seconds, LuckyBlock.MAX_BOOST)
++		-- Se rellena hasta MAX_BOOST. Lo que ya quedaba (partidas con más tiempo guardado) nunca baja.
++		local left = tonumber(data.boosts[prize.boost]) or 0
++		data.boosts[prize.boost] = math.max(left, math.min(left + prize.seconds, LuckyBlock.MAX_BOOST))
+ 		return prize.text
+ 	elseif prize.kind == "nuts" then
+ 		local tuercas = math.max(math.floor(prize.tuercas * Legacy.effects(data).tuercas), 1)
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/Drills.lua dB/studio/src/shared/Config/Drills.lua
+--- dA/studio/src/shared/Config/Drills.lua	2026-12-19 13:39:15.003129596 +0000
++++ dB/studio/src/shared/Config/Drills.lua	2026-12-19 13:40:51.451326463 +0000
+@@ -5,6 +5,18 @@
+ --   10: 4 h 46 · 11: 6 h 24 · 12: 8 h 17 · 13: 10 h 36 · 14: 15 h 20
+ -- (antes: el 5 a los 5 minutos y el 14 a las 3 h 40; con suerte, el 6 a los 5 minutos). El Taladro de mano sigue a 60 porque el
+ -- tutorial de Bujía cuenta con ello. Si cambias un precio, vuelve a pasar el simulador.
++--
++-- REGIONES MÁS LARGAS (19-12-2026, josemi: «que no sea tan fácil pasar de una región a otra; alguien
++-- que juegue 2 horas no se puede pasar el juego»). Medido con tools/economia/partida.py (el código
++-- real): con los precios de arriba el jugador medio veía las 12 zonas en 4 h y el rápido en 2,6 h,
++-- la mitad de lo que decían los objetivos. Los taladros 2 a 4 no cambian (el principio sigue igual
++-- de rápido). Suben los de las regiones 2 y 3, y más los que abren región (el 5 y el 9):
++--   5: 48 mil -> 100 mil   6: 180 mil -> 350 mil   7: 720 mil -> 1,4 M   8: 2,4 M -> 4,5 M
++--   9: 8 M -> 24 M   10: 26 M -> 80 M   11: 80 M -> 230 M   12: 240 M -> 950 M
++--   13: 750 M -> 1.700 M   14: 1.800 M -> 2.600 M
++-- Jugador medio, antes -> ahora: región 2 a los 36 -> 47 min, región 3 a las 2,2 -> 4,1 h, las 12
++-- zonas a las 4,0 -> 7,9 h y el último taladro a las 7,2 -> 13,7 h. A las 2 horas acaba de llegar a
++-- la zona 7 de 12 (antes iba por la 8; el jugador rápido iba por la 10 y ahora por la 8).
+ -- style = aspecto (ver DRILL_STYLES en Models). El penúltimo desbloquea los mechas.
+ -- Se empieza con el Taladrito (id 1): pequeño y de poco daño. Sustituye al antiguo pico, así que las
+ -- partidas guardadas con el pico pasan a tenerlo sin perder nada.
+@@ -13,14 +25,14 @@
+ 	{ id = 2,  name = "Taladro de mano",     power = 3,      price = 60 },
+ 	{ id = 3,  name = "Taladro eléctrico",   power = 8,      price = 1500 },
+ 	{ id = 4,  name = "Taladro marino",      power = 20,     price = 10000 },
+-	{ id = 5,  name = "Perforadora",         power = 50,     price = 48000 },
+-	{ id = 6,  name = "Taladro de cuarzo",   power = 130,    price = 180000 },
+-	{ id = 7,  name = "Taladro de vapor",    power = 330,    price = 720000 },
+-	{ id = 8,  name = "Rompehielos",         power = 850,    price = 2400000 },
+-	{ id = 9,  name = "Taladro de magma",    power = 2200,   price = 8000000 },
+-	{ id = 10, name = "Barrena del faraón",  power = 5600,   price = 26000000 },
+-	{ id = 11, name = "Taladro láser",       power = 14500,  price = 80000000 },
+-	{ id = 12, name = "Barrena Titán",       power = 37000,  price = 240000000 },
+-	{ id = 13, name = "Taladro de tormenta", power = 95000,  price = 750000000 },
+-	{ id = 14, name = "Barrena Infinita",    power = 240000, price = 1800000000 },
++	{ id = 5,  name = "Perforadora",         power = 50,     price = 100000 },
++	{ id = 6,  name = "Taladro de cuarzo",   power = 130,    price = 350000 },
++	{ id = 7,  name = "Taladro de vapor",    power = 330,    price = 1400000 },
++	{ id = 8,  name = "Rompehielos",         power = 850,    price = 4500000 },
++	{ id = 9,  name = "Taladro de magma",    power = 2200,   price = 24000000 },
++	{ id = 10, name = "Barrena del faraón",  power = 5600,   price = 80000000 },
++	{ id = 11, name = "Taladro láser",       power = 14500,  price = 230000000 },
++	{ id = 12, name = "Barrena Titán",       power = 37000,  price = 950000000 },
++	{ id = 13, name = "Taladro de tormenta", power = 95000,  price = 1700000000 },
++	{ id = 14, name = "Barrena Infinita",    power = 240000, price = 2600000000 },
+ }
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/Drops.lua dB/studio/src/shared/Config/Drops.lua
+--- dA/studio/src/shared/Config/Drops.lua	2026-12-19 13:39:14.687245163 +0000
++++ dB/studio/src/shared/Config/Drops.lua	2026-12-19 13:39:14.849302276 +0000
+@@ -18,9 +18,15 @@
+ -- Antes: de 3 a 5 minerales iguales por roca y un 1 % de brillante por mineral (un 4 % por
+ -- roca). El valor medio de una roca queda casi igual (3,6 minerales frente a 4,2): lo que
+ -- cambia es que lo excepcional pasa de «cada 25 rocas» a «cada 84» o mucho más.
++--
++-- REGALO (19-12-2026, josemi: «salen muchísimas»). La tabla no cambia (misma economía). Lo que
++-- cambia es cuándo se celebra: el regalo de la franja salía con cualquier «Doble», en 1 de cada
++-- 2,7 rocas. Ahora sale desde Drops.GIFT_TIER (3 = «Veta rica» x4, brillante, tuercas o vale):
++-- 1 de cada 10 rocas. Las tres tarjetas se siguen viendo en cada roca; el Doble ya no hace fiesta.
+ local Drops = {}
+ 
+ Drops.ROLLS = 3
++Drops.GIFT_TIER = 3 -- rareza de tirada desde la que se abre el regalo (DropsController)
+ Drops.TOTAL = 10000
+ 
+ Drops.TABLE = {
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/LuckyBlock.lua dB/studio/src/shared/Config/LuckyBlock.lua
+--- dA/studio/src/shared/Config/LuckyBlock.lua	2026-12-19 13:39:14.922713890 +0000
++++ dB/studio/src/shared/Config/LuckyBlock.lua	2026-12-19 13:39:14.924509605 +0000
+@@ -19,12 +19,16 @@
+ 
+ LuckyBlock.ENABLED = true
+ -- Probabilidad por roca rota: 1 de cada ONE_IN - PER_FLOOR x (planta - 1), sin bajar de MIN_ONE_IN.
+-LuckyBlock.ONE_IN = 200
+-LuckyBlock.PER_FLOOR = 7
+-LuckyBlock.MIN_ONE_IN = 100
+-LuckyBlock.PITY = 500 -- rocas seguidas sin bloque: la siguiente lo trae
++-- 19-12-2026 (josemi: «salen muchísimas y dan bastantes ventajas»): antes 200 / 7 / 100, seguro a
++-- las 500 y premios de tiempo que se sumaban hasta 60 minutos. La «Lluvia de minerales» estaba
++-- encendida el 23-42 % del tiempo. Los premios son los mismos (+50 % durante 20 minutos, como
++-- pidió josemi); lo que baja es cada cuánto sale el bloque y que ya no se acumulan.
++LuckyBlock.ONE_IN = 300
++LuckyBlock.PER_FLOOR = 10
++LuckyBlock.MIN_ONE_IN = 190
++LuckyBlock.PITY = 750 -- rocas seguidas sin bloque: la siguiente lo trae
+ LuckyBlock.HP_RARITY = 4 -- aguanta como el mineral épico de su planta
+-LuckyBlock.MAX_BOOST = 3600 -- un mismo premio de tiempo se suma, hasta 60 minutos como mucho
++LuckyBlock.MAX_BOOST = 1200 -- un mismo premio de tiempo se rellena, hasta 20 minutos como mucho
+ LuckyBlock.COLOR = Color3.fromRGB(255, 200, 60)
+ 
+ -- Premios. weight = partes de 100. rarity = color de la tarjeta (Minerals.RARITY, 1 a 5).
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/Treasures.lua dB/studio/src/shared/Config/Treasures.lua
+--- dA/studio/src/shared/Config/Treasures.lua	2026-12-19 13:39:14.915249172 +0000
++++ dB/studio/src/shared/Config/Treasures.lua	2026-12-19 13:39:14.917146355 +0000
+@@ -14,17 +14,25 @@
+ --   Fósil      1/1.000  400  (unos 4 min)      Corona  1/5.000  1.500 (unos 15 min)
+ --   Estrella   1/25.000 5.000 (unos 50 min: como mucho, un taladro de golpe)
+ -- La suerte sigue adelantando a quien la tiene, pero ya no se salta zonas enteras.
++--
++-- MÁS RAROS (19-12-2026, josemi: «salen muchísimas y dan bastantes ventajas»). Salía un tesoro
++-- cada 32 rocas y entre todos daban el 8-11 % de las monedas. Ahora, uno cada 79 rocas y el 4-5 %:
++--   Engranaje  1/100      20  (antes 1/40 y 15)      Reloj   1/500    100  (antes 1/200 y 80)
++--   Fósil      1/2.500   400  (antes 1/1.000)        Corona  1/10.000 1.500 (antes 1/5.000)
++--   Estrella   1/25.000 5.000 (igual)
++-- Seguros: 600 rocas sin Reloj o mejor (antes 300) y 12.000 sin Corona o mejor (antes 8.000).
++-- Los tesoros que ya están en una mochila guardada conservan su valor: no se toca ningún saldo.
+ local RGB = Color3.fromRGB
+ local Treasures = {}
+ 
+ Treasures.LIST = {
+-	{ id = "Engranaje antiguo", rarity = 2, oneIn = 40, value = 15, shape = "slab", ore = "rings", color = RGB(205, 140, 70), stone = RGB(96, 100, 116),
++	{ id = "Engranaje antiguo", rarity = 2, oneIn = 100, value = 20, shape = "slab", ore = "rings", color = RGB(205, 140, 70), stone = RGB(96, 100, 116),
+ 		text = "De una máquina que ya nadie recuerda." },
+-	{ id = "Reloj de minero", rarity = 3, oneIn = 200, value = 80, shape = "stack", ore = "blocks", color = RGB(90, 170, 255), stone = RGB(120, 92, 66),
++	{ id = "Reloj de minero", rarity = 3, oneIn = 500, value = 100, shape = "stack", ore = "blocks", color = RGB(90, 170, 255), stone = RGB(120, 92, 66),
+ 		text = "Sigue dando la hora. La de hace cien años." },
+-	{ id = "Fósil de dragón", rarity = 4, oneIn = 1000, value = 400, shape = "arch", ore = "shards", color = RGB(190, 110, 255), stone = RGB(226, 214, 190),
++	{ id = "Fósil de dragón", rarity = 4, oneIn = 2500, value = 400, shape = "arch", ore = "shards", color = RGB(190, 110, 255), stone = RGB(226, 214, 190),
+ 		text = "Un colmillo más grande que tu casco." },
+-	{ id = "Corona enterrada", rarity = 5, oneIn = 5000, value = 1500, shape = "geode", ore = "rings", color = RGB(255, 200, 40), stone = RGB(120, 40, 60), rare = true,
++	{ id = "Corona enterrada", rarity = 5, oneIn = 10000, value = 1500, shape = "geode", ore = "rings", color = RGB(255, 200, 40), stone = RGB(120, 40, 60), rare = true,
+ 		text = "El rey de la mina la perdió picando." },
+ 	{ id = "Estrella enterrada", rarity = 6, oneIn = 25000, value = 5000, shape = "cluster", ore = "shards", color = RGB(255, 90, 160), stone = RGB(40, 30, 70), rare = true,
+ 		text = "Cayó del cielo y esperaba a que la encontraras tú." },
+@@ -33,8 +41,8 @@
+ -- Seguro contra la mala suerte: rocas seguidas sin un tesoro de esa rareza o mejor. Al llegar,
+ -- la siguiente roca lo trae. Los contadores se guardan con la partida.
+ Treasures.PITY = {
+-	{ key = "rare", rarity = 3, rocks = 300 },
+-	{ key = "legend", rarity = 5, rocks = 8000 },
++	{ key = "rare", rarity = 3, rocks = 600 },
++	{ key = "legend", rarity = 5, rocks = 12000 },
+ }
+ Treasures.ANNOUNCE = 5 -- desde esta rareza se entera todo el servidor
+ 
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/Upgrades.lua dB/studio/src/shared/Config/Upgrades.lua
+--- dA/studio/src/shared/Config/Upgrades.lua	2026-12-19 13:39:14.996074080 +0000
++++ dB/studio/src/shared/Config/Upgrades.lua	2026-12-19 13:39:14.997884396 +0000
+@@ -11,10 +11,18 @@
+ --   * Subir las cuatro al máximo cuesta unas 11 veces el taladro que llevas (más del doble que
+ --     el taladro siguiente): hay que elegir entre mejorar y ahorrar.
+ --   * Suerte: +0,1 puntos de % por nivel sobre la tirada de «brillante» (ver Config/Drops).
++--
++-- MOCHILA (19-12-2026, josemi: «que no esté tan chetado»). Antes costaba el 0,8 % del taladro
++-- (1 moneda el primer nivel) y dejaba subir 4 niveles por taladro: con el Taladro de mano y unas
++-- 20 monedas se pasaba de 25 a 105 huecos. Ahora cada nivel cuesta el 10 % del taladro que llevas
++-- (15 monedas el primero: justo lo que sobra, como poco, tras la primera venta y el taladro) y
++-- cada taladro deja subir 2 niveles: 65 huecos como mucho en la primera zona, 85 en la segunda...
++-- y los 225 de siempre con el taladro 10. Cada nivel sigue dando +10 huecos, así que quien ya
++-- tenga niveles comprados conserva su mochila tal cual.
+ local Upgrades = {
+ 	Power    = { name = "Potencia",  costPct = 0.016,  growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 1 },
+ 	Speed    = { name = "Velocidad", costPct = 0.0135, growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 2 },
+-	Backpack = { name = "Mochila",   costPct = 0.008,  growth = 1.20, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 4 },
++	Backpack = { name = "Mochila",   costPct = 0.10,   growth = 1.05, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 2 },
+ 	Luck     = { name = "Suerte",    costPct = 0.021,  growth = 1.20, maxLevel = 20, perLevel = 0.001, order = 4, keep = true, perDrill = 4 },
+ }
+ 
+diff -ru --strip-trailing-cr dA/studio/src/shared/Config/Veins.lua dB/studio/src/shared/Config/Veins.lua
+--- dA/studio/src/shared/Config/Veins.lua	2026-12-19 13:39:14.908131104 +0000
++++ dB/studio/src/shared/Config/Veins.lua	2026-12-19 13:39:14.909951942 +0000
+@@ -6,9 +6,11 @@
+ local Veins = {}
+ 
+ Veins.ENABLED = true
+-Veins.CHANCE = 0.05       -- parte de las rocas que salen con veta (con 20 por zona, 1 a la vista; antes 0,08)
++-- 19-12-2026 (josemi: «salen muchísimas»): de una veta cada 16 rocas a una cada 31. Los premios
++-- no cambian: salen la mitad de veces y cada una vale lo mismo (del 6 % de las monedas al 3 %).
++Veins.CHANCE = 0.025      -- parte de las rocas que salen con veta (1 de cada 40; antes 0,05 y antes 0,08)
+ Veins.FIRST_AT = 8        -- cuenta nueva: la primera sorpresa llega, como tarde, en esta roca
+-Veins.DRY_LIMIT = 30      -- rocas seguidas sin veta: la siguiente esconde una
++Veins.DRY_LIMIT = 60      -- rocas seguidas sin veta: la siguiente esconde una (antes 30)
+ Veins.PITY_RARE = 12      -- vetas seguidas sin raro o mejor: la siguiente lo es
+ Veins.PITY_LEGENDARY = 150-- vetas seguidas sin legendario: la siguiente lo es
+ Veins.COLOR = Color3.fromRGB(52, 217, 255)
+diff -ru --strip-trailing-cr dA/tests/luau/qa_economia.luau dB/tests/luau/qa_economia.luau
+--- dA/tests/luau/qa_economia.luau	2026-12-19 13:39:15.077177962 +0000
++++ dB/tests/luau/qa_economia.luau	2026-12-19 13:39:15.078997040 +0000
+@@ -4,6 +4,8 @@
+ --   * El premio de Bujía por vender se cobra una vez, con reconexión y con dos jugadores.
+ --   * Vender antes de tiempo no deja al jugador atascado.
+ --   * Las maestrías de las zonas 11 y 12 se pueden abrir y hablar con ellos no falla.
++--   * Presupuesto de premios al picar: cada cuánto salen el regalo, las vetas, los tesoros y el
++--     Bloque de la Suerte, y cuánto valen (para que nadie los vuelva a subir sin darse cuenta).
+ local V = H.Vector3
+ local NEAR = V.new(78, 5, 8)
+ 
+@@ -157,4 +159,59 @@
+ 	end
+ end)
+ 
++H.case("presupuesto de premios al picar: lo especial sale poco y no manda sobre la venta", function()
++	local W = H.server({ realMissions = true })
++	local Drops = W.require("shared/Config/Drops")
++	local Veins = W.require("shared/Config/Veins")
++	local Treasures = W.require("shared/Config/Treasures")
++	local LuckyBlock = W.require("shared/Config/LuckyBlock")
++	local Fields = W.require("shared/Config/Fields")
++	-- Regalo de la franja: alguna de las tres tiradas desde Drops.GIFT_TIER. Entre 1 de cada 8 y 1 de cada 14 rocas.
++	local special = 0
++	for _, row in Drops.odds(0, false) do
++		if row.entry.tier >= Drops.GIFT_TIER then
++			special += row.chance
++		end
++	end
++	local gift = 1 - (1 - special) ^ Drops.ROLLS
++	H.truthy(gift <= 1 / 8 and gift >= 1 / 14, string.format("regalo: 1 de cada %.1f rocas", 1 / gift))
++	-- La tabla de tiradas no ha cambiado: mismos minerales por roca que midió la economía.
++	H.near(Drops.expectedOres(0, false), 3.588, 0.01, "minerales por roca")
++	-- Vetas: una cada 28 rocas o más, contando la veta escondida del seguro.
++	local every = (1 - (1 - Veins.CHANCE) ^ Veins.DRY_LIMIT) / Veins.CHANCE
++	H.truthy(every >= 28, string.format("veta: 1 de cada %.1f rocas", every))
++	H.truthy(Veins.FIRST_AT <= 10, "la primera sorpresa de una cuenta nueva sigue llegando pronto")
++	-- Tesoros: uno cada 70 rocas o más, y entre todos menos de 1 x potencia por roca (antes 1,675).
++	local chance, value = 0, 0
++	for _, item in Treasures.LIST do
++		chance += 1 / item.oneIn
++		value += item.value / item.oneIn
++	end
++	H.truthy(chance <= 1 / 70, string.format("tesoro: 1 de cada %.0f rocas", 1 / chance))
++	H.truthy(value <= 1, string.format("tesoros: %.2f x potencia por roca", value))
++	-- Un mineral normal da 9,1 x potencia por roca: vetas y tesoros juntos, menos del 20 % de eso.
++	local veins, weight = 0, 0
++	for _, prize in Veins.PRIZES do
++		veins += prize.coins * prize.weight
++		weight += prize.weight
++	end
++	local field, ore, total = Fields[1], 0, 0
++	for _, def in field.rocks do
++		ore += def.value * def.weight
++		total += def.weight
++	end
++	ore = ore / total / field.requiredPower * Drops.expectedOres(0, false)
++	local extra = veins / weight / every + value
++	H.truthy(extra / ore < 0.2, string.format("vetas y tesoros: %.0f %% de lo que da el mineral", extra / ore * 100))
++	-- Bloque de la Suerte: nunca más de 1 de cada 190 rocas y los premios de tiempo no se acumulan.
++	for floor = 1, #Fields do
++		H.truthy(LuckyBlock.oneIn(floor, 1) >= 190, "bloque en la planta " .. floor)
++	end
++	local longest = 0
++	for _, prize in LuckyBlock.PRIZES do
++		longest = math.max(longest, prize.seconds or 0)
++	end
++	H.eq(LuckyBlock.MAX_BOOST, longest, "un premio de tiempo no pasa de lo que dura el más largo")
++end)
++
+ H.finish("Economía")
+diff -ru --strip-trailing-cr dA/tests/luau/qa_suerte.luau dB/tests/luau/qa_suerte.luau
+--- dA/tests/luau/qa_suerte.luau	2026-12-19 13:39:15.011303066 +0000
++++ dB/tests/luau/qa_suerte.luau	2026-12-19 13:39:15.070945365 +0000
+@@ -1,6 +1,6 @@
+ -- Bloque de la Suerte con el código real (Config/LuckyBlock, LuckyService, GameService, DataService).
+ -- Cubre: tabla de probabilidades (suma 1, únicos que pasan su parte), tirada estadística, seguro a
+--- las 500 rocas, quién puede romperlo, mochila llena, premios (monedas, minerales, turbo, prisma,
++-- las 750 rocas, quién puede romperlo, mochila llena, premios (monedas, minerales, turbo, prisma,
+ -- únicos), duración solo jugando, bloque guardado al salir, rocas que no cuentan y renacer.
+ -- Ejecutar: py tests/luau/qa_correr.py suerte
+ local V = H.Vector3
+@@ -35,7 +35,7 @@
+ 
+ -- Hace salir un bloque (seguro) y lo deja con 1 de vida.
+ local function spawnBlock(W, player, data, LS)
+-	data.lucky.since = 499
++	data.lucky.since = W.require("shared/Config/LuckyBlock").PITY - 1
+ 	breakRocks(W, player, 1)
+ 	local block = LS.blockOf(player)
+ 	if block then
+@@ -101,21 +101,22 @@
+ 	end
+ end)
+ 
+-H.case("probabilidad por roca: 1 de 200 en la planta 1, más honda más fácil, Olfato ayuda", function()
++H.case("probabilidad por roca: 1 de 300 en la planta 1, más honda más fácil, Olfato ayuda", function()
+ 	local W, _, data, LB, LS = setup()
+-	H.near(LS.chance(data, 1), 1 / 200, 1e-12, "planta 1")
++	H.near(LS.chance(data, 1), 1 / 300, 1e-12, "planta 1")
+ 	H.truthy(LS.chance(data, 12) > LS.chance(data, 1), "planta 12 más fácil")
+-	H.near(LB.oneIn(12, 1), 123, 1e-9, "planta 12: 1 de 123")
++	H.near(LB.oneIn(12, 1), 190, 1e-9, "planta 12: 1 de 190")
+ 	H.near(LB.oneIn(99, 1), LB.oneIn(12, 1), 1e-9, "planta fuera de rango: la última")
+ 	data.rebirth.perks.Lucky = 5
+-	H.near(LS.chance(data, 1), 1.25 / 200, 1e-12, "Olfato de la suerte al máximo: +25 %")
++	H.near(LS.chance(data, 1), 1.25 / 300, 1e-12, "Olfato de la suerte al máximo: +25 %")
+ end)
+ 
+-H.case("seguro: a las 500 rocas sale seguro y el contador vuelve a cero", function()
+-	local W, player, data, _, LS = setup()
+-	data.lucky.since = 498
++H.case("seguro: a las 750 rocas sale seguro y el contador vuelve a cero", function()
++	local W, player, data, LB, LS = setup()
++	H.eq(LB.PITY, 750, "seguro a las 750 rocas")
++	data.lucky.since = LB.PITY - 2
+ 	breakRocks(W, player, 1)
+-	H.eq(data.lucky.since, 499, "cuenta la roca")
++	H.eq(data.lucky.since, LB.PITY - 1, "cuenta la roca")
+ 	H.eq(LS.blockOf(player), nil, "aún no")
+ 	breakRocks(W, player, 1)
+ 	local block = LS.blockOf(player)
+@@ -125,10 +126,10 @@
+ 	H.eq(block:GetAttribute("Lucky"), true, "marcado")
+ 	H.truthy(block:HasTag("Rock"), "se puede picar")
+ 	-- Mientras está, no sale otro (y el contador sigue).
+-	data.lucky.since = 499
++	data.lucky.since = LB.PITY - 1
+ 	breakRocks(W, player, 2)
+ 	H.eq(LS.blockOf(player), block, "uno cada vez")
+-	H.eq(data.lucky.since, 501, "el contador sigue")
++	H.eq(data.lucky.since, LB.PITY + 1, "el contador sigue")
+ end)
+ 
+ H.case("tirada de suerte: con la tirada a favor sale al momento", function()
+@@ -223,7 +224,7 @@
+ 	H.truthy(said, "aviso de fin")
+ end)
+ 
+-H.case("Taladro turbo: +50 % de golpes y se suma hasta 60 minutos como mucho", function()
++H.case("Taladro turbo: +50 % de golpes y se rellena hasta 20 minutos como mucho", function()
+ 	local W, player, data, LB, LS = setup()
+ 	local hps = W.Formulas.hitsPerSecond(data)
+ 	openWith(W, player, data, LS, 0.60) -- 0,57-0,72: Turbo
+@@ -232,7 +233,12 @@
+ 	for _ = 1, 8 do
+ 		openWith(W, player, data, LS, 0.60)
+ 	end
+-	H.truthy(data.boosts.speed <= LB.MAX_BOOST, "tope de 60 minutos")
++	H.eq(LB.MAX_BOOST, 1200, "tope de 20 minutos")
++	H.near(data.boosts.speed, LB.MAX_BOOST, 2, "nueve turbos seguidos no pasan de 20 minutos")
++	-- Una partida guardada con más tiempo del tope (de cuando se sumaban hasta 60 minutos) no lo pierde.
++	data.boosts.speed = 3000
++	openWith(W, player, data, LS, 0.60)
++	H.near(data.boosts.speed, 3000, 2, "lo que ya quedaba no baja")
+ end)
+ 
+ H.case("Mineral prismático: a la mochila sin ocupar sitio y se vende", function()
+diff -ru --strip-trailing-cr dA/tools/economia/partida.luau dB/tools/economia/partida.luau
+--- dA/tools/economia/partida.luau	2026-12-19 13:39:15.085184296 +0000
++++ dB/tools/economia/partida.luau	2026-12-19 13:39:15.127445121 +0000
+@@ -99,6 +99,14 @@
+ 		return prize
+ 	end
+ 	local Formulas, Fields = W.Formulas, W.Fields
++	-- Valor (ya con el multiplicador) de los tesoros que salen al picar: se cobran al vender, así
++	-- que en «venta» no se distinguen. Se apunta aparte para saber cuánto pesan.
++	local treasureCoins = 0
++	local realTreasure = VS.giveTreasure
++	VS.giveTreasure = function(player_, data_, fieldId, item, ...)
++		treasureCoins += Fields[fieldId].requiredPower * item.value * Formulas.coinMultiplier(data_) * Formulas.sellBonus(data_)
++		return realTreasure(player_, data_, fieldId, item, ...)
++	end
+ 	local Drills = W.require("shared/Config/Drills")
+ 	local Upgrades = W.require("shared/Config/Upgrades")
+ 	local Miners = W.require("shared/Config/Miners")
+@@ -451,6 +459,37 @@
+ 	for z, info in zoneIncome do
+ 		perZone[z] = info.time > 0 and info.coins / info.time * 60 or 0
+ 	end
++	-- Avisos de premio que ha visto el jugador al picar (lo que el servidor manda al cliente):
++	--   regalo  = roca cuyo regalo se abre (alguna tirada desde Drops.GIFT_TIER que entró de verdad)
++	--   veta, tesoro, brillante, nuevo (mineral nuevo o del álbum), bloque = tarjetas grandes (Reveal)
++	--   segundos = tiempo con una tarjeta grande en pantalla (HOLD + SUSPENSE de RevealController)
++	local HOLD = { 1.1, 1.3, 1.9, 2.3, 3, 4.5 }
++	local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85, 1.3 }
++	local giftTier = Drops.GIFT_TIER or 2
++	local avisos = { regalo = 0, veta = 0, tesoro = 0, brillante = 0, nuevo = 0, bloque = 0, segundos = 0, minerales = 0 }
++	for _, item in W.sent do
++		local info = item.args[1]
++		if item.remote == "Drops" and type(info) == "table" then
++			local gift = false
++			for _, result in info.results do
++				local mineral = result.kind == "ore" or result.kind == "shiny"
++				if mineral then
++					avisos.minerales += result.stored
++				end
++				if result.tier >= giftTier and (not mineral or result.stored > 0) then
++					gift = true
++				end
++			end
++			avisos.regalo += gift and 1 or 0
++		elseif item.remote == "Reveal" and type(info) == "table" then
++			local kind = ({ vein = "veta", treasure = "tesoro", shiny = "brillante", ore = "nuevo", lucky = "bloque" })[info.kind]
++			if kind then
++				avisos[kind] += 1
++				local rarity = math.clamp(info.rarity or 1, 1, #HOLD)
++				avisos.segundos += HOLD[rarity] + SUSPENSE[rarity]
++			end
++		end
++	end
+ 	W.leave(player)
+ 	-- «misiones» junta lo que llega dentro de collect: tablones, vetas escondidas y Bujía automática.
+ 	src.tablones = boardCoins
+@@ -462,6 +501,7 @@
+ 		firstLoop = firstLoop, talkErrors = talkErrors, drill = data.drill, zones = data.zones, coins = data.coins,
+ 		lifetime = data.lifetimeEarned, upgrades = table.clone(data.upgrades), miners = Formulas.minerCount(data),
+ 		lucky = table.clone(data.lucky.found), opened = data.lucky.opened, boostTime = boostTime,
++		avisos = avisos, treasureCoins = treasureCoins,
+ 	}
+ end
+ 
+@@ -504,6 +544,13 @@
+ 		for kind, v in r.boostTime or {} do
+ 			table.insert(parts, string.format("tiempo_%s=%.0f", kind, v))
+ 		end
++		for kind, v in r.avisos or {} do
++			table.insert(parts, string.format("av_%s=%.0f", kind, v))
++		end
++		table.insert(parts, "tesoros_valor=" .. math.floor(r.treasureCoins or 0))
++		for kind, level in r.upgrades or {} do
++			table.insert(parts, "mejora_" .. kind .. "=" .. level)
++		end
+ 		if r.firstLoop then
+ 			table.insert(parts, "venta1_monedas=" .. r.firstLoop.coins)
+ 			table.insert(parts, "venta1_cobro=" .. r.firstLoop.gained)
+diff -ru --strip-trailing-cr dA/tools/economia/partida.py dB/tools/economia/partida.py
+--- dA/tools/economia/partida.py	2026-12-19 13:39:15.133292957 +0000
++++ dB/tools/economia/partida.py	2026-12-19 13:39:15.135139036 +0000
+@@ -142,6 +142,24 @@
+             print("  premios de tiempo activos: " + ", ".join(
+                 f"{k[7:]} {statistics.mean(r.get(k, 0) for r in rs) / statistics.mean(r['t'] for r in rs):.1%}"
+                 for k in ("tiempo_ores", "tiempo_speed", "tiempo_robots")))
++        if any("av_regalo" in r for r in rs):
++            rocas = sum(r["rocas"] for r in rs) or 1
++            segundos = sum(r["t"] for r in rs) or 1
++            def cada(key):
++                n = sum(r.get(key, 0) for r in rs)
++                return f"1 de cada {rocas / n:.0f} rocas (cada {segundos / n:.0f} s)" if n else "nunca"
++            grandes = sum(r.get(k, 0) for r in rs for k in ("av_veta", "av_tesoro", "av_brillante", "av_nuevo", "av_bloque")) or 1
++            ganado = sum(r.get("ganado", 0) for r in rs) or 1
++            print("  premios al picar:")
++            print(f"    regalo de la franja      {cada('av_regalo')}")
++            for label, key in (("veta", "av_veta"), ("tesoro", "av_tesoro"), ("brillante", "av_brillante"), ("mineral nuevo", "av_nuevo"), ("Bloque de la Suerte", "av_bloque")):
++                print(f"    {label:<24} {cada(key)}")
++            print(f"    tarjeta grande (todas)   1 de cada {rocas / grandes:.0f} rocas (cada {segundos / grandes:.0f} s); en pantalla el {sum(r.get('av_segundos', 0) for r in rs) / segundos:.1%} del tiempo")
++            print(f"    minerales por roca       {sum(r.get('av_minerales', 0) for r in rs) / rocas:.2f}")
++            print(f"    de todas las monedas: vetas {sum(r.get('src_vetas', 0) for r in rs) / ganado:.1%}, tesoros {sum(r.get('tesoros_valor', 0) for r in rs) / ganado:.1%}, Bloque (monedas directas) {sum(r.get('src_suerte', 0) for r in rs) / ganado:.1%}")
++        mejoras = sorted({k for r in rs for k in r if k.startswith("mejora_")})
++        if mejoras:
++            print("  mejoras al acabar (mediana): " + ", ".join(f"{k[7:]} {q([r.get(k, 0) for r in rs], .5):.0f}" for k in mejoras))
+         print(f"  al acabar: taladro {q([r['taladro'] for r in rs], .5):.0f}, zona {q([r['zonas'] for r in rs], .5):.0f}, tiempo {fmt_t(q([r['t'] for r in rs], .5))}, rocas {q([r['rocas'] for r in rs], .5):.0f}")
+ 
+ 

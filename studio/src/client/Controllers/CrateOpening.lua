@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Quests = require(Shared.Config.Quests)
 local Miners = require(Shared.Config.Miners)
 local IconosTexto = require(Shared.IconosTexto)
+local Firmas = require(Shared.Firmas)
 local Models = require(Shared.Models)
 local Ui = require(script.Parent.Ui)
 local Juice = require(script.Parent.Juice)
@@ -216,8 +217,7 @@ end
 -- El sonido de la rareza suena aquí, justo al abrirse. Antes lo ponía Audio al llegar el aviso
 -- del servidor y destripaba el premio durante el suspense.
 local function revealSound(def)
-	local order = Miners.RARITY[def.rarity].order + (if def.mutation then 1 else 0)
-	SoundController.play("reveal_" .. math.clamp(order, 1, 5))
+	SoundController.play(Firmas.forRobot(def.id))
 end
 
 ------------------------------------------------------------------ UNA APERTURA

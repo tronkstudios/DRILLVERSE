@@ -13,6 +13,7 @@ local NumberFormat = require(Shared.NumberFormat)
 local Zonas = require(Shared.Zonas)
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
+local ZonaAmbiente = require(script.Parent.ZonaAmbiente)
 
 local RGB = Color3.fromRGB
 local GOLD, GREEN, WHITE = RGB(255, 214, 90), RGB(120, 255, 140), Color3.new(1, 1, 1)
@@ -237,6 +238,7 @@ function ZoneController.start()
 			local zone = root and Zonas.at(root.Position)
 			if zone ~= current then
 				current = zone
+				ZonaAmbiente.set(zone)
 				refreshPanel()
 			else
 				fitLines() -- el botón de la habilidad puede aparecer después

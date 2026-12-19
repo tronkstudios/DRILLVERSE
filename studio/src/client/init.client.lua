@@ -29,6 +29,15 @@ AmbienceController.start()
 CartController.start()
 local GuideController = require(Controllers:WaitForChild("GuideController"))
 GuideController.start() -- objetivo de los primeros minutos, con flecha y rastro de luces
+-- Bujía explica lo básico al empezar, con dibujos (saltable). Si fallara, el juego sigue igual.
+task.spawn(function()
+	local ok, err = pcall(function()
+		require(Controllers:WaitForChild("BujiaGuia")).start()
+	end)
+	if not ok then
+		warn("[BujiaGuia]", err)
+	end
+end)
 local RevealController = require(Controllers:WaitForChild("RevealController"))
 RevealController.start() -- tarjeta de premios sorpresa y minerales nuevos
 local LuckPanel = require(Controllers:WaitForChild("LuckPanel"))

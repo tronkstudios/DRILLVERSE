@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drillverse · sonidos de lo que te toca</title>
+<style>
+:root{--bg:#1d1a2b;--card:#2a2640;--ink:#fff8ea;--soft:#bdb6d6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Trebuchet MS",system-ui,sans-serif;padding:20px 16px 48px}
+main{max-width:860px;margin:0 auto}h1{font-size:1.6rem;margin:0 0 6px}p{color:var(--soft);margin:0 0 14px;max-width:62ch}
+h2{font-size:1.05rem;margin:26px 0 10px}.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-weight:700;color:var(--ink);background:var(--card);border:2px solid var(--c,#6f6891);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:hover{background:#37315a}button:focus-visible{outline:3px solid #fff;outline-offset:2px}button.on{background:var(--c,#6f6891);color:#15121f}
+.big button{font-size:1.1rem;padding:14px 18px}
+</style></head><body><main>
+<h1>Sonidos de lo que te toca</h1>
+<p>Toca un botón para oírlo. Cada cosa tiene su melodía, y cuanto más rara, más grande suena. Aquí suenan los instrumentos propios de Drillverse. Hasta que se suban a Roblox, el juego toca las mismas melodías con los sonidos que ya tenía.</p>
+<h2>Compara</h2><div class="row big" id="compare"></div><div id="groups"></div>
+</main><script>
+const DATA=/*DATOS*/null;
+const COLORS={"Común":"#aab0be","Poco común":"#5ac86e","Raro":"#4696ff","Épico":"#af5ff0","Legendario":"#ffbe28","Mítico":"#ff4678"};
+let ctx,out,buffers={},playing=[],current;
+async function start(){ctx=new(window.AudioContext||window.webkitAudioContext)();out=ctx.createDynamicsCompressor();out.threshold.value=-4;out.ratio.value=12;out.connect(ctx.destination);
+ for(const[n,b]of Object.entries(DATA.audio)){const raw=Uint8Array.from(atob(b),c=>c.charCodeAt(0));buffers[n]=await ctx.decodeAudioData(raw.buffer)}}
+let ready;
+async function play(item,button){ready??=start();await ready;await ctx.resume();
+ for(const s of playing)try{s.stop()}catch{}playing=[];current?.classList.remove("on");current=button;button.classList.add("on");
+ const t0=ctx.currentTime+.03;let end=0;
+ for(const[n,semi,at,gain]of item.notes){const[vol,cut]=DATA.instruments[n],s=ctx.createBufferSource(),g=ctx.createGain(),v=vol*gain*item.volume;
+  s.buffer=buffers[n];s.playbackRate.value=2**(semi/12);g.gain.setValueAtTime(v,t0+at);g.gain.setValueAtTime(v,t0+at+cut);g.gain.linearRampToValueAtTime(0,t0+at+cut+.12);
+  s.connect(g).connect(out);s.start(t0+at);s.stop(t0+at+cut+.15);playing.push(s);end=Math.max(end,at+Math.min(cut,buffers[n].duration))}
+ setTimeout(()=>{if(current===button)button.classList.remove("on")},end*1000)}
+function button(item,label){const b=document.createElement("button");b.textContent=label||item.label;const r=item.label.split(" · ").pop();if(COLORS[r])b.style.setProperty("--c",COLORS[r]);b.onclick=()=>play(item,b);return b}
+const find=s=>DATA.groups.flatMap(g=>g.items).find(i=>i.label.startsWith(s));
+for(const s of["Carbón","Diamante ·","Ojo del huracán ·","Estrella enterrada"])document.getElementById("compare").append(button(find(s)));
+for(const g of DATA.groups){const h=document.createElement("h2"),r=document.createElement("div");h.textContent=g.name;r.className="row";r.append(...g.items.map(i=>button(i)));document.getElementById("groups").append(h,r)}
+</script></body></html>

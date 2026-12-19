@@ -18,6 +18,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Fields = require(Shared.Config.Fields)
+local Zonas = require(Shared.Zonas)
 local SoundController = require(script.Parent.SoundController)
 
 local MusicController = {}
@@ -37,6 +38,9 @@ local scene: string? = nil -- "menu" mientras está el menú principal
 local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
 
 local function insideZone(id: number, position: Vector3, extra: number): boolean
+	if Zonas.inArea(Fields[id], position) then
+		return true -- las zonas de la región 1 son mapas enteros
+	end
 	local offset = position - Fields[id].center
 	return math.abs(offset.X) < HALF + extra and math.abs(offset.Z) < HALF + extra and math.abs(offset.Y) < 60
 end

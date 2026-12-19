@@ -73,10 +73,10 @@ local C = {
 
 -- Qué se enseña de cada mejora (icono y texto del efecto por nivel).
 local UPGRADE_INFO = {
-	Power = { icon = "up", effect = bonus(Upgrades.Power.perLevel * 100) .. " % de potencia", color = Color3.fromRGB(255, 190, 50) },
-	Speed = { icon = "speed", effect = bonus(Upgrades.Speed.perLevel) .. " golpes/s", color = Color3.fromRGB(80, 200, 255) },
-	Backpack = { icon = "bag", effect = bonus(Upgrades.Backpack.perLevel) .. " huecos", color = Color3.fromRGB(90, 150, 255) },
-	Luck = { icon = "luck", effect = bonus(Upgrades.Luck.perLevel * 100) .. " pp de suerte", color = Color3.fromRGB(90, 215, 95) },
+	Power = { icon = "upPower", effect = bonus(Upgrades.Power.perLevel * 100) .. " % de potencia", color = Color3.fromRGB(255, 190, 50) },
+	Speed = { icon = "upSpeed", effect = bonus(Upgrades.Speed.perLevel) .. " golpes/s", color = Color3.fromRGB(80, 200, 255) },
+	Backpack = { icon = "upBag", effect = bonus(Upgrades.Backpack.perLevel) .. " huecos", color = Color3.fromRGB(90, 150, 255) },
+	Luck = { icon = "upLuck", effect = bonus(Upgrades.Luck.perLevel * 100) .. " pp de suerte", color = Color3.fromRGB(90, 215, 95) },
 }
 
 local function new(className: string, props: { [string]: any }, parent: Instance?): any
@@ -994,12 +994,16 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			tabBuy = { tabs.Buy, compact.tabs.Buy },
 			close = { fullClose, compact.close },
 			buy = { cards[2] and cards[2].buy, compact.cardBuy },
+			-- Guía de Bujía (BujiaGuia): el botón de la mejora Mochila.
+			mochila = { upgradeRows.Backpack and upgradeRows.Backpack.buy, compact.rows.Backpack and compact.rows.Backpack.buy },
 		}
 		for key, pair in targets do
 			if pair[1] then
 				pair[1]:SetAttribute("Tutorial", if compactMode then nil else key)
 			end
-			pair[2]:SetAttribute("Tutorial", if compactMode then key else nil)
+			if pair[2] then
+				pair[2]:SetAttribute("Tutorial", if compactMode then key else nil)
+			end
 		end
 	end
 

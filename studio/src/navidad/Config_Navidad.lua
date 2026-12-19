@@ -12,10 +12,13 @@ Navidad.FINISH = DateTime.fromUniversalTime(2027, 1, 7).UnixTimestamp -- 00:00 U
 Navidad.FINISH_TEXT = "6 de enero"
 
 -- Rocas de Navidad (con nieve y regalos).
-Navidad.ROCK_CHANCE = 1 / 12   -- parte de las rocas de las zonas
-Navidad.QUARRY_CHANCE = 1 / 6  -- en la cantera de bienvenida, junto a la aparición
-Navidad.ROCK_FLAKES = 3
-Navidad.QUARRY_FLAKES = 1      -- vuelven a salir en 3 s: dan menos
+-- 19-12-2026 (josemi: «salen muchísimas»): antes 1 de cada 12 rocas (1 de cada 6 en la cantera) con
+-- 3 copos (1 en la cantera). Ahora salen menos y cada una da más copos: la misión de copos va al
+-- mismo ritmo (unos 35 copos cada 100 rocas en las zonas y 28 en la cantera, como antes).
+Navidad.ROCK_CHANCE = 1 / 30   -- parte de las rocas de las zonas
+Navidad.QUARRY_CHANCE = 1 / 12 -- en la cantera de bienvenida, junto a la aparición
+Navidad.ROCK_FLAKES = 7
+Navidad.QUARRY_FLAKES = 2      -- vuelven a salir en 3 s: dan menos
 Navidad.ROCK_COINS = 6         -- monedas = potencia de la zona x esto
 Navidad.ROCKS_PER_FLAKE = 8    -- sin depender de la suerte: 1 copo cada tantas rocas normales
 
@@ -32,6 +35,7 @@ Navidad.SNOW = Color3.fromRGB(224, 234, 246)
 -- Cuánta nieve cuaja en cada zona (0 = nada, 1 = como en la plaza). Cada bioma conserva su paleta:
 -- la playa sigue siendo arena y el volcán, lava. Lo que no sale aquí (plaza, valle, montañas) va a 1.
 Navidad.SNOW_BY_ZONE = {
+	["Bosque"] = 0.08, -- la región 1 entera: la Pradera se ve verde y las Setas, violetas (solo escarcha)
 	["Pradera Pedrusca"] = 0.45, -- hierba con escarcha: se ve verde
 	["Bosque de Setas"] = 0.3,
 	["Playa de Coral"] = 0,

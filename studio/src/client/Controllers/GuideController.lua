@@ -24,7 +24,7 @@ local UserInputService = game:GetService("UserInputService")
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 local Quests = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Quests"))
-local Fields = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Fields"))
+local Mapas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Mapas"))
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
 
@@ -49,6 +49,7 @@ local DOT_GAP = 5 -- studs entre luces
 local REFRESH = 0.25 -- s entre cálculos del objetivo
 
 local GuideController = {}
+GuideController.extra = nil -- gancho de BujiaGuia: un paso propio en la tarjeta (ver objective)
 local state, quest = nil, nil -- State (monedas, mochila, taladro) y QuestState (misiones)
 local gui, card, title, detail, meta, bar, fill, routeButton
 local routeHidden = false -- en compacto, al taladrar sin parar (HudLayout.folded)
@@ -203,6 +204,14 @@ local function objective()
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
 	local key = "paso" .. info.step
+	-- Paso extra de la guía de Bujía (BujiaGuia.objetivo): «¡Mochila más grande!» tras la primera
+	-- venta. Devuelve el destino como clave de tienda («Drills»). Si falla, la tarjeta sigue igual.
+	if GuideController.extra and not full then
+		local ok, k, h, t, p, w, pl = pcall(GuideController.extra, info, state, how)
+		if ok and k then
+			return k, h, t, p, if type(w) == "string" then nearest(shops(w)) else w, pl
+		end
+	end
 	-- Una sola orden, corta y con verbo; el detalle dice cómo con el control real.
 	if info.step == 1 then
 		if full then
@@ -233,9 +242,9 @@ local function objective()
 			local head, text = selling()
 			return key .. "v", head, text, progress, nil, "Vender"
 		end
-		return key, "¡Abre la segunda zona!", "Rocas de la Pradera: 3 encargos abren el Bosque de Setas", progress, nearest(rocks(true)), "Pradera"
+		return key, "¡Abre la segunda zona!", "Pica: 3 encargos abren el Bosque de Setas", progress, nearest(rocks(true)), "Rocas"
 	elseif info.step == 5 then
-		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots de la plaza", progress, nearest(shops("Miners")), "Tienda de robots"
+		return key, string.format("Ten 3 robots (%d/3)", info.progress or 0), "Cómpralos en la tienda de Robots", progress, nearest(shops("Miners")), "Tienda de robots"
 	end
 	return nil
 end
@@ -557,7 +566,8 @@ local function kidGuide(active, head, where, place)
 		end
 		-- Mientras se taladra, el bocadillo calla (la tarjeta ya dice lo mismo).
 		local drilling = player:GetAttribute("Taladrando") == true or HudLayout.folded
-		bubble.Enabled = os.clock() - talkedAt < TALK_SECONDS and not drilling
+		-- Mientras habla en su caja de abajo (BujiaGuia), tampoco: una sola Bujía hablando.
+		bubble.Enabled = os.clock() - talkedAt < TALK_SECONDS and not drilling and not player:GetAttribute("BujiaHabla")
 	else
 		bubble.Enabled = false
 	end
@@ -726,40 +736,30 @@ local function pointEdge(goal)
 end
 
 -- ¿Hay alguna ventana grande abierta? (tienda, robots, mochila, misiones…)
--- En el Bosque Pedrusco (región 1, BosqueBuilder) las minas están dentro de las montañas: si
--- el destino está en una mina y el jugador anda por el bosque, la guía señala la boca de esa
--- mina (o la de la mina 1 si el destino no está en ninguna).
-local function inBosque(position)
-	local map = workspace:FindFirstChild("Map")
-	local bosque = map and map:FindFirstChild("Bosque")
-	local origin, half = bosque and bosque:GetAttribute("Origin"), bosque and bosque:GetAttribute("Half")
-	if typeof(origin) ~= "Vector3" or type(half) ~= "number" then
-		return false
+-- El campamento y cada zona de la región 1 son mapas aparte (Config/Mapas). Si lo que toca está en
+-- otro, la guía señala la puerta de viaje: en el campamento, la entrada de la zona 1; en una zona o en
+-- el Bosque Salvaje, la puerta de vuelta (para los taladros, el botón TALADROS, que lleva directo).
+-- El destino puede ser nil: lo que está en otro mapa no está cargado.
+local SHOPS = { Taller = "¡Toca TALADROS!", ["Tienda de robots"] = "Vuelve al campamento", ["Jefa Bujía"] = "Vuelve al campamento" }
+local function door(id)
+	for _, pad in CollectionService:GetTagged("PuertaViaje") do
+		if pad:GetAttribute("Zona") == id and pad:IsDescendantOf(workspace) then
+			return pad
+		end
 	end
-	return math.abs(position.X - origin.X) <= half and math.abs(position.Z - origin.Z) <= half
+	return nil
 end
-
-local function viaBosque(root, where)
-	if not root or not where or not where:IsDescendantOf(workspace) or not inBosque(root.Position) then
-		return where
+local function viaMapa(root, head, text, where, place)
+	local here = root and Mapas.at(root.Position)
+	if not here then
+		return head, text, where, place
 	end
-	local at = if where:IsA("Model") then where:GetPivot().Position else where.Position
-	if inBosque(at) then
-		return where
+	if here.id == "hub" and place == "Rocas" then
+		return "¡Viaja a " .. Mapas.byId(1).name .. "!", device().shop, door(1), "Viaje"
+	elseif here.id ~= "hub" and SHOPS[place] then
+		return head, SHOPS[place], door("hub"), place
 	end
-	local mine = 1
-	for id, field in Fields do
-		local d = at - field.center
-		if math.abs(d.X) <= 70 and math.abs(d.Z) <= 70 then
-			mine = id
-		end
-	end
-	for _, mouth in CollectionService:GetTagged("BocaMina") do
-		if mouth:GetAttribute("Mina") == mine and mouth:IsDescendantOf(workspace) then
-			return mouth
-		end
-	end
-	return where
+	return head, text, where, place
 end
 
 local function panelOpen()
@@ -778,7 +778,7 @@ local function refresh()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local key, head, text, progress, where, place = objective()
-	where = viaBosque(root, where)
+	head, text, where, place = viaMapa(root, head, text, where, place)
 	local onRails = character and character:GetAttribute("OnRails")
 	gui.Enabled = key ~= nil and root ~= nil and not onRails
 	if not key then

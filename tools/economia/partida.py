@@ -142,6 +142,24 @@ def summary(rows, title):
             print("  premios de tiempo activos: " + ", ".join(
                 f"{k[7:]} {statistics.mean(r.get(k, 0) for r in rs) / statistics.mean(r['t'] for r in rs):.1%}"
                 for k in ("tiempo_ores", "tiempo_speed", "tiempo_robots")))
+        if any("av_regalo" in r for r in rs):
+            rocas = sum(r["rocas"] for r in rs) or 1
+            segundos = sum(r["t"] for r in rs) or 1
+            def cada(key):
+                n = sum(r.get(key, 0) for r in rs)
+                return f"1 de cada {rocas / n:.0f} rocas (cada {segundos / n:.0f} s)" if n else "nunca"
+            grandes = sum(r.get(k, 0) for r in rs for k in ("av_veta", "av_tesoro", "av_brillante", "av_nuevo", "av_bloque")) or 1
+            ganado = sum(r.get("ganado", 0) for r in rs) or 1
+            print("  premios al picar:")
+            print(f"    regalo de la franja      {cada('av_regalo')}")
+            for label, key in (("veta", "av_veta"), ("tesoro", "av_tesoro"), ("brillante", "av_brillante"), ("mineral nuevo", "av_nuevo"), ("Bloque de la Suerte", "av_bloque")):
+                print(f"    {label:<24} {cada(key)}")
+            print(f"    tarjeta grande (todas)   1 de cada {rocas / grandes:.0f} rocas (cada {segundos / grandes:.0f} s); en pantalla el {sum(r.get('av_segundos', 0) for r in rs) / segundos:.1%} del tiempo")
+            print(f"    minerales por roca       {sum(r.get('av_minerales', 0) for r in rs) / rocas:.2f}")
+            print(f"    de todas las monedas: vetas {sum(r.get('src_vetas', 0) for r in rs) / ganado:.1%}, tesoros {sum(r.get('tesoros_valor', 0) for r in rs) / ganado:.1%}, Bloque (monedas directas) {sum(r.get('src_suerte', 0) for r in rs) / ganado:.1%}")
+        mejoras = sorted({k for r in rs for k in r if k.startswith("mejora_")})
+        if mejoras:
+            print("  mejoras al acabar (mediana): " + ", ".join(f"{k[7:]} {q([r.get(k, 0) for r in rs], .5):.0f}" for k in mejoras))
         print(f"  al acabar: taladro {q([r['taladro'] for r in rs], .5):.0f}, zona {q([r['zonas'] for r in rs], .5):.0f}, tiempo {fmt_t(q([r['t'] for r in rs], .5))}, rocas {q([r['rocas'] for r in rs], .5):.0f}")
 
 

@@ -1,5 +1,35 @@
 # Bitácora técnica de DRILLVERSE
 
+## 19 de diciembre de 2026 · Un solo hub y cada zona en su mapa
+
+Hilo del mapa, solo en archivos (josemi estaba jugando en Studio). Sin hornear y sin probar en Play.
+
+- Motivo: josemi pidió un solo hub, muy básico, solo para ir a los sitios (árbol gigante, Bujía, Chispa, tiendas y senderos), con entradas pequeñas ambientadas y «Viajar» (E). Pradera, Setas, Playa y Cantera debían ser mapas aparte, grandes y con varias minas. «No pongas todo aquí en el hub porque queda muy mal».
+- Cambios: `Config/Mapas` (nuevo) lista los seis mapas (campamento, zonas 1 a 4 y Bosque Salvaje), en el mismo mundo a 1.400 studs. `Fields[n].area` trae el cuadrado de cada zona y sus tres minas; `Zonas.mines` las coloca. `BosqueBuilder` construye todos con la misma tubería (`useMap`). `BosqueService` atiende las puertas (etiqueta `PuertaViaje`) y deja cargado a cada jugador solo el relieve de su mapa (`PersistentPerPlayer`). `TravelService` llega a la pieza «Llegada», vende en el puesto de la zona y pone el atributo `Viajando`; `BosqueController` pinta candados y el cartel «Viajando a...». La guía y Bujía mandan primero a la Pradera. Brainbots y PvE pasan al Bosque Salvaje, al que se entra desde las Setas.
+- Quitado: plaza antigua, cantera de bienvenida del hub (sus rocas están en la llegada a la Pradera), hoguera, tiendas de lona, poste de flechas, parterres y túneles cerrados.
+- Sin tocar precios, vidas, premios, probabilidades ni `data`.
+- Pruebas sin Studio: `tiendas_ui` 377, `guia_bujia` 68, `audio_cliente` 1.086, `cajas_apertura` 74 y `menu_principal` 47, sin fallos; `qa_correr` bien salvo `qa_tutorial`, que falla igual que antes. Vistas con `tools/regiones/vista_region.py`. En Studio: `tests/studio/bosque_play_check.luau` está reescrito para estos mapas, sin ejecutar.
+
+## 19 de diciembre de 2026 · Bujía enseña a jugar a los peques
+
+Hilo del tutorial de Bujía, sin Studio. Sin probar en Play.
+
+- Motivo: josemi quiere que, al empezar, Bujía guíe y explique lo muy básico para niños de 5 años (qué hay, qué es una mina, picar, vender y mejorar la mochila) y que se pueda saltar.
+- Cambios: `BujiaGuia` (nuevo, cliente) comenta la cadena de misiones de Bujía con frases de 2 a 6 palabras, un dibujo grande en cada frase y un aro sobre el botón que toca (mochila, VENDER, TALADROS, mejora Mochila). Paso nuevo «¡Mochila más grande!» tras la primera venta, deducido de `upgrades.Backpack` (la mejora que ya había en TALADROS → MEJORAR); la tarjeta de `GuideController` lo enseña con un gancho (`GuideController.extra`, clave `paso3m`) y calla su bocadillo mientras Bujía habla abajo. Explica la mina al llegar al paso 4 y se despide al entrar en la cueva o al abrir la segunda zona. `BujiaDialogue` admite un dibujo por frase y letra más grande. `DrillShop` marca el botón de la mejora Mochila (`Tutorial = "mochila"`). `GuiaService` (nuevo, servidor) guarda `data.guia.estado` («nueva», «saltada», «hecha»; sin el campo cuenta como nueva, o hecha si la partida ya pasó la zona 2) y pone el atributo `GuiaBujia`. Saltar: botón de la caja (dos toques) o fila del menú del engranaje, que también deja volver a verla. Frases en `Config/Tutorial.GUIA`.
+- `tools/studio_sync/servir_src.py` ya copia `BujiaDialogue`, `Spotlight` y `Config/Tutorial`; `TutorialController` y `TutorialService` siguen fuera (una sola guía).
+- Sin tocar misiones, premios, precios ni la cadena de Bujía: las partidas a medias siguen donde iban.
+- Pruebas: `tests/luau/guia_bujia.py` (nuevo) 65 bien: recorrido completo, saltar, volver a mitad, partida avanzada, primera venta de menos de 15 monedas (precio nuevo de la mochila: Bujía sigue con el taladro y la propone al llegar), reglas de la mochila, caja con dibujo, marca de la tienda en PC y móvil, y GuiaService. `tiendas_ui` 353 bien con el mismo fallo previo de `ZoneController`; `menu_principal` 47 bien. Bóveda consultada: «First-Time User Experience and Onboarding» (TL;DR y apartados 4 y 8). Aplicado: una frase, un destino y un señalador cada vez; dibujos antes que texto; el recordatorio sale una sola vez; saltar con confirmación sin perder premios; quien vuelve a mitad sigue donde iba. Descartado: esconder botones del HUD hasta su paso (la nota avisa de los problemas con quien salta o vuelve).
+
+## 19 de diciembre de 2026 · Firmas sonoras: cada cosa que te toca suena distinto
+
+Hilo de menú y música, sin Studio. Para oírlas: `docs/musica/firmas.html`.
+
+- Motivo: josemi notó que descubrir carbón sonaba igual que descubrir algo exclusivo. Solo había cinco sonidos de premio para todo el juego.
+- Cambios: `Shared/Firmas` (nuevo) compone una melodía propia para cada uno de los 60 minerales, sus brillantes, los 5 tesoros, las vetas, los premios del Bloque de la Suerte, los premios del día, los robots y las 12 zonas. Los instrumentos son tomas que ya estaban en `Assets`. `RevealController`, `CrateOpening`, `Audio.client` y `SoundController` las piden. Romper un épico o un legendario toca además el final de su melodía.
+- `tools/make_firmas.py` crea 14 instrumentos propios en `assets/audio/instrumentos` (sin subir) y la página de escucha.
+- Sin tocar servidor, probabilidades, premios ni `data`.
+- Pruebas: `audio_cliente` (1.084), `cajas_apertura` (74), menú, tiendas, ajustes y HUD bien. `qa_correr` bien salvo `qa_tutorial`, que falla igual que antes. Sin probar en Play: falta oír la mezcla con las tomas de Roblox.
+
 ## 19 de diciembre de 2026 · La Pradera Pedrusca, prado abierto con cueva
 
 Hilo del mapa, solo en archivos. Sin hornear y sin probar en Play.
@@ -200,3 +230,21 @@ Pruebas: nuevo `tests/luau/menu_principal.py` 47 bien; `audio_cliente` 152 bien 
 Cambio: plantas por región (`Config/Plantas`), renacer con Taller (`Config/Rebirth`, `RebirthService`, `RenacerController`), Caja Fuerte donde guardan los robots y se vende junto a una puerta o un vendedor, con tutorial de 6 pasos (`Config/CajaFuerte`, `CajaFuerteService`, `CajaController`) y Bloque de la Suerte gratis con probabilidades a la vista (`Config/LuckyBlock`, `LuckyService`, `SuerteController`). Datos nuevos con valor por defecto: `rebirth`, `lucky`, `boosts`, `silo`. `partida.py` mide el bloque (`--sin-suerte`) y la cadena de renaceres (`--renacer`), y limpia el doble entre partidas (antes se quedaba sin memoria). Detalle, medidas y ganchos para el mapa: `docs/minas-interiores/IMPLEMENTACION.md`.
 Motivo: respuestas 1, 3, 6 y 8 de josemi y `docs/regiones/PLAN.md`.
 Pruebas: `qa_renacer` 9/9, `qa_suerte` 14/14, `qa_caja` 12/12, `tiendas_ui` 342/342; suite completa sin fallos nuevos (`qa_tutorial` ya fallaba; `qa_combate_pve` es del hilo de combate). No probado en Play.
+
+## 19-12-2026 · Las cuatro zonas de la región 1, paisaje abierto (archivos, sin Studio)
+
+Cambio: `Fields[2..4].area`, `Shared/Zonas` (esquinas redondas y orden), `BosqueBuilder` (cuevas 2 a 4, suelos, corros, lomas, jubilar parcelas), `SetasGigantes`, `Paisajes` y `ZonaAmbiente` (nuevos), `MechanicsService` (perlas junto al jugador y marea en el lago), `MapThemes.props`, `BosqueController`, `BosqueService`, `ZoneController` y `tools/regiones/vista_region.py` (nuevo).
+Motivo: josemi (13:21 y 13:29): la Pradera y el Bosque de Setas tienen que ser un mapa de verdad donde entras en las minas y las explotas, con setas distintas y luciérnagas de colores, «y eso con todos».
+Pruebas: todo compila; la región completa se construye con el código real sobre el Roblox simulado (304 rocas, 48 corros, 28.080 piezas) y se han mirado sus vistas; `tiendas_ui` y `qa_correr` sin fallos nuevos (`qa_tutorial` ya fallaba). No horneado en Studio ni probado en Play.
+
+## 19-12-2026 · Premios al picar, mochila y ritmo de regiones (archivos, sin Studio)
+
+Cambio: el regalo de la franja solo sale desde «Veta rica» (`Drops.GIFT_TIER = 3`, lo lee `DropsController`); vetas a la mitad (`Veins.CHANCE` 0,025, seca a 60); tesoros más raros (1 de cada 100 a 10.000, seguros a 600 y 12.000); Bloque de la Suerte 1 de cada 300 (190 en la planta 12), seguro a 750 y premios de tiempo que se rellenan hasta 20 min sin bajar lo que quedaba (`LuckyService`); rocas de Navidad 1 de cada 30 con 7 copos; mochila al 10 % del taladro por nivel y 2 niveles por taladro (`Upgrades.Backpack`); taladros 5 a 14 más caros (`Config/Drills`). `partida.py` cuenta los avisos de premio, el valor de los tesoros y las mejoras compradas. Detalle y medidas en `docs/ECONOMIA_PREMIOS_Y_RITMO_2026-12-19.md`; se deshace con `docs/economia_premios_ritmo_2026-12-19.diff`.
+Motivo: josemi: los premios al picar salen muchísimos y dan ventaja, la mochila no puede estar chetada y en 2 horas no se puede pasar el juego. Medido: premio en 1 de cada 2 rocas con Navidad, mochila de 105 huecos por 20 monedas y las 12 zonas en 4 h.
+Pruebas: `qa_economia` 7 (nueva «presupuesto de premios al picar»), `qa_suerte` 14, suite completa sin fallos nuevos (`qa_tutorial` y `qa_iconos` ya fallaban), `test_drops` OK. `partida.py` 12 partidas de 16 h: jugador medio, región 2 a los 47 min, región 3 a las 4,1 h, 12 zonas a las 7,9 h. Ejecutado en la nube con una copia de `studio/src`. No probado en Studio, Play ni móvil. Sin tocar saldos guardados.
+
+## 19-12-2026 · Región 1 nueva instalada en Studio y primera prueba (copia Bosque-Studio)
+
+Cambio: sincronizado todo `studio/src` (mapa, combate, sonidos, iconos, guía de Bujía y economía) y horneado `BosqueBuilder.build()`. `SNOW_BY_ZONE["Bosque"] = 0.08`, luz violeta más suave, cartel de las minas 2 a 4 sin «¡Entra y pica!» y `DialogoNpc` en `QuestController` (este último en archivos, sin instalar). `tools/studio_sync/sincronizar.luau` guarda el guion de copia.
+Motivo: josemi pidió parar la partida e instalar; la Navidad pintaba de blanco toda la región y la caja de Bujía se montaba con la de Chispa.
+Pruebas en Play (PC): 304 rocas, ninguna fuera de su zona; se entra y se sale andando de la cueva 1; la barrera de la mina 2 no deja pasar; 60 fps en el campamento; consola sin errores. Sin probar: móvil, minas 3 y 4, combate, sonidos, economía, mando a fondo, dos jugadores y guardado real.

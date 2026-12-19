@@ -1,6 +1,6 @@
 -- Bloque de la Suerte con el código real (Config/LuckyBlock, LuckyService, GameService, DataService).
 -- Cubre: tabla de probabilidades (suma 1, únicos que pasan su parte), tirada estadística, seguro a
--- las 500 rocas, quién puede romperlo, mochila llena, premios (monedas, minerales, turbo, prisma,
+-- las 750 rocas, quién puede romperlo, mochila llena, premios (monedas, minerales, turbo, prisma,
 -- únicos), duración solo jugando, bloque guardado al salir, rocas que no cuentan y renacer.
 -- Ejecutar: py tests/luau/qa_correr.py suerte
 local V = H.Vector3
@@ -35,7 +35,7 @@ end
 
 -- Hace salir un bloque (seguro) y lo deja con 1 de vida.
 local function spawnBlock(W, player, data, LS)
-	data.lucky.since = 499
+	data.lucky.since = W.require("shared/Config/LuckyBlock").PITY - 1
 	breakRocks(W, player, 1)
 	local block = LS.blockOf(player)
 	if block then
@@ -101,21 +101,22 @@ H.case("tirada: 20.000 premios caen cerca de su porcentaje", function()
 	end
 end)
 
-H.case("probabilidad por roca: 1 de 200 en la planta 1, más honda más fácil, Olfato ayuda", function()
+H.case("probabilidad por roca: 1 de 300 en la planta 1, más honda más fácil, Olfato ayuda", function()
 	local W, _, data, LB, LS = setup()
-	H.near(LS.chance(data, 1), 1 / 200, 1e-12, "planta 1")
+	H.near(LS.chance(data, 1), 1 / 300, 1e-12, "planta 1")
 	H.truthy(LS.chance(data, 12) > LS.chance(data, 1), "planta 12 más fácil")
-	H.near(LB.oneIn(12, 1), 123, 1e-9, "planta 12: 1 de 123")
+	H.near(LB.oneIn(12, 1), 190, 1e-9, "planta 12: 1 de 190")
 	H.near(LB.oneIn(99, 1), LB.oneIn(12, 1), 1e-9, "planta fuera de rango: la última")
 	data.rebirth.perks.Lucky = 5
-	H.near(LS.chance(data, 1), 1.25 / 200, 1e-12, "Olfato de la suerte al máximo: +25 %")
+	H.near(LS.chance(data, 1), 1.25 / 300, 1e-12, "Olfato de la suerte al máximo: +25 %")
 end)
 
-H.case("seguro: a las 500 rocas sale seguro y el contador vuelve a cero", function()
-	local W, player, data, _, LS = setup()
-	data.lucky.since = 498
+H.case("seguro: a las 750 rocas sale seguro y el contador vuelve a cero", function()
+	local W, player, data, LB, LS = setup()
+	H.eq(LB.PITY, 750, "seguro a las 750 rocas")
+	data.lucky.since = LB.PITY - 2
 	breakRocks(W, player, 1)
-	H.eq(data.lucky.since, 499, "cuenta la roca")
+	H.eq(data.lucky.since, LB.PITY - 1, "cuenta la roca")
 	H.eq(LS.blockOf(player), nil, "aún no")
 	breakRocks(W, player, 1)
 	local block = LS.blockOf(player)
@@ -125,10 +126,10 @@ H.case("seguro: a las 500 rocas sale seguro y el contador vuelve a cero", functi
 	H.eq(block:GetAttribute("Lucky"), true, "marcado")
 	H.truthy(block:HasTag("Rock"), "se puede picar")
 	-- Mientras está, no sale otro (y el contador sigue).
-	data.lucky.since = 499
+	data.lucky.since = LB.PITY - 1
 	breakRocks(W, player, 2)
 	H.eq(LS.blockOf(player), block, "uno cada vez")
-	H.eq(data.lucky.since, 501, "el contador sigue")
+	H.eq(data.lucky.since, LB.PITY + 1, "el contador sigue")
 end)
 
 H.case("tirada de suerte: con la tirada a favor sale al momento", function()
@@ -223,7 +224,7 @@ H.case("Lluvia de minerales: +50 % al picar durante 20 minutos jugados, y se avi
 	H.truthy(said, "aviso de fin")
 end)
 
-H.case("Taladro turbo: +50 % de golpes y se suma hasta 60 minutos como mucho", function()
+H.case("Taladro turbo: +50 % de golpes y se rellena hasta 20 minutos como mucho", function()
 	local W, player, data, LB, LS = setup()
 	local hps = W.Formulas.hitsPerSecond(data)
 	openWith(W, player, data, LS, 0.60) -- 0,57-0,72: Turbo
@@ -232,7 +233,12 @@ H.case("Taladro turbo: +50 % de golpes y se suma hasta 60 minutos como mucho", f
 	for _ = 1, 8 do
 		openWith(W, player, data, LS, 0.60)
 	end
-	H.truthy(data.boosts.speed <= LB.MAX_BOOST, "tope de 60 minutos")
+	H.eq(LB.MAX_BOOST, 1200, "tope de 20 minutos")
+	H.near(data.boosts.speed, LB.MAX_BOOST, 2, "nueve turbos seguidos no pasan de 20 minutos")
+	-- Una partida guardada con más tiempo del tope (de cuando se sumaban hasta 60 minutos) no lo pierde.
+	data.boosts.speed = 3000
+	openWith(W, player, data, LS, 0.60)
+	H.near(data.boosts.speed, 3000, 2, "lo que ya quedaba no baja")
 end)
 
 H.case("Mineral prismático: a la mochila sin ocupar sitio y se vende", function()

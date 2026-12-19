@@ -4,7 +4,9 @@
 --     Con mando, cruceta derecha (mantenerla un segundo salta el tutorial). Si no, pasa sola.
 --   * Se aparta mientras hay una ventana, una caja de robot o un diálogo de personaje.
 --   * Con «menos movimiento» el texto sale entero y la caja no se desliza.
--- Uso: say(lista de { texto, gesto }, opciones) · clear() · onSkip = función del botón Saltar.
+--   * Cada frase puede llevar un dibujo grande a la derecha ({ texto, gesto, dibujo }, nombre de
+--     Shared.Icons): los niños que aún no leen entienden la frase por el dibujo (BujiaGuia).
+-- Uso: say(lista de { texto, gesto, dibujo? }, opciones) · clear() · onSkip = función del botón Saltar.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +30,8 @@ local BujiaDialogue = {}
 BujiaDialogue.onSkip = nil
 
 local gui, box, body, skip, hint, view, camera
+local badge -- dibujo grande de la frase (a la derecha del texto)
+local badgeSize, portraitSize = 0, 72
 local drawnFace -- cara dibujada: se ve mientras el personaje 3D no haya llegado (lejos, streaming)
 local head, lids, baseView = nil, {}, CFrame.new()
 local queue = {}
@@ -145,9 +149,15 @@ local function place()
 	box.Size = UDim2.fromOffset(width, 0)
 	home = UDim2.new(0.5, 0, 1, -math.floor(bottom))
 	local portrait = if small then 46 else 72
+	portraitSize = portrait
 	view.Size = UDim2.fromOffset(portrait, portrait)
-	body.TextSize = if small then 15 else 20
-	body.Size = UDim2.new(1, -(portrait + 12), 0, 0)
+	-- Letra grande: la leen (o se la leen) niños de 5 años.
+	body.TextSize = if small then 17 else 22
+	badgeSize = if small then 42 else 60
+	badge.Size = UDim2.fromOffset(badgeSize, badgeSize)
+	local room = if badge.Visible then badgeSize + 8 else 0
+	body.Size = UDim2.new(1, -(portrait + 12 + room), 0, 0)
+	body.Position = UDim2.new(1, -room, 0, 6)
 	body.Parent.UISizeConstraint.MinSize = Vector2.new(0, portrait)
 	if visible then
 		box.Position = home
@@ -211,6 +221,28 @@ local function finishTyping()
 	end
 end
 
+-- Dibujo de la frase: se cambia en cada frase; sin dibujo, el texto usa todo el ancho.
+local function setBadge(name)
+	for _, child in badge:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	badge.Visible = type(name) == "string"
+	if badge.Visible then
+		local ok = pcall(Ui.icon, badge, name, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+		badge.Visible = ok
+		if ok and not Ui.reducedMotion() then
+			local pop = badge:FindFirstChildOfClass("UIScale") or Ui.make("UIScale", badge)
+			pop.Scale = 0.3
+			TweenService:Create(pop, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		end
+	end
+	local room = if badge.Visible then badgeSize + 8 else 0
+	body.Size = UDim2.new(1, -(portraitSize + 12 + room), 0, 0)
+	body.Position = UDim2.new(1, -room, 0, 6)
+end
+
 local function nextLine()
 	token += 1
 	local line = table.remove(queue, 1)
@@ -219,6 +251,7 @@ local function nextLine()
 		show(false)
 		return
 	end
+	setBadge(line[3])
 	local mine = token
 	local plain = BujiaDialogue.format(line[1], true)
 	local chars = {}
@@ -326,6 +359,10 @@ function BujiaDialogue.start()
 		Name = "Texto", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 6), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
 		Font = Enum.Font.FredokaOne, TextColor3 = WHITE, TextWrapped = true, RichText = true, Text = "", LineHeight = 1.08,
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	badge = Ui.make("Frame", row, {
+		Name = "Dibujo", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(60, 60),
+		BackgroundTransparency = 1, Visible = false,
 	})
 	-- Nombre en una pestaña, montada sobre el borde de arriba.
 	local tab = Ui.make("TextLabel", box, {

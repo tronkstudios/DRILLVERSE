@@ -11,10 +11,18 @@
 --   * Subir las cuatro al máximo cuesta unas 11 veces el taladro que llevas (más del doble que
 --     el taladro siguiente): hay que elegir entre mejorar y ahorrar.
 --   * Suerte: +0,1 puntos de % por nivel sobre la tirada de «brillante» (ver Config/Drops).
+--
+-- MOCHILA (19-12-2026, josemi: «que no esté tan chetado»). Antes costaba el 0,8 % del taladro
+-- (1 moneda el primer nivel) y dejaba subir 4 niveles por taladro: con el Taladro de mano y unas
+-- 20 monedas se pasaba de 25 a 105 huecos. Ahora cada nivel cuesta el 10 % del taladro que llevas
+-- (15 monedas el primero: justo lo que sobra, como poco, tras la primera venta y el taladro) y
+-- cada taladro deja subir 2 niveles: 65 huecos como mucho en la primera zona, 85 en la segunda...
+-- y los 225 de siempre con el taladro 10. Cada nivel sigue dando +10 huecos, así que quien ya
+-- tenga niveles comprados conserva su mochila tal cual.
 local Upgrades = {
 	Power    = { name = "Potencia",  costPct = 0.016,  growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 1 },
 	Speed    = { name = "Velocidad", costPct = 0.0135, growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 2 },
-	Backpack = { name = "Mochila",   costPct = 0.008,  growth = 1.20, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 4 },
+	Backpack = { name = "Mochila",   costPct = 0.10,   growth = 1.05, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 2 },
 	Luck     = { name = "Suerte",    costPct = 0.021,  growth = 1.20, maxLevel = 20, perLevel = 0.001, order = 4, keep = true, perDrill = 4 },
 }
 

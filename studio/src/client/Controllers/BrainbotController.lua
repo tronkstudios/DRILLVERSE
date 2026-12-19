@@ -109,7 +109,7 @@ end
 
 local function build()
 	local gui = UiKit.new("ScreenGui", { Name = "TallerBrainbots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Brainbots", "TALLER DE BRAINBOTS", "robot", COLORS.purple, Vector2.new(720, 560), {})
+	window = UiKit.window(gui, "Brainbots", "TALLER DE BRAINBOTS", "bbWorkshop", COLORS.purple, Vector2.new(720, 560), {})
 	window.frame:AddTag("PanelGrande")
 	for i, names in { { "pveScrap", "scrap" }, { "pveCore", "gem" }, { "pveTrophy", "trophy" } } do
 		Ui.icon(window.frame, IconosTexto.elige(names) or "info", { Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(({ 16, 248, 478 })[i], 60) })
@@ -185,6 +185,8 @@ local function nextMode()
 	return Brainbots.MODE_ORDER[1]
 end
 
+local MODE_ICONS = { Choque = "modeMelee", Lejos = "modeRanged", Escudo = "modeShield" }
+
 local function refreshPilot()
 	if not pilotGui then
 		return
@@ -195,13 +197,19 @@ local function refreshPilot()
 	if mode then
 		local gamepad = string.find(UserInputService:GetLastInputType().Name, "Gamepad") ~= nil
 		modeButton.setText(string.format("MODO: %s  [%s]", string.upper(mode.name), gamepad and "↑" or "T"))
+		local name = MODE_ICONS[player:GetAttribute("BrainbotMode")]
+		local old = modeButton.frame:FindFirstChild("Icon")
+		if name and old and old:GetAttribute("Kind") ~= name then
+			old:Destroy()
+			Ui.icon(modeButton.frame, name, { Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
+		end
 	end
 end
 
 local function buildPilot()
 	pilotGui = UiKit.new("ScreenGui", { Name = "PilotoBrainbot", ResetOnSpawn = false, DisplayOrder = 4, Enabled = false }, player:WaitForChild("PlayerGui"))
 	-- A la derecha, por encima del botón de la especial: no tapa el joystick ni el botón de saltar.
-	modeButton = UiKit.button(pilotGui, { Size = UDim2.fromOffset(190, 56), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 0.62, 0) }, "MODO", COLORS.purple, nil, function()
+	modeButton = UiKit.button(pilotGui, { Size = UDim2.fromOffset(190, 56), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 0.62, 0) }, "MODO", COLORS.purple, MODE_ICONS.Choque, function()
 		request("mode", nextMode())
 	end)
 	player:GetAttributeChangedSignal("Brainbot"):Connect(refreshPilot)

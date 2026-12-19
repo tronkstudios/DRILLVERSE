@@ -42,3 +42,9 @@ PvE (PveCamp ×4, PveSafeSpawn, BrainbotTaller) y personaje dentro del bosque.
 
 Parar Play, borrar «Studio en uso», guardar copia con fecha y apuntar en ESTADO qué se probó
 (PC, simulador; móvil real, mando y dos jugadores quedan sin probar si no se hicieron).
+
+## Instalar junto con el mapa (avisos del 19-12, 14:36)
+
+- Iconos: DrillShop, CombatController, GachaController, BrainbotController, CartelController, CartelesImagen, IconExtra, IconSprites. El cartel del mapa solo lleva `pinYou`: la imagen ya dibuja las minas.
+- Sonidos: Shared.Firmas, Config.Assets, SoundController, RevealController, CrateOpening y Audio. Oír un mineral común, uno legendario y un tesoro.
+- Combate: lista en `docs/combate-ninos/INFORME.md`. Pegar de lado y por la espalda, perder un choque, temblor en las zonas 2, 3 y 4.

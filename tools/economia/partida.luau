@@ -99,6 +99,14 @@ local function simulate(profile, seed)
 		return prize
 	end
 	local Formulas, Fields = W.Formulas, W.Fields
+	-- Valor (ya con el multiplicador) de los tesoros que salen al picar: se cobran al vender, así
+	-- que en «venta» no se distinguen. Se apunta aparte para saber cuánto pesan.
+	local treasureCoins = 0
+	local realTreasure = VS.giveTreasure
+	VS.giveTreasure = function(player_, data_, fieldId, item, ...)
+		treasureCoins += Fields[fieldId].requiredPower * item.value * Formulas.coinMultiplier(data_) * Formulas.sellBonus(data_)
+		return realTreasure(player_, data_, fieldId, item, ...)
+	end
 	local Drills = W.require("shared/Config/Drills")
 	local Upgrades = W.require("shared/Config/Upgrades")
 	local Miners = W.require("shared/Config/Miners")
@@ -451,6 +459,37 @@ local function simulate(profile, seed)
 	for z, info in zoneIncome do
 		perZone[z] = info.time > 0 and info.coins / info.time * 60 or 0
 	end
+	-- Avisos de premio que ha visto el jugador al picar (lo que el servidor manda al cliente):
+	--   regalo  = roca cuyo regalo se abre (alguna tirada desde Drops.GIFT_TIER que entró de verdad)
+	--   veta, tesoro, brillante, nuevo (mineral nuevo o del álbum), bloque = tarjetas grandes (Reveal)
+	--   segundos = tiempo con una tarjeta grande en pantalla (HOLD + SUSPENSE de RevealController)
+	local HOLD = { 1.1, 1.3, 1.9, 2.3, 3, 4.5 }
+	local SUSPENSE = { 0, 0, 0.45, 0.6, 0.85, 1.3 }
+	local giftTier = Drops.GIFT_TIER or 2
+	local avisos = { regalo = 0, veta = 0, tesoro = 0, brillante = 0, nuevo = 0, bloque = 0, segundos = 0, minerales = 0 }
+	for _, item in W.sent do
+		local info = item.args[1]
+		if item.remote == "Drops" and type(info) == "table" then
+			local gift = false
+			for _, result in info.results do
+				local mineral = result.kind == "ore" or result.kind == "shiny"
+				if mineral then
+					avisos.minerales += result.stored
+				end
+				if result.tier >= giftTier and (not mineral or result.stored > 0) then
+					gift = true
+				end
+			end
+			avisos.regalo += gift and 1 or 0
+		elseif item.remote == "Reveal" and type(info) == "table" then
+			local kind = ({ vein = "veta", treasure = "tesoro", shiny = "brillante", ore = "nuevo", lucky = "bloque" })[info.kind]
+			if kind then
+				avisos[kind] += 1
+				local rarity = math.clamp(info.rarity or 1, 1, #HOLD)
+				avisos.segundos += HOLD[rarity] + SUSPENSE[rarity]
+			end
+		end
+	end
 	W.leave(player)
 	-- «misiones» junta lo que llega dentro de collect: tablones, vetas escondidas y Bujía automática.
 	src.tablones = boardCoins
@@ -462,6 +501,7 @@ local function simulate(profile, seed)
 		firstLoop = firstLoop, talkErrors = talkErrors, drill = data.drill, zones = data.zones, coins = data.coins,
 		lifetime = data.lifetimeEarned, upgrades = table.clone(data.upgrades), miners = Formulas.minerCount(data),
 		lucky = table.clone(data.lucky.found), opened = data.lucky.opened, boostTime = boostTime,
+		avisos = avisos, treasureCoins = treasureCoins,
 	}
 end
 
@@ -503,6 +543,13 @@ for _, block in out do
 		end
 		for kind, v in r.boostTime or {} do
 			table.insert(parts, string.format("tiempo_%s=%.0f", kind, v))
+		end
+		for kind, v in r.avisos or {} do
+			table.insert(parts, string.format("av_%s=%.0f", kind, v))
+		end
+		table.insert(parts, "tesoros_valor=" .. math.floor(r.treasureCoins or 0))
+		for kind, level in r.upgrades or {} do
+			table.insert(parts, "mejora_" .. kind .. "=" .. level)
 		end
 		if r.firstLoop then
 			table.insert(parts, "venta1_monedas=" .. r.firstLoop.coins)

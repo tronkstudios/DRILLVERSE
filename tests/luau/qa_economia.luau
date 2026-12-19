@@ -4,6 +4,8 @@
 --   * El premio de Bujía por vender se cobra una vez, con reconexión y con dos jugadores.
 --   * Vender antes de tiempo no deja al jugador atascado.
 --   * Las maestrías de las zonas 11 y 12 se pueden abrir y hablar con ellos no falla.
+--   * Presupuesto de premios al picar: cada cuánto salen el regalo, las vetas, los tesoros y el
+--     Bloque de la Suerte, y cuánto valen (para que nadie los vuelva a subir sin darse cuenta).
 local V = H.Vector3
 local NEAR = V.new(78, 5, 8)
 
@@ -155,6 +157,61 @@ H.case("maestría de las zonas 11 y 12: se abre con la zona 12 y hablar no da er
 		H.truthy(W.Missions.npcStatus(data, npc) ~= "locked", id .. ": abierta con la última zona")
 		H.truthy(pcall(W.Missions.talk, player, id), id .. ": hablar con la última zona")
 	end
+end)
+
+H.case("presupuesto de premios al picar: lo especial sale poco y no manda sobre la venta", function()
+	local W = H.server({ realMissions = true })
+	local Drops = W.require("shared/Config/Drops")
+	local Veins = W.require("shared/Config/Veins")
+	local Treasures = W.require("shared/Config/Treasures")
+	local LuckyBlock = W.require("shared/Config/LuckyBlock")
+	local Fields = W.require("shared/Config/Fields")
+	-- Regalo de la franja: alguna de las tres tiradas desde Drops.GIFT_TIER. Entre 1 de cada 8 y 1 de cada 14 rocas.
+	local special = 0
+	for _, row in Drops.odds(0, false) do
+		if row.entry.tier >= Drops.GIFT_TIER then
+			special += row.chance
+		end
+	end
+	local gift = 1 - (1 - special) ^ Drops.ROLLS
+	H.truthy(gift <= 1 / 8 and gift >= 1 / 14, string.format("regalo: 1 de cada %.1f rocas", 1 / gift))
+	-- La tabla de tiradas no ha cambiado: mismos minerales por roca que midió la economía.
+	H.near(Drops.expectedOres(0, false), 3.588, 0.01, "minerales por roca")
+	-- Vetas: una cada 28 rocas o más, contando la veta escondida del seguro.
+	local every = (1 - (1 - Veins.CHANCE) ^ Veins.DRY_LIMIT) / Veins.CHANCE
+	H.truthy(every >= 28, string.format("veta: 1 de cada %.1f rocas", every))
+	H.truthy(Veins.FIRST_AT <= 10, "la primera sorpresa de una cuenta nueva sigue llegando pronto")
+	-- Tesoros: uno cada 70 rocas o más, y entre todos menos de 1 x potencia por roca (antes 1,675).
+	local chance, value = 0, 0
+	for _, item in Treasures.LIST do
+		chance += 1 / item.oneIn
+		value += item.value / item.oneIn
+	end
+	H.truthy(chance <= 1 / 70, string.format("tesoro: 1 de cada %.0f rocas", 1 / chance))
+	H.truthy(value <= 1, string.format("tesoros: %.2f x potencia por roca", value))
+	-- Un mineral normal da 9,1 x potencia por roca: vetas y tesoros juntos, menos del 20 % de eso.
+	local veins, weight = 0, 0
+	for _, prize in Veins.PRIZES do
+		veins += prize.coins * prize.weight
+		weight += prize.weight
+	end
+	local field, ore, total = Fields[1], 0, 0
+	for _, def in field.rocks do
+		ore += def.value * def.weight
+		total += def.weight
+	end
+	ore = ore / total / field.requiredPower * Drops.expectedOres(0, false)
+	local extra = veins / weight / every + value
+	H.truthy(extra / ore < 0.2, string.format("vetas y tesoros: %.0f %% de lo que da el mineral", extra / ore * 100))
+	-- Bloque de la Suerte: nunca más de 1 de cada 190 rocas y los premios de tiempo no se acumulan.
+	for floor = 1, #Fields do
+		H.truthy(LuckyBlock.oneIn(floor, 1) >= 190, "bloque en la planta " .. floor)
+	end
+	local longest = 0
+	for _, prize in LuckyBlock.PRIZES do
+		longest = math.max(longest, prize.seconds or 0)
+	end
+	H.eq(LuckyBlock.MAX_BOOST, longest, "un premio de tiempo no pasa de lo que dura el más largo")
 end)
 
 H.finish("Economía")

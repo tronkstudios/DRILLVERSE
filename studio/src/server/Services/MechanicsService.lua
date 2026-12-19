@@ -14,6 +14,7 @@ local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
+local Zonas = require(Shared.Zonas)
 
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
@@ -53,12 +54,31 @@ local function progress(player, data, field, amount)
 	MissionService.progress(player, data, field.id, "mechanic", nil, amount)
 end
 
+-- Paisaje abierto: nada encima de ese suelo (ni montaña, ni lago, ni un puesto).
+local function openGround(p: Vector3): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:FindFirstChild("Map") }
+	local hit = workspace:Raycast(p + V(0, 60, 0), V(0, -70, 0), params)
+	return hit ~= nil and math.abs(hit.Position.Y - p.Y) < 0.6
+end
+
 -- Sitio libre entre las rocas (o nil).
 local function freeSpot(field, gap)
 	local rocks = rocksOf(field):GetChildren()
+	-- En las zonas abiertas, alrededor de alguien que esté dentro: en el centro no lo vería nadie.
+	local middle = field.center
+	if field.area then
+		local inside = playersIn(field)
+		if #inside == 0 then
+			return nil
+		end
+		local at = inside[math.random(#inside)].Character.HumanoidRootPart.Position
+		middle = V(at.X, field.area.center.Y, at.Z)
+	end
 	for _ = 1, 40 do
-		local p = field.center + V(math.random(-42, 42), 0, math.random(-42, 42))
-		local free = true
+		local p = middle + V(math.random(-42, 42), 0, math.random(-42, 42))
+		local free = not field.area or (Zonas.at(p) == field.id and openGround(p))
 		for _, rock in rocks do
 			if (rock:GetAttribute("SpawnPos") - p).Magnitude < gap then
 				free = false
@@ -195,10 +215,11 @@ M.tide = {
 			task.wait(45)
 			if #playersIn(field) > 0 then
 				tell(field, "¡Sube la marea! Rompe las perlas antes de que se las lleve")
-				local water = box(MapService.fields[field.id], 138, 1, 138, C(field.center + V(0, -1, 0)), RGB(60, 200, 240), {
+				local sea = field.area and field.area.tide or { center = field.center, size = 138 }
+				local water = box(MapService.fields[field.id], sea.size, 1, sea.size, C(sea.center + V(0, -1, 0)), RGB(60, 200, 240), {
 					Name = "Tide", Transparency = 0.45, CastShadow = false, CanQuery = false,
 				})
-				TweenService:Create(water, TweenInfo.new(3), { Position = field.center + V(0, 0.8, 0) }):Play()
+				TweenService:Create(water, TweenInfo.new(3), { Position = sea.center + V(0, 0.8, 0) }):Play()
 				task.wait(2)
 				for _ = 1, 8 do
 					local at = freeSpot(field, 9)
@@ -213,7 +234,7 @@ M.tide = {
 					end
 				end
 				task.wait(20)
-				TweenService:Create(water, TweenInfo.new(3), { Position = field.center + V(0, -1, 0) }):Play()
+				TweenService:Create(water, TweenInfo.new(3), { Position = sea.center + V(0, -1, 0) }):Play()
 				Debris:AddItem(water, 3.2)
 			end
 		end

@@ -18,9 +18,15 @@
 -- Antes: de 3 a 5 minerales iguales por roca y un 1 % de brillante por mineral (un 4 % por
 -- roca). El valor medio de una roca queda casi igual (3,6 minerales frente a 4,2): lo que
 -- cambia es que lo excepcional pasa de «cada 25 rocas» a «cada 84» o mucho más.
+--
+-- REGALO (19-12-2026, josemi: «salen muchísimas»). La tabla no cambia (misma economía). Lo que
+-- cambia es cuándo se celebra: el regalo de la franja salía con cualquier «Doble», en 1 de cada
+-- 2,7 rocas. Ahora sale desde Drops.GIFT_TIER (3 = «Veta rica» x4, brillante, tuercas o vale):
+-- 1 de cada 10 rocas. Las tres tarjetas se siguen viendo en cada roca; el Doble ya no hace fiesta.
 local Drops = {}
 
 Drops.ROLLS = 3
+Drops.GIFT_TIER = 3 -- rareza de tirada desde la que se abre el regalo (DropsController)
 Drops.TOTAL = 10000
 
 Drops.TABLE = {

@@ -132,4 +132,76 @@ Tutorial.PLACES = {
 -- Avisos sueltos después del tutorial: salen una vez y solo cuando importan.
 Tutorial.TIPS = { upgrade = true, zone2 = true }
 
+------------------------------------------------------------------ GUÍA PARA PEQUES (BujiaGuia)
+-- Lo que usa el juego hoy (19-12-2026): BujiaGuia comenta la cadena de misiones de Bujía con
+-- frases de 2 a 6 palabras y un dibujo grande al lado. Pensado para niños de 5 años que aún no
+-- leen: el dibujo, el gesto de Bujía y el aro sobre el botón dicen lo mismo que el texto.
+--   { texto, gesto, dibujo }   gesto: alegre, asombro, pensar, enfado   dibujo: nombre de Shared.Icons
+-- Las frases de arriba (LINES, HINTS) son del tutorial antiguo (TutorialController), que sigue
+-- fuera del place.
+Tutorial.GUIA = {
+	hola = {
+		{ "¡Hola! Soy {Bujía}.", "alegre", "talk" },
+		{ "¡Vamos a la {Pradera}!", "asombro", "mine" },
+		{ "Sigue la {flecha} y [[USAR]].", "alegre", "arrow" },
+	},
+	-- Al llegar a la Pradera por primera vez.
+	llegada = {
+		{ "Aquí hay {rocas} con tesoros.", "asombro", "gem" },
+		{ "¡Vamos a picar! [[PICAR]].", "alegre", "drill" },
+	},
+	viajar = { { "Sigue la {flecha} y [[USAR]].", "alegre", "arrow" } },
+	otraVez = { { "¡Hola otra vez!", "alegre", "talk" } },
+	picar = { { "[[PICAR]].", "alegre", "drill" } },
+	primeraRoca = {
+		{ "¡Muy bien!", "asombro", "star" },
+		{ "Lo que picas va a tu {mochila}.", "alegre", "bag" },
+	},
+	llena = {
+		{ "¡Mochila llena!", "asombro", "bag" },
+		{ "Toca {VENDER}.", "alegre", "sell" },
+	},
+	robot = {
+		{ "¡Un {robot} amigo! Pica contigo.", "asombro", "robot" },
+		{ "Ahora, a vender. Toca {VENDER}.", "alegre", "sell" },
+	},
+	vender = { { "Toca {VENDER}.", "alegre", "sell" } },
+	monedas = { { "¡{Monedas}! ¡Bien hecho!", "asombro", "coins" } },
+	mochila = {
+		{ "¿Una {mochila} más grande?", "pensar", "bag" },
+		{ "Toca {TALADROS}.", "alegre", "drill" },
+	},
+	mochilaTienda = { { "Toca el botón de la {mochila}.", "alegre", "bag" } },
+	mochilaHecha = { { "¡Ahora caben más piedras!", "asombro", "bag" } },
+	taladro = {
+		{ "Junta {monedas}...", "pensar", "coins" },
+		{ "...y compra un {taladro} nuevo.", "alegre", "drill" },
+	},
+	taladroHecho = { { "¡Ahora picas más fuerte!", "asombro", "up" } },
+	volver = { { "Ahora, ¡a la {Pradera}!", "alegre", "arrow" } },
+	mina = {
+		{ "¿Ves las montañas? ¡Son {minas}!", "asombro", "mine" },
+		{ "Dentro hay rocas y tesoros.", "alegre", "gem" },
+		{ "Sigue la {flecha}.", "alegre", "arrow" },
+	},
+	dentro = { { "¡Estás en la mina! ¡A picar!", "alegre", "drill" } },
+	fin = {
+		{ "¡Ya sabes jugar!", "asombro", "star" },
+		{ "Pica, vende y mejora.", "alegre", "up" },
+		{ "¡Ahora te toca a ti!", "alegre", "talk" },
+	},
+	saltar = { { "¡Vale! Estoy en el campamento.", "alegre", "talk" } },
+}
+
+-- Rótulo del aro sobre cada botón (2 o 3 palabras).
+Tutorial.GUIA_ROTULOS = {
+	bag = "Tu mochila",
+	viajeVender = "¡Toca aquí!",
+	drills = "¡Toca aquí!",
+	mochila = "¡Más sitio!",
+}
+
+-- Segundos sin avanzar antes de que Bujía repita la orden (una vez por paso).
+Tutorial.GUIA_RECORDAR = 18
+
 return Tutorial

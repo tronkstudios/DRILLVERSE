@@ -2,12 +2,13 @@
 -- jugador al sitio de verdad y allí usa el mostrador como siempre, en vez de comprar o vender
 -- desde un menú en cualquier parte.
 --   * TALADROS: delante de la tienda de taladros de la plaza. Si ya está al lado, la abre.
---   * VENDER: en la región 1, delante de Don Bellota (campamento del Bosque Pedrusco). Si no,
---     teletransporte directo delante del puesto de VENDER de la zona donde está (o el
---     más cercano que tenga abierto), también con la mochila vacía. Si ya está al lado, vende ahí
+--   * VENDER: delante del puesto de la zona donde está; en el campamento, Don Bellota; si no, el más
+--     cercano que tenga abierto. También con la mochila vacía. Si ya está al lado, vende ahí
 --     mismo con la venta de siempre (GameService.sell, una sola vez: sin doble cobro). La guía ya
 --     no pinta flecha, rastro ni contorno verde hasta el puesto: basta con tocar VENDER.
---   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada.
+--   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada. Las cuatro
+--     primeras y el Bosque Salvaje son mapas aparte (Config/Mapas): se llega a su pieza «Llegada».
+--   * Hub y Salvaje: las puertas de viaje (BosqueService).
 --   * CAJA (kind "Caja"): delante de la puerta más cercana de tu Caja Fuerte; si ya estás al lado, se abre.
 -- El servidor decide todo: jugador vivo y a pie, destino que existe y que ya tiene abierto,
 -- y un viaje cada COOLDOWN segundos. No toca la economía ni el tutorial: sus pasos dependen de
@@ -19,15 +20,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
-local Zonas = require(Shared.Zonas)
+local Mapas = require(Shared.Config.Mapas)
 
 local TravelService = {}
 
 TravelService.COOLDOWN = 2.5 -- segundos entre viajes de un mismo jugador
 TravelService.NEAR = 22 -- a menos de esto del mostrador no hace falta viajar
 TravelService.STAND = 6 -- studs delante del borde del mostrador donde aparece el jugador
+TravelService.COVER = 0.35 -- segundos para que el cartel tape la pantalla antes de cambiar de mapa
 TravelService.HALF = 70 -- media anchura de una zona (MapBuilder.HALF)
-TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Caja = true }
+TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Caja = true, Hub = true, Salvaje = true }
 
 -- Bandas de las tres regiones a lo largo del mapa (las mismas que MapService.rescueCFrame).
 local REGION_Z = { -720, -1500 }
@@ -70,14 +72,9 @@ function TravelService.placeAllowed(data, position: Vector3, fieldAt: (Vector3) 
 	return first ~= nil and (first == 1 or TravelService.zoneAllowed(data, first))
 end
 
--- Puesto de VENDER al que ir. Si su región tiene vendedor (sellers[región], como Don Bellota en
--- el campamento del Bosque, región 1), ese. Si no, uno de la zona donde está; y si no hay, el
--- más cercano permitido.
+-- Puesto de VENDER al que ir: uno de la zona donde está. Si no hay, el vendedor de su región
+-- (sellers[región], como Don Bellota en el campamento, región 1). Y si tampoco, el más cercano permitido.
 function TravelService.pickSell(data, from: Vector3, points: { BasePart }, fieldAt: (Vector3) -> number?, sellers: { [number]: BasePart }?): BasePart?
-	local seller = sellers and sellers[TravelService.regionOf(from)]
-	if seller and seller.Parent then
-		return seller
-	end
 	local here = fieldAt(from)
 	local best, bestDistance, bestHere = nil, math.huge, false
 	for _, point in points do
@@ -88,6 +85,10 @@ function TravelService.pickSell(data, from: Vector3, points: { BasePart }, field
 				best, bestDistance, bestHere = point, distance, sameZone
 			end
 		end
+	end
+	local seller = sellers and sellers[TravelService.regionOf(from)]
+	if seller and seller.Parent and not bestHere then
+		return seller
 	end
 	return best
 end
@@ -187,12 +188,36 @@ local function canTravel(player: Player)
 	return root, nil
 end
 
+-- Durante el viaje el jugador lleva el atributo Viajando (nombre del sitio): el cliente pinta el cartel.
 local function arrive(player: Player, root: BasePart, goal: CFrame)
+	local map = Mapas.at(goal.Position)
+	local changes = map and Mapas.at(root.Position) ~= map
+	local BosqueService = changes and require(script.Parent.BosqueService)
+	if changes then
+		player:SetAttribute("Viajando", map.name)
+		pcall(BosqueService.keepLoaded, player, map.id, true)
+		if TravelService.COVER > 0 then
+			task.wait(TravelService.COVER)
+		end
+	end
 	pcall(player.RequestStreamAroundAsync, player, goal.Position, 5)
 	if root.Parent then
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.Parent:PivotTo(goal)
 	end
+	if changes then
+		pcall(BosqueService.keepLoaded, player, map.id)
+		player:SetAttribute("Viajando", nil)
+	end
+end
+
+-- Sitio de llegada a un mapa, con un pequeño desvío para que dos amigos no caigan uno dentro del otro.
+local function mapArrival(id: any): CFrame?
+	if id == "hub" then
+		return MapService.spawnCFrame
+	end
+	local part = MapService.arrivals and MapService.arrivals[id]
+	return part and part.CFrame * CFrame.new(math.random(-3, 3), 0, math.random(-3, 3))
 end
 
 -- La petición del cliente. Devuelve ok y, si hace falta, un texto corto para el aviso.
@@ -257,19 +282,25 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 			return true, nil
 		end
 		goal = TravelService.standNear(part, isFree, groundAt)
+	elseif kind == "Hub" then
+		goal = mapArrival("hub")
+	elseif kind == "Salvaje" then
+		if (data.zones or 1) < Mapas.SALVAJE.minZone then
+			return false, "Ese sitio aún está cerrado"
+		end
+		goal = mapArrival("salvaje")
 	else
 		local target = if zone ~= nil then zone else player:GetAttribute("UltimaMina") or 1
 		if not TravelService.zoneAllowed(data, target) then
 			return false, "Esa mina aún está cerrada"
 		end
-		-- La mina 1 es la cueva de la Pradera: se llega delante de su boca y se entra andando.
-		local mouth = Fields[target].area and MapService.mouths and MapService.mouths[target]
-		if if mouth then Zonas.inMine(target, root.Position) else MapService.fieldAt(root.Position) == target then
+		local own = MapService.arrivals and MapService.arrivals[target] -- tiene mapa propio
+		local map = own and Mapas.at(root.Position)
+		if if own then map and map.id == target else MapService.fieldAt(root.Position) == target then
 			return true, "Ya estás en " .. Fields[target].name
 		end
-		if mouth then
-			goal = mouth:GetAttribute("Salida")
-			goal = goal and CFrame.lookAt(goal.Position, Vector3.new(mouth.Position.X, goal.Position.Y, mouth.Position.Z))
+		if own then
+			goal = mapArrival(target)
 		else
 			goal = TravelService.zoneArrival(Fields[target], isFree, groundAt)
 		end
@@ -301,7 +332,7 @@ function TravelService.start(gameService, dataService, mapService)
 				local character = player.Character
 				local root = character and character:FindFirstChild("HumanoidRootPart")
 				local field = root and MapService.fieldAt(root.Position)
-				if field and Zonas.inMine(field, root.Position) and player:GetAttribute("UltimaMina") ~= field then
+				if field and player:GetAttribute("UltimaMina") ~= field then
 					player:SetAttribute("UltimaMina", field)
 				end
 			end

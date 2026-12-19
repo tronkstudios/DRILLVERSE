@@ -23,6 +23,8 @@ local DING = { { 17208361335, 0.01, 1 } }
 local STINGER = { { 15675043410, 0.01, 1 } }
 local COINS = { { 9113849583, 0.02, 0.8 } }
 local WEIGHT = { { LAND, 0, 1 } } -- cuerpo grave
+-- Las mismas tomas para Shared/Firmas, que compone con ellas el sonido propio de cada hallazgo.
+Assets.Takes = { CLINK = CLINK, CLANG = CLANG, FIRE = FIRE, SPARK = SPARK, SLAM = SLAM, GLASS = GLASS, SHIMMER = SHIMMER, POP = POP, DING = DING, COINS = COINS }
 
 -- Sounds[nombre] = { layers = { capa... }, gap = s mínimos entre repeticiones, duck = s que baja la música }
 -- capa = { takes, volume, speed, vary = variación de tono, cut = s antes de fundir la cola, delay = s }
@@ -110,13 +112,13 @@ Assets.Music = {
 	-- Menú principal (escena): una pista alegre que no es la de la plaza. Sin silencio entre vueltas.
 	-- Cuando exista el tema propio de DRILLVERSE (docs/musica/INVESTIGACION.md, prompt 1), su ID va aquí.
 	menu = { { 1846818766, 0.29 } }, -- Happy Whistling (la misma ganancia medida que en la pradera)
-	-- Región 1, el Bosque Pedrusco (fuera de las zonas): suena en el campamento y entre las montañas.
+	-- El Bosque Salvaje (región 1, PvE). En el campamento suena la de la plaza (hub).
 	bosque = { { 9039848948, 0.37 }, { 1837134419, 0.57 } }, -- Sunny Countryside, The Magical Forest
 }
 -- Regiones con música propia, como cajas: { contexto, centro, mitad del lado, alto }. Una zona de
--- Config/Fields o un jefe mandan sobre la región. El Bosque copia BosqueBuilder.ORIGIN y HALF.
+-- Config/Fields o un jefe mandan sobre la región. El centro es el de Config/Mapas.
 Assets.MusicRegions = {
-	{ context = "bosque", center = Vector3.new(2000, 4, -100), half = 512, height = 400 },
+	{ context = "bosque", center = Vector3.new(9200, 4, -100), half = 288, height = 400 },
 }
 -- NAVIDAD. Villancicos instrumentales por zona; suenan mientras NavidadActiva esté encendida.
 -- Si una zona no está aquí, sigue con la música normal.
@@ -180,6 +182,12 @@ Assets.Propios = {
 		sell = { 0, 0.7 }, -- venta (monedas en cascada, 1,5 s)
 		unlock = { 0, 0.6 }, -- mina o zona nueva (3 s)
 		level_up = { 0, 0.6 }, -- jingle corto de victoria (1,2 s)
+	},
+	-- Instrumentos de las firmas (Shared/Firmas). Con subir uno lo usan a la vez todos los minerales,
+	-- tesoros, premios y robots. Archivos listos en assets/audio/instrumentos; pon aquí su ID.
+	instrumentos = {
+		campana = 0, madera = 0, metal = 0, cristal = 0, hielo = 0, tambor = 0, destello = 0, coro = 0,
+		chispa = 0, fuego = 0, estallido = 0, monedas = 0, fanfarria = 0, fanfarriaMayor = 0,
 	},
 	music = {
 		menu = { 0, 0.25 }, -- tema propio de DRILLVERSE para el menú

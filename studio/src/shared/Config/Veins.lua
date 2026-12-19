@@ -6,9 +6,11 @@
 local Veins = {}
 
 Veins.ENABLED = true
-Veins.CHANCE = 0.05       -- parte de las rocas que salen con veta (con 20 por zona, 1 a la vista; antes 0,08)
+-- 19-12-2026 (josemi: «salen muchísimas»): de una veta cada 16 rocas a una cada 31. Los premios
+-- no cambian: salen la mitad de veces y cada una vale lo mismo (del 6 % de las monedas al 3 %).
+Veins.CHANCE = 0.025      -- parte de las rocas que salen con veta (1 de cada 40; antes 0,05 y antes 0,08)
 Veins.FIRST_AT = 8        -- cuenta nueva: la primera sorpresa llega, como tarde, en esta roca
-Veins.DRY_LIMIT = 30      -- rocas seguidas sin veta: la siguiente esconde una
+Veins.DRY_LIMIT = 60      -- rocas seguidas sin veta: la siguiente esconde una (antes 30)
 Veins.PITY_RARE = 12      -- vetas seguidas sin raro o mejor: la siguiente lo es
 Veins.PITY_LEGENDARY = 150-- vetas seguidas sin legendario: la siguiente lo es
 Veins.COLOR = Color3.fromRGB(52, 217, 255)

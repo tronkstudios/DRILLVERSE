@@ -357,6 +357,10 @@ local function buildDialog(gui)
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
 	Ui.scaled(dialog)
+	-- Mientras habla un personaje, Bujía se calla y esconde su caja (BujiaDialogue mira este atributo).
+	dialog:GetPropertyChangedSignal("Visible"):Connect(function()
+		game:GetService("Players").LocalPlayer:SetAttribute("DialogoNpc", dialog.Visible or nil)
+	end)
 	accent = Ui.make("Frame", dialog, { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = GOLD, BorderSizePixel = 0 })
 	-- Retrato
 	local frame = Ui.frame(dialog, { Size = UDim2.fromOffset(150, 150), Position = UDim2.fromOffset(14, 16), BackgroundColor3 = COLORS.ink })

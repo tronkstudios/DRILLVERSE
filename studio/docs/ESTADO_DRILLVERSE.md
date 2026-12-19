@@ -1,10 +1,24 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
-> **Studio en uso: probando desde 13:55 (hilo de mapa: Play del Bosque en snapshots/Bosque-Studio.rbxl).**
+> **Studio en uso: josemi juega en snapshots/Bosque-Studio.rbxl desde las 14:48. No tocar hasta que la pare; después sigue el hilo de mapa.**
+
+> 19-12 · **Firmas sonoras: cada mineral, tesoro, premio, robot y zona con su melodía. En archivos, SIN instalar y SIN oír en Play** (hilo de menú y música).
+> - Para instalar juntos: `Shared.Firmas` (nuevo), `Shared.Config.Assets`, `Controllers.{SoundController, RevealController, CrateOpening}` y `StarterPlayerScripts.Audio`. `RevealController` y `CrateOpening` necesitan además `Shared.IconosTexto`.
+> - El espectáculo va de 1 a 8 = rareza + región. Un mineral nuevo en `Config/Fields` recibe su melodía solo. `Assets.Propios.instrumentos` está a 0: con los ID del dueño cambian todas a la vez.
+> - Bóveda: *Sound Design for Games* (más capas, no solo más volumen; capas en alturas distintas; voces limitadas). Descartado: un archivo de audio por mineral (60 subidas) y cambiar tonos al azar, porque dejaría de reconocerse.
+> - En Play hay que oír: si la melodía se distingue con las tomas de metal y cristal, el volumen de las de rango 7 y 8, y si cansa la de romper épicos.
+
+> 19-12 · **Las cuatro zonas de la región 1 son paisaje abierto: Pradera Pedrusca, Bosque de Setas, Playa de Coral y Cantera Vieja. Horneadas en `Bosque-Studio.rbxl`; probado en PC solo: cueva 1, barrera 2 y 60 fps en el campamento** (hilo de mapa).
+> - Nuevos: `Services.SetasGigantes`, `Services.Paisajes`, `Controllers.ZonaAmbiente`. Cambian además de lo de la entrada siguiente: `Services.MapThemes`, `Controllers.BosqueController`. Todo se instala junto; después, en Edit, `BosqueBuilder.build()`.
+> - Zona n = `Fields[n].area` (ver `Shared/Zonas`: si se pisan, gana la de número más alto). Las cuatro minas son cuevas a las que se entra andando; la 2, la 3 y la 4 llevan una barrera que se quita solo para quien tiene la zona. Las parcelas cuadradas 1 a 4 se jubilan con un paso a la zona de verdad. Las zonas 5 a 12 siguen igual.
+> - Pradera: 13 lomas, 26 mantos de flores y 18 corros. Setas: cuatro formas, 154 setas (una de 92 studs de ancho en la cima), esporas, 34 focos de luciérnagas y luz violeta solo en la pantalla de quien entra. Playa: cascada del monte al lago, faro, barco, palmeras y corales; la marea sube alrededor del lago. Cantera: gradas, grúa, caseta y bloques.
+> - `py tools/regiones/vista_region.py docs/regiones/previas` ejecuta el BosqueBuilder real sin Studio y dibuja la región. Da unas 28.000 piezas en total (antes 15.834). Es una vista para revisar formas: ni la luz ni los sitios al azar son los de Studio.
+> - Bóveda: *Level of Detail and Model Streaming* (solo lo que orienta va siempre cargado: relieve, bocas, faro, grúa y la seta de la cima). Descartado: cambiar la hora del día en las Setas, porque el mecha guarda y repone esa hora.
+> - Falta: fps en móvil con casi el doble de piezas, colisiones de las cuevas, barreras, marea y temblor en las zonas nuevas.
 
 > 19-12 · **Pradera Pedrusca abierta, cueva de la mina 1 y rocas enteras: escritas en archivos, SIN hornear y SIN probar en Play** (hilo de mapa).
 > - Para instalar juntos: `Shared.Zonas` (nuevo), `Shared.Config.Fields`, `Shared.Models`, `Shared.MineralLooks`, `Shared.MineralModels`, `Services.{MapService, BosqueBuilder, BosqueService, PraderaPedrusca, MechanicsService, TravelService, MapBuilder}`, `Controllers.ZoneController`. Después, en Edit, `BosqueBuilder.build()` y `tests/studio/bosque_play_check.luau` en Play.
-> - La zona 1 es `Fields[1].area` (sin el campamento ni el Bosque Salvaje). Las zonas 2 a 12 siguen siendo cuadradas.
+> - La zona 1 es `Fields[1].area` (sin el campamento ni el Bosque Salvaje). Las zonas 2 a 4: ver la entrada anterior.
 > - Bóveda: *Level of Detail and Model Streaming* (detalle por trozos, relieve siempre cargado). Descartado: repartir rocas sueltas al azar; van en corros para que siempre haya otra al lado.
 > - Falta: verla en Studio, fps en móvil, camino de la guía y colisiones de la cueva.
 
@@ -422,3 +436,9 @@ Notas de la bóveda: «Rebirth and Prestige System End to End» (comprobar y rei
 
 **Ventana MINAS y barra de temblor (19-12, captura de josemi; en archivos, SIN instalar y SIN probar en Play).** `TravelController`: cada fila lleva el dibujo de su mina (`zone01` a `zone12`, ya entregados y en `IconExtra`) a 50 px, en vez del mismo icono para todas. `CombatController`: la barra «Temblor» se esconde mientras haya una ventana abierta (`VentanaCentro`); antes se pintaba sobre el título. Instalar `TravelController` y `CombatController` con `Icons` e `IconExtra`. Pruebas: `tiendas_ui` 368/368, `hud_superior`.
 `CombatController` también esconde «Temblor» con el menú del móvil abierto (`HudLayout.menuOpen`). No se ha movido a la columna derecha: allí compite en alto con los encargos de la zona; decidir al verlo en Play.
+
+**Peso de los iconos, cartel del mapa y más iconos conectados (19-12, 14:40, hilo de arte; en archivos, SIN instalar y SIN probar en Play).**
+- `IconExtra` baja de 3 MB a 1,6 MB e `IconSprites` de 375 a unos 215 KB sin tocar la nitidez: `tools/iconos_entrantes.py` solo mete los dibujos que el código pide (nombre entre comillas o prefijo como `"talent" .. tostring(id)`). El resto sigue en `assets/icons/chatgpt` en reserva. Al usar un icono nuevo en el código hay que volver a ejecutar `py tools/iconos_entrantes.py`; `--check` avisa si falta. La solución definitiva es que la cuenta dueña suba los atlas.
+- Conectados además: mejoras de la tienda de taladros (`upPower`...), botones táctiles de atacar, esquivar y cubrirse, cápsulas (pestañas, rarezas, vales, cerrar) y modo del Brainbot.
+- Mapa: `assets/carteles/mapaBosque.png` ya está en `Shared/CartelesImagen` (245 KB). Es anterior a la playa, la cantera y las setas; la versión con esas zonas es `carteles/mapaRegion.png`, primera de `queue_extra.json`, y la sustituirá con el mismo nombre de `Dibujo`. La imagen ya dibuja las bocas de mina: `Pines = "pinYou,0.5,0.547"` basta («estás aquí»).
+- 15:00: el cartel del mapa ya usa la versión con playa, cantera y setas (`assets/carteles/mapaBosque.png`, mismo nombre de `Dibujo`; 245 KB). Entran otros 30 iconos normales (chinchetas, regiones, caja fuerte, Trufa, Pila, Champi, Bellota...) y el taller de Brainbots lleva su dibujo. IconExtra: unos 1,9 MB. Sin instalar ni probar en Play.

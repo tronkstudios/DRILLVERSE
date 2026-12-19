@@ -153,7 +153,9 @@ local function give(player, data, prize, floor)
 		if type(data.boosts) ~= "table" then
 			data.boosts = {}
 		end
-		data.boosts[prize.boost] = math.min((tonumber(data.boosts[prize.boost]) or 0) + prize.seconds, LuckyBlock.MAX_BOOST)
+		-- Se rellena hasta MAX_BOOST. Lo que ya quedaba (partidas con más tiempo guardado) nunca baja.
+		local left = tonumber(data.boosts[prize.boost]) or 0
+		data.boosts[prize.boost] = math.max(left, math.min(left + prize.seconds, LuckyBlock.MAX_BOOST))
 		return prize.text
 	elseif prize.kind == "nuts" then
 		local tuercas = math.max(math.floor(prize.tuercas * Legacy.effects(data).tuercas), 1)

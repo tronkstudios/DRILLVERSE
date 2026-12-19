@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Combat = require(Shared.Config.Combat)
 local Fields = require(Shared.Config.Fields)
 local CombatFormulas = require(Shared.CombatFormulas)
+local Icons = require(Shared.Icons)
 
 local CombatFolder = script.Parent.Parent:WaitForChild("Combat")
 local VFX = require(CombatFolder.VFX)
@@ -101,6 +102,40 @@ local function swing(who: Player, step: number?)
 	Poses.play(character, step == 3 and "Heavy" or step == 2 and "Slash" or "Thrust")
 end
 
+-- Auto-apuntado (19-12, apto para niños): enemigo más cercano a menos de AIM_ASSIST_RANGE.
+local function aimTarget(root: BasePart): (Model?, number)
+	local model, distance = EnemyView.nearest(root.Position)
+	if model and distance <= (Combat.AIM_ASSIST_RANGE or 0) then
+		return model, distance
+	end
+	return nil, math.huge
+end
+
+-- Sin el taladro en la mano no se puede pegar. Con un enemigo cerca, lo saca solo de la mochila
+-- (antes el botón no hacía nada y no decía por qué). Devuelve true si ya lo lleva en la mano.
+local equipping = false
+local function ensureDrill(character: Model, humanoid: Humanoid): boolean
+	if equippedDrill(character) then
+		return true
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if equipping or not backpack or not root or not root:IsA("BasePart") or not aimTarget(root) then
+		return false
+	end
+	for _, item in backpack:GetChildren() do
+		if item:IsA("Tool") and item:GetAttribute("DrillId") then
+			equipping = true
+			humanoid:EquipTool(item)
+			task.delay(0.25, function()
+				equipping = false
+			end)
+			return false
+		end
+	end
+	return false
+end
+
 local function attack(): boolean
 	local now = os.clock()
 	if now - lastAttack < Combat.ATTACK_COOLDOWN or Clash.isLocalActive() or Clash.cameraBusy then
@@ -119,11 +154,28 @@ local function attack(): boolean
 	end
 	comboStep = (now - lastAttack <= Combat.COMBO_RESET) and comboStep % 3 + 1 or 1
 	lastAttack = now
-	remotes.Attack:FireServer()
+	local root = character:FindFirstChild("HumanoidRootPart")
+	-- Auto-apuntado: se gira hacia el enemigo más cercano y le dice al servidor a quién apunta.
+	local target, distance = nil, math.huge
+	if root and root:IsA("BasePart") then
+		target, distance = aimTarget(root)
+		if target then
+			local at = target:GetPivot().Position
+			local flatAt = Vector3.new(at.X, root.Position.Y, at.Z)
+			if (flatAt - root.Position).Magnitude > 0.5 then
+				root.CFrame = CFrame.lookAt(root.Position, flatAt)
+			end
+		end
+	end
+	remotes.Attack:FireServer(nil, target)
 	swing(player, comboStep)
 	local impulse = comboStep == 3 and 38 or 22
-	-- Pequeño impulso hacia delante.
-	local root = character:FindFirstChild("HumanoidRootPart")
+	if target and distance > 9 then
+		impulse = math.max(impulse, Combat.AIM_LUNGE or impulse) -- lejos: saltito hasta él
+	elseif target and distance < 5 then
+		impulse = 8 -- pegado: casi sin impulso, para no atravesarlo
+	end
+	-- Pequeño impulso hacia delante (hacia el enemigo, si lo hay).
 	if root and root:IsA("BasePart") and humanoid.FloorMaterial ~= Enum.Material.Air then
 		root.AssemblyLinearVelocity += root.CFrame.LookVector * impulse
 	end
@@ -141,6 +193,9 @@ local function attackDown()
 	local now = os.clock()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if character and humanoid and humanoid.Health > 0 and not ensureDrill(character, humanoid) then
+		return -- lo está sacando de la mochila: el siguiente toque ya pega
+	end
 	if not humanoid or humanoid.Health <= 0 or not equippedDrill(character) or Clash.isLocalActive() or Clash.cameraBusy
 		or now < stunnedUntil or player:GetAttribute("CombatDisabled") or Moves.isBusy() then
 		return
@@ -344,7 +399,7 @@ local function onGuard(who: Player, kind: string, _attackerModel: Model?, attack
 	end
 end
 
-local CLICK_RANGE = 14 -- studs: más cerca que esto, el clic ataca aunque no apuntes al enemigo
+local CLICK_RANGE = Combat.AIM_ASSIST_RANGE or 14 -- studs: más cerca que esto, el clic o toque ataca aunque no apuntes al enemigo
 
 local function enemyUnderPointer(position: Vector3): boolean
 	local folder = workspace:FindFirstChild("CombatEnemies")
@@ -416,7 +471,7 @@ local function buildUi()
 	local button = Instance.new("TextButton")
 	button.AnchorPoint = Vector2.new(1, 1)
 	button.Position = UDim2.new(1, -110, 1, -150)
-	button.Size = UDim2.fromOffset(84, 84)
+	button.Size = UDim2.fromOffset(96, 96) -- 19-12: 84 -> 96 (dedos pequeños)
 	button.BackgroundColor3 = PURPLE
 	button.Font = Enum.Font.FredokaOne
 	button.TextScaled = true
@@ -439,7 +494,7 @@ local function buildUi()
 
 	-- Botón de esquiva para pantallas táctiles.
 	local dash = button:Clone()
-	dash.Position = UDim2.new(1, -205, 1, -110)
+	dash.Position = UDim2.new(1, -212, 1, -104)
 	dash.Size = UDim2.fromOffset(68, 68)
 	dash.BackgroundColor3 = Color3.fromRGB(70, 160, 255)
 	dash.Text = "ESQ"
@@ -449,7 +504,7 @@ local function buildUi()
 
 	-- Botón de guardia para pantallas táctiles (mantener).
 	local shield = button:Clone()
-	shield.Position = UDim2.new(1, -110, 1, -245)
+	shield.Position = UDim2.new(1, -110, 1, -252)
 	shield.Size = UDim2.fromOffset(68, 68)
 	shield.BackgroundColor3 = Color3.fromRGB(90, 200, 140)
 	shield.Text = "DEF"
@@ -464,6 +519,14 @@ local function buildUi()
 		setBlocking(false)
 	end)
 	ui.block = shield
+
+	-- Cada botón con su dibujo; las letras solo quedan si el icono no existiera.
+	for target, name in { [button] = "attack", [dash] = "dodge", [shield] = "guard" } do
+		if Icons.has(name) then
+			target.Text = ""
+			Icons.new(target, name, { Size = UDim2.fromScale(0.74, 0.74), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+		end
+	end
 
 	-- Interruptor de PvP (voluntario; solo cuenta dentro de los campos).
 	local pvp = Instance.new("TextButton")

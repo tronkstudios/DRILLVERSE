@@ -169,6 +169,12 @@ Shared.WaitForChild = function(_, n) return n end
 -- Los módulos hacen require(Shared.Config.Assets): Shared.Config = tabla con Assets y Fields.
 Shared.Config = sharedConfig
 ReplicatedStorage.children.Shared = Shared
+sharedConfig.Treasures = load("treasures")()
+sharedConfig.LuckyBlock = load("lucky")()
+sharedConfig.Miners = load("miners")()
+local Firmas = load("firmas", { script = { Parent = { Config = sharedConfig } } })()
+Shared.Firmas = Firmas
+Shared.Zonas = load("zonas", { script = { Parent = { Config = sharedConfig } } })()
 
 local Sound = load("sound", { script = { Parent = { SoundController = nil } } })()
 local function findSounds(pred) local t = {} for _, s in created do if pred(s) then table.insert(t, s) end end return t end
@@ -486,7 +492,13 @@ check(select(1, MusicController.current()) == "meadow", "al pulsar JUGAR vuelve 
 -- Región: en el Bosque, fuera de las zonas, suena la del bosque; una zona manda sobre la región.
 root.Position = Assets.MusicRegions[1].center + Vector3.new(30, 2, 30)
 advance(12)
-check(select(1, MusicController.current()) == "bosque", "en el campamento del Bosque suena la región (" .. tostring(select(1, MusicController.current())) .. ")")
+check(select(1, MusicController.current()) == "bosque", "en el Bosque Salvaje suena la región (" .. tostring(select(1, MusicController.current())) .. ")")
+root.Position = Fields[3].area.center + Vector3.new(120, 3, 90)
+advance(12)
+check(select(1, MusicController.current()) == "coral", "en el mapa de la Playa suena su música (" .. tostring(select(1, MusicController.current())) .. ")")
+root.Position = Vector3.new(2000, 7, -100)
+advance(12)
+check(select(1, MusicController.current()) == "hub", "en el campamento suena la de la plaza (" .. tostring(select(1, MusicController.current())) .. ")")
 root.Position = Vector3.new(0, 0, 0)
 advance(12)
 check(select(1, MusicController.current()) == "hub", "fuera del Bosque y de las zonas vuelve la plaza (" .. tostring(select(1, MusicController.current())) .. ")")
@@ -629,11 +641,12 @@ local expected = {
 	["¡Nuevo taladro: Diamante!"] = "upgrade",
 	["¡Un hueco más para tus robots!"] = "upgrade",
 	["¡Zona abierta: Cueva de Cristal!"] = "unlock",
+	["¡Jefe derrotado! +900"] = "hallazgo_jefe",
 	["¡Fusión! Tú mueves el mecha"] = "unlock",
 	["Premio: 500 monedas"] = "reward",
-	["¡Cofre escondido! +300"] = "reward",
+	["¡Cofre escondido! +300"] = "hallazgo_cofre",
 	["Chispa: ¡misión cumplida! Ven a por tu premio"] = "reward",
-	["¡Mena gigante! Paga x12"] = "reward",
+	["¡Mena gigante! Paga x12"] = "hallazgo_mena",
 	["Pica un poco más la próxima Megaveta para llevarte premio"] = "notice",
 	["¡Lluvia de meteoritos! Monedas x2 durante 30 segundos"] = "notice",
 	["Mecha guardado"] = "unlock",
@@ -643,6 +656,103 @@ local expected = {
 for text, want in expected do
 	check(classify(text) == want, ("aviso «%s» -> %s (esperado %s)"):format(text, tostring(classify(text)), tostring(want)))
 end
+
+------------------------------------------------------------------ FIRMAS
+print("== Firmas · un sonido propio para cada hallazgo")
+advance(10)
+local allowed = {}
+for _, takes in Assets.Takes do for _, t in takes do allowed[t[1]] = true end end
+allowed[1844584698], allowed[1840078221] = true, true -- las dos fanfarrias de reveal_4 y reveal_5
+-- Qué se oye, como texto: instrumento, velocidad y momento de cada capa.
+local function fingerprint(name)
+	local parts = {}
+	for _, l in Assets.Sounds[name].layers do
+		table.insert(parts, ("%s@%.3f@%.3f"):format(tostring(l.takes[1][1]), l.speed, l.delay or 0))
+	end
+	table.sort(parts)
+	return table.concat(parts, " ")
+end
+local seen, total_, badTake, badSpeed, longest = {}, 0, nil, nil, 0
+local function register(name, label)
+	check(name ~= nil and Assets.Sounds[name] ~= nil, "existe el sonido de " .. label)
+	if not name or not Assets.Sounds[name] then return end
+	local print_ = fingerprint(name)
+	if seen[print_] and seen[print_] ~= name then check(false, name .. " suena igual que " .. seen[print_]) end
+	seen[print_] = name
+	total_ += 1
+	for _, l in Assets.Sounds[name].layers do
+		if not allowed[l.takes[1][1]] then badTake = name end
+		if l.speed < 0.25 or l.speed > 5 then badSpeed = name .. " " .. l.speed end
+	end
+	if Firmas.scores[name] then longest = math.max(longest, Firmas.scores[name].finish) end
+end
+local function size(name) return #Assets.Sounds[name].layers end
+for _, field in Fields do
+	local last = 0
+	for rarity, rock in field.rocks do
+		local name = Firmas.forOre(rock.id)
+		register(name, rock.id)
+		register(Firmas.forShiny(rock.id), rock.id .. " brillante")
+		check(size(name) > last, rock.id .. " suena más grande que el anterior de su zona")
+		last = size(name)
+		check((Firmas.forBreak(rock.id) ~= nil) == (rarity >= 4), rock.id .. ": al romperlo solo cantan épicos y legendarios")
+		if rarity >= 4 then register(Firmas.forBreak(rock.id), rock.id .. " al romperse") end
+	end
+	register(Firmas.forZone("¡Zona abierta: " .. field.name .. "!"), "zona " .. field.name)
+end
+local folded
+for name, score in Firmas.scores do
+	if name:find("^mineral_") or name:find("^tesoro_") then
+		for _, n in score.notes do
+			local i = Firmas.INSTRUMENTS[n.instrument]
+			if not i[5] and n.at <= score.finish and math.abs(Firmas.speedOf(i, n.semitone) - i[2] * 2 ^ (n.semitone / 12)) > 1e-6 then folded = name .. " " .. n.instrument .. " " .. n.semitone end
+		end
+	end
+end
+check(folded == nil, "la melodía de minerales y tesoros no cambia de octava a mitad (" .. tostring(folded) .. ")")
+local previous = 0
+for _, item in sharedConfig.Treasures.LIST do
+	local name = Firmas.forTreasure(item.id)
+	register(name, item.id)
+	check(Firmas.scores[name].grade > previous, item.id .. " es más espectacular que el tesoro anterior")
+	previous = Firmas.scores[name].grade
+end
+for r = 1, 5 do register(Firmas.forVein(r), "veta " .. r) register(Firmas.forPrize(r), "premio " .. r) end
+for _, prize in sharedConfig.LuckyBlock.PRIZES do register(Firmas.forLucky(prize.id), "suerte " .. prize.id) end
+for id, def in pairs(table.clone(sharedConfig.Miners.byId)) do
+	for _, robot in { id, id .. ":D", id .. ":A" } do
+		local name = Firmas.forRobot(robot)
+		if name then check(Assets.Sounds[name] ~= nil, "robot " .. robot) end
+		Firmas.forRobot(robot, true)
+	end
+	register(Firmas.forRobot(id), "robot " .. id)
+end
+for _, name in { "hallazgo_cofre", "hallazgo_mena", "hallazgo_jefe" } do register(name, name) end
+check(badTake == nil, "ningún ID nuevo en las firmas (" .. tostring(badTake) .. ")")
+check(badSpeed == nil, "velocidades razonables (" .. tostring(badSpeed) .. ")")
+check(longest <= 1.6, "ninguna melodía se hace larga (" .. longest .. " s hasta la nota final)")
+local coal, best = Firmas.forOre("Carbón"), Firmas.forOre("Ojo del huracán")
+check(size(best) >= size(coal) * 4 and (Assets.Sounds[best].duck or 0) >= 4 and not Assets.Sounds[coal].duck, ("el más raro no se parece al carbón (%d capas contra %d)"):format(size(best), size(coal)))
+-- Sonando de verdad en el motor: ninguna nota se pierde y las voces no se disparan.
+local worst, worstName = 0, ""
+for name in Firmas.scores do
+	local function plays() local n = 0 for _, s in created do if not s.Name:find("^Musica") then n += s.plays end end return n end
+	local before = plays()
+	check(Sound.play(name) == true, name .. " suena")
+	for _ = 1, 50 do
+		advance(0.05)
+		if playingCount() > worst then worst, worstName = playingCount(), name end
+	end
+	check(plays() - before == size(name), name .. " toca todas sus notas")
+	advance(9)
+end
+check(worst <= 32, ("pico de voces de una firma: %d (%s)"):format(worst, worstName))
+print(("   %d sonidos comprobados, pico de %d voces en %s"):format(total_, worst, worstName))
+-- Textos y datos raros del servidor no rompen nada.
+check(Firmas.forReveal({ kind = "ore", ore = "No existe", rarity = 4 }) == "reveal_4", "mineral desconocido: genérico de su rareza")
+check(Firmas.forReveal({}) == "reveal_1" and Firmas.forReveal({ kind = "lucky", rarity = 6 }) == "reveal_5", "datos incompletos: genérico")
+check(Firmas.forZone("¡Zona abierta: ???!") == nil and Firmas.forRobot("nadie") == nil, "zona o robot desconocidos: nil")
+check(Firmas.forReveal({ kind = "ore", ore = "Carbón", rarity = 3 }) == "mineral_Carbón", "la tarjeta del carbón usa su melodía")
 
 print(("== %d comprobaciones correctas, %d fallos"):format(passes, failures))
 if failures > 0 then error("hay fallos") end

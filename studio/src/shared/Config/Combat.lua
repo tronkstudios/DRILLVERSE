@@ -16,8 +16,8 @@ return {
 	ELITE_BONUS = 3,           -- los élites se pueden pelear: son más listos (modificador), no imposibles
 	ELITE_REWARD = 3,          -- x monedas de un élite
 
-	ENEMY_HITS_TO_KILL = 8,    -- golpes normales para matar a uno de tu mismo nivel
-	ENEMY_BASE_DAMAGE = 14,    -- daño por golpe a un jugador de su mismo nivel (vida 100)
+	ENEMY_HITS_TO_KILL = 5,    -- golpes normales para matar a uno de tu mismo nivel (19-12: 8 -> 5, apto para niños)
+	ENEMY_BASE_DAMAGE = 11,    -- daño por golpe a un jugador de su mismo nivel (vida 100; 19-12: 14 -> 11)
 	DAMAGE_GROWTH = 1.25,      -- x daño por cada nivel de diferencia
 	ENEMY_SPEED = 11,          -- studs/s (el jugador anda a 28)
 	AGGRO_RANGE = 70,
@@ -29,7 +29,7 @@ return {
 	-- Fichas de ataque (nota de la bóveda «Squad AI - Attack Tokens»): como mucho estos enemigos
 	-- pueden estar cargando o golpeando a la vez al mismo jugador. Los demás le rondan.
 	-- Los jefes no cuentan ni gastan ficha.
-	MAX_ATTACKERS = 3,
+	MAX_ATTACKERS = 2,         -- 19-12: 3 -> 2 (a un niño le desbordaban tres a la vez)
 	WINDUP_TIME = 0.75,        -- el enemigo "carga" el taladro (se ve brillar en rojo)
 	STRIKE_TIME = 0.3,
 	RECOVER_TIME = 0.9,
@@ -38,7 +38,14 @@ return {
 
 	-------------------------------------------------------------- JUGADOR
 	ATTACK_COOLDOWN = 0.4,
-	ATTACK_RANGE_PLAYER = 9,
+	ATTACK_RANGE_PLAYER = 11,   -- 19-12: 9 -> 11 (alcance generoso)
+	-- Auto-apuntado (19-12, apto para niños): al atacar, el personaje se gira solo hacia el
+	-- enemigo más cercano a menos de AIM_ASSIST_RANGE studs y da un saltito hacia él. El servidor
+	-- acepta el enemigo que pide el cliente si está al alcance (más AIM_SLACK por el retardo) y,
+	-- si no, el más cercano al alcance en cualquier dirección (antes tenía que estar delante).
+	AIM_ASSIST_RANGE = 18,
+	AIM_SLACK = 4,
+	AIM_LUNGE = 30,            -- impulso del saltito hacia el enemigo (studs/s)
 	ATTACK_DAMAGE_MULT = 1,     -- daño = potencia * esto (los enemigos tienen vida a escala)
 	-- Combo: tres golpes seguidos (menos de COMBO_RESET s entre uno y otro);
 	-- el tercero es un golpe fuerte que pega más, empuja y aturde.
@@ -95,6 +102,13 @@ return {
 	--   mash: machacar. rhythm: pulsar justo cuando el anillo se cierra.
 	--   rev: mantener para revolucionar y soltar en la zona verde.
 	CLASH_STYLES = { "mash", "rhythm", "rev" },
+	-- Contra enemigos (19-12, apto para niños): solo machacar, que se entiende a la primera.
+	-- Los otros estilos siguen en el PvP.
+	CLASH_STYLES_PVE = { "mash" },
+	-- Perder un choque contra un enemigo ya NO te mata: te empuja y te quita lo que un golpe
+	-- normal (x CLASH_LOSE_DAMAGE). true = como antes (tu taladro estalla y caes).
+	CLASH_LOSE_KILLS = false,
+	CLASH_LOSE_DAMAGE = 1,
 	RHYTHM = { interval = 0.6, window = 0.14, push = 5.5, miss = 2 },   -- push/miss en veces una pulsación
 	REV = { time = 0.9, zone = { 0.68, 0.9 }, push = 9, miss = 3 },
 
@@ -116,7 +130,7 @@ return {
 	CLASH_DISTANCE = 7,         -- distancia entre los dos al chocar
 	-- Barra 0..1 (empieza en 0.5). Ganas al llegar a 1, pierdes (y mueres) en 0.
 	PUSH_PER_PRESS = 0.055,     -- cada pulsación tuya (a igualdad de nivel)
-	ENEMY_PUSH_PER_SEC = 0.22,  -- lo que empuja el enemigo por segundo (a igualdad de nivel)
+	ENEMY_PUSH_PER_SEC = 0.16,  -- lo que empuja el enemigo por segundo (a igualdad de nivel; 19-12: 0.22 -> 0.16)
 	PUSH_LEVEL_GROWTH = 1.13,   -- cada nivel de ventaja multiplica tu empuje y divide el suyo
 	MAX_PRESSES_PER_SEC = 18,   -- anti-autoclicker
 	-- Diferencia enorme de nivel: sin cámara ni quick time.
@@ -217,14 +231,14 @@ return {
 		Shooter  = { title = "Lanzabrocas", hp = 0.6, speed = 0.95, size = 0.85, reward = 1.1, keepAway = 22, attacks = { "Shot" } },
 		Brute    = { title = "Pisón", hp = 2.4, speed = 0.7, size = 1.45, reward = 2.2, poise = true, attacks = { "Slam", "Thrust" } },
 		Burrower = { title = "Topo", hp = 0.8, reward = 1.3, attacks = { "Burrow", "Thrust" } },
-		Shield   = { title = "Blindado", hp = 1.3, speed = 0.9, reward = 1.6, frontArmor = 0.8, attacks = { "Spin", "Thrust" } },
+		Shield   = { title = "Blindado", hp = 1.3, speed = 0.9, reward = 1.6, frontArmor = 0.5, attacks = { "Spin", "Thrust" } }, -- 19-12: escudo 0.8 -> 0.5
 		-- Explosivo (PvE): poca vida, corre mucho y se inmola. Pregunta: «¿sabes salir a tiempo?».
 		Exploder = { title = "Petardo", hp = 0.5, speed = 1.6, size = 0.8, reward = 0.6, attacks = { "Fuse" } },
 		-- Apoyo (PvE): se queda atrás y pone escudo a un aliado. Pregunta: «¿derribas primero al que ayuda?».
 		Support  = { title = "Bobina", hp = 0.8, speed = 0.9, reward = 1.2, keepAway = 18, support = true, attacks = { "Jab" } },
 	},
 	-- Escudo que pone un Apoyo a un aliado cercano: quita `reduction` del daño durante `duration` s.
-	SUPPORT = { range = 30, duration = 4, cooldown = 6, reduction = 0.6 },
+	SUPPORT = { range = 30, duration = 3, cooldown = 7, reduction = 0.4 }, -- 19-12: más flojo (antes 4 s, 6 s, 0.6)
 	-- Tipos de enemigo que viven en cada zona: todas tienen varios desde el
 	-- principio y cada una su mezcla propia. El primero es el más habitual.
 	Rosters = {

@@ -207,6 +207,36 @@ def collect():
     return cells, sharp, frames, report, unseen
 
 
+GENERATED = {"IconExtra", "IconHD", "IconSprites", "MineralSprites", "CartelesImagen"}
+
+
+def in_use() -> tuple[set[str], set[str]]:
+    """Nombres que el código del juego escribe entre comillas y prefijos con los que los compone
+    ("talent" .. tostring(id), string.format("zone%02d", id)). Cada jugador descarga IconExtra al
+    entrar, así que los dibujos que ninguna pantalla pide se quedan en assets y no viajan."""
+    names, prefixes = set(), set()
+    for path in sorted((REPO / "studio" / "src").rglob("*.lua")):
+        if path.stem not in GENERATED:
+            code = path.read_text(encoding="utf-8")
+            names.update(re.findall(r'"(\w+)"', code))
+            prefixes.update(re.findall(r'"([a-z]+)" \.\. tostring', code))
+            names.update(re.findall(r'(\w+),0?\.\d+,0?\.\d+', code))  # chinchetas de los carteles (atributo Pines)
+            prefixes.update(re.findall(r'"([a-z]+)%0\dd"', code))
+    return names, prefixes
+
+
+def only_used(cells, sharp):
+    names, prefixes = in_use()
+    reserve = []
+    for s in SETS:
+        for key in list(cells[s]):
+            head = re.match(r"[a-z]+", key)[0]
+            if key not in names and not (head in prefixes and key != head):
+                del cells[s][key], sharp[s][key]
+                reserve.append(f"{s}/{key}")
+    return reserve
+
+
 def render(cells, sharp) -> str:
     lines = [
         "-- GENERADO por tools/iconos_entrantes.py a partir de assets/icons/chatgpt: no editar a mano.",
@@ -287,6 +317,8 @@ def main():
     for s, name, errors, warnings in report:
         state = "NO SE USA" if errors else "sin revisar" if f"{s}/{name}" in unseen else "ok"
         print(f"{s}/{name}: {state}" + "".join(f"\n   - {m}" for m in errors + warnings))
+    reserve = only_used(cells, sharp)
+    print(f"EN RESERVA (dibujados, pero ninguna pantalla los pide; no viajan al jugador): {len(reserve)}: " + ", ".join(reserve))
     text = render(cells, sharp)
     problems = [m for s in SETS for name, code in re.findall(r'\t\t\t(\w+) = "([^"]+)"', text[text.index(f"\t{s} = {{"):].split("\n\t},")[0])
                 for m in hd.verify(f"{s}/{name}", code, 0.01 if name.startswith("fx") else 0.2)]  # efectos: trazos finos

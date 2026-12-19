@@ -20,6 +20,7 @@ local Combat = require(Shared.Config.Combat)
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local CombatFormulas = require(Shared.CombatFormulas)
+local Zonas = require(Shared.Zonas)
 local EnemyModels = require(Shared.EnemyModels)
 local NumberFormat = require(Shared.NumberFormat)
 
@@ -246,13 +247,32 @@ local function fieldCFrame(fieldId: number?): CFrame?
 		return nil
 	end
 	local field = Fields[fieldId]
+	-- Zona de paisaje abierto (Pradera y Bosque de Setas, 19-12): su centro ya no es la parcela
+	-- antigua (Fields[n].center), sino el de su área (Fields[n].area, ver shared/Zonas).
+	if field and field.area and typeof(field.area.center) == "Vector3" then
+		return CFrame.new(field.area.center)
+	end
 	if field and typeof(field.center) == "Vector3" then
 		return CFrame.new(field.center)
 	end
 	return MapService.fieldCFrames and MapService.fieldCFrames[fieldId] or nil
 end
 
+-- ¿Zona de paisaje abierto? (rectángulo grande con relieve en vez del cuadrado de 140 studs)
+local function openArea(fieldId: number?)
+	local field = fieldId and Fields[fieldId]
+	return field and field.area or nil
+end
+
 local function clampToField(fieldId: number?, position: Vector3): Vector3
+	local area = openArea(fieldId)
+	if area then
+		-- En el paisaje abierto no salen de su rectángulo (con 6 studs de margen). Antes se les
+		-- recortaba al cuadrado de la parcela antigua, a 2000 studs del jugador: nunca llegaban.
+		local d = position - area.center
+		local hx, hz = math.max(area.half.X - 6, 1), math.max(area.half.Z - 6, 1)
+		return Vector3.new(area.center.X + math.clamp(d.X, -hx, hx), position.Y, area.center.Z + math.clamp(d.Z, -hz, hz))
+	end
 	local cf = fieldCFrame(fieldId)
 	if not cf then
 		return position
@@ -304,7 +324,7 @@ local function moveEnemy(enemy, dir: Vector3, distance: number, now: number): bo
 			y = enemy.aheadY or enemy.groundY
 		end
 		if y - enemy.groundY <= Combat.MAX_STEP_UP and enemy.groundY - y <= Combat.MAX_STEP_DOWN then
-			enemy.pos = ahead
+			enemy.pos = clampToField(enemy.fieldId, ahead) -- sin zona no recorta; en el paisaje abierto, a su área
 			-- La altura se acerca a la del suelo de delante poco a poco (sin teletransportes).
 			enemy.groundY += math.clamp(y - enemy.groundY, -40 * distance / math.max(Combat.ENEMY_SPEED, 1), 40 * distance / math.max(Combat.ENEMY_SPEED, 1))
 			if attempt ~= dir then
@@ -451,7 +471,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 		baseHp = 0,
 		size = model:GetAttribute("Size"),
 		pos = flat(position),
-		groundY = (fieldId and Fields[fieldId] and typeof(Fields[fieldId].center) == "Vector3") and Fields[fieldId].center.Y
+		groundY = (fieldId and not openArea(fieldId) and Fields[fieldId] and typeof(Fields[fieldId].center) == "Vector3") and Fields[fieldId].center.Y
 			or (CombatService.groundAt and tonumber((select(2, pcall(CombatService.groundAt, position.X, position.Z, position.Y)))))
 			or groundY(position),
 		look = Vector3.new(0, 0, -1),
@@ -459,7 +479,8 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 		leash = options.leash or 150,
 		aggro = options.aggro or Combat.AGGRO_RANGE,
 		roam = options.roam,
-		terrain = options.terrain == true or (options.terrain == nil and fieldId == nil),
+		-- Con relieve: fuera de las zonas y en las zonas de paisaje abierto.
+		terrain = options.terrain == true or (options.terrain == nil and (fieldId == nil or openArea(fieldId) ~= nil)),
 		nextRoam = 0,
 		roamTarget = nil,
 		forcedTarget = options.target,
@@ -846,7 +867,7 @@ local function startClash(player: Player, enemy)
 	local perPress, enemyPerSec = CombatFormulas.clashRates(playerLevel, enemy.level)
 	local now = os.clock()
 	-- Cada choque se gana de una forma: machacando, a ritmo o revolucionando el taladro.
-	local styles = Combat.CLASH_STYLES
+	local styles = Combat.CLASH_STYLES_PVE or Combat.CLASH_STYLES
 	local style = mode == "qte" and styles[math.random(1, #styles)] or "mash"
 	ps.clash = {
 		enemy = enemy,
@@ -896,7 +917,27 @@ function endClash(player: Player, result: string)
 		if enemy.state == "Clash" then
 			setState(enemy, "Recover", Combat.RECOVER_TIME * 2)
 		end
-		killPlayer(player, enemy)
+		if Combat.CLASH_LOSE_KILLS ~= false then
+			killPlayer(player, enemy)
+		else
+			-- Apto para niños: perder el choque te empuja (lo hace el cliente) y te quita lo que un
+			-- golpe normal, sin guardia ni parada. Luego un respiro de 1,2 s sin recibir golpes.
+			local humanoid = humanoidOf(player)
+			if humanoid and humanoid.Health > 0 then
+				local damage = CombatFormulas.enemyDamage(enemy.level, CombatService.playerLevel(player)) * (Combat.CLASH_LOSE_DAMAGE or 1)
+				local mods = modOf(player, enemy.model)
+				if mods and type(mods.taken) == "number" and mods.taken == mods.taken and mods.taken >= 0 then
+					damage *= mods.taken
+				end
+				remotes.PlayerHit:FireAllClients(player, enemy.model, damage, nil)
+				if damage >= humanoid.Health then
+					killPlayer(player, enemy)
+				else
+					humanoid:TakeDamage(damage)
+				end
+			end
+			ps.invulnUntil = os.clock() + 1.2
+		end
 	else -- "draw" o "abort": se separan
 		if enemy.state == "Clash" then
 			if result == "draw" then
@@ -1479,20 +1520,36 @@ function CombatService.setPvp(player: Player, on: boolean)
 end
 
 ------------------------------------------------------------------ ATAQUE DEL JUGADOR
-local function findTarget(player: Player, root: BasePart, extraRange: number?)
+-- Auto-apuntado (19-12, apto para niños). hint = modelo al que apunta el cliente (lo gira hacia
+-- él antes de pedir el golpe): vale si está al alcance más Combat.AIM_SLACK (retardo de red).
+-- Si no, el más cercano al alcance en CUALQUIER dirección, con preferencia por los de delante.
+-- Antes tenía que estar delante del personaje, y en móvil (que mira hacia donde anda) casi
+-- todos los golpes se perdían sin avisar.
+local function findTarget(player: Player, root: BasePart, extraRange: number?, hint: Instance?)
 	local origin = flat(root.Position)
 	local facing = unitOr(flat(root.CFrame.LookVector), Vector3.new(0, 0, -1))
-	local best, bestDistance = nil, math.huge
+	local reach = Combat.ATTACK_RANGE_PLAYER + (extraRange or 0)
+	local function reachable(enemy, slack: number): (boolean, number, Vector3)
+		if enemy.state == "Dying" or enemy.state == "Rising" or enemy.state == "Clash" or (enemy.yOffset or 0) <= -enemy.size * 0.5 then
+			return false, math.huge, Vector3.zero
+		end
+		local offset = enemy.pos - origin
+		local distance = offset.Magnitude - enemy.size / 2
+		local height = math.abs(root.Position.Y - enemy.groundY)
+		return distance <= reach + slack and height < enemy.size * 2 + 6 + Combat.Moves.Launcher.launchHeight, distance, offset
+	end
+	local aimed = hint and enemies[hint]
+	if aimed and reachable(aimed, Combat.AIM_SLACK or 0) then
+		return aimed
+	end
+	local best, bestScore = nil, math.huge
 	for _, enemy in enemies do
-		if enemy.state ~= "Dying" and enemy.state ~= "Rising" and enemy.state ~= "Clash" and (enemy.yOffset or 0) > -enemy.size * 0.5 then
-			local offset = enemy.pos - origin
-			local distance = offset.Magnitude - enemy.size / 2
-			local height = math.abs(root.Position.Y - enemy.groundY)
-			if distance <= Combat.ATTACK_RANGE_PLAYER + (extraRange or 0) and height < enemy.size * 2 + 6 + Combat.Moves.Launcher.launchHeight then
-				-- Muy cerca vale cualquier ángulo; si no, tiene que estar delante.
-				if (distance < 2.5 or unitOr(offset, facing):Dot(facing) > 0.15) and distance < bestDistance then
-					best, bestDistance = enemy, distance
-				end
+		local ok, distance, offset = reachable(enemy, 0)
+		if ok then
+			-- Los de delante cuentan como 3 studs más cerca; los que te persiguen a ti, 2 más.
+			local score = distance - (unitOr(offset, facing):Dot(facing) > 0.15 and 3 or 0) - (enemy.target == player and 2 or 0)
+			if score < bestScore then
+				best, bestScore = enemy, score
 			end
 		end
 	end
@@ -1724,7 +1781,8 @@ local function onAttack(player: Player, move, arg)
 	remotes.Swing:FireAllClients(player, step)
 
 	local mods = modOf(player, nil)
-	local enemy = findTarget(player, root, mods and tonumber(mods.reach) or nil)
+	local hint = typeof(arg) == "Instance" and arg or nil -- enemigo al que apunta el cliente
+	local enemy = findTarget(player, root, mods and tonumber(mods.reach) or nil, hint)
 	local rival, rivalDistance = findPvpTarget(player, root, now)
 	if rival and (not enemy or rivalDistance < (enemy.pos - flat(root.Position)).Magnitude - enemy.size / 2) then
 		pvpAttack(player, rival, now, step)
@@ -2369,10 +2427,30 @@ function CombatService.triggerQuake(fieldId: number): number
 		local half = Combat.FIELD_HALF_SIZE - 10
 		local center = cf:PointToWorldSpace(Vector3.new(math.random(-half, half), 0, math.random(-half, half)))
 		local anchor = #players > 0 and rootOf(players[math.random(1, #players)])
+		local open = openArea(fieldId)
+		if open and not anchor then
+			break -- paisaje abierto: los grupos solo salen junto a alguien (el rectángulo es enorme)
+		end
 		if anchor then
 			local angle = math.random() * math.pi * 2
 			local radius = math.random(16, 28)
 			center = Vector3.new(anchor.Position.X + math.cos(angle) * radius, cf.Position.Y, anchor.Position.Z + math.sin(angle) * radius)
+			if open then
+				-- Junto al jugador, a su altura (hay relieve) y dentro de la zona: si el punto cae
+				-- fuera (en otra zona o en un hueco del área), prueba otros ángulos; si no, a su lado.
+				local y = anchor.Position.Y
+				center = Vector3.new(center.X, y, center.Z)
+				for _ = 1, 6 do
+					if Zonas.inside(Fields[fieldId], center) and MapService.fieldAt(center) == fieldId then
+						break
+					end
+					angle = math.random() * math.pi * 2
+					center = Vector3.new(anchor.Position.X + math.cos(angle) * radius, y, anchor.Position.Z + math.sin(angle) * radius)
+				end
+				if MapService.fieldAt(center) ~= fieldId then
+					center = Vector3.new(anchor.Position.X + 8, y, anchor.Position.Z)
+				end
+			end
 		end
 		spawnSquad(fieldId, chosen.squad.units, center, true)
 		count += #chosen.squad.units
@@ -2393,8 +2471,25 @@ function CombatService.spawnBoss(fieldId: number): Model?
 	if not def or not cf or fs.boss then
 		return nil
 	end
-	local model = CombatService.spawnEnemyAt(cf.Position, {
-		fieldId = fieldId, boss = def, fighters = #activePlayersIn(fieldId, os.clock()),
+	local fighters = activePlayersIn(fieldId, os.clock())
+	local at = cf.Position
+	if openArea(fieldId) then
+		-- Paisaje abierto (la Cantera Vieja desde el 19-12): el centro del área puede caer en la
+		-- mina o en un monte. Sale a 24 studs de uno de los que pelean, dentro de la zona.
+		local anchor = #fighters > 0 and rootOf(fighters[math.random(1, #fighters)])
+		if anchor then
+			at = anchor.Position + Vector3.new(24, 0, 0)
+			for _ = 1, 8 do
+				if MapService.fieldAt(at) == fieldId then
+					break
+				end
+				local angle = math.random() * math.pi * 2
+				at = anchor.Position + Vector3.new(math.cos(angle) * 24, 0, math.sin(angle) * 24)
+			end
+		end
+	end
+	local model = CombatService.spawnEnemyAt(at, {
+		fieldId = fieldId, boss = def, fighters = #fighters,
 	})
 	fs.boss = model
 	fs.kills = 0

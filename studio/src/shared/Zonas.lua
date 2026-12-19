@@ -1,8 +1,7 @@
 -- En qué zona está una posición. Antes esta cuenta (un cuadrado de 70 studs alrededor del centro)
 -- estaba repetida en MapService y en ZoneController.
--- Las zonas 3 a 12 siguen siendo cuadradas. La Pradera Pedrusca (1) y el Bosque de Setas (2) son
--- paisaje abierto de la región 1 (Fields[n].area): un rectángulo con huecos. El Bosque de Setas está
--- dentro del rectángulo de la Pradera y gana: por eso se mira de la última zona a la primera.
+-- Las zonas 5 a 12 siguen siendo cuadradas. Las cuatro de la región 1 son mapas propios, lejos unos de
+-- otros (Fields[n].area): todo su cuadrado es la zona, y dentro tienen varias minas (Zonas.mines).
 local Fields = require(script.Parent.Config.Fields)
 
 local Zonas = {}
@@ -21,6 +20,9 @@ function Zonas.inArea(field, position: Vector3): boolean
 	end
 	local d = position - area.center
 	if math.abs(d.X) > area.half.X or math.abs(d.Z) > area.half.Z or d.Y < -60 or d.Y > 160 then
+		return false
+	end
+	if area.round and (d.X / area.half.X) ^ 4 + (d.Z / area.half.Z) ^ 4 > 1 then
 		return false
 	end
 	for _, hole in area.holes or {} do
@@ -49,12 +51,53 @@ function Zonas.at(position: Vector3): number?
 	return nil
 end
 
--- ¿Está en la mina de esa zona? En las cuadradas es la zona entera; en las abiertas, solo su cueva
--- (pasear por el prado entre mina y mina no cuenta como «estar en la mina 1»).
+-- Cuevas por tamaño: mitad del ancho y fondo. La cueva empieza a CAVE_IN studs de la boca.
+Zonas.CAVES = {
+	grande = { half = 34, depth = 68 },
+	chica = { half = 22, depth = 44 },
+	honda = { half = 22, depth = 92 },
+}
+Zonas.CAVE_IN = 28
+
+-- Las minas de una zona con mapa propio, ya colocadas en el mundo. La boca mira al centro del mapa.
+--   { name, kind, peak, r, h, mouth, out = hacia fuera, half, z0, z1, center, reach }
+local built = {}
+function Zonas.mines(field)
+	local area = field.area
+	if not area then
+		return {}
+	end
+	if not built[field] then
+		local list = {}
+		for i, def in area.mines or {} do
+			local cave = Zonas.CAVES[def.kind]
+			local distance = math.sqrt(def.peak.X ^ 2 + def.peak.Z ^ 2)
+			local out = Vector3.new(-def.peak.X / distance, 0, -def.peak.Z / distance)
+			local peak = area.center + def.peak
+			local mouth = peak + out * (def.r + 5)
+			local z0, z1 = Zonas.CAVE_IN, Zonas.CAVE_IN + cave.depth
+			list[i] = {
+				index = i, zone = field.id, name = def.name, kind = def.kind, peak = peak, r = def.r, h = def.h,
+				mouth = mouth, out = out, half = cave.half, z0 = z0, z1 = z1, center = mouth - out * ((z0 + z1) / 2),
+				reach = math.sqrt(cave.half ^ 2 + (cave.depth / 2) ^ 2) + 4,
+			}
+		end
+		built[field] = list
+	end
+	return built[field]
+end
+
+-- ¿Está en una mina de esa zona? En las cuadradas es la zona entera; en las abiertas, solo sus cuevas
+-- (pasear por el prado entre mina y mina no cuenta como «estar en la mina»).
 function Zonas.inMine(id: number, position: Vector3): boolean
 	local field = Fields[id]
 	if field.area and Zonas.inArea(field, position) then
-		return flat(position, field.area.mine.center) < field.area.mine.r
+		for _, mine in Zonas.mines(field) do
+			if flat(position, mine.center) < mine.reach then
+				return true
+			end
+		end
+		return false
 	end
 	return Zonas.inside(field, position)
 end

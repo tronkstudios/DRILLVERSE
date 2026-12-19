@@ -14,6 +14,13 @@ local GachaService = require(Services.GachaService)
 local LegacyService = require(Services.LegacyService)
 
 DataService.start()
+-- Guía de Bujía: solo guarda si se saltó o se terminó (cliente: BujiaGuia).
+local guiaOk, guiaError = pcall(function()
+	require(Services.GuiaService).start(DataService)
+end)
+if not guiaOk then
+	warn("[Drillverse] GuiaService no ha arrancado:", guiaError)
+end
 -- Si el mapa falla, el resto de servicios arranca igual (con aviso) para que existan los remotos.
 local mapOk, mapError = pcall(MapService.start)
 if not mapOk then

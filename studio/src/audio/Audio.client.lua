@@ -10,6 +10,7 @@ local MusicController = require(Controllers:WaitForChild("MusicController"))
 local AudioSettings = require(Controllers:WaitForChild("AudioSettings"))
 local IntroController = require(Controllers:WaitForChild("IntroController"))
 local Miners = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Miners"))
+local Firmas = require(ReplicatedStorage.Shared:WaitForChild("Firmas"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 AudioSettings.start()
@@ -29,11 +30,11 @@ for _, root in { workspace, SoundService, Players.LocalPlayer:WaitForChild("Play
 	end
 end
 
-local function reveal(robotId)
-	local def = Miners.byId[robotId]
-	if def then
-		local order = Miners.RARITY[def.rarity].order + (if def.mutation then 1 else 0)
-		SoundController.play("reveal_" .. math.clamp(order, 1, 5))
+-- Cada robot suena según su función y su rareza. En una tirada de varios, los corrientes van breves.
+local function reveal(robotId, brief)
+	local name = Firmas.forRobot(robotId, brief)
+	if name then
+		SoundController.play(name)
 	end
 end
 
@@ -59,7 +60,7 @@ end)
 -- Las tarjetas salen una a una; las épicas o mejores esperan más (mismos tiempos que GachaController).
 on("GachaResult", function(_, results)
 	for _, result in results do
-		reveal(result.id)
+		reveal(result.id, #results > 1)
 		local def = Miners.byId[result.id]
 		task.wait(if def and Miners.RARITY[def.rarity].order >= 4 then 0.45 else 0.14)
 	end
@@ -71,7 +72,10 @@ local NOTICES = {
 	{ "error", { "te faltan", "cerrada", "no caben", "es de otro", "no es la tuya", "necesitas el taladro", "aterriza", "aterrizad", "baja al suelo", "espera a que", "ya abriste", "no puedes", "no se pudo", "ha fallado", "⚠" } },
 	{ "upgrade", { "¡nuevo taladro", "¡un hueco más" } },
 	{ "unlock", { "¡zona abierta", "mecha guardado", "mechas separados", "¡fusión" } },
-	{ "reward", { "premio:", "hecho", "¡cofre escondido", "¡mena gigante", "¡jefe derrotado", "¡piloto derrotado", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo" } },
+	{ "hallazgo_cofre", { "¡cofre escondido" } },
+	{ "hallazgo_mena", { "¡mena gigante" } },
+	{ "hallazgo_jefe", { "¡jefe derrotado", "¡piloto derrotado" } },
+	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo" } },
 	{ "notice", { "pica un poco más", "¡lluvia de meteoritos", "¡roca cargada", "¡dos de ", "demo lista" } },
 }
 on("Notify", function(text)
@@ -82,7 +86,7 @@ on("Notify", function(text)
 	for _, entry in NOTICES do
 		for _, word in entry[2] do
 			if lower:find(word, 1, true) then
-				SoundController.play(entry[1])
+				SoundController.play(entry[1] == "unlock" and Firmas.forZone(text) or entry[1]) -- cada zona, con su melodía
 				return
 			end
 		end

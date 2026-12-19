@@ -19,12 +19,16 @@ local LuckyBlock = {}
 
 LuckyBlock.ENABLED = true
 -- Probabilidad por roca rota: 1 de cada ONE_IN - PER_FLOOR x (planta - 1), sin bajar de MIN_ONE_IN.
-LuckyBlock.ONE_IN = 200
-LuckyBlock.PER_FLOOR = 7
-LuckyBlock.MIN_ONE_IN = 100
-LuckyBlock.PITY = 500 -- rocas seguidas sin bloque: la siguiente lo trae
+-- 19-12-2026 (josemi: «salen muchísimas y dan bastantes ventajas»): antes 200 / 7 / 100, seguro a
+-- las 500 y premios de tiempo que se sumaban hasta 60 minutos. La «Lluvia de minerales» estaba
+-- encendida el 23-42 % del tiempo. Los premios son los mismos (+50 % durante 20 minutos, como
+-- pidió josemi); lo que baja es cada cuánto sale el bloque y que ya no se acumulan.
+LuckyBlock.ONE_IN = 300
+LuckyBlock.PER_FLOOR = 10
+LuckyBlock.MIN_ONE_IN = 190
+LuckyBlock.PITY = 750 -- rocas seguidas sin bloque: la siguiente lo trae
 LuckyBlock.HP_RARITY = 4 -- aguanta como el mineral épico de su planta
-LuckyBlock.MAX_BOOST = 3600 -- un mismo premio de tiempo se suma, hasta 60 minutos como mucho
+LuckyBlock.MAX_BOOST = 1200 -- un mismo premio de tiempo se rellena, hasta 20 minutos como mucho
 LuckyBlock.COLOR = Color3.fromRGB(255, 200, 60)
 
 -- Premios. weight = partes de 100. rarity = color de la tarjeta (Minerals.RARITY, 1 a 5).

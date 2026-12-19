@@ -196,7 +196,7 @@ local function fillGrid()
 		local view = viewport(frame, id, { Size = UDim2.new(1, -8, 1, -44), Position = UDim2.fromOffset(4, 8), BackgroundTransparency = 1 })
 		local name = Ui.text(frame, { Size = UDim2.new(1, -6, 0, 16), Position = UDim2.new(0, 3, 1, -36), Text = def.name, TextXAlignment = Enum.TextXAlignment.Center })
 		local card = { frame = frame, view = view, name = name, realName = def.name }
-		card.owned = Ui.text(frame, { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -24, 0, 8), Text = "✓", TextColor3 = RGB(120, 255, 140), Visible = false })
+		card.owned = Ui.icon(frame, "check", { Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -25, 0, 7), Visible = false })
 		if dexMode then
 			-- Tres marcas: normal, dorado y arcoíris.
 			card.marks = {}
@@ -329,6 +329,13 @@ function GachaController.close()
 end
 
 ------------------------------------------------------------------ ARRANQUE
+-- Dibujo a la izquierda de un botón; el texto se aparta lo justo.
+local RARITY_ICONS = { "rarity6", "rarity5", "rarity4", "rarity3", "rarity2", "rarity1" }
+local function withIcon(label, name: string, size: number)
+	Ui.icon(label.Parent, name, { Size = UDim2.fromOffset(size, size), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 5, 0.5, 0) })
+	label.Size, label.Position = UDim2.new(1, -size - 14, 1, -10), UDim2.fromOffset(size + 8, 5)
+end
+
 function GachaController.start()
 	gachaRemote = remotes:WaitForChild("Gacha")
 	gui = Ui.make("ScreenGui", nil, { Name = "DrillverseCapsulas", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 5 })
@@ -349,14 +356,17 @@ function GachaController.start()
 		GachaController.open(current, not dexMode)
 	end)
 	dexLabel.Text = "Robodéx"
+	withIcon(dexLabel, "regionBook", 24)
 	local _, closeLabel = Ui.button(header, { Size = UDim2.fromOffset(36, 36), Position = UDim2.new(1, -42, 0, 6), BackgroundColor3 = COLORS.red }, nil, GachaController.close)
-	closeLabel.Text = "X"
+	closeLabel.Text = ""
+	Ui.icon(closeLabel.Parent, "close", { Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 	-- Pestañas de las tres cápsulas
 	for i, capsule in Gacha.CAPSULES do
 		local _, label = Ui.button(header, { Size = UDim2.fromOffset(84, 34), Position = UDim2.new(1, -52 - (4 - i) * 90, 0, 7), BackgroundColor3 = capsule.color }, nil, function()
 			GachaController.open(capsule.id)
 		end)
 		label.Text = (capsule.name:gsub("Cápsula ", ""))
+		withIcon(label, ({ "capsuleSurface", "capsuleUnder", "capsuleHigh" })[i], 24)
 	end
 
 	-- Izquierda: robotillos de la cápsula
@@ -374,8 +384,9 @@ function GachaController.start()
 	for i, key in { "M", "L", "E", "R", "PC", "C" } do
 		local rarity = Miners.RARITY[key]
 		local y = 32 + (i - 1) * 27
-		Ui.make("Frame", odds, { Size = UDim2.fromOffset(8, 20), Position = UDim2.fromOffset(8, y + 2), BackgroundColor3 = rarity.color, BorderSizePixel = 0 })
-		Ui.text(odds, { Size = UDim2.fromOffset(120, 22), Position = UDim2.fromOffset(22, y), Text = rarity.name, TextColor3 = rarity.color })
+		-- Filas de la más rara a la más común: rarity6 a rarity1.
+		Ui.icon(odds, RARITY_ICONS[i], { Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(6, y - 1) })
+		Ui.text(odds, { Size = UDim2.fromOffset(108, 22), Position = UDim2.fromOffset(34, y), Text = rarity.name, TextColor3 = rarity.color })
 		oddsRows[key] = {
 			value = Ui.text(odds, { Size = UDim2.fromOffset(86, 22), Position = UDim2.fromOffset(144, y), TextXAlignment = Enum.TextXAlignment.Right }),
 			base = Ui.text(odds, { Size = UDim2.fromOffset(96, 16), Position = UDim2.fromOffset(238, y + 4), TextColor3 = RGB(190, 185, 210), TextStrokeTransparency = 1 }),
@@ -394,6 +405,7 @@ function GachaController.start()
 		local button, label = Ui.button(panel, { Size = UDim2.fromOffset(244, 50), Position = UDim2.new(0, 12 + (i - 1) * 256, 1, -106), BackgroundColor3 = COLORS.green }, nil, function()
 			roll(count)
 		end)
+		withIcon(label, "capsule", 34)
 		table.insert(rollButtons, { button = button, label = label, count = count })
 	end
 	do
@@ -401,6 +413,7 @@ function GachaController.start()
 			useTickets = not useTickets
 			refresh()
 		end)
+		withIcon(label, "ticket", 34)
 		ticketToggle = { button = button, label = label }
 		button, label = Ui.button(panel, { Size = UDim2.fromOffset(500, 40), Position = UDim2.new(0, 12, 1, -48), BackgroundColor3 = COLORS.grey }, nil, function()
 			local ok, result = gachaRemote:InvokeServer("Daily")
@@ -411,6 +424,7 @@ function GachaController.start()
 				say(type(result) == "string" and result or nil)
 			end
 		end)
+		withIcon(label, "ticketStack", 30)
 		dailyButton = { button = button, label = label }
 	end
 

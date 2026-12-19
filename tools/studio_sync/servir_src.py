@@ -18,12 +18,10 @@ from functools import partial
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "studio", "src"))
 
 # Borradores sin conectar (tutorial de Bujía anterior): no se copian para no duplicar guías.
+# BujiaDialogue, Spotlight y Config/Tutorial sí se copian desde el 19-12: los usa BujiaGuia.
 SKIP = {
     "client/Controllers/TutorialController.lua",
-    "client/Controllers/BujiaDialogue.lua",
-    "client/Controllers/Spotlight.lua",
     "server/Services/TutorialService.lua",
-    "shared/Config/Tutorial.lua",
 }
 
 FIXED = {

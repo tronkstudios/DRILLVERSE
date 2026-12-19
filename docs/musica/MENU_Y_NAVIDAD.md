@@ -106,3 +106,9 @@ Plataforma). Lo de la Creator Store, comprobar que es de uso libre en Roblox.
 
 **Sin probar:** nada se ha ejecutado en Studio. Falta ver en Play el plano de Bujía (el doble no gira
 CFrames), la intro con el menú detrás, móvil real, mando real, y oír la música del menú y del bosque.
+
+## Firmas sonoras (lo que te toca)
+
+Cada hallazgo tiene su melodía en `studio/src/shared/Firmas.lua`. Escúchalas en `docs/musica/firmas.html`.
+Los 14 instrumentos propios están en `assets/audio/instrumentos` (WAV de 44,1 kHz). Para usarlos, el dueño los sube
+y pone cada ID en `Assets.Propios.instrumentos`. Se pueden subir de uno en uno. Se regeneran con `py tools/make_firmas.py`.

@@ -48,5 +48,10 @@
   "motivo": "los tres logros de zona (4, 8 y 12) son casi iguales: no se distinguen a tamaño HUD",
   "pedir": "Same medal with the mine entrance, but with a gold ribbon and gold rim, like achRocks100/1000/10000.",
   "sha": "7437b480f3a2eb8e"
+ },
+ "normal/mechaReady.png": {
+  "motivo": "la cresta en V y la armadura roja, blanca y amarilla recuerdan a un robot de una marca conocida",
+  "pedir": "A friendly chunky MINING mecha of our own design: rounded yellow and orange body like a toy excavator, big round miner helmet with a headlamp, one large cyan visor instead of two eyes, a drill arm. No V-shaped horns or forehead crest, no red-white-blue-yellow armour, do not resemble any known anime robot.",
+  "sha": "e2e763c11b9f074d"
  }
 }

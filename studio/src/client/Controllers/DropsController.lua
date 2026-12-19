@@ -16,8 +16,8 @@
 -- Iconos: el dibujo del mineral de la roca (assets/icons/minerales, Icons.art), con una marca
 -- de x1/x2/x4 o de brillante; tuercas y vale con sus dibujos. Si un mineral no tiene dibujo,
 -- vuelve el rombo de su color.
--- Regalo: solo si la roca ha dado un premio de verdad (una tirada mejor que «Mineral» que haya
--- entrado en la mochila, o tuercas o un vale). Sale cerrado a la izquierda de las tres tarjetas,
+-- Regalo: solo si la roca ha dado un premio de verdad (una tirada desde Drops.GIFT_TIER, «Veta
+-- rica» o mejor, que haya entrado en la mochila, o tuercas o un vale). Sale cerrado a la izquierda de las tres tarjetas,
 -- se abre y entonces aparecen las tres tiradas reales: no enseña nada que no se haya ganado.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,7 +45,7 @@ local STAGGER = 0.07                -- retraso entre tarjetas al entrar
 local MAX_QUEUE = 3
 local RARE_TIER = 4
 local OPEN, OPEN_RARE = 0.15, 0.35  -- lo que tarda el regalo en abrirse (normal / épico o mejor)
-local GIFT_TIER = 2                 -- desde qué rareza de tirada sale el regalo (2 = desde «Doble»)
+local GIFT_TIER = Drops.GIFT_TIER or 3 -- desde qué rareza de tirada sale el regalo (3 = desde «Veta rica»)
 local BADGE = { ore1 = "mineralx1", ore2 = "mineralx2", ore4 = "mineralx4", shiny = "brillante" }
 local ART = { tuercas = "tuerca", ticket = "vale" }
 

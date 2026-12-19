@@ -4,7 +4,7 @@
 --     Dibujo = "mapaBosque"     nombre de la imagen
 --     Cara   = "Front"          cara en la que se pinta (Front si falta)
 --     Titulo = "CANTERA"        texto opcional, en la franja lisa de abajo
---     Pines  = "pinMine,0.39,0.39;pinCamp,0.5,0.5"   chinchetas opcionales: icono, x, y (de 0 a 1,
+--     Pines  = "pinYou,0.5,0.547"   chinchetas opcionales: icono, x, y (de 0 a 1,
 --              desde arriba a la izquierda; la punta cae en ese sitio)
 --   Icono suelto: un BillboardGui, SurfaceGui o Frame con la etiqueta «IconoDibujado» y el atributo
 --     Icono  = "gift"       nombre de Shared/Icons. Lo pinta el cliente: en el servidor no se vería.
