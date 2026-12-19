@@ -35,7 +35,7 @@ def used() -> set[str]:
     names = set()
     for path in (REPO / "studio" / "src").rglob("*.lua"):
         if path != LUA and not path.stem.startswith("Icon"):
-            names.update(n for pair in re.findall(r'Dibujo",? ?=?\s*"(\w+)"|"((?:mina|zona|mapa)[A-Z]\w*)"', re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))) for n in pair if n)
+            names.update(n for pair in re.findall(r'[Dd]ibujo"?,? ?=?\s*"(\w+)"|"((?:mina|zona|mapa)[A-Z]\w*)"', re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))) for n in pair if n)
     return names
 
 

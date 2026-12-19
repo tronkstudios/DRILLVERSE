@@ -24,23 +24,12 @@ local function badge(door)
 	end
 	gui = Instance.new("BillboardGui")
 	gui.Name = "Candado"
-	gui.Size = UDim2.fromOffset(150, 110)
+	gui.Size = UDim2.fromOffset(96, 96)
 	gui.StudsOffset = Vector3.new(0, 1, 3) -- 3 studs hacia la cámara: la luz del portal no lo corta
 	gui.MaxDistance = 130
 	gui.LightInfluence = 0
 	gui.Parent = door
-	Icons.new(gui, "lock", { Name = "Icono", Size = UDim2.fromOffset(70, 70), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0) })
-	local text = Instance.new("TextLabel")
-	text.Name = "Texto"
-	text.Size = UDim2.new(1, 0, 0, 34)
-	text.Position = UDim2.fromOffset(0, 72)
-	text.BackgroundTransparency = 1
-	text.Font = Enum.Font.FredokaOne
-	text.TextScaled = true
-	text.TextColor3 = Color3.new(1, 1, 1)
-	text.TextStrokeTransparency = 0.2
-	text.Text = "CERRADA"
-	text.Parent = gui
+	Icons.new(gui, "lock", { Name = "Icono", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 	return gui
 end
 

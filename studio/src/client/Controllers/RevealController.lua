@@ -152,6 +152,11 @@ local function run()
 	busy = true
 	player:SetAttribute("DescubrimientoHUD", true)
 	while #queue > 0 do
+		-- La tarjeta sale en el mismo sitio que el bocadillo de Bujía: espera a que acabe de hablar.
+		local since = os.clock()
+		while player:GetAttribute("BujiaHabla") and os.clock() - since < 10 do
+			task.wait(0.1)
+		end
 		local ok, err = pcall(show, table.remove(queue, 1))
 		if not ok then
 			warn("[Reveal]", err)
