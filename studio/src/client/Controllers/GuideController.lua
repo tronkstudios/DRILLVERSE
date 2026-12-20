@@ -606,7 +606,7 @@ local function kidGuide(active, head, where, place)
 	-- Contorno sobre el destino real, del color de su símbolo.
 	if active and where and where:IsDescendantOf(workspace) then
 		local adornee = where
-		if where:IsA("BasePart") and where.Parent and where.Parent:IsA("Model") and where.Parent ~= workspace:FindFirstChild("Map") then
+		if where:IsA("BasePart") and where.Parent and where.Parent:IsA("Model") and where.Parent ~= workspace:FindFirstChild("Map") and where.Parent ~= workspace then
 			adornee = where.Parent -- el puesto o el taller entero, no solo el mostrador
 		end
 		highlight.Adornee = adornee
@@ -783,10 +783,11 @@ local function door(id)
 end
 -- Modo parcelas: de la plaza a la parcela 1 se va andando por el camino (el mismo de MapSenderos). La
 -- flecha va de tramo en tramo, rodeando el abeto: las rocas de allí aún no están cargadas.
-local ROUTE = {
-	Vector3.new(0, 2, 58), Vector3.new(-34, 2, 40), Vector3.new(-34, 2, -18), Vector3.new(4, 2, -52), Vector3.new(4, 2, -98), Vector3.new(-12, 3, -140),
-	Vector3.new(-12, 4, -200), Vector3.new(-4, 5, -262), Vector3.new(-6, 5, -330), Vector3.new(-88, 8, -350), Vector3.new(-112, 8, -350),
-}
+local ROUTE = { Vector3.new(0, 2, 58), Vector3.new(-34, 2, 40), Vector3.new(-34, 2, -18) }
+for _, at in Parcelas.CAMINO do
+	table.insert(ROUTE, at)
+end
+table.insert(ROUTE, Vector3.new(-112, 8, -350))
 local routeMark: BasePart? = nil
 local function routeTo(root: BasePart): BasePart?
 	if Zonas.at(root.Position) or root.Position.Z < -420 or root.Position.Y < -10 or root.Position.Y > 60 then
@@ -810,7 +811,12 @@ local function routeTo(root: BasePart): BasePart?
 		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
 		part.Transparency = 1
 		part.Size = Vector3.new(2, 1, 2)
-		part.Parent = workspace
+		-- En una carpeta: si cuelga de workspace, que cuenta como Model, el contorno del destino
+		-- (kidGuide) pintaría el mundo entero.
+		local folder = Instance.new("Folder")
+		folder.Name = "GuiaCamino"
+		part.Parent = folder
+		folder.Parent = workspace
 		routeMark = part
 	end
 	(routeMark :: BasePart).Position = ROUTE[best]

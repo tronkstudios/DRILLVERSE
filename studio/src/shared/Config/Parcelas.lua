@@ -64,4 +64,12 @@ function Parcelas.robotSpots(field, height: (number, number) -> number?): { Vect
 	return spots
 end
 
+-- Camino a pie de la salida norte de la plaza a la puerta de la parcela 1 (y 2, por el mismo tronco):
+-- lo pinta ParcelasHorno, lo alumbra MapSenderos y lo sigue la flecha de GuideController.
+Parcelas.CAMINO = {
+	Vector3.new(4, 2, -50), Vector3.new(4, 2, -98), Vector3.new(-12, 3, -140), Vector3.new(-16, 4, -194), Vector3.new(-27, 5, -214),
+	Vector3.new(-27, 5, -246), Vector3.new(-20, 4, -270), Vector3.new(-25, 4, -308), Vector3.new(-44, 6, -324), Vector3.new(-44, 6, -347),
+	Vector3.new(-86, 8, -350),
+}
+
 return Parcelas

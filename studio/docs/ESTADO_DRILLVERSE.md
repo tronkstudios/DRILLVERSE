@@ -1,10 +1,11 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
-**Studio en uso: hilo del mapa, probando desde 03:18 (copia parcelas-studio)**
-
-> 20-12 · **Plaza del principio, guía de pantalla, detalle del mapa y PvE juntados en modo parcelas. En archivos; SIN cargar en Studio y SIN probar en Play** (hilo del mapa).
+> 20-12 · **Plaza del principio, guía de pantalla, detalle del mapa y PvE juntados en modo parcelas. Cargado en `parcelas-studio/Parcelas-Studio.rbxl`; en Play solo se ha mirado la llegada y el tutorial** (hilo del mapa).
 > - Se empieza en la plaza antigua (`ParcelasHorno.plaza` trae tiendas, Caja Fuerte, gachapón y Bujía), sin menú JUGAR ni portales a otras regiones; queda solo la puerta del mundo PvE. Camino y flecha a la parcela 1.
 > - Bujía enseña la pantalla con un círculo que parpadea (`Config/Tutorial`, `BujiaGuia`, `Spotlight`). Renacer, apagado.
+> - Arreglado tras verlo en Play: losas de nieve de `Montanas.Horizonte` en la plaza (111 fuera) y cabezas de Bujía y Chispa separadas.
+> - SIN cargar aún en el place: camino de tierra por `Parcelas.CAMINO` (la flecha se metía entre pinos en z -216) y el contorno amarillo de todo el mapa (`GuideController`). Hay que sincronizar y hornear otra vez.
+> - SIN probar: picar, vender y PvE con esta versión, móvil, FPS, mando, dos jugadores y guardado real.
 > - Cargar: `py tools/studio_sync/servir_src.py 34902` y `tools/studio_sync/sincronizar_y_hornear_parcelas.luau` en Edit. Informes: `docs/parcelas/`.
 > - Bóveda: no consultada; el diseño lo pidió josemi en el hilo.
 

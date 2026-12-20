@@ -455,7 +455,8 @@ function BujiaDialogue.start()
 	if gui then
 		return
 	end
-	gui = Ui.make("ScreenGui", nil, { Name = "BujiaSubtitulos", ResetOnSpawn = false, DisplayOrder = 12, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	-- 15: por encima de la sombra del foco (BujiaFoco, 14), que si no oscurece el texto.
+	gui = Ui.make("ScreenGui", nil, { Name = "BujiaSubtitulos", ResetOnSpawn = false, DisplayOrder = 15, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	box = Ui.make("Frame", gui, {
 		Name = "Caja", Active = false, AnchorPoint = Vector2.new(0.5, 1), AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = BACK, BackgroundTransparency = 0.18, BorderSizePixel = 0, Visible = false,

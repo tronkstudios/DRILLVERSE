@@ -475,6 +475,7 @@ function Looks.ring(parent: Instance, id: string, base: CFrame, width: number, d
 	for i = 1, ring do
 		local part = Instance.new("Part")
 		part.Name = "Aro"
+		part.Transparency = 0.6 -- de día, opaco, parecía una baldosa rosa
 		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false;
 		(part :: any).TopSurface = Enum.SurfaceType.Smooth;
 		(part :: any).BottomSurface = Enum.SurfaceType.Smooth

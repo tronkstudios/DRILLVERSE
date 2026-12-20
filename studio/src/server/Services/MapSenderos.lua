@@ -21,7 +21,9 @@ Senderos.ZONES = {
 	{ key = "mushroom", text = "SETAS", gate = V(92, 0, -350), tile = RGB(176, 96, 214), edge = RGB(92, 40, 120) },
 }
 
-if require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Parcelas).ON then
+local Parcelas = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Parcelas)
+if Parcelas.ON then
+	Senderos.ROAD = Parcelas.CAMINO
 	Senderos.ZONES[1].text, Senderos.ZONES[2].text = "PARCELA 1", "PARCELA 2"
 end
 

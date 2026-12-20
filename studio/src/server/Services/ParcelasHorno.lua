@@ -440,6 +440,10 @@ local function plaza(map: Instance, report: { string })
 				move += V(0, 0, -34) -- Bujía, Chispa y la aparición: más cerca, que aquí la plaza es más corta
 			end
 			child:PivotTo(child:GetPivot() + move)
+			local root = child:GetAttribute("Root") -- sitio del personaje (NpcAnimator), ya con delta
+			if typeof(root) == "CFrame" then
+				child:SetAttribute("Root", root + move - delta)
+			end
 		end
 	end
 	camp.Name = "Plaza"
@@ -531,6 +535,85 @@ local function plaza(map: Instance, report: { string })
 	table.insert(report, string.format("plaza: campamento traído a la plaza, %d entradas a otros mapas fuera, %d plantas apartadas", gone, cleared))
 end
 
+-- Camino de tierra de la plaza a la parcela 1 (Parcelas.CAMINO), sobre el relieve: losas de medio ancho
+-- a la altura del suelo de cada lado, solo donde no hay ya camino ni vías, y sin árboles encima.
+local function trail(map: Instance, report: { string })
+	local surface = map:FindFirstChild("Superficie")
+	local home = map:FindFirstChild("Plaza")
+	if not surface or not home or home:FindFirstChild("CaminoParcelas") then
+		return
+	end
+	local plants = OverlapParams.new()
+	plants.FilterType = Enum.RaycastFilterType.Include
+	plants.FilterDescendantsInstances = { surface:FindFirstChild("Vegetacion"), surface:FindFirstChild("Detalles") }
+	local ground = { map:FindFirstChild("Vagonetas") }
+	for _, child in surface:GetChildren() do
+		if child:IsA("BasePart") then
+			table.insert(ground, child)
+		end
+	end
+	local rays = RaycastParams.new()
+	rays.FilterType = Enum.RaycastFilterType.Include
+	rays.FilterDescendantsInstances = ground
+	local model = Instance.new("Model")
+	model.Name = "CaminoParcelas"
+	local points, tiles, gone = Parcelas.CAMINO, 0, 0
+	for i = 1, #points - 1 do
+		local a, b = points[i] * V(1, 0, 1), points[i + 1] * V(1, 0, 1)
+		local n = math.max(1, math.round((b - a).Magnitude / 3.5))
+		local step = (b - a).Magnitude / n
+		for k = 1, n do
+			local at = CFrame.lookAt(a:Lerp(b, (k - 0.5) / n), b)
+			for _, part in Workspace:GetPartBoundsInBox(at + V(0, 10, 0), V(9, 16, step + 2), plants) do
+				local top: Instance = part
+				while top.Parent and top.Parent.Name ~= "Vegetacion" and top.Parent.Name ~= "Detalles" do
+					top = top.Parent
+				end
+				if top.Parent then
+					top:Destroy()
+					gone += 1
+				end
+			end
+			for _, side in { -1, 1 } do
+				local spot = (at * C(side * 1.75, 0, 0)).Position
+				local hit = Workspace:Raycast(spot + V(0, 24, 0), V(0, -40, 0), rays)
+				local tone = hit and hit.Instance:IsDescendantOf(surface) and hit.Instance.Color
+				if hit and tone and tone.R < tone.G * 1.12 then -- aún es hierba
+					local y = hit.Position.Y + 0.08 + (i % 2) * 0.02
+					Models.box(model, 3.5, 0.2, step + 0.02, CFrame.new(0, y - 0.04, 0) * (at - at.Position) + spot, if k % 2 == 0 then PATH else PATH2, { CanCollide = false, CastShadow = false })
+					tiles += 1
+				end
+			end
+		end
+	end
+	model.Parent = home
+	table.insert(report, string.format("camino a las parcelas: %d losas, %d plantas apartadas", tiles, gone))
+end
+
+-- Losas blancas del horizonte (Montanas.Horizonte) que quedaban debajo de la isla y asomaban en medio
+-- de la plaza, tapando la tienda de taladros. Fuera las que pisan la isla o el valle del sur.
+local LAND = { { x = 272, z0 = -720, z1 = 140 }, { x = 186, z0 = 140, z1 = 570 } }
+local function horizon(map: Instance, report: { string })
+	local far = map:FindFirstChild("Montanas")
+	far = far and far:FindFirstChild("Horizonte")
+	local gone = 0
+	for _, part in if far then far:GetDescendants() else {} do
+		if part:IsA("BasePart") then
+			local at, half = part.Position, part.Size / 2
+			for _, r in LAND do
+				if math.abs(at.X) < r.x + half.X and at.Z + half.Z > r.z0 and at.Z - half.Z < r.z1 then
+					part:Destroy()
+					gone += 1
+					break
+				end
+			end
+		end
+	end
+	if gone > 0 then
+		table.insert(report, string.format("horizonte: %d losas fuera de debajo de la isla", gone))
+	end
+end
+
 function ParcelasHorno.run(options: { mapService: any?, stalls: any?, plaza: boolean? }?): { string }
 	options = options or {}
 	local report = {}
@@ -565,6 +648,8 @@ function ParcelasHorno.run(options: { mapService: any?, stalls: any?, plaza: boo
 	end
 	if options.plaza ~= false then -- las pruebas sin mapa de verdad se la saltan
 		plaza(map, report)
+		trail(map, report)
+		horizon(map, report)
 	end
 	gacha(map, report)
 	map:SetAttribute("Parcelas", ParcelasHorno.VERSION)
