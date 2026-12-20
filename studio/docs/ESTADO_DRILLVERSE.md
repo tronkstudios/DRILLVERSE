@@ -1,6 +1,6 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
-> **Studio en uso:** hilo del mapa, probando desde 00:11 en parcelas-studio/Parcelas-Studio.rbxl.
+> 20-12 · **Modo parcelas montado en Studio, en copia aparte** (`DRILLVERSE/parcelas-studio`, hilo del mapa). Servidor probado; sin capturas ni móvil porque la pantalla del PC estaba apagada. Detalle y fallos corregidos: `parcelas-studio/INFORME.md`.
 
 > 19-12 · **Una mina grande por plantas en cada zona (1 a 4), venta dentro de la mina y cartel de la Pradera. Instalado en `snapshots/Bosque-Studio.rbxl` y jugado en PC** (hilo del mapa).
 > - Tres plantas con rampa; abajo salen más los minerales valiosos (`Zonas.PLANTAS`); un puesto por planta que vende desde toda ella (`Alcance`). Detalle, pruebas y lo que falta: `docs/BITACORA.md`.

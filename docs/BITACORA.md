@@ -1,5 +1,14 @@
 # Bitácora técnica de DRILLVERSE
 
+## 20 de diciembre de 2026 · Modo parcelas montado en Studio (copia aparte)
+
+Hilo del mapa. Todo vive en `DRILLVERSE/parcelas-studio`; en qa-clasica solo cambian esta nota y ESTADO. Detalle: `parcelas-studio/INFORME.md`; cambios propios: `parcelas-studio/cambios-mapa.diff`.
+
+- Motivo: josemi eligió el mapa de parcelas de farmeo.
+- Corregido: `BosqueBuilder` no cargaba en modo parcelas, el horno no encontraba las parcelas 1 a 4, el gachapón no cabía y los robots se iban al valle antiguo o encima del decorado.
+- Probado en Play (PC, órdenes al servidor): picar, llenar, vender, robots en las parcelas 1 a 11, botas, viajes y gachapón.
+- Sin probar: todo lo visual, móvil, FPS, mando, dos jugadores y guardado real.
+
 ## 19 de diciembre de 2026 · HUD sin solapes en PC, tableta y móvil (archivos, sin Studio)
 
 Hilo «Arreglar solapes del HUD». Detalle: `docs/hud-solapes/INFORME.md`; se deshace con `docs/hud-solapes/hud-solapes.diff`.
