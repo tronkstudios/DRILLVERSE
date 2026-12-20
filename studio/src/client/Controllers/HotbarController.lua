@@ -261,6 +261,8 @@ function HotbarController.start()
 	task.spawn(function()
 		for _ = 1, 20 do
 			if pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Backpack, false) then
+				-- La lista de jugadores tapaba la tarjeta del objetivo, arriba a la derecha (josemi, 20-12).
+				pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.PlayerList, false)
 				break
 			end
 			task.wait(0.5)

@@ -32,6 +32,7 @@ local Fields = require(Shared.Config.Fields)
 local Products = require(Shared.Config.Products)
 local CajaFuerte = require(Shared.Config.CajaFuerte)
 local Zonas = require(Shared.Zonas)
+local Parcelas = require(Shared.Config.Parcelas)
 local RobotWork = require(Shared.RobotWork)
 local NumberFormat = require(Shared.NumberFormat)
 
@@ -99,7 +100,7 @@ end
 
 -- Suelo bajo un punto (las bocas de mina están en el terreno del mapa). Sin suelo, el punto tal cual.
 local rayParams
-local function ground(at: Vector3): Vector3
+local function ground(at: Vector3): (Vector3, boolean)
 	local ok, hit = pcall(function()
 		if not rayParams then
 			rayParams = RaycastParams.new()
@@ -114,7 +115,22 @@ local function ground(at: Vector3): Vector3
 		rayParams.FilterDescendantsInstances = ignore
 		return workspace:Raycast(at + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), rayParams)
 	end)
-	return if ok and hit then hit.Position else at
+	if ok and hit then
+		return hit.Position, true
+	end
+	return at, false
+end
+
+-- Sitios al fondo de cada parcela (modo parcelas), calculados una vez por zona.
+local parcelSpots = {}
+local function spotsOf(field): { Vector3 }
+	if not parcelSpots[field.id] then
+		parcelSpots[field.id] = Parcelas.robotSpots(field, function(x, z)
+			local at, found = ground(Vector3.new(x, field.center.Y, z))
+			return if found then at.Y else nil
+		end)
+	end
+	return parcelSpots[field.id]
 end
 
 -- Sitio del robot número k de una mina de zona: en la boca de sus cuevas, mirando hacia dentro.
@@ -129,11 +145,17 @@ local function zoneSpot(zone: number, k: number, id: string): CFrame
 		local side = mine.out:Cross(Vector3.yAxis)
 		at = mine.mouth - mine.out * (8 + math.floor(n / 3) * 4.5) + side * ((n % 3) - 1) * 5
 		look = -mine.out
+	elseif Parcelas.ON then
+		-- Modo parcelas: en fila al fondo de la parcela (lejos de la puerta), picando el montón de
+		-- mineral de los robots (ParcelasHorno lo pone ahí). No pican las rocas de los jugadores.
+		local spots = spotsOf(field)
+		at = if #spots > 0 then spots[(k - 1) % #spots + 1] else field.center
+		look = Vector3.new(if field.entry == "W" then 1 else -1, 0, 0)
 	else
 		at = field.center + Vector3.new(-12 + ((k - 1) % 5) * 6, 0, -30 - math.floor((k - 1) / 5) * 4.5)
 		look = -Vector3.zAxis
 	end
-	at = ground(at)
+	at = (ground(at))
 	at = Vector3.new(at.X, at.Y + Models.MINER_HEIGHT[id], at.Z)
 	return CFrame.lookAt(at, at + look)
 end
@@ -546,7 +568,7 @@ function MinerService.state(player, data)
 			count = active, stored = stored, followers = math.min(data.followers[def.id] or 0, active),
 			level = data.minerLevels[def.id] or 0,
 			power = Formulas.minerPower(data, def.id),
-			price = if def.currency == "coins" then Formulas.minerPrice(def) else false,
+			price = if def.currency == "coins" then Formulas.minerPrice(def, data) else false,
 			forSale = Formulas.minerForSale(data, def),
 			upgrade = (active + stored > 0) and RobotWork.upgradeCost(data, def.id) or false,
 			place = RobotWork.placeOf(data, def.id, hasPrivate),

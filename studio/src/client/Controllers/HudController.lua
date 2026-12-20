@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Mine = require(Shared.Config.Mine)
 local Products = require(Shared.Config.Products)
+local Parcelas = require(Shared.Config.Parcelas)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local VERSION = require(Shared.Config.Version)
@@ -234,6 +235,7 @@ local function buildTop(gui)
 	-- Monedas
 	local coinChip, coins = chip(band, 1, "coin", 112)
 	coins.TextColor3 = COLORS.gold
+	coinChip:SetAttribute("Tutorial", "coins")
 	ui.coinBox, ui.coins = coinChip, coins
 	-- Mochila: cifra y una barra fina que se llena; llena = rojo y la palabra LLENA.
 	local bagChip, bag = chip(band, 3, "bag", 132)
@@ -245,6 +247,7 @@ local function buildTop(gui)
 	make("UICorner", bagBack, { CornerRadius = UDim.new(1, 0) })
 	ui.bagFill = make("Frame", bagBack, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0, ZIndex = 2 })
 	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(1, 0) })
+	bagChip:SetAttribute("Tutorial", "bag")
 	ui.bagBox, ui.bag = bagChip, bag
 	-- Con la mochila llena la cifra dice «VENDER»: tocarla también lleva al puesto (como el botón).
 	local bagTap = make("TextButton", bagChip, {
@@ -259,6 +262,7 @@ local function buildTop(gui)
 	-- Potencia
 	local powerChip, power = chip(band, 5, "power", 80)
 	power.TextColor3 = RGB(205, 170, 255)
+	powerChip:SetAttribute("Tutorial", "power")
 	ui.powerChip, ui.power = powerChip, power
 	-- Orden: monedas | mochila | potencia, con separadores finos.
 	coinChip.LayoutOrder, bagChip.LayoutOrder, powerChip.LayoutOrder = 1, 3, 5
@@ -288,6 +292,7 @@ local function buildTop(gui)
 	local goal = Theme.card(gui, {
 		Name = "Meta", Size = UDim2.fromOffset(300, 26), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Visible = false,
 	}, COLORS.panel, COLORS.ink, 13)
+	goal:SetAttribute("Tutorial", "meta")
 	goal:FindFirstChild("Borde").Thickness = 2
 	scaled(goal)
 	Icons.new(goal, "drill", { Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
@@ -363,6 +368,11 @@ local function buildSide(gui)
 		end },
 		{ name = "Mina", label = "Mi mina", icon = "mine", color = COLORS.green, click = function() togglePanel("Mine") end },
 	}
+	if Parcelas.ON then
+		-- Modo parcelas: no hay mina privada; en su sitio, el botón para ir al hub a mejorar.
+		buttons[3].label = "Parcelas"
+		buttons[6] = { name = "Hub", label = "Plaza", icon = "home", color = COLORS.green, tutorial = "hub", click = function() ui.travel.go("Hub") end }
+	end
 	if Products.shopVisible() then -- sin nada a la venta, la tienda ni aparece
 		table.insert(buttons, { name = "Tienda", icon = "gem", color = COLORS.robux, click = function() togglePanel("RobuxShop") end })
 	end

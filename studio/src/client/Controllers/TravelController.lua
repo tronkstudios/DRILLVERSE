@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Icons = require(Shared.Icons)
+local Parcelas = require(Shared.Config.Parcelas)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
@@ -69,11 +70,11 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 	end
 
 	------------------------------------------------------------------ VENTANA DE MINAS
-	local window = UiKit.window(gui, "Minas", "MINAS", "zone", COLORS.green, Vector2.new(520, 430), {})
+	local window = UiKit.window(gui, "Minas", if Parcelas.ON then "PARCELAS" else "MINAS", "zone", COLORS.green, Vector2.new(520, 430), {})
 	window.frame:SetAttribute("AnimarEntrada", nil)
 	UiKit.label(window.frame, {
 		Size = UDim2.new(1, -36, 0, 22), Position = UDim2.fromOffset(18, 62), TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = COLORS.soft, Text = "Toca una mina para ir. Arriba, la última en la que estuviste.",
+		TextColor3 = COLORS.soft, Text = if Parcelas.ON then "Toca una parcela para ir. Las cerradas se abren con un taladro mejor." else "Toca una mina para ir. Arriba, la última en la que estuviste.",
 	}, true)
 	local list = UiKit.grid(window.frame, { Size = UDim2.new(1, -28, 1, -100), Position = UDim2.fromOffset(14, 90) }, Vector2.new(0, 0))
 	list:FindFirstChildOfClass("UIGridLayout"):Destroy()
@@ -85,7 +86,7 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 			local zones = state and state.zones or 1
 			if id > zones then
 				rows[id].button.shake()
-				callbacks.toast("Esa mina aún está cerrada")
+				callbacks.toast(if Parcelas.ON then Parcelas.lockText(Fields[id].requiredPower) else "Esa mina aún está cerrada")
 				return
 			end
 			window.close()

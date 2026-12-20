@@ -1876,7 +1876,7 @@ OpenShop.Parent = remotesFolder
 workspace.GetPartBoundsInBox = function() return {} end
 workspace.Raycast = function(_, origin) return { Position = Vector3.new(origin.X, origin.Y - 12 - 1, origin.Z) } end
 local travelState = { data = data2 }
-local MapStub = { shops = { Drills = drillCounter }, sellPoints = points, fieldAt = fieldAt, spawnCFrame = CFrame.new(2000, 8, 36) }
+local MapStub = { shops = { Drills = drillCounter }, sellPoints = points, fieldAt = fieldAt, spawnCFrame = if load("shared/Config/Parcelas").ON then CFrame.new(0, 7, 86) else CFrame.new(2000, 8, 36) }
 TravelService.start(
 	{ sell = function()
 		sold.calls += 1
@@ -1932,7 +1932,7 @@ check("VENDER con la mochila vacía lejos: también lleva al puesto (decisión d
 before = hrp.Position
 sold.result = "far"
 ok, text = TravelService.request(player, "Mine", 3)
-check("MINAS a una zona cerrada: no va y lo dice", not ok and text == "Esa mina aún está cerrada" and hrp.Position == before)
+check("MINAS a una zona cerrada: no va y lo dice", not ok and (text == "Esa mina aún está cerrada" or string.find(text or "", "^Necesitas")) and hrp.Position == before)
 ok = TravelService.request(player, "Mine", 2)
 check("MINAS a una zona abierta: llega dentro de ella", ok and fieldAt(hrp.Position) == 2)
 ok, text = TravelService.request(player, "Mine", 2)
@@ -1944,33 +1944,55 @@ for _, bad in { { "Teleport" }, { 7 }, { "Mine", "2" }, { "Mine", 1.5 } } do
 	local okBad = TravelService.request(player, bad[1], bad[2])
 	check("petición rara rechazada: " .. tostring(bad[1]) .. " " .. tostring(bad[2]), not okBad)
 end
--- Mapas aparte (campamento, zonas 1 a 4 y Bosque Salvaje): se llega a la pieza «Llegada».
 local Mapas = load("shared/Config/Mapas")
-MapStub.arrivals = {}
-for _, id in { 1, 2, 3, 4, "salvaje" } do
-	MapStub.arrivals[id] = part("Llegada", Mapas.byId(id).center + Vector3.new(0, 3.5, 140))
+if Mapas.byId(1) then
+	-- Mapas aparte (campamento, zonas 1 a 4 y Bosque Salvaje): se llega a la pieza «Llegada».
+	local Mapas = load("shared/Config/Mapas")
+	MapStub.arrivals = {}
+	for _, id in { 1, 2, 3, 4, "salvaje" } do
+		MapStub.arrivals[id] = part("Llegada", Mapas.byId(id).center + Vector3.new(0, 3.5, 140))
+	end
+	local banner = {}
+	player:GetAttributeChangedSignal("Viajando"):Connect(function()
+		table.insert(banner, player:GetAttribute("Viajando") or "fin")
+	end)
+	hrp.Position = Vector3.new(2000, 7, 36)
+	ok, text = TravelService.request(player, "Mine", 1)
+	check("del campamento a la Pradera: otro mapa", ok and Mapas.at(hrp.Position).id == 1, tostring(text))
+	check("durante el viaje el cartel dice a dónde", banner[1] == pradera.name and banner[2] == "fin", table.concat(banner, ","))
+	ok, text = TravelService.request(player, "Mine", 1)
+	check("ya en la Pradera: no viaja", ok and text == "Ya estás en " .. pradera.name)
+	ok = TravelService.request(player, "Salvaje")
+	check("con la zona 2 abierta se entra en el Bosque Salvaje", ok and Mapas.at(hrp.Position).id == "salvaje")
+	ok = TravelService.request(player, "Hub")
+	check("y la puerta de vuelta lleva al campamento", ok and Mapas.at(hrp.Position).id == "hub")
+	local zonesBefore = data2.zones
+	data2.zones = 1
+	ok = TravelService.request(player, "Salvaje")
+	check("sin la zona 2 no se entra en el Bosque Salvaje", not ok and Mapas.at(hrp.Position).id == "hub")
+	data2.zones = zonesBefore
+	local BosqueService = load("server/Services/BosqueService")
+	check("el candado dice qué falta, corto", BosqueService.lockText(data2, 4) == "Antes abre " .. Fields[3].name and BosqueService.lockText(data2, 1) == nil, BosqueService.lockText(data2, 4))
+else
+	-- Modo parcelas (Config/Parcelas): las zonas 1 a 4 son su parcela; solo el campamento es mapa aparte.
+	MapStub.arrivals = {}
+	hrp.Position = Vector3.new(2000, 7, 36)
+	ok, text = TravelService.request(player, "Mine", 1)
+	check("parcelas: del campamento a la parcela 1, dentro de su cuadrado", ok and fieldAt(hrp.Position) == 1, tostring(text))
+	ok, text = TravelService.request(player, "Mine", 1)
+	check("parcelas: ya en la parcela 1, no viaja", ok and text == "Ya estás en " .. pradera.name)
+	ok = TravelService.request(player, "Hub")
+	check("parcelas: HUB lleva al campamento", ok and Mapas.at(hrp.Position) ~= nil and Mapas.at(hrp.Position).id == "hub")
+	local BosqueService = load("server/Services/BosqueService")
+	local d4 = { zones = 3, drill = 1, upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0 }, boardLevels = {}, missions = {}, legacy = {} }
+	local needed
+	for _, drill in Drills do
+		if not needed and drill.power >= Fields[4].requiredPower then
+			needed = drill
+		end
+	end
+	check("parcelas: el candado nombra el taladro que hace falta", BosqueService.lockText(d4, 4) == "Necesitas la " .. needed.name and needed.name == "Perforadora", tostring(BosqueService.lockText(d4, 4)))
 end
-local banner = {}
-player:GetAttributeChangedSignal("Viajando"):Connect(function()
-	table.insert(banner, player:GetAttribute("Viajando") or "fin")
-end)
-hrp.Position = Vector3.new(2000, 7, 36)
-ok, text = TravelService.request(player, "Mine", 1)
-check("del campamento a la Pradera: otro mapa", ok and Mapas.at(hrp.Position).id == 1, tostring(text))
-check("durante el viaje el cartel dice a dónde", banner[1] == pradera.name and banner[2] == "fin", table.concat(banner, ","))
-ok, text = TravelService.request(player, "Mine", 1)
-check("ya en la Pradera: no viaja", ok and text == "Ya estás en " .. pradera.name)
-ok = TravelService.request(player, "Salvaje")
-check("con la zona 2 abierta se entra en el Bosque Salvaje", ok and Mapas.at(hrp.Position).id == "salvaje")
-ok = TravelService.request(player, "Hub")
-check("y la puerta de vuelta lleva al campamento", ok and Mapas.at(hrp.Position).id == "hub")
-local zonesBefore = data2.zones
-data2.zones = 1
-ok = TravelService.request(player, "Salvaje")
-check("sin la zona 2 no se entra en el Bosque Salvaje", not ok and Mapas.at(hrp.Position).id == "hub")
-data2.zones = zonesBefore
-local BosqueService = load("server/Services/BosqueService")
-check("el candado dice qué falta, corto", BosqueService.lockText(data2, 4) == "Antes abre " .. Fields[3].name and BosqueService.lockText(data2, 1) == nil, BosqueService.lockText(data2, 4))
 character:SetAttribute("OnRails", true)
 ok, text = TravelService.request(player, "Drills")
 check("en vagoneta no viaja y explica por qué", not ok and text == "Baja antes de lo que estés montando")
@@ -2019,7 +2041,7 @@ local lockIcon = lockedRow and lockedRow:FindFirstChild("Icono_lock")
 check("las minas cerradas llevan candado", lockIcon ~= nil and lockIcon.Visible)
 invokes = {}
 lockedRow.Activated:Fire()
-check("tocar una mina cerrada no viaja y avisa", #invokes == 0 and toasts[#toasts] == "Esa mina aún está cerrada")
+check("tocar una mina cerrada no viaja y avisa", #invokes == 0 and (toasts[#toasts] == "Esa mina aún está cerrada" or string.find(toasts[#toasts] or "", "^Necesitas") ~= nil))
 firstRow.Activated:Fire()
 advance(1)
 check("tocar la última: cierra la ventana y pide «Mine» 2", not minesFrame.Visible and #invokes == 1 and invokes[1][1] == "Mine" and invokes[1][2] == 2)
@@ -2214,10 +2236,11 @@ StateRemote.OnClientEvent:Fire(state)
 advance(1)
 local chip
 for _, gui in playerGui.__children do
-	-- La tira va en la fila de eventos de la columna derecha (19-12); antes, en su ScreenGui.
 	local holder = if gui.Name == "PremiosTiempo" then gui else gui:FindFirstChild("PremiosTiempo", true)
-	for _, b in holder and buttonsOf(holder) or {} do
-		chip = b
+	if holder then
+		for _, b in buttonsOf(holder) do
+			chip = b
+		end
 	end
 end
 check("premio de tiempo activo a la vista con lo que queda", chip ~= nil and string.find(textOf(chip), "minerales") ~= nil, chip and textOf(chip) or "")

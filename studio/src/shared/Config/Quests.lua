@@ -86,6 +86,27 @@ table.insert(NPCS, {
 	},
 })
 
+-- Modo parcelas (Config/Parcelas, josemi 19-12): Bujía solo enseña lo básico, y todo se cobra solo.
+-- Pica, vende, mejora el taladro y hazte un robot; después, abrir parcelas con potencia. Sin robot
+-- regalado al principio: el robot es lo que te compras con lo que farmeas. Las recompensas son las de
+-- antes (lo de la mina privada y el regalo del Minibot se quitan); las revisa el hilo de balance.
+if require(script.Parent.Parcelas).ON then
+	local bujia = NPCS[#NPCS]
+	bujia.hello = "¡Hola! Pica, vende y mejora. ¡Y hazte un robot!"
+	bujia.chain = {
+		q("break", 5, "Pica 5 rocas", { tuercas = 10 }, { auto = true }),
+		q("sell", 1, "Vende en el puesto verde", { coins = 60 }, { auto = true }),
+		q("drill", 2, "Compra el Taladro de mano", { tuercas = 20 }, { auto = true }),
+		q("robots", 1, "Hazte un robot", { tuercas = 30 }, { auto = true }),
+		q("zone", 3, "Abre la parcela 3", { crate = "Chatarra" }, { auto = true }),
+		q("zone", 5, "Abre la parcela 5", { crate = "Engranajes" }, { auto = true }),
+		q("zone", 7, "Abre la parcela 7", { crate = "Engranajes", tuercas = 80 }, { auto = true }),
+		q("zone", 9, "Abre la parcela 9", { crate = "Estelar" }, { auto = true }),
+		q("zone", 11, "Abre la parcela 11", { crate = "Estelar", tuercas = 150 }, { auto = true }),
+		q("zone", 12, "Llega a la última parcela", { crate = "Estelar", tuercas = 250 }, { auto = true }),
+	}
+end
+
 -- Personaje de cada zona: nombre, color, saludo y los robots que da.
 local ZONE_NPCS = {
 	{ id = "Azadon",   name = "Abuelo Azadón",   color = Color3.fromRGB(120, 170, 70),  rare = "Topo",        epic = "Espantabot",    hello = "Esta pradera la he picado yo entera, piedra a piedra." },

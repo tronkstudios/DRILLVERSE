@@ -7,6 +7,7 @@ Monta SOURCES (studio/src/shared y los controladores de interfaz como texto), IC
 iconos que registra Shared.Icons) y tests/luau/tiendas_ui.luau, y lo ejecuta con el `luau` del
 PATH. Devuelve 0 solo si todo pasa. No instala nada.
 """
+import os
 import pathlib
 import re
 import shutil
@@ -15,7 +16,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "studio" / "src"
+SRC = pathlib.Path(os.environ["QA_SRC"]).resolve() if os.environ.get("QA_SRC") else ROOT / "studio" / "src"
 HERE = ROOT / "tests" / "luau"
 LUAU = shutil.which("luau")
 SERVER = ["TravelService", "BosqueService"]

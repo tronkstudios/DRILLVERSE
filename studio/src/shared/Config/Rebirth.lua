@@ -17,7 +17,11 @@ local CajaFuerte = require(script.Parent.CajaFuerte)
 
 local Rebirth = {}
 
-Rebirth.ENABLED = true
+-- Apagado (josemi, 19-12-2026 23:54): «ahora mismo no le veo una función; más adelante, si se me
+-- ocurre una buena, la hacemos». Sin botón RENACER (ready() da false) y el servidor no deja renacer
+-- ni gastar puntos. Las partidas guardan data.rebirth tal cual: quien ya hubiera renacido conserva
+-- lo ganado (nada de perder progreso). Para volver: true.
+Rebirth.ENABLED = false
 -- Plantas que pide el renacer 1, 2 y del 3 en adelante: el final de cada región (PLAN §0).
 Rebirth.GOALS = Plantas.regionEnds() -- { 4, 8, 12 }
 Rebirth.SELL_PER = 0.50 -- +50 % al vender por renacer, sumado (x1,5, x2, x2,5...)

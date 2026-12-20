@@ -599,7 +599,8 @@ end
 -- Abre la zona siguiente si ya se cumple todo.
 function MissionService.tryUnlock(player, data)
 	local nextId = data.zones + 1
-	if Fields[nextId] and Formulas.fieldUnlocked(data, nextId) then
+	-- Con un taladro mucho mejor se pueden abrir varias parcelas de golpe (modo parcelas: solo potencia).
+	while Fields[nextId] and Formulas.fieldUnlocked(data, nextId) do
 		data.zones = nextId
 		notify(player, "¡Zona abierta: " .. Fields[nextId].name .. "!")
 		if MissionService.onZoneOpened then -- lo usa LegacyService (la sombra del mentor)
@@ -609,6 +610,7 @@ function MissionService.tryUnlock(player, data)
 			Onboarding.log(player, data, "zone_2")
 		end
 		MissionService.sync(player)
+		nextId = data.zones + 1
 	end
 	-- Misiones automáticas que se miran en los datos (taladro comprado, zona abierta).
 	if autoAdvanceAll(player, data) then

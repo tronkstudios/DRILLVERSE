@@ -25,6 +25,8 @@ local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 local Quests = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Quests"))
 local Mapas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Mapas"))
+local Parcelas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Parcelas"))
+local Zonas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Zonas"))
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
 
@@ -40,7 +42,7 @@ local OK = DONE
 local SOFT = RGB(170, 190, 220)
 local hideTrailSoon -- se define más abajo
 
-local LAST_STEP = 5 -- después de "Ten 3 robots" ya se juega solo
+local LAST_STEP = if Parcelas.ON then 4 else 5 -- después de "Ten 3 robots" (parcelas: "Hazte un robot") ya se juega solo
 local KID_STEPS = 4 -- hasta abrir la segunda zona: bocadillo de Bujía, contorno y marcas atenuadas
 local SELL_GREEN = RGB(44, 186, 84)
 local SHOP_ORANGE = RGB(255, 140, 40)
@@ -214,7 +216,7 @@ local function objective()
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local here = root and Mapas.at(root.Position)
 		if here and here.id == "hub" then
-			return "viaja", "¡A picar!", "Elige una entrada o toca MINAS", nil, nil, "Viaje"
+			return "viaja", "¡A picar!", if Parcelas.ON then "Sigue el camino o toca PARCELAS" else "Elige una entrada o toca MINAS", nil, nil, "Viaje"
 		end
 		return nil
 	end
@@ -257,6 +259,20 @@ local function objective()
 		if full then
 			local head, text = selling()
 			return key .. "v", head, text, progress, nil, "Vender"
+		end
+		if Parcelas.ON then
+			-- Modo parcelas: el paso 4 es hacerse el primer robot (Config/Quests). Primero las monedas.
+			local price = nil
+			for _, miner in state.miners or {} do
+				if miner.forSale and type(miner.price) == "number" and (not price or miner.price < price) then
+					price = miner.price
+				end
+			end
+			if price and state.coins < price then
+				local coins = string.format("%s/%s monedas para tu robot", NumberFormat(state.coins), NumberFormat(price))
+				return key .. "p", "¡Pica más rocas!", coins, math.clamp(state.coins / price, 0, 1), rockTarget(), "Rocas"
+			end
+			return key, "¡Hazte un robot!", "Toca el botón ROBOTS", progress, nearest(shops("Miners")), "Tienda de robots"
 		end
 		return key, "¡Abre el Bosque de Setas!", "Pica y cumple los 3 encargos", progress, nearest(rocks(true)), "Rocas"
 	elseif info.step == 5 then
@@ -756,7 +772,7 @@ end
 -- otro, la guía señala la puerta de viaje: en el campamento, la entrada de la zona 1; en una zona o en
 -- el Bosque Salvaje, la puerta de vuelta (para los taladros, el botón TALADROS, que lleva directo).
 -- El destino puede ser nil: lo que está en otro mapa no está cargado.
-local SHOPS = { Taller = "¡Toca TALADROS!", ["Tienda de robots"] = "Vuelve al campamento", ["Jefa Bujía"] = "Vuelve al campamento" }
+local SHOPS = { Taller = "¡Toca TALADROS!", ["Tienda de robots"] = "¡Toca ROBOTS!", ["Jefa Bujía"] = "Vuelve al campamento" }
 local function door(id)
 	for _, pad in CollectionService:GetTagged("PuertaViaje") do
 		if pad:GetAttribute("Zona") == id and pad:IsDescendantOf(workspace) then
@@ -765,13 +781,63 @@ local function door(id)
 	end
 	return nil
 end
+-- Modo parcelas: de la plaza a la parcela 1 se va andando por el camino (el mismo de MapSenderos). La
+-- flecha va de tramo en tramo, rodeando el abeto: las rocas de allí aún no están cargadas.
+local ROUTE = {
+	Vector3.new(0, 2, 58), Vector3.new(-34, 2, 40), Vector3.new(-34, 2, -18), Vector3.new(4, 2, -52), Vector3.new(4, 2, -98), Vector3.new(-12, 3, -140),
+	Vector3.new(-12, 4, -200), Vector3.new(-4, 5, -262), Vector3.new(-6, 5, -330), Vector3.new(-88, 8, -350), Vector3.new(-112, 8, -350),
+}
+local routeMark: BasePart? = nil
+local function routeTo(root: BasePart): BasePart?
+	if Zonas.at(root.Position) or root.Position.Z < -420 or root.Position.Y < -10 or root.Position.Y > 60 then
+		return nil -- ya está en una parcela (o muy lejos): manda la roca más cercana
+	end
+	local best, distance = 1, math.huge
+	for i, at in ROUTE do
+		local d = ((at - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+		if d < distance then
+			best, distance = i, d
+		end
+	end
+	-- El tramo siguiente al más cercano, si ya lo tiene al lado o ya lo ha pasado.
+	local nextOne = ROUTE[best + 1]
+	if nextOne and (distance < 16 or ((nextOne - root.Position) * Vector3.new(1, 0, 1)).Magnitude < (nextOne - ROUTE[best]).Magnitude) then
+		best += 1
+	end
+	if not routeMark or not routeMark.Parent then
+		local part = Instance.new("Part")
+		part.Name = "CaminoParcela"
+		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
+		part.Transparency = 1
+		part.Size = Vector3.new(2, 1, 2)
+		part.Parent = workspace
+		routeMark = part
+	end
+	(routeMark :: BasePart).Position = ROUTE[best]
+	return routeMark
+end
+
 local function viaMapa(root, head, text, where, place)
 	local here = root and Mapas.at(root.Position)
+	if Parcelas.ON and root and place == "Rocas" then
+		local step = routeTo(root)
+		if step then
+			return "¡A tu parcela!", "Sigue la flecha", step, "Rocas"
+		end
+	end
 	if not here then
+		-- Modo parcelas: la zona de farmeo no es un mapa de Config/Mapas. Las tiendas están en el hub,
+		-- lejos: mejor el botón que una flecha al otro lado del mundo.
+		if Mapas.byId(1) == nil and SHOPS[place] then
+			return head, SHOPS[place], nil, place
+		end
 		return head, text, where, place
 	end
 	if here.id == "hub" and place == "Rocas" then
-		return "¡Viaja a " .. Mapas.byId(1).name .. "!", device().travel, door(1), "Viaje"
+		local first = Mapas.byId(1) -- en modo parcelas no hay mapa 1: la puerta lleva a la parcela 1
+		return if first then "¡Viaja a " .. first.name .. "!" else "¡A picar!", device().travel, door(1), "Viaje"
+	elseif Parcelas.ON and SHOPS[place] and where == nil then
+		return head, SHOPS[place], nil, place
 	elseif here.id ~= "hub" and SHOPS[place] then
 		return head, SHOPS[place], door("hub"), place
 	end

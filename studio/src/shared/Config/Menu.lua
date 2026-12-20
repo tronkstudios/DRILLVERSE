@@ -6,7 +6,7 @@
 -- del día y la primera cámara esperan (miran IntroController.isRunning()).
 local Menu = {}
 
-Menu.Enabled = true
+Menu.Enabled = false -- josemi, 20-12: se entra directo a la plaza, sin pulsar JUGAR (true lo devuelve)
 Menu.PlayInStudio = true -- ponlo a false para entrar directo al probar en Studio
 -- Pruebas automáticas en Studio: el atributo SaltarMenu = true en ReplicatedStorage (antes de Play)
 -- salta el menú sin tocar este archivo. En el juego publicado no tiene efecto.

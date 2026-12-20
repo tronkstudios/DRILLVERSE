@@ -1,5 +1,11 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> 20-12 · **Plaza del principio, guía de pantalla, detalle del mapa y PvE juntados en modo parcelas. En archivos; SIN cargar en Studio y SIN probar en Play** (hilo del mapa).
+> - Se empieza en la plaza antigua (`ParcelasHorno.plaza` trae tiendas, Caja Fuerte, gachapón y Bujía), sin menú JUGAR ni portales a otras regiones; queda solo la puerta del mundo PvE. Camino y flecha a la parcela 1.
+> - Bujía enseña la pantalla con un círculo que parpadea (`Config/Tutorial`, `BujiaGuia`, `Spotlight`). Renacer, apagado.
+> - Cargar: `py tools/studio_sync/servir_src.py 34902` y `tools/studio_sync/sincronizar_y_hornear_parcelas.luau` en Edit. Informes: `docs/parcelas/`.
+> - Bóveda: no consultada; el diseño lo pidió josemi en el hilo.
+
 > 20-12 · **Modo parcelas montado en Studio, en copia aparte** (`DRILLVERSE/parcelas-studio`, hilo del mapa). Servidor probado; sin capturas ni móvil porque la pantalla del PC estaba apagada. Detalle y fallos corregidos: `parcelas-studio/INFORME.md`.
 
 > 19-12 · **Una mina grande por plantas en cada zona (1 a 4), venta dentro de la mina y cartel de la Pradera. Instalado en `snapshots/Bosque-Studio.rbxl` y jugado en PC** (hilo del mapa).

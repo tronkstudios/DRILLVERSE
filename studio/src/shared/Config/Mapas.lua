@@ -5,18 +5,25 @@
 --   id = lo que lleva la pieza «Viaje» en su atributo Zona: "hub", el número de la zona o "salvaje".
 --   half = mitad del lado, sin contar la sierra que lo cierra.
 local Fields = require(script.Parent.Fields)
+local Parcelas = require(script.Parent.Parcelas)
 
 local V = Vector3.new
 
 local Mapas = {}
 Mapas.HUB = { id = "hub", name = "Campamento", center = V(2000, 4, -100), half = 160 }
+if Parcelas.ON then
+	-- Modo parcelas (josemi, 20-12): el hub es la plaza de siempre, pegada a las parcelas (ParcelasHorno.plaza).
+	Mapas.HUB = { id = "hub", name = "La plaza", center = V(0, 2, 0), half = 40 }
+end
 Mapas.SALVAJE = { id = "salvaje", name = "Bosque Salvaje", center = V(9200, 4, -100), half = 224, minZone = 2 }
 Mapas.LIST = { Mapas.HUB }
 for id = 1, 4 do
-	local area = Fields[id].area
-	table.insert(Mapas.LIST, { id = id, zone = id, name = Fields[id].name, center = area.center, half = area.half.X })
+	local area = Fields[id].area -- en modo parcelas (Config/Parcelas) no hay: la zona es su parcela
+	if area then
+		table.insert(Mapas.LIST, { id = id, zone = id, name = Fields[id].name, center = area.center, half = area.half.X })
+	end
 end
-table.insert(Mapas.LIST, Mapas.SALVAJE)
+table.insert(Mapas.LIST, Mapas.SALVAJE) -- el mundo PvE; en modo parcelas, su puerta está en la plaza
 
 -- Mapa en el que está una posición, o nil (el mapa de siempre).
 function Mapas.at(position: Vector3)

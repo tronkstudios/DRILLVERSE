@@ -132,6 +132,27 @@ Brainbots.List = {
 	},
 }
 
+-- Modo parcelas (20-12-2026): los precios de arriba salían de la economía de regiones y en parcelas
+-- costaban de 0,8 a 4 min de picar. Ahora cada uno cuesta PRICE_MINUTES (según rareza) minutos de
+-- picar y vender en la parcela donde se abre (Pve.MINING_COINS_PER_MIN_PARCELAS, del hilo de balance).
+-- Siempre menos que el taladro que estás ahorrando allí (en la parcela z se compra el taladro z + 2)
+-- y la escalera sube. Comprobado en tests/luau/qa_brainbots.luau y qa_pve_balance.luau.
+Brainbots.PRICE_MINUTES = { C = 3, PC = 4, R = 5, E = 6, L = 8, M = 10 }
+local Parcelas = require(script.Parent.Parcelas)
+if Parcelas.ON then
+	local perMin = require(script.Parent.Pve).MINING_COINS_PER_MIN_PARCELAS
+	local function round2(n: number): number
+		if n < 100 then
+			return math.max(math.floor(n + 0.5), 1)
+		end
+		local p = 10 ^ (math.floor(math.log10(n)) - 1)
+		return math.floor(n / p + 0.5) * p
+	end
+	for _, def in Brainbots.List do
+		def.price = round2(Brainbots.PRICE_MINUTES[def.rarity] * perMin[def.zone])
+	end
+end
+
 Brainbots.byId = {}
 for index, def in Brainbots.List do
 	def.order = index

@@ -131,6 +131,184 @@ function T.mushroom(m, cf, name)
 	return Props.hangingSign(m, cf * C(0, 12, -2.5), 15, 2.8, name)
 end
 
+-- Viga entre dos puntos (para riostras, cuerdas y ramas inclinadas).
+local function beam(m, a, b, w, color, props)
+	local length = (b - a).Magnitude
+	return box(m, w, w, length, CFrame.lookAt((a + b) / 2, b), color, props)
+end
+
+-- Cartel colgante pintado: el de madera de Props, con la tabla del color de la zona y un ribete.
+local function paintedSign(m, cf, w, h, text, paint, trim)
+	local face = Props.hangingSign(m, cf, w, h, text)
+	face.Color = paint
+	box(m, w - 0.8, 0.25, 0.8, cf * C(0, h / 2 - 0.35, -0.1), trim, SOFT)
+	box(m, w - 0.8, 0.25, 0.8, cf * C(0, -h / 2 + 0.35, -0.1), trim, SOFT)
+	return face
+end
+
+-- Playa de Coral (20-12, más detalle): dos columnas de roca de arrecife con coral que trepa,
+-- conchas y estrellas de mar; dintel de madera de barco con salvavidas, ancla y gaviota; cartel azul mar.
+function T.coral(m, cf, name)
+	local sand, reef = RGB(236, 214, 170), { RGB(214, 196, 168), RGB(200, 180, 150), RGB(226, 208, 180) }
+	local pink, orange, purple = RGB(255, 120, 150), RGB(255, 150, 80), RGB(170, 120, 255)
+	local wood, rope, sea = RGB(150, 112, 78), RGB(214, 192, 146), RGB(40, 150, 190)
+	for i, s in { -1, 1 } do
+		local at = cf * C(s * 13.8, 0, 0)
+		-- Pie de arena y columna de roca de arrecife: bloques desplazados que se estrechan.
+		box(m, 8, 1, 7, at * C(0, 0.5, 0), sand, SOLID)
+		box(m, 7, 0.6, 6, at * C(0, 1.2, 0), light(sand, 0.08), SOFT)
+		local y = 1.5
+		for k = 0, 5 do
+			local w = 5.6 - k * 0.35
+			local h = 2.4 + (k % 2) * 0.3
+			local off = ((k * 7) % 3 - 1) * 0.35
+			box(m, w, h, w - 0.6, at * C(off, y + h / 2, (k % 2) * 0.25), reef[k % 3 + 1], SOLID)
+			box(m, w + 0.3, 0.35, w - 0.3, at * C(off, y + h - 0.1, (k % 2) * 0.25), light(reef[k % 3 + 1], 0.12), SOFT) -- arista clara
+			for h2 = 0, 1 do -- agujeritos de la roca
+				box(m, 0.6, 0.6, 0.2, at * C(off + (h2 - 0.5) * w * 0.5, y + h * (0.3 + h2 * 0.35), -(w - 0.6) / 2 - 0.05), dark(reef[2], 0.3), SOFT)
+			end
+			y += h
+		end
+		-- Coral que trepa por la cara de delante: tronco y ramas que acaban en yemas.
+		local c = if i == 1 then pink else orange
+		local stem = at * C(s * -1.6, 0, -3)
+		beam(m, (stem * C(0, 1.5, 0)).Position, (stem * C(s * 0.6, 9, 0)).Position, 0.9, c, SOFT)
+		for k, b in { { 3.5, 1.8, 2.6 }, { 6, -1.6, 2.2 }, { 8.2, 1.4, 2 } } do
+			local from = (stem * C(s * 0.3, b[1], 0)).Position
+			local to = (stem * C(s * 0.3 + b[2], b[1] + b[3], -0.2)).Position
+			beam(m, from, to, 0.6, light(c, 0.08 * k), SOFT)
+			box(m, 0.9, 0.9, 0.9, C(to), light(c, 0.25), SOFT)
+		end
+		-- Coral abanico morado al pie y conchas.
+		local fan = at * C(s * 3.2, 1, -2.6)
+		for k = -2, 2 do
+			beam(m, (fan).Position, (fan * C(k * 0.9, 3.2 - math.abs(k) * 0.5, 0)).Position, 0.35, purple, SOFT)
+		end
+		box(m, 2.6, 0.3, 0.3, fan * C(0, 2.2, 0), light(purple, 0.2), SOFT)
+		for k, p in { { -1.6, 5.2 }, { 1.4, 8.8 }, { -0.8, 12.2 } } do
+			local shell = at * C(p[1], p[2], -2.95)
+			box(m, 1.4, 1.1, 0.35, shell, RGB(255, 236, 222), SOFT)
+			box(m, 0.9, 0.5, 0.4, shell * C(0, -0.6, 0), RGB(255, 206, 190), SOFT)
+			for r = -1, 1 do
+				box(m, 0.12, 1, 0.42, shell * C(r * 0.4, 0, 0), RGB(240, 200, 186), SOFT)
+			end
+		end
+		-- Estrella de mar en la columna.
+		local star = at * C(s * 1.2, 7.4, -2.95) * A(0, 0, math.rad(15 * s))
+		for k = 0, 4 do
+			box(m, 0.55, 1.3, 0.3, star * A(0, 0, math.rad(k * 72)) * C(0, 0.6, 0), orange, SOFT)
+		end
+		box(m, 0.7, 0.7, 0.35, star, light(orange, 0.2), SOFT)
+	end
+	-- Dintel de madera de barco: dos tablones, cabezas de clavo y cuerda enrollada en las puntas.
+	box(m, 34, 2, 3, cf * C(0, 17.9, 0), wood, SOLID)
+	box(m, 33, 1.2, 3.4, cf * C(0, 19.4, 0), light(wood, 0.1), SOLID)
+	for k = 0, 7 do
+		box(m, 3.6, 0.15, 3.1, cf * C(-14 + k * 4, 17.9, 0), dark(wood, 0.2), SOFT) -- juntas
+		box(m, 0.3, 0.3, 0.3, cf * C(-14 + k * 4, 18.4, -1.55), RGB(70, 70, 76), SOFT)
+	end
+	for _, s in { -1, 1 } do
+		for k = 0, 2 do
+			box(m, 0.5, 2.6 - k * 0.2, 3.6, cf * C(s * (15.4 - k * 0.6), 17.9, 0), rope, SOFT)
+		end
+	end
+	-- Salvavidas a rayas a la derecha.
+	local ring = cf * C(9, 15.1, -1.8)
+	for k = 0, 7 do
+		box(m, 1.6, 0.8, 0.7, ring * A(0, 0, math.rad(k * 45)) * C(0, 1.3, 0), if k % 2 == 0 then RGB(240, 60, 60) else RGB(250, 250, 255), SOFT)
+	end
+	-- Ancla pequeña encima del dintel, en el centro, y gaviota.
+	local anchor = cf * C(0, 21.2, -0.4)
+	box(m, 0.6, 2.8, 0.5, anchor * C(0, 0.6, 0), RGB(60, 70, 86))
+	box(m, 2.6, 0.5, 0.5, anchor * C(0, -0.6, 0), RGB(60, 70, 86))
+	box(m, 1.2, 0.5, 0.5, anchor * C(0, 1.8, 0), RGB(60, 70, 86))
+	local gull = cf * C(12, 20.4, 0.2)
+	box(m, 1.6, 0.8, 0.8, gull, RGB(250, 250, 255))
+	box(m, 0.6, 0.6, 0.6, gull * C(-0.9, 0.5, 0), RGB(250, 250, 255))
+	box(m, 0.4, 0.2, 0.2, gull * C(-1.3, 0.4, 0), RGB(255, 180, 40))
+	box(m, 0.2, 0.6, 0.2, gull * C(0.2, -0.6, 0), RGB(255, 180, 40))
+	return paintedSign(m, cf * C(0, 15.8, -2.2), 16, 3.2, name, sea, RGB(250, 240, 210))
+end
+
+-- Cantera Vieja (20-12, más detalle): columnas de sillares de verdad, andamio de madera con
+-- riostras en aspa, polea con cuerda y cubo, picos cruzados encima y cartel naranja de obra.
+function T.quarry(m, cf, name)
+	local cut = { RGB(204, 186, 160), RGB(186, 168, 142), RGB(218, 202, 178) }
+	local wood, plank, iron = RGB(150, 104, 62), RGB(186, 134, 82), RGB(70, 72, 80)
+	local yellow, black = RGB(255, 196, 40), RGB(44, 44, 50)
+	for _, s in { -1, 1 } do
+		local at = cf * C(s * 14, 0, 0)
+		-- Columna de sillares: filas a soga con la junta hundida y piedra de remate.
+		box(m, 7.4, 1, 6.6, at * C(0, 0.5, 0), dark(cut[2], 0.25), SOLID)
+		local y = 1
+		for row = 0, 4 do
+			local h = 3
+			box(m, 5.4, h - 0.1, 4.6, at * C(0, y + h / 2, 0), dark(cut[2], 0.45), SOLID)
+			for k = 0, 1 do
+				local w = if row % 2 == 0 then (if k == 0 then 3.2 else 2.4) else (if k == 0 then 2.4 else 3.2)
+				local x = if k == 0 then -2.8 + w / 2 else 2.8 - w / 2
+				box(m, w - 0.15, h - 0.2, 5 + (row + k) % 2 * 0.2, at * C(x, y + h / 2, 0), cut[(row * 2 + k) % 3 + 1], SOLID)
+			end
+			y += h
+		end
+		box(m, 6.6, 1, 5.8, at * C(0, y + 0.5, 0), cut[3], SOLID)
+		box(m, 5.8, 0.4, 5, at * C(0, y + 1.2, 0), light(cut[3], 0.1))
+		-- Andamio por fuera: dos pies derechos, tablones y aspas.
+		local out = at * C(s * 4.6, 0, -0.4)
+		for _, z in { -1.8, 1.8 } do
+			box(m, 0.8, 15, 0.8, out * C(0, 7.5, z), wood, SOLID)
+			box(m, 1.2, 0.5, 1.2, out * C(0, 0.25, z), iron)
+		end
+		for k = 0, 2 do
+			local h = 3.2 + k * 4.6
+			box(m, 1.4, 0.4, 4.8, out * C(0, h, 0), plank, SOLID)
+			beam(m, (out * C(0, h + 0.3, -1.8)).Position, (out * C(0, h + 4.3, 1.8)).Position, 0.35, dark(wood, 0.1), SOFT)
+			beam(m, (out * C(0, h + 0.3, 1.8)).Position, (out * C(0, h + 4.3, -1.8)).Position, 0.35, dark(wood, 0.1), SOFT)
+		end
+		-- Farol colgado en la columna.
+		box(m, 0.3, 1.6, 0.3, at * C(-s * 1.8, 11.6, -3.2), iron, SOFT)
+		Props.lantern(m, at * C(-s * 1.8, 9.1, -3.2), 0.5)
+		-- Al pie: caja de dinamita (palos rojos) y un pico apoyado.
+		local foot = at * C(s * 1.2, 0, -4.4)
+		Props.crate(m, foot, 2.4)
+		for k = -1, 1 do
+			box(m, 0.45, 1.6, 0.45, foot * C(k * 0.6, 2.9, 0), RGB(214, 52, 40), SOFT)
+			box(m, 0.1, 0.5, 0.1, foot * C(k * 0.6, 3.9, 0), RGB(240, 230, 200), SOFT)
+		end
+	end
+	-- Dintel: viga gorda con zapatas, cabeza de clavos y franja de aviso amarilla y negra.
+	box(m, 36, 2.4, 3.2, cf * C(0, 18.2, 0), wood, SOLID)
+	box(m, 36.6, 0.5, 3.8, cf * C(0, 19.6, 0), light(wood, 0.14))
+	box(m, 36.6, 0.5, 3.8, cf * C(0, 16.8, 0), dark(wood, 0.2))
+	for k = 0, 5 do
+		box(m, 2.6, 0.9, 0.3, cf * C(-12.5 + k * 5, 18.2, -1.7), if k % 2 == 0 then yellow else black, SOFT)
+		box(m, 0.35, 0.35, 0.35, cf * C(-15 + k * 6, 19.1, -1.7), iron, SOFT)
+	end
+	for _, s in { -1, 1 } do -- tornapuntas
+		beam(m, (cf * C(s * 11, 12.6, -0.2)).Position, (cf * C(s * 7, 16.9, -0.2)).Position, 0.8, dark(wood, 0.12), SOLID)
+	end
+	-- Polea con cuerda y cubo con piedras, a la izquierda.
+	local pulley = cf * C(-7.5, 16.1, -1.9)
+	box(m, 1.8, 1.8, 0.5, pulley, iron)
+	box(m, 0.7, 0.7, 0.7, pulley, light(iron, 0.3))
+	box(m, 0.15, 4.6, 0.15, pulley * C(0.8, -2.6, 0), RGB(220, 200, 150), SOFT)
+	local bucket = pulley * C(0.8, -5.6, 0)
+	box(m, 1.8, 1.6, 1.8, bucket, RGB(120, 122, 132))
+	box(m, 2, 0.3, 2, bucket * C(0, 0.8, 0), dark(iron, 0.1))
+	box(m, 0.8, 0.6, 0.8, bucket * C(-0.3, 1.1, 0.1) * A(0, 0.5, 0), cut[1])
+	box(m, 0.6, 0.5, 0.6, bucket * C(0.4, 1.05, -0.2) * A(0, 1.2, 0), cut[3])
+	-- Picos cruzados y sillar de clave encima del dintel.
+	box(m, 4.6, 2.6, 2.6, cf * C(0, 21.1, 0), cut[3], SOLID)
+	box(m, 4.2, 0.4, 2.8, cf * C(0, 22.6, 0), light(cut[3], 0.12))
+	for _, s in { -1, 1 } do
+		local pick = cf * C(s * 1.4, 24.4, -0.2) * A(0, 0, math.rad(s * -38))
+		box(m, 0.35, 4.6, 0.35, pick, RGB(170, 120, 72))
+		box(m, 2.8, 0.5, 0.5, pick * C(0, 2.2, 0), RGB(150, 156, 170))
+		box(m, 0.6, 0.6, 0.6, pick * C(s * 1.5, 2.1, 0), RGB(190, 196, 210))
+	end
+	return paintedSign(m, cf * C(0, 15.4, -2), 16, 3.2, name, RGB(232, 120, 40), yellow)
+end
+
 function MapGates.build(theme, parent, cf, name)
 	if not T[theme] then
 		return nil

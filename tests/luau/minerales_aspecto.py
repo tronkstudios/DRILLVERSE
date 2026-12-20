@@ -27,7 +27,7 @@ HERE = ROOT / "tests" / "luau"
 SHARED = ROOT / "studio" / "src" / "shared"
 KIT_DIR = ROOT / "studio" / "docs" / "herramientas"
 LUAU = shutil.which("luau")
-MODULES = ["Config/Fields", "Config/Minerals", "Config/Treasures", "MineralLooks", "MineralModels", "Models"]
+MODULES = ["Config/Parcelas", "Config/Fields", "Config/Minerals", "Config/Treasures", "MineralLooks", "MineralModels", "Models"]
 STUBS = """
 stub("Settle", { fix = function() return 0 end, check = function() return 0, {} end })
 stub("DrillModels", {})
@@ -369,7 +369,10 @@ def label(img, text, color=(255, 255, 255)):
     try:
         font = ImageFont.truetype("arialbd.ttf", 15)
     except OSError:
-        font = ImageFont.load_default()
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", 15)
+        except OSError:
+            font = ImageFont.load_default()
     w = dr.textlength(text, font=font)
     dr.rectangle([0, im.height - 22, im.width, im.height], fill=(30, 34, 48))
     dr.text(((im.width - w) / 2, im.height - 20), text, fill=color, font=font)
@@ -415,7 +418,10 @@ def compare(before, after, names, px, path, kind, title):
     try:
         font = ImageFont.truetype("arialbd.ttf", 18)
     except OSError:
-        font = ImageFont.load_default()
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", 18)
+        except OSError:
+            font = ImageFont.load_default()
     dr.text((10, 8), title, fill=(255, 255, 255), font=font)
     dr.text((10, head + a.shape[0] // 2 - 10), "ANTES", fill=(255, 140, 140), font=font)
     dr.text((10, 2 * head + a.shape[0] + b.shape[0] // 2 - 10), "AHORA", fill=(140, 255, 160), font=font)

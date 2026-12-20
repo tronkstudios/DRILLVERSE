@@ -27,6 +27,13 @@ local function defaults()
 			shiny = {},      -- [especie] = true (trofeo brillante)
 			bosses = 0,      -- jefes derrotados
 			tutorial = false, -- ya vio el aviso de «sin perder nada al caer»
+			-- Techo de monedas (Pve.CAP y Pve.BOSS_REWARD). Tiempos en os.time() (valen entre servidores).
+			capStart = 0,    -- cuándo empezó la ventana de las bajas
+			capCoins = 0,    -- monedas de bajas cobradas en esa ventana
+			capWarned = false, -- ya se avisó de que se llegó al techo en esta ventana
+			bossStart = 0,   -- cuándo empezó la ventana de los jefes
+			bossPaid = 0,    -- jefes que han pagado monedas en esa ventana
+			bossFirst = {},  -- [jefe] = true: ya cobró su primera vez
 		},
 	}
 end
@@ -53,7 +60,7 @@ function PveFormulas.ensure(data)
 	fill(data, defaults())
 	-- Números sanos: nada negativo ni infinito.
 	local pve = data.pve
-	for _, key in { "scrap", "cores", "sinceCore", "bosses" } do
+	for _, key in { "scrap", "cores", "sinceCore", "bosses", "capStart", "capCoins", "bossStart", "bossPaid" } do
 		local n = tonumber(pve[key]) or 0
 		if n ~= n or n < 0 or n == math.huge then
 			n = 0
@@ -145,10 +152,15 @@ function PveFormulas.pickLevel(playerLevel: number, elite: boolean, rng): number
 	return math.max(1, math.floor(playerLevel + spread + (elite and 3 or 0)))
 end
 
+-- Monedas por minuto de picar y vender del jugador medio en su zona (parcela) más alta.
+function PveFormulas.miningPerMin(zone: number?): number
+	local z = math.clamp(math.floor(tonumber(zone) or 1), 1, #Pve.MINING_COINS_PER_MIN)
+	return Pve.MINING_COINS_PER_MIN[z]
+end
+
 -- Monedas de una baja. zone = zona abierta más alta del jugador.
 function PveFormulas.coinReward(zone: number, speciesReward: number, elite: boolean?): number
-	local z = math.clamp(math.floor(tonumber(zone) or 1), 1, #Pve.MINING_COINS_PER_MIN)
-	local perSecond = Pve.MINING_COINS_PER_MIN[z] / 60
+	local perSecond = PveFormulas.miningPerMin(zone) / 60
 	local coins = perSecond * Pve.SECONDS_OF_MINING * (speciesReward or 1) * (elite and Pve.ELITE_COINS or 1)
 	return math.max(math.floor(coins + 0.5), 1)
 end
@@ -189,6 +201,97 @@ function PveFormulas.buyWave(budget: number, roster: { string }, rng): { string 
 		end
 	end
 	return list
+end
+
+------------------------------------------------------------------ TECHO DE MONEDAS
+local function zoneOf(data): number
+	return math.clamp(math.floor(tonumber(data and data.zones) or 1), 1, #Pve.MINING_COINS_PER_MIN)
+end
+
+-- Monedas que vale el techo de una ventana para este jugador (según su parcela más alta).
+function PveFormulas.capTotal(data): number
+	return math.floor(PveFormulas.miningPerMin(zoneOf(data)) * Pve.CAP.minutes + 0.5)
+end
+
+-- Abre una ventana nueva si la anterior ya pasó (o si el reloj guardado es absurdo).
+local function freshWindow(pve, startKey: string, now: number, reset: () -> ())
+	local start = pve[startKey]
+	if start <= 0 or now - start >= Pve.CAP.window or start > now + 60 then
+		pve[startKey] = now
+		reset()
+	end
+end
+
+-- Cobra `amount` monedas de una baja respetando el techo. Devuelve:
+--   paid     monedas que sí se pagan (0..amount)
+--   reached  true si con esta baja se acaba de llegar al techo (para avisar UNA vez)
+--   wait     s que faltan para que la ventana se renueve
+-- now = os.time() (se pasa para poder probarlo).
+function PveFormulas.capCoins(data, amount: number, now: number)
+	PveFormulas.ensure(data)
+	local pve = data.pve
+	amount = math.max(math.floor(tonumber(amount) or 0), 0)
+	freshWindow(pve, "capStart", now, function()
+		pve.capCoins = 0
+		pve.capWarned = false
+	end)
+	local left = math.max(PveFormulas.capTotal(data) - pve.capCoins, 0)
+	local paid = math.min(amount, left)
+	pve.capCoins += paid
+	local reached = false
+	if paid < amount and not pve.capWarned then
+		pve.capWarned = true
+		reached = true
+	end
+	return paid, reached, math.max(pve.capStart + Pve.CAP.window - now, 0)
+end
+
+-- Recompensa de un jefe para un participante. Apunta la primera vez y cuenta la ventana.
+-- Devuelve { coins, first (primera vez), capped (esta hora ya no paga monedas) }.
+function PveFormulas.bossCoins(data, bossId: string, now: number)
+	PveFormulas.ensure(data)
+	local pve = data.pve
+	local boss = Pve.Bosses[bossId] or {}
+	local R = Pve.BOSS_REWARD
+	freshWindow(pve, "bossStart", now, function()
+		pve.bossPaid = 0
+	end)
+	local first = not pve.bossFirst[bossId]
+	local out = { coins = 0, first = first, capped = false }
+	if first then
+		pve.bossFirst[bossId] = true
+		out.coins = math.floor(PveFormulas.miningPerMin(zoneOf(data)) * (boss.firstMinutes or R.firstMinutes) + 0.5)
+	elseif pve.bossPaid < R.paidPerHour then
+		pve.bossPaid += 1
+		out.coins = math.floor(PveFormulas.miningPerMin(zoneOf(data)) * (boss.minutes or R.minutes) + 0.5)
+	else
+		out.capped = true
+	end
+	return out
+end
+
+-- Tabla de recompensas de los jefes para la tienda del taller y el informe: una fila por jefe con
+-- lo que paga en minutos de picar en tu parcela.
+function PveFormulas.bossTable()
+	local rows = {}
+	local R = Pve.BOSS_REWARD
+	for id, boss in Pve.Bosses do
+		local camp = ""
+		for _, def in Pve.Camps do
+			if def.boss == id then
+				camp = def.name
+			end
+		end
+		table.insert(rows, {
+			id = id, name = boss.name, camp = camp,
+			minutes = boss.minutes or R.minutes, firstMinutes = boss.firstMinutes or R.firstMinutes,
+			scrap = Pve.Loot.boss.scrap, cores = Pve.Loot.boss.cores.always, hits = boss.hits,
+		})
+	end
+	table.sort(rows, function(a, b)
+		return a.name < b.name
+	end)
+	return rows
 end
 
 ------------------------------------------------------------------ BOTÍN
@@ -244,6 +347,8 @@ function PveFormulas.odds()
 			L.elite.scrap[1], L.elite.scrap[2], math.floor(core.chance * 100 + 0.5), core.pity) },
 		{ label = "Jefe", text = string.format("%d-%d chatarra · %d núcleo seguro", L.boss.scrap[1], L.boss.scrap[2], L.boss.cores.always) },
 		{ label = "Brillante", text = string.format("%d %% de los bichos (trofeo dorado)", math.floor(Pve.SHINY_CHANCE * 100 + 0.5)) },
+		{ label = "Monedas", text = string.format("hasta %d min de picar por hora; jefe %d min (1.ª vez %d), %d por hora",
+			Pve.CAP.minutes, Pve.BOSS_REWARD.minutes, Pve.BOSS_REWARD.firstMinutes, Pve.BOSS_REWARD.paidPerHour) },
 	}
 end
 

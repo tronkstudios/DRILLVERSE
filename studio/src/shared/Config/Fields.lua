@@ -45,7 +45,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 3 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
 	},
 	{
-		name = "Bosque de Setas", region = 1, requiredPower = 3, theme = "mushroom", center = V(160, 2, -350), entry = "W",
+		name = "Bosque de Setas", region = 1, requiredPower = 8, theme = "mushroom", center = V(160, 2, -350), entry = "W",
 		-- Mapa propio: el bosque de setas gigantes. Ver la zona 1.
 		area = {
 			center = V(5000, 4, -100), half = V(256, 0, 256),
@@ -63,7 +63,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 20 }, { kind = "ore", ore = "Jade", goal = 5 }, { kind = "mechanic", goal = 6, text = "Rompe mini rocas de esporas" } },
 	},
 	{
-		name = "Playa de Coral", region = 1, requiredPower = 8, theme = "coral", center = V(-160, 2, -610), entry = "E",
+		name = "Playa de Coral", region = 1, requiredPower = 20, theme = "coral", center = V(-160, 2, -610), entry = "E",
 		-- Mapa propio: la playa, con su laguna. tide = hasta dónde llega el agua al subir la marea.
 		area = {
 			center = V(6400, 4, -100), half = V(256, 0, 256),
@@ -82,7 +82,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 30 }, { kind = "ore", ore = "Ámbar", goal = 7 }, { kind = "mechanic", goal = 5, text = "Recoge perlas de la marea" } },
 	},
 	{
-		name = "Cantera Vieja", region = 1, requiredPower = 20, theme = "quarry", center = V(160, 2, -610), entry = "W",
+		name = "Cantera Vieja", region = 1, requiredPower = 50, theme = "quarry", center = V(160, 2, -610), entry = "W",
 		-- Mapa propio: la cantera de piedra cortada. Ver la zona 1.
 		area = {
 			center = V(7800, 4, -100), half = V(256, 0, 256),
@@ -101,7 +101,7 @@ local Fields = {
 	},
 	-------------------------------------------------------------- Región 2: Subsuelo
 	{
-		name = "Cueva de Cristal", region = 2, requiredPower = 50, theme = "crystal", center = V(-160, -38, -1030), entry = "E",
+		name = "Cueva de Cristal", region = 2, requiredPower = 130, theme = "crystal", center = V(-160, -38, -1030), entry = "E",
 		ground = RGB(146, 112, 214), accent = RGB(196, 110, 255), soil = RGB(104, 76, 160), stone = RGB(84, 64, 132),
 		mechanic = "weakpoint", hint = "Apunta al cubo brillante de la roca: hace el triple de daño",
 		rocks = {
@@ -114,7 +114,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 45 }, { kind = "ore", ore = "Zafiro", goal = 10 }, { kind = "mechanic", goal = 30, text = "Acierta en puntos débiles" } },
 	},
 	{
-		name = "Mina Abandonada", region = 2, requiredPower = 130, theme = "mine", center = V(160, -38, -1030), entry = "W",
+		name = "Mina Abandonada", region = 2, requiredPower = 330, theme = "mine", center = V(160, -38, -1030), entry = "W",
 		ground = RGB(146, 108, 76), accent = RGB(255, 176, 50), soil = RGB(102, 74, 54), stone = RGB(82, 68, 62),
 		mechanic = "cart", hint = "Una vagoneta cargada da vueltas: tócala para llevarte mineral",
 		rocks = {
@@ -127,7 +127,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 50 }, { kind = "ore", ore = "Granate", goal = 10 }, { kind = "mechanic", goal = 5, text = "Asalta la vagoneta" } },
 	},
 	{
-		name = "Gruta Helada", region = 2, requiredPower = 330, theme = "ice", center = V(-160, -38, -1270), entry = "E",
+		name = "Gruta Helada", region = 2, requiredPower = 850, theme = "ice", center = V(-160, -38, -1270), entry = "E",
 		ground = RGB(214, 238, 250), accent = RGB(70, 170, 250), soil = RGB(150, 196, 226), stone = RGB(110, 150, 190),
 		mechanic = "frozen", hint = "Primero rompe el hielo. El mineral congelado vale un 50 % más",
 		rocks = {
@@ -140,7 +140,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 55 }, { kind = "ore", ore = "Platino", goal = 11 }, { kind = "mechanic", goal = 25, text = "Descongela rocas" } },
 	},
 	{
-		name = "Volcán Burbujeante", region = 2, requiredPower = 850, theme = "volcano", center = V(160, -38, -1270), entry = "W",
+		name = "Volcán Burbujeante", region = 2, requiredPower = 2200, theme = "volcano", center = V(160, -38, -1270), entry = "W",
 		ground = RGB(122, 78, 70), accent = RGB(255, 100, 34), soil = RGB(86, 52, 50), stone = RGB(64, 46, 50),
 		mechanic = "geyser", hint = "Los géiseres lanzan mineral por los aires: cógelo antes de que se enfríe",
 		rocks = {
@@ -154,7 +154,7 @@ local Fields = {
 	},
 	-------------------------------------------------------------- Región 3: Alturas
 	{
-		name = "Desierto de Ruinas", region = 3, requiredPower = 2200, theme = "ruins", center = V(-160, 42, -1690), entry = "E",
+		name = "Desierto de Ruinas", region = 3, requiredPower = 5600, theme = "ruins", center = V(-160, 42, -1690), entry = "E",
 		ground = RGB(244, 206, 124), accent = RGB(226, 150, 40), soil = RGB(208, 160, 90), stone = RGB(190, 150, 96),
 		mechanic = "sandstorm", hint = "Durante la tormenta de arena todo el mineral vale el doble",
 		rocks = {
@@ -167,7 +167,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 65 }, { kind = "ore", ore = "Cornalina", goal = 13 }, { kind = "mechanic", goal = 10, text = "Rompe rocas en plena tormenta" } },
 	},
 	{
-		name = "Islas Flotantes", region = 3, requiredPower = 5600, theme = "islands", center = V(160, 42, -1690), entry = "W",
+		name = "Islas Flotantes", region = 3, requiredPower = 14500, theme = "islands", center = V(160, 42, -1690), entry = "W",
 		ground = RGB(120, 220, 120), accent = RGB(255, 130, 200), soil = RGB(170, 120, 90), stone = RGB(150, 140, 170),
 		mechanic = "giant", hint = "En la isla del centro hay una roca gigante para todos a la vez",
 		rocks = {
@@ -180,7 +180,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 70 }, { kind = "ore", ore = "Celestita", goal = 13 }, { kind = "mechanic", goal = 1, text = "Ayuda a romper la roca gigante" } },
 	},
 	{
-		name = "Chatarrería de Robots", region = 3, requiredPower = 14500, theme = "scrap", center = V(-160, 42, -1930), entry = "E",
+		name = "Chatarrería de Robots", region = 3, requiredPower = 37000, theme = "scrap", center = V(-160, 42, -1930), entry = "E",
 		ground = RGB(150, 140, 136), accent = RGB(90, 220, 110), soil = RGB(116, 96, 88), stone = RGB(96, 100, 116),
 		mechanic = "combo", hint = "Rompe tres rocas seguidas del mismo mineral: premio triple",
 		rocks = {
@@ -193,7 +193,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 75 }, { kind = "ore", ore = "Titanio", goal = 15 }, { kind = "mechanic", goal = 5, text = "Haz combos de tres iguales" } },
 	},
 	{
-		name = "Cumbre de la Tormenta", region = 3, requiredPower = 37000, theme = "storm", center = V(160, 42, -1930), entry = "W",
+		name = "Cumbre de la Tormenta", region = 3, requiredPower = 95000, theme = "storm", center = V(160, 42, -1930), entry = "W",
 		ground = RGB(128, 140, 184), accent = RGB(255, 232, 70), soil = RGB(84, 90, 130), stone = RGB(66, 70, 108),
 		mechanic = "lightning", hint = "Cae un rayo cada poco y deja una roca cargada de energía",
 		rocks = {
@@ -207,9 +207,16 @@ local Fields = {
 	},
 }
 
+-- Modo parcelas (Config/Parcelas): las zonas 1 a 4 vuelven a su parcela cuadrada (center) en vez de
+-- a su mapa aparte con mina por plantas (area). Todo lo demás lee esto y se adapta solo.
+local Parcelas = require(script.Parent.Parcelas)
+
 for id, field in Fields do
 	field.id = id
 	field.exit = nil
+	if Parcelas.ON then
+		field.area = nil
+	end
 	for i, rock in field.rocks do
 		rock.hp = field.requiredPower * HP[i]
 		rock.value = rock.hp / 4 * (i == 5 and 1.1 or 1)

@@ -564,8 +564,8 @@ end
 local LIT = { CartelEntrada = 0.5, ToldoMochila = 0.35 }
 local function shops(folder)
 	local map = workspace:FindFirstChild("Map")
-	local root = map and map:FindFirstChild("Bosque")
-	local camp = root and root:FindFirstChild("Campamento")
+	local root = map and (map:FindFirstChild("Plaza") or map:FindFirstChild("Bosque")) -- Plaza: modo parcelas
+	local camp = root and (root:FindFirstChild("Campamento") or root)
 	if not camp then
 		return
 	end
@@ -689,7 +689,7 @@ end
 
 local function bosque(folder)
 	local map = workspace:FindFirstChild("Map")
-	local root = map and map:FindFirstChild("Bosque")
+	local root = map and (map:FindFirstChild("Plaza") or map:FindFirstChild("Bosque")) -- Plaza: modo parcelas
 	local services = game:GetService("ServerScriptService"):FindFirstChild("Server")
 	services = services and services:FindFirstChild("Services")
 	local builder = services and services:FindFirstChild("BosqueBuilder")
@@ -697,10 +697,10 @@ local function bosque(folder)
 		return
 	end
 	local B = require(builder)
-	local camp = root:FindFirstChild("Campamento")
+	local camp = root:FindFirstChild("Campamento") or root
 	local terrainOnly = RaycastParams.new()
 	terrainOnly.FilterType = Enum.RaycastFilterType.Include
-	terrainOnly.FilterDescendantsInstances = { root:FindFirstChild("Relieve") or workspace.Terrain }
+	terrainOnly.FilterDescendantsInstances = { root:FindFirstChild("Relieve") or map:FindFirstChild("Superficie") or workspace.Terrain }
 	local function soil(p)
 		local hit = workspace:Raycast(V(p.X, p.Y + 60, p.Z), V(0, -120, 0), terrainOnly)
 		return hit and hit.Position or nil

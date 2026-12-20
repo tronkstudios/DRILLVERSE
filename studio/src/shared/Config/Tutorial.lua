@@ -193,12 +193,82 @@ Tutorial.GUIA = {
 	saltar = { { "¡Vale! Estoy en el campamento.", "alegre", "talk" } },
 }
 
+-- Modo parcelas (Config/Parcelas, josemi 19-12): Bujía enseña a picar y a vender, y que con lo que
+-- ganas te mejoras y te haces un robot. Explica también cada mejora (mochila, botas, robot y
+-- gachapón) para que nadie tenga que investigar. Mismas reglas: 2 a 6 palabras y un dibujo.
+if require(script.Parent.Parcelas).ON then
+	local G = Tutorial.GUIA
+	G.hola = {
+		{ "¡Hola! Soy {Bujía}.", "alegre", "talk" },
+		{ "¡Mira tu pantalla!", "asombro", "tap" },
+		-- Paseo por la pantalla (josemi, 20-12): cada frase enciende un círculo que parpadea sobre esa
+		-- pieza del HUD. 4.º = clave de Spotlight; 5.º = rótulo junto al círculo.
+		{ "Estas son tus {monedas}.", "alegre", "coins", "coins", "Tus monedas" },
+		{ "Las piedras van a tu {mochila}.", "alegre", "bag", "bag", "Tu mochila" },
+		{ "Este {rayo} es tu potencia.", "asombro", "power", "power", "Tu potencia" },
+		{ "Con más potencia, ¡otra {parcela}!", "asombro", "zone", "power", "¡Abre parcelas!" },
+		{ "Aquí compras {taladros}.", "alegre", "drill", "drills", "Taladros" },
+		{ "Aquí {vendes} tus piedras.", "alegre", "sell", "viajeVender", "Vender" },
+		{ "Aquí hay {robots} que pican.", "asombro", "robot", "shopRobots", "Robots" },
+		{ "Aquí vas a tu {parcela}.", "alegre", "zone", "viajeMinas", "Parcelas" },
+		{ "Aquí vuelves a la {plaza}.", "alegre", "home", "hub", "La plaza" },
+		{ "¡Vamos a picar piedras!", "asombro", "drill" },
+		{ "Sigue la {flecha} amarilla.", "alegre", "arrow" },
+	}
+	G.llegada = {
+		{ "Esta es tu {parcela}.", "asombro", "zone" },
+		{ "¡Pica las {rocas}! [[PICAR]].", "alegre", "drill" },
+	}
+	G.robot = { -- paso 2: ya no hay robot de regalo; toca vender
+		{ "¡Qué bien picas!", "asombro", "star" },
+		{ "Ahora, a vender. Toca {VENDER}.", "alegre", "sell" },
+	}
+	G.taladro = {
+		{ "Con tus {monedas}...", "pensar", "coins" },
+		{ "...¡compra un {taladro} mejor!", "alegre", "drill" },
+		{ "Toca {TALADROS}.", "alegre", "drill" },
+	}
+	G.taladroHecho = { { "¡Ahora picas más fuerte!", "asombro", "up" } }
+	G.botas = {
+		{ "¡Mira! Hay {botas}.", "asombro", "speed" },
+		{ "Con botas corres más rápido.", "alegre", "speed" },
+		{ "Están en {TALADROS}, en Mejorar.", "alegre", "drill" },
+	}
+	G.robotCompra = {
+		{ "¿Y un {robot} que pique por ti?", "pensar", "robot" },
+		{ "Toca {ROBOTS} y compra uno.", "alegre", "robot" },
+	}
+	G.robotHecho = {
+		{ "¡Tu {robot} ya pica solo!", "asombro", "robot" },
+		{ "Lo que pica, lo vendes en {VENDER}.", "alegre", "sell" },
+	}
+	G.gachapon = {
+		{ "Esto es el {gachapón}.", "asombro", "capsule" },
+		{ "Con monedas te sale un {robot} sorpresa.", "alegre", "robot" },
+	}
+	G.parcelas = {
+		{ "Hay más {parcelas}, con otras piedras.", "asombro", "zone" },
+		{ "Se abren con un {taladro} mejor.", "alegre", "drill" },
+	}
+	G.fin = {
+		{ "¡Ya sabes jugar!", "asombro", "star" },
+		{ "Pica, vende y mejora.", "alegre", "up" },
+		{ "¡Ahora te toca a ti!", "alegre", "talk" },
+	}
+	G.volver = { { "¡A tu {parcela}! Toca {PARCELAS}.", "alegre", "zone" } }
+	G.viajar = { { "Sigue la {flecha} amarilla.", "alegre", "arrow" } }
+	G.saltar = { { "¡Vale! Estoy en la plaza.", "alegre", "talk" } }
+end
+
 -- Rótulo del aro sobre cada botón (2 o 3 palabras).
 Tutorial.GUIA_ROTULOS = {
 	bag = "Tu mochila",
 	viajeVender = "¡Toca aquí!",
 	drills = "¡Toca aquí!",
 	mochila = "¡Más sitio!",
+	botas = "¡Corre más!",
+	shopRobots = "¡Tu robot!",
+	viajeMinas = "¡A picar!",
 }
 
 -- Segundos sin avanzar antes de que Bujía repita la orden (una vez por paso).

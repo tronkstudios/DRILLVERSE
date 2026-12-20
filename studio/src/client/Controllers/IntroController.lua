@@ -453,6 +453,8 @@ local function setCoreGui(enabled)
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, enabled)
 		if enabled then
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+			-- La lista de jugadores de Roblox tapaba la tarjeta del objetivo (captura de josemi, 20-12).
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 		end
 	end)
 end

@@ -1,0 +1,70 @@
+Código probado: /home/user/work/new/studio/src
+
+=== qa_pve_balance.luau
+
+| Parcela | Picar (monedas/min) | Una baja | Cazar sin parar (monedas/min) | Frente a picar | Techo por hora | Techo a los | Jefe (1.ª vez) | Jefe (después) |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 1200 | 77 | 465 | 39 % | 14 mil | 31 min | 9600 | 3600 |
+| 3 | 3200 | 207 | 1240 | 39 % | 38 mil | 31 min | 26 mil | 9600 |
+| 4 | 9700 | 626 | 3755 | 39 % | 116 mil | 31 min | 78 mil | 29 mil |
+| 5 | 28 mil | 1807 | 11 mil | 39 % | 336 mil | 31 min | 224 mil | 84 mil |
+| 6 | 78 mil | 5034 | 30 mil | 39 % | 936 mil | 31 min | 624 mil | 234 mil |
+| 7 | 205 mil | 13 mil | 79 mil | 39 % | 2.5 M | 31 min | 1.6 M | 615 mil |
+| 8 | 565 mil | 36 mil | 219 mil | 39 % | 6.8 M | 31 min | 4.5 M | 1.7 M |
+| 9 | 1.5 M | 97 mil | 581 mil | 39 % | 18.0 M | 31 min | 12.0 M | 4.5 M |
+| 10 | 4.1 M | 265 mil | 1.6 M | 39 % | 49.2 M | 31 min | 32.8 M | 12.3 M |
+| 11 | 11.0 M | 710 mil | 4.3 M | 39 % | 132.0 M | 31 min | 88.0 M | 33.0 M |
+| 12 | 30.0 M | 1.9 M | 11.6 M | 39 % | 360.0 M | 31 min | 240.0 M | 90.0 M |
+  ok    tabla 1: lo que paga cazar en cada parcela y cuándo se llega al techo
+
+| Perfil | Parcela | Robots (cuadrilla normal) | Robots (llena) | PvE | Monedas/hora frente a solo picar |
+|---|---|---|---|---|---|
+| Solo pica | 2 | 13 % | 19 % | 0 % | 100 % |
+| Solo pica | 4 | 10 % | 16 % | 0 % | 100 % |
+| Solo pica | 7 | 9 % | 13 % | 0 % | 100 % |
+| Solo pica | 10 | 7 % | 11 % | 0 % | 100 % |
+| Solo pica | 12 | 7 % | 10 % | 0 % | 100 % |
+| Medio (15 min de caza, 1 jefe) | 2 | 14 % | 21 % | 14 % | 91 % |
+| Medio (15 min de caza, 1 jefe) | 4 | 12 % | 17 % | 14 % | 91 % |
+| Medio (15 min de caza, 1 jefe) | 7 | 9 % | 14 % | 15 % | 91 % |
+| Medio (15 min de caza, 1 jefe) | 10 | 8 % | 12 % | 15 % | 90 % |
+| Medio (15 min de caza, 1 jefe) | 12 | 7 % | 11 % | 15 % | 90 % |
+| Cazador (40 min de caza, 3 jefes) | 2 | 18 % | 26 % | 42 % | 72 % |
+| Cazador (40 min de caza, 3 jefes) | 4 | 15 % | 21 % | 44 % | 72 % |
+| Cazador (40 min de caza, 3 jefes) | 7 | 12 % | 18 % | 45 % | 71 % |
+| Cazador (40 min de caza, 3 jefes) | 10 | 11 % | 16 % | 46 % | 71 % |
+| Cazador (40 min de caza, 3 jefes) | 12 | 10 % | 14 % | 46 % | 70 % |
+| Solo caza (60 min, 4 jefes) | 2 | 30 % | 41 % | 70 % | 44 % |
+| Solo caza (60 min, 4 jefes) | 4 | 25 % | 35 % | 75 % | 42 % |
+| Solo caza (60 min, 4 jefes) | 7 | 21 % | 30 % | 79 % | 41 % |
+| Solo caza (60 min, 4 jefes) | 10 | 19 % | 27 % | 81 % | 40 % |
+| Solo caza (60 min, 4 jefes) | 12 | 17 % | 25 % | 83 % | 39 % |
+  ok    tabla 2: de dónde salen las monedas en una hora (robots entre 12 y 25 %, PvE acotado)
+
+| Brainbot | Rareza | Parcela | Precio | Minutos de picar | Mejoras 1-5 (monedas) | Minutos | Chatarra 1-5 | Min de caza |
+|---|---|---|---|---|---|---|---|---|
+| Pumpum Pistón | Común | 2 | 3600 | 3.0 | 5350 | 4.5 | 450 | 35 |
+| Cangrejo Martillejo | Común | 3 | 9600 | 3.0 | 14 mil | 4.4 | 450 | 35 |
+| Tostadora Voladora | Poco común | 4 | 39 mil | 4.0 | 58 mil | 6.0 | 450 | 35 |
+| Capibarra de Hierro | Raro | 5 | 140 mil | 5.0 | 209 mil | 7.5 | 450 | 35 |
+| Brocodrilo Barrenero | Raro | 6 | 390 mil | 5.0 | 578 mil | 7.4 | 450 | 35 |
+| Saxofante Turbina | Épico | 7 | 1.2 M | 5.9 | 1.8 M | 8.7 | 450 | 35 |
+| Pingüino Taladrino | Épico | 8 | 3.4 M | 6.0 | 5.1 M | 9.1 | 450 | 35 |
+| Gallo Bobinón Galáctico | Legendario | 10 | 33.0 M | 8.0 | 48.7 M | 11.9 | 450 | 35 |
+| Pizzapulpo Supremo | Mítico | 12 | 300.0 M | 10.0 | 448.0 M | 14.9 | 450 | 35 |
+  ok    tabla 3: Brainbots (precio y mejoras en minutos de picar en su parcela)
+
+| Jefe | Campamento | Vida (golpes) | Monedas 1.ª vez | Monedas después | Por hora | Chatarra | Núcleo |
+|---|---|---|---|---|---|---|---|
+| Gran Seta Traca | Claro de las Setas Petardo | 80 | 10 min de picar | 3.5 min | 3 jefes | 25-40 | 1 |
+| Jabalí Tostadón | Madriguera de Jabalíes | 70 | 8 min de picar | 3 min | 3 jefes | 25-40 | 1 |
+| Reina Remachina | Colmena de Abejorros | 65 | 8 min de picar | 3 min | 3 jefes | 25-40 | 1 |
+| Rey Pinzón | Charca de los Cangrejitos | 60 | 8 min de picar | 3 min | 3 jefes | 25-40 | 1 |
+
+Como mucho, una hora de PvE paga 22.5 min de picar (38 % de una hora picando).
+  ok    tabla 4: jefes (recompensas con techo)
+
+Balance del PvE en parcelas: 4 bien, 0 fallan
+OK
+
+Resumen: todo bien

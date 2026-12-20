@@ -55,7 +55,7 @@ LuckyBlock.PRIZES = {
 	{ id = "Broca", name = "Broca arcoíris", rarity = 5, weight = 1.5, kind = "skin", unique = true, icon = "drill",
 		text = "Aspecto de broca exclusivo de esta región" },
 	{ id = "TaladroPrisma", name = "Taladro Prisma", rarity = 5, weight = 0.5, kind = "drill", unique = true, power = 0.10, icon = "drill",
-		text = "+10 % de potencia para siempre (también tras renacer)" },
+		text = "+10 % de potencia para siempre" },
 }
 LuckyBlock.byId = {}
 for _, prize in LuckyBlock.PRIZES do

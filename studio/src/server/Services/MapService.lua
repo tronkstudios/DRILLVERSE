@@ -11,6 +11,7 @@ local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local Zonas = require(Shared.Zonas)
 local Mapas = require(Shared.Config.Mapas)
+local Parcelas = require(Shared.Config.Parcelas)
 local MapBuilder = require(script.Parent.MapBuilder)
 
 local V, RGB = Vector3.new, Color3.fromRGB
@@ -47,7 +48,31 @@ local RESCUE = {
 	{ z = -math.huge, cf = CFrame.new(0, 45, -1615) },
 }
 
+-- Parcela cuyo cuadrado (en planta, sin mirar la altura) contiene la posición, o nil.
+function MapService.parcelAt(position)
+	for id, field in Fields do
+		local d = position - field.center
+		if math.abs(d.X) <= Zonas.HALF and math.abs(d.Z) <= Zonas.HALF then
+			return id
+		end
+	end
+	return nil
+end
+
+-- Sitio de llegada dentro de una parcela: junto a su puerta, mirando al centro (sin consultar el mundo).
+function MapService.parcelArrival(id)
+	local field = Fields[id]
+	local side = if field.entry == "W" then -1 else 1
+	local at = field.center + V(side * (Zonas.HALF - 14), 4, 0)
+	return CFrame.lookAt(at, V(field.center.X, at.Y, field.center.Z))
+end
+
 function MapService.rescueCFrame(position)
+	-- Modo parcelas: quien se cae de una parcela vuelve a su puerta, no al hub.
+	local parcel = Parcelas.ON and MapService.parcelAt(position)
+	if parcel then
+		return MapService.parcelArrival(parcel)
+	end
 	local map = Mapas.at(position)
 	if map then
 		local part = MapService.arrivals[map.id]
@@ -231,7 +256,8 @@ local function link(map)
 			local shop = d:GetAttribute("Shop")
 			if shop == "Sell" then
 				table.insert(MapService.sellPoints, d)
-				if d:GetAttribute("Bellota") then
+				-- En modo parcelas VENDER no manda al hub: se vende en el puesto de cada parcela.
+				if d:GetAttribute("Bellota") and not Parcelas.ON then
 					MapService.sellers[1] = d
 				end
 			elseif shop then
@@ -247,7 +273,10 @@ local function link(map)
 			elseif d:GetAttribute("Leaderboard") then
 				MapService.boards[d:GetAttribute("Leaderboard")] = d
 			elseif d.Name == "Llegada" and d:GetAttribute("Mapa") then
-				MapService.arrivals[d:GetAttribute("Mapa")] = d
+				-- En modo parcelas las zonas numeradas no tienen mapa propio: se llega a su parcela.
+				if not (Parcelas.ON and type(d:GetAttribute("Mapa")) == "number") then
+					MapService.arrivals[d:GetAttribute("Mapa")] = d
+				end
 			elseif d:GetAttribute("Missions") then
 				-- El texto provisional del tablón se pintaba encima de las tarjetas del cliente.
 				local list = d:FindFirstChild("List")
@@ -271,9 +300,11 @@ local function link(map)
 				prompt = d:FindFirstChild("UpgradeCounter", true):FindFirstChildOfClass("ProximityPrompt"),
 			}
 		elseif d:IsA("Model") and d:GetAttribute("FieldId") then
-			-- La Pradera abierta de la región 1 gana a la parcela antigua de la zona 1.
+			-- La Pradera abierta de la región 1 gana a la parcela antigua de la zona 1; en modo
+			-- parcelas, al revés: gana la parcela.
 			local id = d:GetAttribute("FieldId")
-			if not MapService.fields[id] or (bosque and d:IsDescendantOf(bosque)) then
+			local inBosque = bosque ~= nil and d:IsDescendantOf(bosque)
+			if not MapService.fields[id] or (if Parcelas.ON then not inBosque else inBosque) then
 				MapService.fields[id] = d
 			end
 		end
@@ -293,7 +324,9 @@ function MapService.start()
 	end
 	link(map)
 	-- Con el Bosque horneado se aparece (y se vuelve al caer o renacer) en su campamento.
-	local spawn = MapService.bosque and MapService.bosque:FindFirstChild("AparicionBosque", true)
+	-- En modo parcelas, en la plaza pegada a ellas (ParcelasHorno.plaza).
+	local home = map:FindFirstChild("Plaza") or MapService.bosque
+	local spawn = home and home:FindFirstChild("AparicionBosque", true)
 	if spawn then
 		MapService.spawnCFrame = CFrame.new(spawn.Position + V(0, 4, 0)) * spawn.CFrame.Rotation
 		RESCUE[1].cf = MapService.spawnCFrame

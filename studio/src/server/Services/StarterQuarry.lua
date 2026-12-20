@@ -14,7 +14,8 @@ local Decor = require(script.Parent.StarterQuarryDecor)
 local V = Vector3.new
 local StarterQuarry = {}
 
-StarterQuarry.ENABLED = true
+-- En modo parcelas (Config/Parcelas) no hace falta: se pica en la parcela 1, con su puesto al lado.
+StarterQuarry.ENABLED = not require(ReplicatedStorage:WaitForChild("Shared").Config.Parcelas).ON
 StarterQuarry.FIELD = 1
 StarterQuarry.RESPAWN = 3 -- segundos
 -- Dentro del recinto de StarterQuarryDecor (suelo de la plaza a Y = 2). La primera es la más cercana

@@ -20,10 +20,18 @@
 -- y los 225 de siempre con el taladro 10. Cada nivel sigue dando +10 huecos, así que quien ya
 -- tenga niveles comprados conserva su mochila tal cual.
 local Upgrades = {
-	Power    = { name = "Potencia",  costPct = 0.016,  growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 1 },
-	Speed    = { name = "Velocidad", costPct = 0.0135, growth = 1.20, maxLevel = 20, perLevel = 0.05,  order = 2 },
+	Power    = { name = "Potencia",  costPct = 0.004,  growth = 1.25, maxLevel = 20, perLevel = 0.05,  order = 1 },
+	Speed    = { name = "Velocidad", costPct = 0.0015, growth = 1.25, maxLevel = 20, perLevel = 0.05,  order = 2 },
 	Backpack = { name = "Mochila",   costPct = 0.10,   growth = 1.05, maxLevel = 20, perLevel = 10,    order = 3, keep = true, perDrill = 2 },
 	Luck     = { name = "Suerte",    costPct = 0.021,  growth = 1.20, maxLevel = 20, perLevel = 0.001, order = 4, keep = true, perDrill = 4 },
 }
+
+-- BOTAS (modo parcelas, josemi 19-12: «moverte más rápido, pero no con la carretilla»). Cada nivel
+-- suma perLevel de velocidad al andar (Formulas.walkSpeed). No cambia lo que se gana por golpe: solo
+-- acorta los paseos (de roca en roca, al puesto, a otra parcela). Se conservan al cambiar de taladro
+-- y cada taladro deja subir 2 niveles, como la Mochila. Coste: lo revisa el hilo de balance.
+if require(script.Parent.Parcelas).ON then
+	Upgrades.Botas = { name = "Botas", costPct = 0.06, growth = 1.15, maxLevel = 6, perLevel = 2, order = 5, keep = true, perDrill = 2 }
+end
 
 return Upgrades

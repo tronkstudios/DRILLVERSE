@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Mapas = require(Shared.Config.Mapas)
 local Formulas = require(Shared.Formulas)
+local Parcelas = require(Shared.Config.Parcelas)
 
 local BosqueService = {}
 BosqueService.GAP = 3 -- segundos entre viajes por pisar una puerta
@@ -34,6 +35,9 @@ function BosqueService.lockText(data, id: any): string?
 	end
 	if (data.zones or 1) < id - 1 then
 		return string.format("Antes abre %s", Fields[id - 1].name)
+	end
+	if Parcelas.ON then -- en modo parcelas solo cuenta la potencia
+		return Parcelas.lockText(field.requiredPower)
 	end
 	local parts = {}
 	if Formulas.basePower(data) < field.requiredPower then
@@ -92,6 +96,19 @@ end
 function BosqueService.start(gameService, dataService, mapService, travelService, cajaFuerteService)
 	GameService, DataService, TravelService = gameService, dataService, travelService
 	local bosque = mapService.bosque
+	-- Modo parcelas: la Caja Fuerte está en la plaza y se ponen las farolas del camino a las parcelas.
+	local plaza = Parcelas.ON and workspace.Map:FindFirstChild("Plaza")
+	if plaza then
+		for _, d in cajaFuerteService and plaza:GetDescendants() or {} do
+			if d:IsA("BasePart") and d:GetAttribute("CajaFuerte") then
+				cajaFuerteService.bindDoor(d, d:GetAttribute("CajaFuerte"))
+			end
+		end
+		local okPath, problem = pcall(require(script.Parent.MapSenderos).build) -- farolas y el poste con las flechas
+		if not okPath then
+			warn("[BosqueService] senderos:", problem)
+		end
+	end
 	if not bosque then
 		return false
 	end
@@ -103,7 +120,9 @@ function BosqueService.start(gameService, dataService, mapService, travelService
 			end)
 		end
 	end
-	for _, pad in CollectionService:GetTagged("PasoPradera") do
+	-- Los pasos de las parcelas antiguas a los mapas de región no valen en modo parcelas: la parcela
+	-- es la zona (el horneado de Parcelas los quita; esto es por si queda alguno).
+	for _, pad in if Parcelas.ON then {} else CollectionService:GetTagged("PasoPradera") do
 		pad.Touched:Connect(function(hit)
 			local player = Players:GetPlayerFromCharacter(hit.Parent)
 			local now = os.clock()

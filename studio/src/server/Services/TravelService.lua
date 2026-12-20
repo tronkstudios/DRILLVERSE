@@ -21,6 +21,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local Mapas = require(Shared.Config.Mapas)
+local Parcelas = require(Shared.Config.Parcelas)
 
 local TravelService = {}
 
@@ -292,7 +293,7 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 	else
 		local target = if zone ~= nil then zone else player:GetAttribute("UltimaMina") or 1
 		if not TravelService.zoneAllowed(data, target) then
-			return false, "Esa mina aún está cerrada"
+			return false, if Parcelas.ON and Fields[target] then Parcelas.lockText(Fields[target].requiredPower) else "Esa mina aún está cerrada"
 		end
 		local own = MapService.arrivals and MapService.arrivals[target] -- tiene mapa propio
 		local map = own and Mapas.at(root.Position)
@@ -313,6 +314,35 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 	arrive(player, root, goal)
 	moving[player] = nil
 	return true, nil
+end
+
+-- Modo parcelas: entrar o reaparecer directamente en tu parcela (la última en la que estuviste o la
+-- mejor que tengas abierta), no en el hub. Quieto hasta que su móvil haya cargado el suelo.
+function TravelService.startInField(player: Player, character: Model)
+	local from = os.clock()
+	local data = DataService and DataService.get(player)
+	while not data and os.clock() - from < 20 do
+		task.wait(0.1)
+		data = DataService and DataService.get(player)
+	end
+	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	if not data or not root or not character.Parent then
+		return
+	end
+	local zone = player:GetAttribute("UltimaMina") or math.clamp(data.zones or 1, 1, #Fields)
+	if not TravelService.zoneAllowed(data, zone) then
+		zone = 1
+	end
+	local goal = TravelService.zoneArrival(Fields[zone], makeTests(character))
+	if not goal then
+		return -- sin sitio libre: se queda en el hub, como siempre
+	end
+	root.Anchored = true
+	character:PivotTo(goal)
+	pcall(player.RequestStreamAroundAsync, player, goal.Position, 5)
+	if root.Parent then
+		root.Anchored = false
+	end
 end
 
 function TravelService.start(gameService, dataService, mapService)

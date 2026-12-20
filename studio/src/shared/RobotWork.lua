@@ -17,6 +17,7 @@ local Formulas = require(Shared.Formulas)
 local RobotWork = {}
 RobotWork.PRIVATE = "privada"
 RobotWork.ORES_PER_ROCK = 4 -- minerales por roca (los mismos que en la mina privada)
+RobotWork.TECHO = 0.6 -- techo: monedas/s por punto de potencia de tu parcela más alta
 RobotWork.WALK_SECONDS = 2 -- de una roca a otra (el mismo supuesto que Enganche y robots.py)
 
 local function deepest(data): number
@@ -86,7 +87,7 @@ end
 -- La misma cuenta que validó tools/economia/robots.py para la mina privada: cada robot tarda
 -- golpes x intervalo + el paseo por roca, y no pueden romper más rocas de las que vuelven a salir
 -- (Formulas.mineRocks / mineRespawn: las mejoras de mina valen en todas las minas).
-function RobotWork.rate(data, place: any, crew: { [string]: number }): (number, number)
+local function rawRate(data, place: any, crew: { [string]: number }): (number, number)
 	local field = Fields[RobotWork.zoneOf(data, place)]
 	local total, value = 0, 0
 	local rocks = {}
@@ -107,8 +108,31 @@ function RobotWork.rate(data, place: any, crew: { [string]: number }): (number, 
 			perSecond += count / seconds
 		end
 	end
-	perSecond = math.min(perSecond, Formulas.mineRocks(data) / Formulas.mineRespawn(data))
 	return perSecond, perSecond * value / total * RobotWork.ORES_PER_ROCK
+end
+
+-- TECHO (20-12-2026): entre todos tus robots nunca sacan más de TECHO x potencia de tu parcela más alta (monedas/s).
+-- Cada robot de más suma un poco menos: real = techo x (1 - e^(-bruto / techo)).
+function RobotWork.cap(data): number
+	return RobotWork.TECHO * Fields[deepest(data)].requiredPower
+end
+
+function RobotWork.factor(data): number
+	local raw = 0
+	for place, crew in RobotWork.crews(data, false) do
+		raw += select(2, rawRate(data, place, crew))
+	end
+	if raw <= 0 then
+		return 1
+	end
+	local cap = RobotWork.cap(data)
+	return cap * (1 - math.exp(-raw / cap)) / raw
+end
+
+function RobotWork.rate(data, place: any, crew: { [string]: number }): (number, number)
+	local rocks, coins = rawRate(data, place, crew)
+	local factor = RobotWork.factor(data)
+	return rocks * factor, coins * factor
 end
 
 -- Lo que sacan todas tus minas: monedas por segundo sin multiplicador, y el detalle por mina.
@@ -146,9 +170,8 @@ function RobotWork.worth(data, minerId: string): number
 	if not def then
 		return math.huge
 	end
-	local drill = Drills[math.clamp(deepest(data), 1, #Drills)]
 	local mutation = def.mutation and Miners.MUTATIONS[def.mutation].mult or 1
-	return (drill.price * Miners.SHOP_PRICE + Miners.SHOP_BASE) * (Miners.RARITY[def.rarity].price or 1) * mutation
+	return Miners.SHOP_POWER * Fields[deepest(data)].requiredPower * (Miners.RARITY[def.rarity].price or 1) * mutation
 end
 
 -- Monedas del siguiente nivel en la tienda (todos los robots de ese tipo suben juntos).

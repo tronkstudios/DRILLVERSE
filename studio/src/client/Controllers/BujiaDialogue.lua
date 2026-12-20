@@ -365,6 +365,9 @@ end
 local function nextLine()
 	token += 1
 	local line = table.remove(queue, 1)
+	if BujiaDialogue.onLine then -- BujiaGuia enciende el círculo de la frase (o lo apaga)
+		pcall(BujiaDialogue.onLine, line)
+	end
 	if not line then
 		current = nil
 		show(false)

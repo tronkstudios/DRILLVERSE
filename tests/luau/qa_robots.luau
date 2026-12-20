@@ -137,22 +137,22 @@ H.case("Caja Fuerte llena: los robots paran y no se pierde nada", function()
 	end
 end)
 
-H.case("se compran los tres robots de la zona con monedas (común x1, raro x3, épico x8)", function()
+H.case("se compran los tres robots de la zona con monedas (común x1, raro x4, épico x12; balance parcelas)", function()
 	local W, player, data = setup({ userId = 9103 })
 	local F = W.Formulas
 	local topo, espanta = W.Miners.byId.Topo, W.Miners.byId.Espantabot
-	H.eq(F.minerPrice(W.Miners.byId.Minibot), 40, "Minibot sigue a 40")
-	H.eq(F.minerPrice(topo), 120, "Topo (raro) 120")
-	H.eq(F.minerPrice(espanta), 320, "Espantabot (épico) 320")
+	H.eq(F.minerPrice(W.Miners.byId.Minibot), 100, "Minibot a 100 (100 × potencia de la parcela 1)")
+	H.eq(F.minerPrice(topo), 400, "Topo (raro) 400")
+	H.eq(F.minerPrice(espanta), 1200, "Espantabot (épico) 1200")
 	H.truthy(F.minerForSale(data, topo) and F.minerForSale(data, espanta), "a la venta en la zona 1")
 	H.truthy(not F.minerForSale(data, W.Miners.byId.Esporatron), "el raro de la zona 2, aún no")
 	H.truthy(not F.minerForSale(data, W.Miners.byId.Golem), "los legendarios siguen siendo de misión")
-	data.coins = 119
+	data.coins = 399
 	H.eq(W.request(player, "BuyMiner", "Topo"), false, "sin monedas no")
 	H.eq(data.miners.Topo or 0, 0, "no lo tiene")
 	data.coins = 500
 	H.eq(W.request(player, "BuyMiner", "Topo"), true, "con monedas sí")
-	H.eq(data.coins, 380, "cobra 120")
+	H.eq(data.coins, 100, "cobra 400")
 	H.eq(data.miners.Topo, 1, "lo tiene")
 	H.eq(#minersOf(W, player), 1, "y aparece")
 end)
@@ -161,19 +161,19 @@ H.case("mejorar con monedas: cobra, sube el nivel y sin monedas no hace nada", f
 	local W, player, data = setup({ userId = 9104 })
 	give(W, player, data, "Minibot", 1)
 	local cost = W.RobotWork.upgradeCost(data, "Minibot")
-	H.eq(cost, 20, "nivel 1 del Minibot: 20 monedas en la zona 1")
-	data.coins = 19
+	H.eq(cost, 30, "nivel 1 del Minibot: 30 monedas en la zona 1")
+	data.coins = 29
 	H.eq(robotWork(W, player, "Upgrade", "Minibot"), false, "sin monedas no")
 	H.eq(data.minerLevels.Minibot or 0, 0, "nivel 0")
 	data.coins = 100
 	H.eq(robotWork(W, player, "Upgrade", "Minibot"), true, "con monedas sí")
-	H.eq(data.coins, 80, "cobra 20")
+	H.eq(data.coins, 70, "cobra 30")
 	H.eq(data.minerLevels.Minibot, 1, "nivel 1")
-	H.eq(W.RobotWork.upgradeCost(data, "Minibot"), 27, "el siguiente, un 35 % más")
+	H.eq(W.RobotWork.upgradeCost(data, "Minibot"), 42, "el siguiente, un 40 % más")
 	H.eq(robotWork(W, player, "Upgrade", "Topo"), false, "uno que no tienes, no")
 	local power0 = W.Formulas.minerPower(data, "Minibot")
 	data.zones = 3
-	H.truthy(W.RobotWork.upgradeCost(data, "Minibot") > 27 and W.Formulas.minerPower(data, "Minibot") > power0, "precio y potencia siguen a tu zona")
+	H.truthy(W.RobotWork.upgradeCost(data, "Minibot") > 42 and W.Formulas.minerPower(data, "Minibot") > power0, "precio y potencia siguen a tu zona")
 end)
 
 H.case("dónde trabaja: contigo, en otra mina abierta, y nunca en una cerrada", function()
@@ -232,17 +232,17 @@ H.case("la tienda recibe RobotState: los 3 de la zona, la siguiente con candado 
 		H.truthy(state.robots[id] ~= nil, "sale " .. id)
 	end
 	H.truthy(state.robots.Cangrebot == nil, "la zona 3 aún no sale")
-	H.eq(state.robots.Topo.price, 120, "precio del raro")
+	H.eq(state.robots.Topo.price, 400, "precio del raro")
 	H.eq(state.robots.Champibot.forSale, false, "la zona 2, con candado")
-	H.eq(state.robots.Minibot.upgrade, 20, "mejora en monedas")
+	H.eq(state.robots.Minibot.upgrade, 30, "mejora en monedas")
 	H.eq(state.robots.Topo.upgrade, false, "sin tenerlo no se mejora")
 	H.eq(state.robots.Minibot.place, 1, "dónde trabaja")
 	H.eq(#state.places, 1, "una mina abierta")
 	H.eq(state.places[1].robots, 1, "con un robot")
 	H.truthy(state.places[1].perMinute >= 0, "lo que saca por minuto")
 	H.eq(state.used, 1, "huecos usados")
-	H.eq(state.slots, 3, "huecos")
-	H.eq(state.slotCost, 400, "un hueco más")
+	H.eq(state.slots, 1, "huecos (Mine.BASE_SLOTS = 1, balance parcelas)")
+	H.eq(state.slotCost, 100, "un hueco más")
 	local mark2 = H.mark()
 	H.run(5)
 	H.eq(#H.sent("RobotState", player, mark2), 0, "si nada cambia, no se repite")

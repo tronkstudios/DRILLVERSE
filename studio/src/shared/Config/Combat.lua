@@ -109,6 +109,12 @@ return {
 	-- normal (x CLASH_LOSE_DAMAGE). true = como antes (tu taladro estalla y caes).
 	CLASH_LOSE_KILLS = false,
 	CLASH_LOSE_DAMAGE = 1,
+	-- Combate para niños (20-12-2026): los enemigos NO matan. Si un golpe te dejaría sin vida,
+	-- te quedas con la vida llena, RESCUE_INVULN s sin recibir golpes y CombatService avisa con
+	-- PlayerDefeated(player, enemigo, true): el PvE te lleva al campamento seguro. Sin pantalla de
+	-- muerte ni reaparición. true = como antes (Health = 0 y reapareces). El PvP no cambia.
+	ENEMIES_KILL = false,
+	RESCUE_INVULN = 3,
 	RHYTHM = { interval = 0.6, window = 0.14, push = 5.5, miss = 2 },   -- push/miss en veces una pulsación
 	REV = { time = 0.9, zone = { 0.68, 0.9 }, push = 9, miss = 3 },
 

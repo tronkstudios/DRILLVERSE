@@ -12,6 +12,7 @@ local Legacy = require(Shared.Config.Legacy)
 local Products = require(Shared.Config.Products)
 local Rebirth = require(Shared.Config.Rebirth)
 local LuckyBlock = require(Shared.Config.LuckyBlock)
+local Parcelas = require(Shared.Config.Parcelas)
 
 local Formulas = {}
 
@@ -20,7 +21,7 @@ Formulas.BASE_BACKPACK = 25
 Formulas.BASE_SHINY_CHANCE = 0.004 -- por tirada (hay 3 por roca): el peso de «shiny» en Config/Drops
 Formulas.SHINY_MULTIPLIER = 5
 Formulas.UPGRADE_GROWTH = 1.20 -- por defecto; cada mejora puede traer el suyo (Upgrades[kind].growth)
-Formulas.UPGRADE_COST_FLOOR = 150 -- base mínima del coste (el primer taladro es gratis)
+Formulas.UPGRADE_COST_FLOOR = 300 -- base mínima del coste (el primer taladro es gratis)
 Formulas.ALBUM_BONUS = 0.05 -- +5 % de monedas por cada mineral raro del álbum
 
 -- Potencia del taladro sin ayudas: es la que pide cada puerta.
@@ -77,7 +78,7 @@ function Formulas.addXp(data, amount)
 end
 
 function Formulas.hitsPerSecond(data)
-	return (Formulas.BASE_HITS_PER_SECOND + Upgrades.Speed.perLevel * data.upgrades.Speed) * Legacy.effects(data).speed
+	return ((Drills[data.drill].speed or Formulas.BASE_HITS_PER_SECOND) + Upgrades.Speed.perLevel * data.upgrades.Speed) * Legacy.effects(data).speed
 		* Rebirth.mult(data, "Speed") * LuckyBlock.boost(data, "speed")
 end
 
@@ -121,7 +122,7 @@ end
 
 function Formulas.upgradeCost(data, kind)
 	local up = Upgrades[kind]
-	local level = data.upgrades[kind]
+	local level = data.upgrades[kind] or 0 -- las Botas no estaban en las partidas viejas
 	if level >= Formulas.upgradeCap(data, kind) then
 		return nil
 	end
@@ -180,14 +181,27 @@ function Formulas.missionsDone(data, fieldId)
 	return true
 end
 
+-- Velocidad al andar: la base del modo parcelas y las Botas (Config/Upgrades).
+function Formulas.walkSpeed(data)
+	local boots = Upgrades.Botas
+	local level = boots and type(data.upgrades) == "table" and tonumber(data.upgrades.Botas) or 0
+	return Parcelas.WALK_SPEED + (if boots then boots.perLevel * level else 0)
+end
+
 -- Una zona se abre con la potencia y con los encargos de la anterior. Una vez
--- abierta, se queda abierta.
+-- abierta, se queda abierta. En modo parcelas (Config/Parcelas) basta la potencia.
 function Formulas.fieldUnlocked(data, fieldId)
 	local field = Fields[fieldId]
 	if not field then
 		return false
 	end
-	return data.zones >= fieldId or (data.zones == fieldId - 1 and Formulas.basePower(data) >= field.requiredPower and Formulas.missionsDone(data, fieldId - 1))
+	if data.zones >= fieldId then
+		return true
+	end
+	if data.zones ~= fieldId - 1 or Formulas.basePower(data) < field.requiredPower then
+		return false
+	end
+	return Parcelas.ON or Formulas.missionsDone(data, fieldId - 1)
 end
 
 ------------------------------------------------------------------ CÁPSULAS
@@ -256,8 +270,9 @@ end
 
 -- Precio en monedas de un robot de tienda: según el taladro de su zona y su rareza (el común, x1;
 -- el raro, x3; el épico, x8: Miners.RARITY[r].price).
-function Formulas.minerPrice(def)
-	return math.floor((Drills[def.zone].price * Miners.SHOP_PRICE + Miners.SHOP_BASE) * (Miners.RARITY[def.rarity].price or 1))
+function Formulas.minerPrice(def, data)
+	local zone = if data then math.clamp(data.zones, 1, #Fields) else def.zone
+	return math.floor(Miners.SHOP_POWER * Fields[zone].requiredPower * (Miners.RARITY[def.rarity].price or 1))
 end
 
 -- Los comunes salen en la tienda cuando abres su zona.

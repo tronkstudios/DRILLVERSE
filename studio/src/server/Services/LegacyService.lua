@@ -102,7 +102,7 @@ function LegacyService.reset(data, relic)
 	data.coins = 0
 	data.runEarned = 0
 	data.drill = 1
-	data.upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0 }
+	data.upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0, Botas = 0 }
 	data.backpack = {}
 	data.backpackCount = 0
 	data.miners = kept

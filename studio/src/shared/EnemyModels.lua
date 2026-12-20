@@ -585,6 +585,15 @@ function EnemyModels.enemy(look, elite: boolean?)
 	local theme = look.theme
 	if look.species then
 		species(look.species)
+		if look.king and look.species ~= "crabKing" then
+			-- Jefe del PvE (Config/Pve.Bosses): corona dorada de cubos sobre sus piezas.
+			local band = hat(0.7, 0.14, 0.7, 0, 0, GOLD, METAL)
+			for _, sx in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					hat(0.14, 0.2, 0.14, sx * 0.26, sz * 0.26, GOLD, METAL, band)
+				end
+			end
+		end
 	elseif not useTheme then
 		-- el jefe lleva corona
 	elseif theme == 1 then -- Pradera: mechón de hierba

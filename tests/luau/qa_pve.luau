@@ -335,7 +335,7 @@ end)
 H.case("probabilidades a la vista: la tienda las enseña con números", function()
 	local W = setup()
 	local odds = W.PF.odds()
-	H.eq(#odds, 4, "cuatro filas")
+	H.eq(#odds, 5, "cinco filas (la quinta, el techo de monedas y los jefes)")
 	for _, row in odds do
 		H.truthy(row.text:find("%d"), row.label .. " con número")
 	end

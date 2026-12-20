@@ -20,16 +20,27 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Tutorial = require(Shared.Config.Tutorial)
 local Zonas = require(Shared.Zonas)
 local Mapas = require(Shared.Config.Mapas)
+local Parcelas = require(Shared.Config.Parcelas)
 local BujiaDialogue = require(script.Parent.BujiaDialogue)
 local Spotlight = require(script.Parent.Spotlight)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
+local HudLayout = require(script.Parent.HudLayout)
 
 local player = Players.LocalPlayer
 local GUIA, ROTULOS = Tutorial.GUIA, Tutorial.GUIA_ROTULOS
 
 local BujiaGuia = {}
-BujiaGuia.LAST_STEP = 4 -- paso de la cadena de Bujía con el que acaba (4 = abrir la segunda zona: la mina)
+BujiaGuia.LAST_STEP = 4 -- paso de la cadena de Bujía con el que acaba (4 = abrir la segunda zona: la mina;
+-- en modo parcelas, 4 = hazte un robot: la segunda parcela se abre sola con el taladro y no acaba la guía)
+
+-- ¿Ya no hay nada básico que explicar? En modo parcelas solo cuenta el paso de Bujía.
+local function pasada(info, s)
+	if (info.step or 0) > BujiaGuia.LAST_STEP then
+		return true
+	end
+	return not Parcelas.ON and s ~= nil and (s.zones or 1) >= 2
+end
 
 local state, quest = nil, nil -- últimos State y QuestState
 local remote = nil
@@ -99,6 +110,36 @@ local function ring(key, seconds)
 	pcall(Spotlight.show, key, ROTULOS[key], { seconds = seconds or 6, dim = false })
 end
 
+-- Paseo por la pantalla: un círculo que parpadea sobre la pieza del HUD de la que habla la frase. En
+-- pantallas bajas los botones están en la bandeja «Menú» (se abre sola) y la potencia no cabe en la
+-- banda de arriba (se señala la meta del taladro siguiente, que es lo que la sube).
+local BAND = { coins = true, bag = true, power = true }
+local touring, opened = false, false
+local function onLine(line)
+	local key = line and line[4]
+	local small = HudLayout.compact()
+	if key then
+		touring = true
+		local tray = small and not BAND[key]
+		if tray or opened then
+			opened = tray
+			player:SetAttribute("MenuAbierto", tray or nil)
+		end
+		if key == "power" and small then
+			key = "meta"
+		end
+		Spotlight.clear()
+		Spotlight.show(key, line[5], { seconds = 30, dim = true, circle = true })
+	elseif touring then
+		touring = false
+		if opened then
+			opened = false
+			player:SetAttribute("MenuAbierto", nil)
+		end
+		Spotlight.clear()
+	end
+end
+
 local function shop()
 	local hud = player.PlayerGui:FindFirstChild("DrillverseHUD")
 	return hud and hud:FindFirstChild("DrillShop")
@@ -146,9 +187,13 @@ local function step()
 	if not info or not state then
 		return
 	end
-	if (info.step or 0) > BujiaGuia.LAST_STEP or (state.zones or 1) >= 2 then
-		-- Ya ha abierto la segunda zona: la guía ha cumplido.
-		if said.mina then
+	if pasada(info, state) then
+		-- Ya ha abierto la segunda zona (o, en modo parcelas, se ha hecho un robot): la guía ha cumplido.
+		if Parcelas.ON and said.robotCompra then
+			once("robotHecho", { append = true })
+			once("parcelas", { append = true })
+			once("fin", { append = true })
+		elseif said.mina then
 			once("fin", { append = true })
 		end
 		finish("hecha")
@@ -168,7 +213,7 @@ local function step()
 	-- Recién llegado a la Pradera: qué hay y cómo se pica.
 	if now.step == 1 and now.progress == 0 and now.count == 0 and not said.llegada then
 		local root = rootNow()
-		if root and Zonas.at(root.Position) == 1 and once("llegada") then
+		if root and Zonas.at(root.Position) == 1 and once("llegada", { append = touring }) then
 			lastMove = os.clock()
 			return
 		end
@@ -216,11 +261,31 @@ local function step()
 	if now.step == 3 and once("taladro", { append = true }) then
 		return
 	end
+	-- Modo parcelas: el gachapón se explica la primera vez que vuelve al campamento (a por el taladro).
+	if Parcelas.ON and now.step >= 3 and atCamp() and said.taladro and once("gachapon", { append = true }) then
+		return
+	end
 	-- Paso 4: el taladro nuevo y la mina.
 	if now.step >= 4 and was.step == 3 and once("taladroHecho") then
 		return
 	end
-	if now.step == 4 then
+	if Parcelas.ON and now.step == 4 then
+		-- Las botas (mejora de TALADROS) y después el robot. Todo con dibujo y con aro en el botón.
+		if once("botas", { append = true }) then
+			ring("drills", 6)
+			return
+		end
+		local frame = shop()
+		if frame and frame.Visible and not said.botasAro then
+			said.botasAro = true
+			ring("botas", 4)
+			return
+		end
+		if once("robotCompra", { append = true }) then
+			ring("shopRobots", 8)
+			return
+		end
+	elseif now.step == 4 then
 		if atCamp() then
 			once("volver", { append = true })
 		elseif once("mina", { append = true }) then
@@ -245,6 +310,9 @@ local function step()
 		elseif full or (now.step == 2 and now.count > 0) then
 			say("vender")
 			ring("viajeVender", 6)
+		elseif Parcelas.ON and now.step == 4 then
+			say("robotCompra")
+			ring("shopRobots", 6)
 		end
 	end
 end
@@ -306,7 +374,7 @@ end
 
 function BujiaGuia.begin()
 	local info = bujia(quest)
-	if not info or (info.step or 0) > BujiaGuia.LAST_STEP or (state and (state.zones or 1) >= 2) then
+	if not info or pasada(info, state) then
 		return false -- partida que ya va avanzada: no se le explica lo básico
 	end
 	active = true
@@ -358,6 +426,7 @@ function BujiaGuia.start()
 			Guide.extra = BujiaGuia.objetivo -- la tarjeta enseña el paso de la mochila
 		end
 		BujiaDialogue.onSkip = BujiaGuia.skip
+		BujiaDialogue.onLine = onLine
 		task.spawn(function()
 			local ok, err = pcall(addSettings)
 			if not ok then

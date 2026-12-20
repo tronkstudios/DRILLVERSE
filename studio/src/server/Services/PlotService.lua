@@ -38,7 +38,9 @@ local function fill(player)
 end
 
 function PlotService.assign(player)
-	if owned[player] then
+	-- Modo parcelas: no hay mina privada (las del valle antiguo siguen en el mapa). Sin esto los
+	-- robots se iban a picar allí, lejos del jugador, en vez de a su parcela.
+	if owned[player] or require(game:GetService("ReplicatedStorage").Shared.Config.Parcelas).ON then
 		return
 	end
 	local taken = {}

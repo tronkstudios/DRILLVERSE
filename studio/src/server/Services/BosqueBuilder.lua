@@ -26,6 +26,7 @@ local Models = require(Shared.Models)
 local Fields = require(Shared.Config.Fields)
 local Zonas = require(Shared.Zonas)
 local Mapas = require(Shared.Config.Mapas)
+local Parcelas = require(Shared.Config.Parcelas)
 
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local box, dark, light = Models.box, Models.dark, Models.light
@@ -41,10 +42,13 @@ local G = Bosque.ORIGIN.Y
 -- Coordenadas del campamento: lo que en la plaza antigua estaba en (x, z), aquí está en
 -- (x + 2000, z - 114). Las usa también navidad/Decorado.
 local function plaza(x, z)
+	if Parcelas.ON then -- modo parcelas: la plaza está en su sitio de siempre
+		return V(x, G, z)
+	end
 	return V(x + 2000, G, z - 114)
 end
 Bosque.plaza = plaza
-Bosque.SPAWN = plaza(0, 120) -- aparición, mirando al norte: el gran árbol al fondo y las entradas en abanico
+Bosque.SPAWN = plaza(0, if Parcelas.ON then 86 else 120) -- aparición, mirando al norte: el gran árbol al fondo y las entradas en abanico
 Bosque.CRUCE = plaza(0, 95) -- de aquí salen los senderos a las cuatro entradas
 Bosque.PUERTAS = {
 	{ id = 1, at = plaza(-66, 79), color = RGB(196, 120, 72) },
@@ -58,7 +62,7 @@ local ARRIVE = { zone = 140, salvaje = 140 }
 -- Primeras rocas del juego (StarterQuarry): delante de la llegada a la Pradera, a los lados del camino.
 Bosque.QUARRY = {}
 for i, p in { { -13, -20 }, { 14, -22 }, { -22, -34 }, { 22, -36 }, { -13, -48 }, { 14, -50 } } do
-	Bosque.QUARRY[i] = Fields[1].area.center + V(p[1], 0, ARRIVE.zone + p[2])
+	Bosque.QUARRY[i] = (Fields[1].area or Fields[1]).center + V(p[1], 0, ARRIVE.zone + p[2])
 end
 
 -- Lo propio de cada mapa. soil = suelo; lake = laguna (desde el centro); los números, cuántas cosas.
@@ -709,6 +713,7 @@ local function travelDoor(parent, at, look, id, text, color)
 	p.ActionText, p.ObjectText = "Viajar", Mapas.byId(id).name
 	return pad
 end
+Bosque.travelDoor = travelDoor -- lo usa ParcelasHorno para la puerta del mundo PvE en la plaza
 
 -- Llegada a un mapa: losa, pieza «Llegada» (atributo Mapa) y, a la espalda, la puerta de vuelta.
 function Bosque.arrival(parent, Props)
@@ -780,7 +785,7 @@ function Bosque.camp(parent, Props, QuestNpcs)
 		Props.lamp(camp, C(plaza(p[1], p[2])) * A(0, math.rad(i % 2 == 1 and 90 or -90), 0))
 	end
 	for _, door in Bosque.PUERTAS do
-		travelDoor(camp, door.at, Bosque.CRUCE, door.id, string.upper(Mapas.byId(door.id).name), door.color)
+		travelDoor(camp, door.at, Bosque.CRUCE, door.id, string.upper((Mapas.byId(door.id) or Fields[door.id]).name), door.color)
 	end
 	-- Aparición: losa de piedra mirando al árbol, con las entradas en abanico delante.
 	local at = CFrame.lookAt(Bosque.SPAWN, plaza(0, 0))
@@ -1467,6 +1472,7 @@ end
 function Bosque.build()
 	local Props = require(script.Parent.MapProps)
 	local QuestNpcs = require(script.Parent.QuestNpcs)
+	assert(not Parcelas.ON, "Los mapas de región solo se hornean con Parcelas.ON = false (en modo parcelas: ParcelasHorno.run)")
 	local map = Workspace:FindFirstChild("Map")
 	assert(map, "Falta Workspace.Map: hornea antes el mapa (MapService.build)")
 	local old = map:FindFirstChild("Bosque")

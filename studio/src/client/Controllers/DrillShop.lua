@@ -77,6 +77,7 @@ local UPGRADE_INFO = {
 	Speed = { icon = "upSpeed", effect = bonus(Upgrades.Speed.perLevel) .. " golpes/s", color = Color3.fromRGB(80, 200, 255) },
 	Backpack = { icon = "upBag", effect = bonus(Upgrades.Backpack.perLevel) .. " huecos", color = Color3.fromRGB(90, 150, 255) },
 	Luck = { icon = "upLuck", effect = bonus(Upgrades.Luck.perLevel * 100) .. " pp de suerte", color = Color3.fromRGB(90, 215, 95) },
+	Botas = { icon = "speed", effect = bonus(Upgrades.Botas and Upgrades.Botas.perLevel or 0) .. " al correr", color = Color3.fromRGB(255, 120, 170) },
 }
 
 local function new(className: string, props: { [string]: any }, parent: Instance?): any
@@ -362,25 +363,28 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	table.sort(kinds, function(a, b)
 		return Upgrades[a].order < Upgrades[b].order
 	end)
-	local rowHeight = 66
+	-- Con cinco mejoras (las Botas del modo parcelas) las filas se aprietan para caber en la página.
+	local tight = #kinds > 4
+	local rowHeight = if tight then 54 else 66
+	local tileSize, tileY = if tight then 42 else 50, if tight then 6 else 8
 	for i, kind in kinds do
 		local info = UPGRADE_INFO[kind] or { icon = "up", effect = "", color = C.blue }
 		local row = new("Frame", { Size = UDim2.new(1, -222, 0, rowHeight), Position = UDim2.fromOffset(222, (i - 1) * (rowHeight + 6)), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
 		corner(row, 14)
 		stroke(row, 2.5)
-		local tile = new("Frame", { Size = UDim2.fromOffset(50, 50), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
+		local tile = new("Frame", { Size = UDim2.fromOffset(tileSize, tileSize), Position = UDim2.fromOffset(8, tileY), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
 		corner(tile, 12)
 		stroke(tile, 2)
-		Icons.new(tile, info.icon, { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(7, 7) })
-		local textWidth = UDim2.new(1, -202, 0, 22)
-		local title = label(row, { Size = textWidth, Position = UDim2.fromOffset(66, 5), MaxTextSize = 18 })
-		label(row, { Size = UDim2.new(1, -202, 0, 16), Position = UDim2.fromOffset(66, 27), Text = info.effect, TextColor3 = C.dim, MaxTextSize = 13, Outline = false })
-		local bar = new("Frame", { Size = UDim2.new(1, -202, 0, 10), Position = UDim2.fromOffset(66, 48), BackgroundColor3 = C.well, BorderSizePixel = 0 }, row)
+		Icons.new(tile, info.icon, { Size = UDim2.fromOffset(tileSize - 14, tileSize - 14), Position = UDim2.fromOffset(7, 7) })
+		local textWidth = UDim2.new(1, -202, 0, if tight then 20 else 22)
+		local title = label(row, { Size = textWidth, Position = UDim2.fromOffset(66, if tight then 3 else 5), MaxTextSize = 18 })
+		label(row, { Size = UDim2.new(1, -202, 0, if tight then 14 else 16), Position = UDim2.fromOffset(66, if tight then 23 else 27), Text = info.effect, TextColor3 = C.dim, MaxTextSize = 13, Outline = false })
+		local bar = new("Frame", { Size = UDim2.new(1, -202, 0, if tight then 8 else 10), Position = UDim2.fromOffset(66, if tight then 40 else 48), BackgroundColor3 = C.well, BorderSizePixel = 0 }, row)
 		corner(bar, 5)
 		local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = info.color, BorderSizePixel = 0 }, bar)
 		corner(fill, 5)
 		local buy, buyText, buyIcon
-		buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(122, BUTTON), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, "coin", function()
+		buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(122, math.min(BUTTON, rowHeight - 8)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, "coin", function()
 			local cost = state and state.upgradeCosts[kind]
 			if cost and state.coins < cost then
 				nope(buy)
@@ -391,7 +395,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end, 20)
 		upgradeRows[kind] = { title = title, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
 	end
-	label(upgradePage, { Size = UDim2.new(1, -222, 0, 18), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 222, 1, 0), Text = "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
+	label(upgradePage, { Size = UDim2.new(1, -222, 0, 18), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 222, 1, 0), Text = if tight then "Con taladro nuevo se reinician Potencia y Velocidad. Lo demás se conserva." else "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
 
 	---------------------------------------------------------------- página: comprar
 	local buyPage = pages.Buy
@@ -587,7 +591,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compact.shortcut = shortcut
 		compact.shortcutTitle = shortcutTitle
 		compact.shortcutSub = label(shortcut, { Size = UDim2.new(1, -12, 0, 20), Position = UDim2.fromOffset(6, 34), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 16, Outline = false })
-		local upNote = label(upList, { Size = UDim2.new(1, -8, 0, 44), Text = "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 21 })
+		local upNote = label(upList, { Size = UDim2.new(1, -8, 0, 44), Text = if tight then "Con taladro nuevo se reinician Potencia y Velocidad. Lo demás se conserva." else "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 21 })
 		upNote.Name = "Nota"
 
 		-- COMPRAR: el taladro siguiente bien grande y debajo la lista de todos.
@@ -998,6 +1002,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			buy = { cards[2] and cards[2].buy, compact.cardBuy },
 			-- Guía de Bujía (BujiaGuia): el botón de la mejora Mochila.
 			mochila = { upgradeRows.Backpack and upgradeRows.Backpack.buy, compact.rows.Backpack and compact.rows.Backpack.buy },
+			-- Modo parcelas: las Botas (Bujía las enseña después del taladro).
+			botas = { upgradeRows.Botas and upgradeRows.Botas.buy, compact.rows.Botas and compact.rows.Botas.buy },
 		}
 		for key, pair in targets do
 			if pair[1] then

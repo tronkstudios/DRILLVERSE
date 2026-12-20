@@ -46,7 +46,7 @@ local enemyKilled = Instance.new("BindableEvent")
 local playerDefeated = Instance.new("BindableEvent")
 local quakeStarted = Instance.new("BindableEvent")
 CombatService.EnemyKilled = enemyKilled.Event     -- (player, info { model, fieldId, level, elite, reward, position })
-CombatService.PlayerDefeated = playerDefeated.Event -- (player, enemyModel?)  muerte por choque o golpe de enemigo
+CombatService.PlayerDefeated = playerDefeated.Event -- (player, enemyModel?, rescued?)  sin vida por un enemigo (rescued = true: no ha muerto, Combat.ENEMIES_KILL)
 CombatService.QuakeStarted = quakeStarted.Event   -- (fieldId, cantidadDeEnemigos)
 local bossStarted = Instance.new("BindableEvent")
 local bossDefeated = Instance.new("BindableEvent")
@@ -434,6 +434,7 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 		body = look.body or (lookField and (lookField.stone or lookField.ground)) or Color3.fromRGB(120, 120, 140),
 		accent = look.accent or (lookField and lookField.accent) or Color3.fromRGB(255, 220, 90),
 		species = look.species, -- piezas propias de un bicho del PvE (EnemyModels)
+		king = boss ~= nil, -- los jefes con piezas propias llevan corona
 	}
 
 	local model = EnemyModels.enemy(look, elite == true)
@@ -499,7 +500,9 @@ function CombatService.spawnEnemyAt(position: Vector3, options)
 	if boss then
 		-- Vida pensada para una pelea de 4-5 minutos; más con más gente.
 		local fighters = math.max(options.fighters or 1, 1)
-		enemy.baseHp = math.ceil(Combat.BOSS.hits * CombatFormulas.powerForLevel(level))
+		-- options.bossHits: vida en golpes propia (los jefes del PvE, más cortos para niños).
+		local hits = tonumber(options.bossHits) or Combat.BOSS.hits
+		enemy.baseHp = math.ceil(hits * CombatFormulas.powerForLevel(level))
 		enemy.maxHp = math.ceil(enemy.baseHp * (1 + Combat.BOSS.hpPerExtraPlayer * (fighters - 1)))
 		enemy.scaledFor = fighters
 	end
@@ -646,9 +649,36 @@ end
 local function killPlayer(player: Player, enemy)
 	local humanoid = humanoidOf(player)
 	if humanoid and humanoid.Health > 0 then
+		if Combat.ENEMIES_KILL == false then
+			-- Apto para niños: nadie muere. Vida llena, un respiro sin golpes y el aviso de rescate
+			-- (el PvE te lleva a su campamento seguro). Los enemigos se olvidan de ti un momento.
+			humanoid.Health = humanoid.MaxHealth
+			stateOf(player).invulnUntil = os.clock() + (Combat.RESCUE_INVULN or 3)
+			for _, other in enemies do
+				if other.target == player then
+					other.target = nil
+				end
+			end
+			playerDefeated:Fire(player, enemy and enemy.model or nil, true)
+			return
+		end
 		humanoid.Health = 0
 		playerDefeated:Fire(player, enemy and enemy.model or nil)
 	end
+end
+
+-- Filtro opcional de las monedas de una baja (lo pone PveService para el techo del PvE):
+-- CombatService.rewardFilter(player, data, enemyModel, amount) -> monedas a pagar (0 = ninguna).
+local function filteredReward(player: Player, data, enemy, amount: number): number
+	local filter = CombatService.rewardFilter
+	if type(filter) ~= "function" then
+		return amount
+	end
+	local ok, result = pcall(filter, player, data, enemy.model, amount)
+	if not ok or type(result) ~= "number" or result ~= result then
+		return amount
+	end
+	return math.clamp(result, 0, amount)
 end
 
 local hurtEnemy
@@ -688,15 +718,18 @@ local function killEnemy(enemy, player: Player?, noDash: boolean?)
 			ps.streak, ps.lastKill = streak, now
 			player:SetAttribute("KillStreak", streak)
 			local bonus = 1 + math.min(streak - 1, Combat.STREAK_MAX) * Combat.STREAK_BONUS
-			local gained = GameService.addCoins(player, data, enemy.reward * bonus)
+			local pay = filteredReward(player, data, enemy, enemy.reward * bonus)
+			local gained = pay > 0 and GameService.addCoins(player, data, pay) or 0
 			data.enemiesBeaten = (data.enemiesBeaten or 0) + 1 -- clasificación de enemigos derrotados
 			missions("event", player, data, "enemies", { amount = 1 })
 			GameService.sync(player)
-			local text = string.format("¡%s atravesado! +%s monedas", enemy.model:GetAttribute("EnemyName"), NumberFormat(gained))
-			if streak > 1 then
-				text ..= string.format(" (racha x%d, +%d %%)", streak, math.floor((bonus - 1) * 100 + 0.5))
+			if gained > 0 then
+				local text = string.format("¡%s atravesado! +%s monedas", enemy.model:GetAttribute("EnemyName"), NumberFormat(gained))
+				if streak > 1 then
+					text ..= string.format(" (racha x%d, +%d %%)", streak, math.floor((bonus - 1) * 100 + 0.5))
+				end
+				GameService.notify(player, text)
 			end
-			GameService.notify(player, text)
 		end
 		if enemy.boss then
 			bossDown(enemy, player)
@@ -2518,9 +2551,12 @@ bossDown = function(enemy, killer: Player?)
 		if data then
 			table.insert(participants, player)
 			if player ~= killer then
-				local gained = GameService.addCoins(player, data, enemy.reward)
-				GameService.sync(player)
-				GameService.notify(player, string.format("¡%s derrotado! +%s monedas", enemy.boss.name, NumberFormat(gained)))
+				local pay = filteredReward(player, data, enemy, enemy.reward)
+				if pay > 0 then
+					local gained = GameService.addCoins(player, data, pay)
+					GameService.sync(player)
+					GameService.notify(player, string.format("¡%s derrotado! +%s monedas", enemy.boss.name, NumberFormat(gained)))
+				end
 			end
 			-- Misiones (opcional): MissionService.event(player, data, "boss", { zone = id }).
 			missions("event", player, data, "boss", { zone = fieldId })

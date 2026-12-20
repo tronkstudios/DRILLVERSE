@@ -351,9 +351,11 @@ H.case("precios: cada Brainbot cuesta menos que el taladro que se compra en su z
 	for _, def in W.Brainbots.List do
 		H.truthy(def.price > last, def.id .. " más caro que el anterior")
 		last = def.price
-		-- En la zona z se compra el taladro z + 1 (Config/Drills).
-		local drill = Drills[def.zone + 1]
-		H.truthy(drill and def.price < drill.price, string.format("%s (%d) < taladro %d (%s)", def.id, def.price, def.zone + 1, tostring(drill and drill.price)))
+		-- En la zona z se compra el taladro z + 1 (Config/Drills). En modo parcelas la parcela z la
+		-- abre el taladro z + 1, así que allí se ahorra para el z + 2 (BALANCE.md del hilo de balance).
+		local step = if W.require("shared/Config/Parcelas").ON then 2 else 1
+		local drill = Drills[def.zone + step]
+		H.truthy(drill and def.price < drill.price, string.format("%s (%d) < taladro %d (%s)", def.id, def.price, def.zone + step, tostring(drill and drill.price)))
 		H.truthy(W.require("shared/Config/Combat").Abilities[def.ability], def.id .. " con especial")
 	end
 end)

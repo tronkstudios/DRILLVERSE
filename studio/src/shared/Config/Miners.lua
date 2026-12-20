@@ -22,26 +22,27 @@
 -- aparte con el id "Robot+G" o "Robot+A"; Miners.byId los entiende solo.
 local Miners = {}
 
-Miners.MAX_LEVEL = math.huge -- sin tope
+Miners.MAX_LEVEL = 10 -- sin tope
 Miners.LEVEL_BONUS = 0.1     -- +10 % de potencia por nivel
 Miners.UPGRADE_BASE = 20     -- tuercas del nivel 1; el nivel n cuesta 20 x n^1,6
 Miners.UPGRADE_POWER = 1.6
+Miners.SHOP_POWER = 100 -- monedas por punto de potencia de tu parcela más alta
 Miners.SHOP_PRICE = 0.5      -- precio en tienda = precio del taladro de su zona x 0,5 + SHOP_BASE
 Miners.SHOP_BASE = 40        -- el Minibot (zona 1) sigue a 40: es la primera compra de robots
 -- Mejorar con monedas en la tienda (RobotWork.upgradeCost): la mitad de lo que vale un robot de esa
 -- rareza en tu zona más alta, y un 35 % más cada nivel. Como su potencia, sigue a tu zona más alta.
-Miners.UPGRADE_COINS = 0.5
-Miners.UPGRADE_COINS_GROWTH = 1.35
+Miners.UPGRADE_COINS = 0.3
+Miners.UPGRADE_COINS_GROWTH = 1.4
 
 Miners.RARITY_ORDER = { "C", "PC", "R", "E", "L", "M" }
 -- price = cuántas veces el precio del común de su zona cuesta (tienda y mejoras con monedas).
 Miners.RARITY = {
 	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10, price = 1 },
-	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15, price = 1.5 },
-	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20, price = 3 },
-	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35, price = 8 },
-	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80, price = 20 },
-	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200, price = 50 },
+	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15, price = 2 },
+	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20, price = 4 },
+	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35, price = 12 },
+	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80, price = 30 },
+	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200, price = 80 },
 }
 
 Miners.MUTATIONS = {

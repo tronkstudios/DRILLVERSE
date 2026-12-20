@@ -34,7 +34,7 @@ function RebirthService.reset(data)
 	data.coins = 0
 	data.runEarned = 0
 	data.drill = 1
-	data.upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0 }
+	data.upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0, Botas = 0 }
 	data.backpack = {}
 	data.backpackCount = 0
 	data.zones = 1
@@ -141,6 +141,9 @@ local function onRequest(player, action, arg)
 	local handler = type(action) == "string" and actions[action]
 	if not data or not handler then
 		return false
+	end
+	if not Rebirth.ENABLED and action ~= "Info" then
+		return false -- renacer apagado (Config/Rebirth.ENABLED): sin avisos, no hay botón que lo pida
 	end
 	local ok, success, info, message = pcall(handler, player, data, arg)
 	if not ok then

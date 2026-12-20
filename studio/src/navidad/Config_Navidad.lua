@@ -36,6 +36,8 @@ Navidad.SNOW = Color3.fromRGB(224, 234, 246)
 -- la playa sigue siendo arena y el volcán, lava. Lo que no sale aquí (plaza, valle, montañas) va a 1.
 Navidad.SNOW_BY_ZONE = {
 	["Bosque"] = 0.08, -- la región 1 entera: la Pradera se ve verde y las Setas, violetas (solo escarcha)
+	["Plaza"] = 0.3, -- modo parcelas: la plaza y el campo, verdes con escarcha (josemi: «no tanta nieve»)
+	["Superficie"] = 0.3,
 	["Pradera Pedrusca"] = 0.45, -- hierba con escarcha: se ve verde
 	["Bosque de Setas"] = 0.3,
 	["Playa de Coral"] = 0,

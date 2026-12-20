@@ -11,6 +11,8 @@
 --   * Una Part con la etiqueta "PveSafeSpawn" y el atributo Region = "<id de Regions>" es el
 --     campamento seguro donde reapareces tras caer (sin bichos en SAFE_RADIUS).
 -- Sin esas piezas el PvE no saca a nadie (avisa una vez en la salida). PvP: nada (más adelante).
+local Parcelas = require(script.Parent.Parcelas)
+
 local Pve = {}
 
 ------------------------------------------------------------------ LÍMITES (rendimiento móvil)
@@ -59,7 +61,40 @@ Pve.MINING_COINS_PER_MIN = {
 	[1] = 172, [2] = 473, [3] = 1305, [4] = 4879, [5] = 11603, [6] = 30692,
 	[7] = 77780, [8] = 301205, [9] = 661748, [10] = 2782069, [11] = 5175192, [12] = 11032737,
 }
+-- Modo parcelas (Config/Parcelas.ON, 20-12-2026): las monedas por minuto del jugador medio en cada
+-- parcela, medidas por el hilo de balance con el código real (BALANCE.md, tabla del punto 2). Con
+-- ellas se calculan el pago de cada baja, el de los jefes, el techo y el precio de los Brainbots.
+Pve.MINING_COINS_PER_MIN_PARCELAS = {
+	[1] = 150, [2] = 1200, [3] = 3200, [4] = 9700, [5] = 28000, [6] = 78000,
+	[7] = 205000, [8] = 565000, [9] = 1500000, [10] = 4100000, [11] = 11000000, [12] = 30000000,
+}
+if Parcelas.ON then
+	Pve.MINING_COINS_PER_MIN = Pve.MINING_COINS_PER_MIN_PARCELAS
+end
 Pve.ELITE_COINS = 3
+
+-- TECHO de monedas del PvE (20-12-2026, para no romper la economía de parcelas): en cada hora
+-- (ventana fija que empieza con la primera moneda cazada) las bajas pagan como mucho lo que darían
+-- CAP_MINUTES minutos de picar en tu parcela más alta. Al llegar al techo los bichos siguen dando
+-- chatarra, núcleos y trofeos, pero no monedas, y se avisa UNA vez con los minutos que faltan.
+-- Medido (tests/luau/qa_pve_balance.luau): cazando sin parar se llega al techo en unos 30 min; el
+-- jugador medio (15 min de caza por hora) no lo toca, y los robots siguen entre el 12 y el 25 %.
+Pve.CAP = {
+	minutes = 12,    -- minutos de picar que vale el techo
+	window = 3600,   -- s de cada ventana
+}
+
+-- RECOMPENSAS DE LOS JEFES (tabla para todos; cada jefe puede cambiar minutes/firstMinutes).
+--   minutes       monedas = estos minutos de picar en tu parcela más alta, para CADA participante
+--   firstMinutes  la PRIMERA vez que derrotas a ese jefe, en vez de minutes (una vez en la vida)
+--   paidPerHour   jefes que pagan monedas por ventana; los siguientes dan solo chatarra y núcleo
+-- Los jefes no cuentan para el techo de las bajas (van por su cuenta: como mucho paidPerHour).
+-- Chatarra y núcleo: Pve.Loot.boss. Pintura de Brainbot: la primera vez (campo paint).
+Pve.BOSS_REWARD = {
+	minutes = 3,
+	firstMinutes = 8,
+	paidPerHour = 3,
+}
 
 -- Botín (tablas de datos, nada de azar escondido en el código). scrap = { min, max } de
 -- chatarra salvaje. cores: chance por baja con seguro (pity = como mucho estas bajas sin núcleo).
@@ -115,14 +150,37 @@ Pve.Species = {
 	},
 }
 
--- Jefes de campamento (usan el sistema de jefes de CombatService: 3 fases y refuerzos).
+-- Jefes de campamento (usan el sistema de jefes de CombatService: 3 fases y refuerzos). Uno por
+-- campamento. hits = vida en golpes normales de tu nivel (pensado para niños: cerca de un minuto a
+-- solas con un Brainbot; el jefe genérico de zona pide 400). Llevan corona dorada (EnemyModels).
 Pve.Bosses = {
 	ReyPinzon = {
-		name = "Rey Pinzón", reward = 40, size = 1,
+		name = "Rey Pinzón", reward = 40, size = 1, hits = 60,
 		body = Color3.fromRGB(255, 120, 70), accent = Color3.fromRGB(255, 210, 60), decor = "crabKing",
 		phases = { { "Slam", "Thrust" }, { "Slam", "Charge", "Volley", "Thrust" }, { "Nova", "Charge", "Volley", "Spin", "Thrust" } },
 		adds = { { "Cangrejito", "Cangrejito", "Cangrejito" }, { "Cangrejito", "Cangrejito", "Tortuga" } },
 		paint = "ReyPinzon", -- pintura de Brainbot que da la primera vez
+	},
+	JabaliMayor = {
+		name = "Jabalí Tostadón", reward = 40, size = 1.1, hits = 70, minutes = 3,
+		body = Color3.fromRGB(130, 90, 60), accent = Color3.fromRGB(255, 200, 80), decor = "boar",
+		phases = { { "Charge", "Thrust" }, { "Charge", "Slam", "Thrust" }, { "Charge", "Nova", "Slam", "Thrust" } },
+		adds = { { "Jabali", "Cangrejito" }, { "Topo", "Jabali", "Cangrejito" } },
+		paint = "Tostadon",
+	},
+	ReinaAbejorra = {
+		name = "Reina Remachina", reward = 40, size = 1, hits = 65, minutes = 3,
+		body = Color3.fromRGB(255, 190, 40), accent = Color3.fromRGB(60, 55, 70), decor = "bee",
+		phases = { { "Volley", "Thrust" }, { "Volley", "Spin", "Thrust" }, { "Volley", "Nova", "Spin", "Thrust" } },
+		adds = { { "Abejorro", "Abejorro" }, { "Gallina", "Abejorro", "Seta" } },
+		paint = "Remachina",
+	},
+	SetaGorda = {
+		name = "Gran Seta Traca", reward = 40, size = 1.2, hits = 80, minutes = 3.5, firstMinutes = 10,
+		body = Color3.fromRGB(245, 230, 205), accent = Color3.fromRGB(255, 110, 40), decor = "mushroom",
+		phases = { { "Slam", "Thrust" }, { "Slam", "Nova", "Thrust" }, { "Nova", "Slam", "Spin", "Thrust" } },
+		adds = { { "Seta", "Seta", "Gallina" }, { "Seta", "Seta", "Jabali" } },
+		paint = "Traca",
 	},
 }
 
@@ -136,12 +194,15 @@ Pve.Regions = {
 }
 Pve.Camps = {
 	charca     = { region = "bosque", name = "Charca de los Cangrejitos", roster = { "Cangrejito", "Tortuga", "Seta" }, boss = "ReyPinzon" },
-	madriguera = { region = "bosque", name = "Madriguera de Jabalíes", roster = { "Jabali", "Topo", "Cangrejito" } },
-	colmena    = { region = "bosque", name = "Colmena de Abejorros", roster = { "Abejorro", "Gallina", "Seta" } },
-	claro      = { region = "bosque", name = "Claro de las Setas Petardo", roster = { "Seta", "Cangrejito", "Gallina", "Jabali" } },
+	madriguera = { region = "bosque", name = "Madriguera de Jabalíes", roster = { "Jabali", "Topo", "Cangrejito" }, boss = "JabaliMayor" },
+	colmena    = { region = "bosque", name = "Colmena de Abejorros", roster = { "Abejorro", "Gallina", "Seta" }, boss = "ReinaAbejorra" },
+	claro      = { region = "bosque", name = "Claro de las Setas Petardo", roster = { "Seta", "Cangrejito", "Gallina", "Jabali" }, boss = "SetaGorda" },
 }
 
 ------------------------------------------------------------------ AL CAER
-Pve.RESPAWN_NOTICE = "¡Te han derribado! No pierdes nada: vuelves al campamento."
+-- Combate para niños (20-12-2026): los bichos NO matan (Combat.ENEMIES_KILL = false). Si te dejan
+-- sin vida, Bujía te rescata: vuelves al campamento seguro con la vida llena, sin pantalla de
+-- muerte y sin perder nada.
+Pve.RESPAWN_NOTICE = "¡Uf! Bujía te ha rescatado. No pierdes nada: vuelves al campamento."
 
 return Pve

@@ -14,6 +14,7 @@ local Legacy = require(Shared.Config.Legacy)
 local Skins = require(Shared.Config.Skins)
 local Drops = require(Shared.Config.Drops)
 local Formulas = require(Shared.Formulas)
+local Parcelas = require(Shared.Config.Parcelas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 
@@ -109,7 +110,7 @@ local function snapshot(data)
 			level = data.minerLevels[def.id] or 0,
 			power = Formulas.minerPower(data, def.id),
 			upgradeCost = Formulas.minerUpgradeCost(data, def.id) or false, -- en tuercas
-			price = def.currency == "coins" and Formulas.minerPrice(def) or false,
+			price = def.currency == "coins" and Formulas.minerPrice(def, data) or false,
 			forSale = Formulas.minerForSale(data, def),
 		}
 	end
@@ -705,15 +706,26 @@ function handlers.Upgrade(player, data, kind)
 	end
 	local cost = Formulas.upgradeCost(data, kind)
 	if not cost then
-		return false, if data.upgrades[kind] < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo"
+		return false, if (data.upgrades[kind] or 0) < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo"
 	end
 	if data.coins < cost then
 		return false, "Te faltan monedas"
 	end
 	data.coins -= cost
-	data.upgrades[kind] += 1
+	data.upgrades[kind] = (data.upgrades[kind] or 0) + 1
+	if kind == "Botas" then
+		GameService.applyWalkSpeed(player, data)
+	end
 	MissionService.tryUnlock(player, data)
 	return true
+end
+
+-- Velocidad al andar del personaje (modo parcelas: base + Botas). Sin modo parcelas, la de siempre.
+function GameService.applyWalkSpeed(player, data)
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if humanoid and data then
+		humanoid.WalkSpeed = if Parcelas.ON then Formulas.walkSpeed(data) else WALK_SPEED
+	end
 end
 
 function handlers.BuyMiner(player, data, minerId)
@@ -724,14 +736,15 @@ function handlers.BuyMiner(player, data, minerId)
 	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
 		return false, "No caben más robots: guarda uno en el almacén o amplía los huecos"
 	end
-	local price = Formulas.minerPrice(def)
+	local price = Formulas.minerPrice(def, data)
 	if data.coins < price then
 		return false, "Te faltan monedas"
 	end
 	data.coins -= price
 	data.miners[def.id] = (data.miners[def.id] or 0) + 1
 	minerChanged:Fire(player)
-	return true, "¡" .. def.name .. " ya trabaja en tu mina!"
+	MissionService.tryUnlock(player, data) -- el paso «hazte un robot» de Bujía se cobra al momento
+	return true, "¡" .. def.name .. " ya trabaja para ti!"
 end
 
 -- Subir de nivel un robot ahora cuesta tuercas: lo hace MissionService (remote "Robots").
@@ -856,7 +869,13 @@ local function onPlayerAdded(player)
 	local function onCharacter(character)
 		local humanoid = character:WaitForChild("Humanoid", 10)
 		if humanoid then
-			humanoid.WalkSpeed = WALK_SPEED
+			-- Modo parcelas: más rápido andando, sin carretilla (josemi, 19-12).
+			humanoid.WalkSpeed = if Parcelas.ON then Formulas.walkSpeed(DataService.get(player) or { upgrades = {} }) else WALK_SPEED
+		end
+		if Parcelas.ON and Parcelas.START_IN_FIELD then
+			task.spawn(function()
+				require(script.Parent.TravelService).startInField(player, character)
+			end)
 		end
 		task.wait(0.2)
 		giveDrill(player)

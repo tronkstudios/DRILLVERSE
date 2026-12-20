@@ -36,7 +36,7 @@ local function defaultData()
 		runEarned = 0,
 		lifetimeEarned = 0,
 		drill = 1,
-		upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0 },
+		upgrades = { Power = 0, Speed = 0, Backpack = 0, Luck = 0, Botas = 0 },
 		backpack = {},       -- [clave] = { id, normal = n, shiny = n, value = v }
 		backpackCount = 0,
 		miners = {},         -- [minerId] = cantidad

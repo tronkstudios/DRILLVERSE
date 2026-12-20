@@ -16,7 +16,7 @@ local RGB = Color3.fromRGB
 local GOLD, INK, BACK = RGB(255, 214, 90), RGB(10, 16, 26), RGB(23, 35, 51)
 
 local Spotlight = {}
-local gui, root, ring, ringStroke, callout, calloutText, arrow
+local gui, root, ring, ringCorner, ringStroke, callout, calloutText, arrow
 local shades = {}
 local active = nil -- { key, target, untilTime, dim, born }
 local cache = {}
@@ -131,10 +131,12 @@ local function update()
 	local at, size = target.AbsolutePosition - root.AbsolutePosition, target.AbsoluteSize
 	ring.Position = UDim2.fromOffset(at.X - pad, at.Y - pad)
 	ring.Size = UDim2.fromOffset(size.X + pad * 2, size.Y + pad * 2)
-	ringStroke.Thickness = 4 + pulse * 1.5
+	ringStroke.Thickness = if active.circle then 6 + pulse * 3 else 4 + pulse * 1.5
+	ringCorner.CornerRadius = if active.circle then UDim.new(1, 0) else UDim.new(0, 16)
+	ringStroke.Transparency = if active.circle then pulse * 0.6 else 0 -- el círculo del paseo parpadea
 	-- Penumbra alrededor: entra y se va en los primeros segundos.
 	local age = now - active.born
-	local dark = if active.dim then math.clamp(math.min(age / 0.25, (2.6 - age) / 0.5), 0, 1) * 0.45 else 0
+	local dark = if active.circle then math.clamp(age / 0.25, 0, 1) * 0.35 elseif active.dim then math.clamp(math.min(age / 0.25, (2.6 - age) / 0.5), 0, 1) * 0.45 else 0
 	local screen = root.AbsoluteSize
 	local x1, y1 = math.max(at.X - 8, 0), math.max(at.Y - 8, 0)
 	local x2, y2 = math.min(at.X + size.X + 8, screen.X), math.min(at.Y + size.Y + 8, screen.Y)
@@ -195,7 +197,7 @@ function Spotlight.show(key, text, options)
 		active.untilTime = os.clock() + (options.seconds or 6)
 		return true
 	end
-	active = { key = key, target = target, untilTime = os.clock() + (options.seconds or 6), dim = options.dim, born = os.clock() }
+	active = { key = key, target = target, untilTime = os.clock() + (options.seconds or 6), dim = options.dim, circle = options.circle, born = os.clock() }
 	calloutText.Text = text or ""
 	callout.Visible = text ~= nil
 	arrow.Visible = text ~= nil
@@ -277,7 +279,7 @@ function Spotlight.start()
 		shades[i] = Ui.make("Frame", root, { Name = "Sombra", BackgroundColor3 = INK, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false })
 	end
 	ring = Ui.make("Frame", root, { Name = "Aro", BackgroundTransparency = 1, ZIndex = 2, Active = false })
-	Ui.make("UICorner", ring, { CornerRadius = UDim.new(0, 16) })
+	ringCorner = Ui.make("UICorner", ring, { CornerRadius = UDim.new(0, 16) })
 	ringStroke = Ui.make("UIStroke", ring, { Thickness = 4, Color = GOLD })
 	callout = Ui.make("Frame", root, { Name = "Rotulo", AutomaticSize = Enum.AutomaticSize.XY, BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 3, Active = false })
 	Ui.make("UICorner", callout, { CornerRadius = UDim.new(0, 10) })

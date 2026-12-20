@@ -1,5 +1,14 @@
 # Bitácora técnica de DRILLVERSE
 
+## 20 de diciembre de 2026 · Plaza del principio, guía de pantalla, detalle y PvE (archivos, sin Studio)
+
+Hilo del mapa, con las entregas de los hilos de detalle y de PvE. Informes en `docs/parcelas/`.
+
+- Motivo: josemi: «esto quiero que sea la plaza», sin portales a otras zonas y con camino que guíe; explicar cada cosa de la pantalla; jefes, robots de combate y recompensas equilibrados.
+- Pruebas sin Studio: `qa_parcelas` 7, `guia_bujia_parcelas` 36, `hud_solapes` 260, `tiendas_ui` 388, `qa_pve` 10, `qa_pve_parcelas` 8, `qa_pve_balance` 4, `detalle_horno` y `minerales_aspecto` bien.
+- Fallan `qa_cantera`, `qa_combate_ninos` (2 casos de zonas 2 a 4), `qa_renacer` (renacer está apagado) y `qa_saldo` (Potencia cuesta 1 moneda). Las cuatro fallaban antes de juntar.
+- Sin probar: todo en Play, móvil, FPS, mando, dos jugadores y guardado real.
+
 ## 20 de diciembre de 2026 · Modo parcelas montado en Studio (copia aparte)
 
 Hilo del mapa. Todo vive en `DRILLVERSE/parcelas-studio`; en qa-clasica solo cambian esta nota y ESTADO. Detalle: `parcelas-studio/INFORME.md`; cambios propios: `parcelas-studio/cambios-mapa.diff`.

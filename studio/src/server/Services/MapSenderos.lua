@@ -21,6 +21,10 @@ Senderos.ZONES = {
 	{ key = "mushroom", text = "SETAS", gate = V(92, 0, -350), tile = RGB(176, 96, 214), edge = RGB(92, 40, 120) },
 }
 
+if require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Parcelas).ON then
+	Senderos.ZONES[1].text, Senderos.ZONES[2].text = "PARCELA 1", "PARCELA 2"
+end
+
 local WOOD_DARK = RGB(92, 62, 40)
 local LANTERN = RGB(255, 214, 120)
 local SNOW = RGB(236, 242, 250)

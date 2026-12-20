@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Pve = require(Shared.Config.Pve)
 local Brainbots = require(Shared.Config.Brainbots)
 local PveFormulas = require(Shared.PveFormulas)
+local NumberFormat = require(Shared.NumberFormat)
 
 local PveService = {}
 
@@ -215,6 +216,9 @@ local function spawnOne(camp, inside, speciesId: string?, bossId: string?, at: V
 		-- Las fases y ataques del jefe; sus refuerzos los saca este servicio (BossPhase).
 		options.boss = { name = def.name, phases = def.phases }
 		options.fighters = math.max(#inside, 1)
+		options.bossHits = def.hits
+		-- Las monedas del jefe las paga este servicio con su tabla (Pve.BOSS_REWARD), no CombatService.
+		options.reward = 0
 	else
 		options.kind = def.archetype
 	end
@@ -429,6 +433,28 @@ local function onEnemyKilled(player: Player, info)
 	giveLoot(player, model, entry)
 end
 
+-- Monedas de un jefe para un participante, con su tabla y su techo (PveFormulas.bossCoins).
+local function payBoss(player: Player, entry)
+	local data = DataService.get(player)
+	if not data then
+		return
+	end
+	local boss = Pve.Bosses[entry.species]
+	local reward = PveFormulas.bossCoins(data, entry.species, os.time())
+	local name = boss and boss.name or "el jefe"
+	if reward.coins > 0 then
+		local gained = GameService.addCoins(player, data, reward.coins)
+		if reward.first then
+			notify(player, string.format("¡Primera vez que vences a %s! +%s monedas", name, NumberFormat(gained)))
+		else
+			notify(player, string.format("¡%s derrotado! +%s monedas", name, NumberFormat(gained)))
+		end
+	elseif reward.capped then
+		notify(player, string.format("¡%s derrotado! Esta hora ya has cobrado %d jefes: este te da chatarra y núcleo",
+			name, Pve.BOSS_REWARD.paidPerHour))
+	end
+end
+
 local function onBossDefeated(_fieldId, participants, model)
 	local entry = model and tracked[model]
 	if not entry or entry.tier ~= "boss" then
@@ -436,8 +462,27 @@ local function onBossDefeated(_fieldId, participants, model)
 	end
 	entry.camp.bossReadyAt = os.clock() + Pve.HUNT.bossCooldown
 	for _, player in participants or {} do
+		payBoss(player, entry)
 		giveLoot(player, model, entry)
 	end
+end
+
+-- Techo de las monedas de las bajas (CombatService.rewardFilter). Solo toca a los bichos del PvE:
+-- los jefes pagan con payBoss (0 aquí) y el resto de enemigos del juego no cambia.
+local function rewardFilter(player: Player, data, model: Model?, amount: number): number
+	local entry = model and tracked[model]
+	if not entry then
+		return amount
+	end
+	if entry.tier == "boss" then
+		return 0
+	end
+	local paid, reached, wait = PveFormulas.capCoins(data, amount, os.time())
+	if reached then
+		notify(player, string.format("¡Ya has cazado muchas monedas esta hora! Los bichos siguen dando chatarra; vuelven a dar monedas en %d min",
+			math.max(math.ceil(wait / 60), 1)))
+	end
+	return paid
 end
 
 local function onBossPhase(model: Model, phase: number)
@@ -460,13 +505,22 @@ local function onBossPhase(model: Model, phase: number)
 end
 
 ------------------------------------------------------------------ CAER SIN PERDER NADA
-local function onDefeated(player: Player, enemyModel: Model?)
+local function onDefeated(player: Player, enemyModel: Model?, rescued: boolean?)
 	local entry = enemyModel and tracked[enemyModel]
 	if not entry then
 		return
 	end
-	respawnAt[player] = entry.camp.def.region
 	notify(player, Pve.RESPAWN_NOTICE)
+	if rescued then
+		-- Combate para niños: no ha muerto. Se le lleva ya al campamento seguro, con todo.
+		local spawn = safeSpawns[entry.camp.def.region]
+		local character = player.Character
+		if spawn and character then
+			character:PivotTo(spawn.CFrame + Vector3.new(0, 4, 0))
+		end
+		return
+	end
+	respawnAt[player] = entry.camp.def.region
 end
 
 local function onCharacter(player: Player, character: Model)
@@ -493,7 +547,7 @@ function firstVisit(player: Player)
 	PveFormulas.ensure(data)
 	if not data.pve.tutorial then
 		data.pve.tutorial = true
-		notify(player, "¡Bichos del Bosque! Dan chatarra salvaje para mejorar tu Brainbot. Si te derriban, no pierdes nada")
+		notify(player, "¡Bichos del Bosque! Dan chatarra salvaje para mejorar tu Brainbot. Si te quedas sin vida, Bujía te rescata y no pierdes nada")
 	end
 end
 
@@ -521,6 +575,7 @@ function PveService.start(gameService, combatService, dataService, options)
 	CollectionService:GetInstanceAddedSignal("PveCamp"):Connect(addCamp)
 	CollectionService:GetInstanceAddedSignal("PveSafeSpawn"):Connect(addSafe)
 
+	CombatService.rewardFilter = rewardFilter
 	CombatService.EnemyKilled:Connect(onEnemyKilled)
 	CombatService.BossDefeated:Connect(onBossDefeated)
 	if CombatService.BossPhase then

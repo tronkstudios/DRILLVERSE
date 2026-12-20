@@ -3,11 +3,13 @@
 -- borde, reserve(x, z, tamaño) }. El centro (40 studs a cada lado) es para las rocas.
 -- Puede devolver una lista de sitios para las rocas si la zona no es un cuadrado.
 local Models = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Models)
+local Props = require(script.Parent.MapProps)
 
 local box, dark, light = Models.box, Models.dark, Models.light
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local NEON = { Material = Enum.Material.Neon, CastShadow = false }
 local SOLID = { CanCollide = true }
+local SOFT_SOLID = { CanCollide = true, CastShadow = false }
 local WHITE = RGB(250, 250, 255)
 local WOOD = RGB(170, 112, 66)
 
@@ -202,6 +204,188 @@ function T.coral(o)
 	end)
 end
 
+-- Cantera Vieja (20-12, más detalle): Josemi veía las casas «como 4 cuadrados mal puestos».
+-- La caseta, el graderío y los bloques cortados son ahora piezas con capas, juntas y remates,
+-- al nivel del taladro. Se pueden construir solas (MapThemes.caseta, .graderio, .sillares) para
+-- rehacer las que ya están guardadas en el mapa (DetalleHorno).
+local CUT = { RGB(204, 186, 160), RGB(186, 168, 142), RGB(218, 202, 178), RGB(196, 176, 150) }
+local function cutTone(i, j)
+	return CUT[(i * 5 + j * 3 + i * j) % #CUT + 1]
+end
+
+-- Sillar cortado: bloque con junta oscura debajo, arista clara arriba y marcas de cuña.
+local function ashlar(m, cf, w, h, d, i)
+	local color = cutTone(i, 1)
+	box(m, w, h - 0.12, d, cf * C(0, h / 2, 0), color, SOLID)
+	box(m, w + 0.12, 0.22, d + 0.12, cf * C(0, h - 0.11, 0), light(color, 0.14))
+	box(m, w - 0.3, 0.2, d - 0.3, cf * C(0, 0.1, 0), dark(color, 0.35), { CastShadow = false })
+	for k = 0, 2 do -- marcas de las cuñas en la cara de delante
+		box(m, 0.22, h * 0.32, 0.12, cf * C(-w / 3 + k * w / 3, h * 0.72, -d / 2 - 0.03), dark(color, 0.22), { CastShadow = false })
+	end
+end
+
+-- Caseta de obra: zócalo de bloques, paredes de chapa ondulada, ventanas con marco y reja,
+-- puerta con escalones, tejado a un agua con vuelo, aire acondicionado y cartel. cf en el suelo,
+-- con la puerta hacia -Z.
+function MapThemes.caseta(m, cf)
+	local blue, blue2, white = RGB(70, 150, 220), RGB(58, 132, 200), RGB(240, 242, 248)
+	local steel, glass = RGB(84, 90, 116), RGB(170, 226, 255)
+	local w, d, h = 16, 10, 8
+	-- Zócalo de bloques de hormigón.
+	for x = 0, 3 do
+		for z = 0, 1 do
+			box(m, 3.4, 1.2, 4.4, cf * C(-6 + x * 4, 0.6, -2.4 + z * 4.8), RGB(150, 150, 156), SOLID)
+		end
+	end
+	box(m, w + 0.6, 0.6, d + 0.6, cf * C(0, 1.5, 0), steel, SOLID) -- bastidor
+	-- Paredes de chapa: listones verticales de dos tonos (la onda de la chapa).
+	local y0 = 1.8
+	box(m, w - 0.4, h, d - 0.4, cf * C(0, y0 + h / 2, 0), blue2, SOLID)
+	for k = 0, 15 do -- frente y trasera
+		local x = -w / 2 + 0.5 + k * (w - 1) / 15
+		for _, z in { -d / 2, d / 2 } do
+			box(m, 0.5, h, 0.3, cf * C(x, y0 + h / 2, z), if k % 2 == 0 then blue else blue2, SOFT_SOLID)
+		end
+	end
+	for k = 0, 9 do -- laterales
+		local z = -d / 2 + 0.5 + k * (d - 1) / 9
+		for _, x in { -w / 2, w / 2 } do
+			box(m, 0.3, h, 0.5, cf * C(x, y0 + h / 2, z), if k % 2 == 0 then blue else blue2, SOFT_SOLID)
+		end
+	end
+	for _, x in { -1, 1 } do -- esquineros blancos
+		for _, z in { -1, 1 } do
+			box(m, 0.7, h + 0.2, 0.7, cf * C(x * w / 2, y0 + h / 2, z * d / 2), white, SOLID)
+		end
+	end
+	box(m, w + 0.4, 0.4, d + 0.4, cf * C(0, y0 + 0.2, 0), white)
+	-- Tejado a un agua, con vuelo, canalón y remate.
+	local roofCf = cf * C(0, y0 + h + 0.6, -0.4) * A(math.rad(-6), 0, 0)
+	box(m, w + 2.4, 0.7, d + 3, roofCf, white, SOLID)
+	box(m, w + 2.6, 0.3, d + 3.2, roofCf * C(0, 0.45, 0), RGB(200, 204, 214))
+	for k = 0, 7 do
+		box(m, 0.3, 0.25, d + 3, roofCf * C(-w / 2 + 0.6 + k * (w + 1) / 7, 0.65, 0), RGB(214, 218, 228), { CastShadow = false })
+	end
+	box(m, w + 2.6, 0.6, 0.6, roofCf * C(0, -0.1, -d / 2 - 1.6), steel) -- canalón
+	box(m, 0.5, h + 0.4, 0.5, cf * C(w / 2 + 0.9, y0 + h / 2, -d / 2 - 1.1), steel) -- bajante
+	-- Puerta con marco, ventanita, tirador, y escalones de rejilla.
+	local door = cf * C(-4, y0, -d / 2 - 0.2)
+	box(m, 3.6, 6.6, 0.3, door * C(0, 3.3, 0), white)
+	box(m, 3, 6.2, 0.35, door * C(0, 3.1, -0.05), RGB(230, 236, 244))
+	box(m, 1.6, 1.4, 0.4, door * C(0, 4.8, -0.08), glass)
+	box(m, 0.3, 0.8, 0.45, door * C(1.1, 3, -0.15), steel)
+	for k = 0, 2 do
+		box(m, 4, 0.35, 1.2, cf * C(-4, 1.6 - k * 0.55, -d / 2 - 0.9 - k * 1.1), steel, SOLID)
+		box(m, 3.6, 0.1, 1, cf * C(-4, 1.8 - k * 0.55, -d / 2 - 0.9 - k * 1.1), light(steel, 0.25), { CastShadow = false })
+	end
+	for _, s in { -1, 1 } do -- barandilla
+		box(m, 0.25, 3, 0.25, cf * C(-4 + s * 2, 2.6, -d / 2 - 3), steel)
+		box(m, 0.25, 0.25, 3, cf * C(-4 + s * 2, 4, -d / 2 - 1.6), steel)
+	end
+	-- Ventanas con marco, cristal, travesaño, reja y alféizar.
+	local function window(at)
+		box(m, 4.6, 3.4, 0.3, at, white)
+		box(m, 4, 2.8, 0.35, at * C(0, 0, -0.04), glass, { Material = Enum.Material.Glass, Transparency = 0.2 })
+		box(m, 0.2, 2.8, 0.45, at * C(0, 0, -0.1), white)
+		for k = -1, 1 do
+			box(m, 0.15, 3, 0.15, at * C(k * 1.2, 0, -0.35), steel, { CastShadow = false })
+		end
+		box(m, 5, 0.35, 0.8, at * C(0, -1.85, -0.25), white)
+	end
+	window(cf * C(3.6, y0 + 4.6, -d / 2 - 0.2))
+	window(cf * C(w / 2 + 0.2, y0 + 4.6, 0) * A(0, math.rad(-90), 0))
+	-- Aire acondicionado en la pared de fuera, con rejilla.
+	local ac = cf * C(-w / 2 - 0.9, y0 + 5.6, 1.5)
+	box(m, 1.4, 2.2, 3.2, ac, RGB(226, 228, 234))
+	for k = 0, 3 do
+		box(m, 0.15, 0.2, 2.6, ac * C(-0.72, -0.7 + k * 0.45, 0), RGB(150, 156, 170), { CastShadow = false })
+	end
+	-- Cartel de obra encima de la puerta y luz.
+	local sign = box(m, 7, 1.6, 0.3, cf * C(2, y0 + h - 0.6, -d / 2 - 0.4), RGB(255, 196, 40), { Name = "Sign" })
+	Models.writeOn(sign, "OFICINA DE OBRA", RGB(40, 40, 46))
+	box(m, 7.4, 2, 0.2, cf * C(2, y0 + h - 0.6, -d / 2 - 0.25), RGB(44, 44, 50))
+	box(m, 0.5, 0.5, 0.6, cf * C(-4, y0 + 7.2, -d / 2 - 0.4), steel)
+	box(m, 0.8, 0.5, 0.8, cf * C(-4, y0 + 6.8, -d / 2 - 0.7), RGB(255, 226, 150), NEON)
+	-- Al lado: tablones apilados y cascos en un banco.
+	for k = 0, 3 do
+		box(m, 7, 0.5, 1.1, cf * C(w / 2 + 3.6, 0.25 + k * 0.55, -d / 2 + 1 + (k % 2) * 0.15), Props.WOOD[k % 3 + 1], SOLID)
+	end
+	box(m, 4, 0.4, 1.4, cf * C(5.5, 1.2, -d / 2 - 2.4), Props.WOOD[2], SOLID)
+	for _, x in { -1, 1 } do
+		box(m, 0.4, 1, 1.2, cf * C(5.5 + x * 1.6, 0.5, -d / 2 - 2.4), steel)
+	end
+	for k, color in { RGB(255, 196, 40), RGB(255, 120, 40) } do
+		local hat = cf * C(4.6 + k * 1.4, 1.7, -d / 2 - 2.4)
+		box(m, 1, 0.5, 1, hat, color)
+		box(m, 1.3, 0.15, 1.4, hat * C(0, -0.25, -0.05), color)
+	end
+end
+
+-- Graderío de piedra de la cantera: cuatro gradas de sillares con la junta hundida, bloques
+-- sueltos en el borde, una escalera de mano y un pico clavado. cf en el suelo, cara a -Z.
+function MapThemes.graderio(m, cf)
+	for i = 0, 3 do
+		local w = 24 - i * 5
+		local at = cf * C(-i * 1.5, i * 4, i * 1.5)
+		box(m, w - 0.6, 4, w - 0.6, at * C(0, 2, 0), dark(CUT[2], 0.3), SOLID) -- núcleo
+		-- Frente y lado de cada grada en dos hiladas de sillares, a soga.
+		for row = 0, 1 do
+			local n = math.max(2, math.round(w / 4))
+			local each = w / n
+			for k = 0, n - 1 do
+				local shift = if row == 1 then each / 2 else 0
+				local a = math.max(-w / 2, -w / 2 + each * k - shift)
+				local b = math.min(w / 2, a + each)
+				if k == n - 1 and row == 1 then
+					b = w / 2
+				end
+				local tone = cutTone(k + i, row)
+				box(m, b - a - 0.14, 1.86, 0.6, at * C((a + b) / 2, 1 + row * 2, -w / 2 + 0.25), tone, SOLID)
+				box(m, 0.6, 1.86, b - a - 0.14, at * C(w / 2 - 0.25, 1 + row * 2, (a + b) / 2), cutTone(k + i + 2, row), SOLID)
+			end
+		end
+		box(m, w, 0.3, w, at * C(0, 4.05, 0), light(CUT[3], 0.06)) -- pisada
+		box(m, w + 0.2, 0.25, 0.5, at * C(0, 4.05, -w / 2 + 0.1), light(CUT[3], 0.18))
+	end
+	-- Bloques sueltos y herramientas en las gradas.
+	ashlar(m, cf * C(9.9, 4.15, 0) * A(0, 0.2, 0), 3.2, 2.4, 2.6, 1)
+	ashlar(m, cf * C(6, 8.15, 2) * A(0, -0.25, 0), 3, 2, 2.4, 2)
+	ashlar(m, cf * C(-3, 12.15, -2.1) * A(0, 0.4, 0), 2.6, 1.8, 2.2, 3)
+	local pick = cf * C(5.6, 8.1, -6) * A(0, 0, math.rad(-20))
+	box(m, 0.35, 4, 0.35, pick * C(0, 2, 0), RGB(170, 120, 72))
+	box(m, 2.6, 0.45, 0.45, pick * C(0, 3.9, 0), RGB(150, 156, 170))
+	-- Escalera de mano apoyada en la primera grada.
+	local ladder = cf * C(-8, 0, -14.1) * A(math.rad(18), 0, 0)
+	for _, x in { -0.9, 0.9 } do
+		box(m, 0.3, 6, 0.3, ladder * C(x, 3, 0), Props.WOOD[1])
+	end
+	for k = 0, 4 do
+		box(m, 1.8, 0.25, 0.25, ladder * C(0, 0.8 + k * 1.1, 0), Props.WOOD[3])
+	end
+end
+
+-- Montón de sillares cortados sobre un palé, atados con fleje. p = suelo; big = con otro encima.
+function MapThemes.sillares(m, p, i)
+	local cf = C(p) * A(0, math.rad((i or 0) * 37 % 90), 0)
+	for k = 0, 2 do -- palé
+		box(m, 6, 0.35, 1, cf * C(0, 0.55, -2 + k * 2), Props.WOOD[k % 3 + 1], SOLID)
+	end
+	for _, x in { -2.4, 0, 2.4 } do
+		box(m, 0.9, 0.4, 5.2, cf * C(x, 0.2, 0), dark(Props.WOOD[2], 0.2), SOLID)
+	end
+	ashlar(m, cf * C(-1.3, 0.75, 0), 2.6, 2.4, 4.6, i or 0)
+	ashlar(m, cf * C(1.4, 0.75, 0), 2.6, 2.4, 4.6, (i or 0) + 1)
+	for _, z in { -1.4, 1.4 } do -- fleje
+		box(m, 5.5, 0.12, 0.25, cf * C(0, 3.1, z), RGB(84, 90, 116), { CastShadow = false })
+		for _, x in { -2.75, 2.75 } do
+			box(m, 0.12, 2.4, 0.25, cf * C(x, 1.95, z), RGB(84, 90, 116), { CastShadow = false })
+		end
+	end
+	if (i or 0) % 2 == 0 then
+		ashlar(m, cf * C(0.2, 3.2, 0.2) * A(0, 0.3, 0), 3, 2, 2.6, (i or 0) + 2)
+	end
+end
+
 function T.quarry(o)
 	local m, P = o.m, o.P
 	local yellow, steel = RGB(255, 190, 40), RGB(84, 90, 116)
@@ -217,18 +401,11 @@ function T.quarry(o)
 	box(m, 0.5, 18, 0.5, C(base + V(o.f * 30, 33, 0)), RGB(50, 54, 70))
 	box(m, 4, 4, 4, C(base + V(o.f * 30, 22, 0)), RGB(150, 130, 120))
 	o.reserve(-54, 54, 24) -- graderío de piedra
-	for i = 0, 3 do
-		box(m, 24 - i * 5, 4, 24 - i * 5, C(P(-54 - i * 1.5, 2 + i * 4, 54 + i * 1.5)), i % 2 == 0 and RGB(166, 148, 130) or RGB(186, 168, 148), SOLID)
-	end
-	o.reserve(50, -54, 22) -- caseta de obra
-	local hut = C(P(50, 0, -56))
-	box(m, 16, 9, 10, hut * C(0, 4.5, 0), RGB(70, 150, 220), SOLID)
-	box(m, 17.4, 1.4, 11.4, hut * C(0, 9.6, 0), WHITE, SOLID)
-	box(m, 4, 6.4, 0.8, hut * C(-4, 3.2, 5.2), steel)
-	box(m, 5, 3, 0.8, hut * C(3.4, 5.4, 5.2), RGB(190, 236, 255))
-	scatter(o, 7, 6, function(p, i) -- bloques cortados
-		box(m, 5, 4, 5, C(p + V(0, 2, 0)), RGB(176, 156, 136), SOLID)
-		if i % 2 == 0 then box(m, 3.6, 3, 3.6, C(p + V(0.5, 5.5, 0)), RGB(196, 178, 158), SOLID) end
+	MapThemes.graderio(m, C(P(-54, 0, 54)) * A(0, math.rad(if o.f > 0 then 0 else 90), 0)) -- las gradas, hacia el centro
+	o.reserve(50, -54, 22) -- caseta de obra (la puerta mira al centro de la parcela)
+	MapThemes.caseta(m, CFrame.lookAt(P(50, 0, -56), P(50, 0, 0)))
+	scatter(o, 7, 6, function(p, i) -- bloques cortados en su palé
+		MapThemes.sillares(m, p, i)
 	end)
 	scatter(o, 6, 5, function(p) Models.crate(m, p, 4) end)
 	scatter(o, 5, 4, function(p) Models.barrel(m, p, RGB(214, 60, 50)) end)
