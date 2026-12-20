@@ -4,8 +4,8 @@
 -- Se puede repetir: lo que ya está cambiado se reconoce y no se duplica.
 --
 -- Qué hace:
---   1. Rocas: rehace cada roca guardada (etiqueta "Rock") con Models.rock nuevo, un montón de trozos
---      del propio mineral, sin bloque de piedra. Conserva sitio, mineral, vida, valor y etiquetas.
+--   1. Rocas: rehace cada roca guardada (etiqueta "Rock") con el Models.rock de ahora si su
+--      aspecto es otro (DetalleHorno.ROCKS). Conserva sitio, mineral, vida, valor y etiquetas.
 --   2. Puertas de Playa de Coral y Cantera Vieja: quita el marco viejo (ZoneGates, cartel plano) y
 --      pone la puerta nueva (MapGates.coral / .quarry, cartel colgante con marco). Baja la barrera y su
 --      placa a la altura de las puertas de MapGates.
@@ -27,6 +27,9 @@ local MineStalls = require(script.Parent.MineStalls)
 local C, A, V = CFrame.new, CFrame.Angles, Vector3.new
 
 local DetalleHorno = {}
+-- Aspecto de las rocas guardadas. «montones» (20-12, trozos sueltos sin piedra) duró un día: costaba
+-- apuntar entre los trozos y josemi prefirió las de antes. Cambia el texto si cambia Models.rock.
+DetalleHorno.ROCKS = "piedra"
 DetalleHorno.HALF = 70 -- media anchura de una parcela (MapBuilder.HALF)
 DetalleHorno.OLD_OPENING = 16.6 -- altura del hueco de las puertas de ZoneGates
 DetalleHorno.GATES = { coral = true, quarry = true } -- temas que ya tienen puerta en MapGates
@@ -101,7 +104,7 @@ function DetalleHorno.rocks(root: Instance, report: { string })
 			skipped += 1
 			continue
 		end
-		if old:GetAttribute("Monton") then -- ya es de las nuevas
+		if old:GetAttribute("Monton") == DetalleHorno.ROCKS then -- ya es de este aspecto
 			continue
 		end
 		local new = Models.rock(def, field.id, spawn)
@@ -116,7 +119,7 @@ function DetalleHorno.rocks(root: Instance, report: { string })
 				new:SetAttribute(name, value)
 			end
 		end
-		new:SetAttribute("Monton", true)
+		new:SetAttribute("Monton", DetalleHorno.ROCKS)
 		for _, child in old:GetChildren() do
 			if not isVisual(child) then
 				child.Parent = new -- barra de vida, cartel, avisos...

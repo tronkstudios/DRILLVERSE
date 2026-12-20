@@ -11,6 +11,61 @@ local MineralModels = {}
 local C = CFrame.new
 local A = CFrame.Angles
 local RAD = math.rad
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
+
+local function b(model: Instance, sx: number, sy: number, sz: number, cf: CFrame, color: Color3, neon: boolean?): Part
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	part.Size = Vector3.new(sx, sy, sz)
+	part.CFrame = cf
+	part.Color = color
+	part.Parent = model
+	return part
+end
+
+------------------------------------------------------------------ BASES (forma de roca)
+local BASES: { [string]: (Instance, Color3, Color3) -> () } = {}
+
+-- Bases bajitas: el protagonista del icono es el mineral, la roca solo lo acompaña.
+BASES.mound = function(m, stone, dark)
+	b(m, 3.2, 0.5, 2.6, C(0, -0.25, 0), stone)
+	b(m, 3.7, 0.35, 3.1, C(0, -0.62, 0), dark)
+end
+BASES.pillar = function(m, stone, dark)
+	b(m, 3.2, 0.5, 2.6, C(0, -0.25, 0), stone)
+	b(m, 1, 1.3, 1, C(-1.15, 0.6, -0.8), dark)
+end
+BASES.geode = function(m, stone, dark)
+	b(m, 3.4, 0.5, 2.8, C(0, -0.25, 0), dark)
+	b(m, 3.4, 1, 0.6, C(0, 0.45, -1.1), stone)
+	b(m, 0.6, 0.7, 1.6, C(-1.4, 0.3, 0), stone)
+end
+BASES.slab = function(m, stone, dark)
+	b(m, 3.4, 0.4, 2.6, C(0, -0.2, 0), stone)
+	b(m, 3, 0.35, 2.4, C(0.2, -0.55, 0.2) * A(0, RAD(24), 0), dark)
+end
+BASES.cluster = function(m, stone, dark)
+	b(m, 2.4, 0.45, 2.4, C(0, -0.22, 0) * A(0, RAD(45), 0), stone)
+	b(m, 3, 0.35, 3, C(0, -0.6, 0), dark)
+end
+BASES.stack = function(m, stone, dark)
+	b(m, 3.2, 0.5, 2.6, C(0, -0.25, 0), stone)
+	b(m, 1, 0.9, 1, C(1.15, 0.4, -0.8) * A(0, RAD(20), 0), dark)
+end
+BASES.lump = BASES.mound
+BASES.heap = BASES.stack
+BASES.arch = function(m, stone, dark)
+	b(m, 3.6, 0.5, 2.4, C(0, -0.25, 0), dark)
+	b(m, 0.8, 1.1, 0.9, C(-1.4, 0.5, -0.7), stone)
+	b(m, 0.8, 0.7, 0.9, C(1.4, 0.3, -0.7), stone)
+end
 
 local index: { [string]: { def: any, field: any, tier: number } } = {}
 for _, field in Fields do
@@ -37,15 +92,9 @@ end
 function MineralModels.build(def: any): Model
 	local model = Instance.new("Model")
 	model.Name = def.id
-	-- Base: dos trozos del propio mineral, sin bloque de piedra (igual que la roca, encargo 20-12).
-	local pal = Looks.palette(def)
-	local mineral = Looks.color(def)
-	for i, at in { { -0.55, 0.3, 2.3 }, { 0.7, -0.1, 1.8 } } do
-		local color = if i == 2 and pal.alt then pal.alt else pal.main
-		local part = Looks.chunk(model, def, C(at[1], -0.2, at[2]) * A(0, RAD(i * 50), RAD(-10 + i * 12)), at[3], { color = color, stone = color ~= mineral })
-		part.Size = Vector3.new(part.Size.X, part.Size.Y * 0.6, part.Size.Z)
-		part.Name = "Base"
-	end
+	local stone = Looks.body(def) -- la base, del propio mineral (igual que la roca)
+	local BASE = BASES[Looks.rockShape(def)] or BASES.mound
+	BASE(model, stone, stone:Lerp(BLACK, 0.3))
 	-- El mineral, con la misma forma y acabado que en la roca: uno grande y uno o dos pequeños.
 	-- La misma escalera de rareza que en la roca (Looks.RUNG): el común lleva un mineral pequeño,
 	-- los demás dos; raro y mejores, estrellas blancas; épico y legendario, peana brillante del

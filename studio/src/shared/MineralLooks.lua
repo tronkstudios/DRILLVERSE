@@ -130,58 +130,6 @@ local LOOKS: { [string]: any } = {
 		accent = { shape = "iris", size = 0.36, color = Color3.fromRGB(235, 220, 255) } },
 }
 
--- Encargo de Josemi (20-12): «toda la mena que sea mineral, no pongas cubo». La roca ya no tiene
--- cuerpo de piedra: es un montón de trozos del propio mineral (Models.rock). Los trozos de relleno
--- usan una forma que se pueda amontonar; las formas «con cara» (corazón, ojo, pluma...) van solo
--- arriba, como pieza principal. LOOKS[id].fill manda sobre esta tabla.
-local FILL = {
-	tosco = "tosco", pepita = "pepita", cubos = "cubos", cubo = "cubo", drusa = "drusa", cristal = "cristal",
-	aguja = "aguja", brillante = "octaedro", esmeralda = "cristal", lingotes = "lingotes", gota = "gota",
-	laminas = "laminas", perla = "perla", bola = "bola", seta = "seta", coral = "coral", concha = "concha",
-	corazon = "tosco", ojo = "pepita", pluma = "pluma", engranaje = "cubos", placa = "placa", octaedro = "octaedro",
-}
-local FILL_BY_ID = {
-	["Corazón helado"] = "drusa", ["Ojo del huracán"] = "bola", ["Chip cuántico"] = "cubos", ["Nubita"] = "bola",
-	["Esporita"] = "seta", ["Seta lunar"] = "seta", ["Musgorita"] = "tosco", ["Escarcha"] = "drusa",
-}
-
--- Forma de los trozos de relleno del montón de un mineral.
-function Looks.fill(id: string): string
-	local look = LOOKS[id]
-	local shape = look and look.shape or "tosco"
-	return FILL_BY_ID[id] or FILL[shape] or "tosco"
-end
-
--- Colores del montón: el del mineral y, si su dibujo lo tiene, un segundo color que se reparte entre
--- los trozos (vetas, motas, musgo, roca de alrededor) y el de los trocitos que brillan (grietas).
---   main = color de los trozos, alt = color de algunos trozos (o nil), glow = trozos de neón (o nil)
---   caps = manto encima (musgo o nieve), specks = motas de colores sobre los trozos
-function Looks.palette(def: any)
-	local look = LOOKS[def.id] or {}
-	local color = Looks.color(def)
-	local detail = look.detail
-	local out = { main = color }
-	if detail then
-		if detail.kind == "vetas" then
-			out.alt = detail.color
-		elseif detail.kind == "grietas" then
-			out.main = look.body or color:Lerp(BLACK, 0.55)
-			out.glow = detail.color
-		elseif detail.kind == "musgo" or detail.kind == "nieve" then
-			out.caps = detail.color
-			if detail.kind == "musgo" and look.body then
-				out.main = look.body
-			end
-		elseif detail.kind == "motas" then
-			if look.body then -- mineral metido en roca (Hierro, Cobalto): mitad y mitad
-				out.alt = look.body
-			end
-			out.specks = detail.colors or { detail.color }
-		end
-	end
-	return out
-end
-
 -- Formas con cara: se ponen de pie mirando hacia fuera de la roca.
 local FACING = { anillos = true, corazon = true, concha = true, engranaje = true, rayo = true, pluma = true, ojo = true }
 -- Gemas talladas: las que en su dibujo se ven de frente (face = true en LOOKS) se ponen de pie,
@@ -387,34 +335,6 @@ function Looks.put(parent: Instance?, def: any, cf: CFrame, size: number, simple
 		accent.Parent = parent
 	end
 	return main
-end
-
--- Trozo del montón (Models.rock): una pieza de la forma de relleno del mineral, con su acabado.
--- cf = centro, size = lado más largo. opts (todo opcional): color = el del trozo (si no, el del
--- mineral), shape = otra forma, stone = es la roca de alrededor (mate, sin cristal ni metal),
--- neon = trocito que brilla (lava, rayo). Siempre «crystal»: al desgastarse la roca encoge.
-function Looks.chunk(parent: Instance?, def: any, cf: CFrame, size: number, opts: any?): BasePart
-	opts = opts or {}
-	local look = LOOKS[def.id] or {}
-	local finish = if byId[def.id] then Looks.finish(def.id) else look.finish or 3
-	local part = raw(opts.shape or Looks.fill(def.id))
-	part.Name = "Gema"
-	part:SetAttribute("Gem", true)
-	part:SetAttribute("Crystal", true)
-	fit(part, size)
-	part.CFrame = cf
-	if opts.stone then
-		dress(part, opts.color, math.min(finish, 2), false)
-	else
-		dress(part, opts.color or Looks.color(def), finish, look.metal)
-	end
-	if opts.neon then
-		part.Material = Enum.Material.Neon
-		part.Transparency = 0
-		part.Reflectance = 0
-	end
-	part.Parent = parent
-	return part
 end
 
 -- Coloca un mineral saliendo de un punto de la roca. out = hacia dónde sale.

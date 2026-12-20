@@ -8,6 +8,7 @@ Hilo del mapa, con las entregas de los hilos de detalle y de PvE. Informes en `d
 - Pruebas sin Studio: `qa_parcelas` 7, `guia_bujia_parcelas` 36, `hud_solapes` 260, `tiendas_ui` 388, `qa_pve` 10, `qa_pve_parcelas` 8, `qa_pve_balance` 4, `detalle_horno` y `minerales_aspecto` bien.
 - Fallan `qa_cantera`, `qa_combate_ninos` (2 casos de zonas 2 a 4), `qa_renacer` (renacer está apagado) y `qa_saldo` (Potencia cuesta 1 moneda). Las cuatro fallaban antes de juntar.
 - Visto en Play (PC): llegada a la plaza, tutorial con círculos y NPC enteros. Arreglos: losas del horizonte, ancla `Root` de los NPC, aro de rareza más suave y texto de Bujía por encima de la sombra.
+- Menas: vuelven las de antes (`Models`, `MineralLooks`, `MineralModels`), con su bloque grande para apuntar. Motivo: josemi: «me gustaba mas las menas de ates porque ahora cuesta picar». Las de trozos quedan en el commit d32ec72. Falta rehacer las rocas guardadas con `DetalleHorno`.
 - Escrito y sin cargar en el place: camino por `Parcelas.CAMINO` y contorno amarillo que pintaba el mundo entero.
 - Sin probar: picar, vender y PvE con esta versión, móvil, FPS, mando, dos jugadores y guardado real.
 

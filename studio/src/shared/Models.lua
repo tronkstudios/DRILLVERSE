@@ -518,152 +518,153 @@ function Models.miner(minerId)
 end
 
 ------------------------------------------------------------------ ROCAS
--- Montón de mineral de cada silueta (Looks.rockShape): todo en proporción al tamaño de la roca.
---   root = trozo del centro (lado más largo); ring = trozos alrededor, radius = a qué distancia,
---   size = su tamaño, y = altura de su centro, tilt = cuánto se inclinan hacia fuera (grados);
---   top = trozos encima del central; flat = trozos tumbados (capas).
-local PILES = {
-	lump = { root = 1.6, radius = 0.6, size = 0.74, y = 0.3, tilt = 20 },
-	heap = { root = 1.4, radius = 0.58, size = 0.76, y = 0.32, tilt = 24 },
-	slab = { root = 1.6, radius = 0.64, size = 0.8, y = 0.18, tilt = 12, flat = true },
-	cluster = { root = 1.35, radius = 0.52, size = 0.8, y = 0.36, tilt = 32 },
+-- Medidas en proporción al tamaño de la roca: { ancho, alto, fondo, x, y, z, giro }.
+-- El primer bloque es la pieza principal. anchors = sitios donde asoma el mineral.
+local ROCK_SHAPES = {
+	-- lump y heap: siluetas de los dibujos de referencia (MineralLooks, campo rock).
+	-- lump = un pedrusco gordo con otro pequeño al lado; heap = montón de tres trozos.
+	lump = {
+		height = 1.0, radius = 0.95,
+		blocks = { { 1.45, 0.95, 1.25, 0, 0.475, 0, 0 }, { 0.75, 0.55, 0.7, 0.62, 0.275, 0.42, 28 } },
+		anchors = { { 0, 0.98, 0.02 }, { -0.45, 0.72, -0.4 }, { 0.45, 0.78, -0.38 }, { -0.5, 0.62, 0.4 }, { 0.3, 0.86, 0.42 } },
+	},
+	heap = {
+		height = 1.2, radius = 0.9,
+		blocks = { { 1.0, 0.7, 0.95, -0.2, 0.35, 0, 10 }, { 0.85, 0.6, 0.8, 0.45, 0.3, 0.25, 35 }, { 0.7, 0.55, 0.7, 0.05, 0.85, -0.05, 20 } },
+		anchors = { { 0.05, 1.12, -0.05 }, { 0.5, 0.62, -0.3 }, { -0.62, 0.6, -0.28 }, { 0.5, 0.66, 0.55 }, { -0.48, 0.64, 0.45 } },
+	},
+	mound = {
+		height = 1.15, radius = 0.95,
+		blocks = { { 1.2, 0.75, 1.2, 0, 0.375, 0 }, { 0.75, 0.5, 0.75, 0.55, 0.25, 0.35 }, { 0.7, 0.42, 0.7, -0.55, 0.21, -0.4 }, { 0.75, 0.35, 0.75, -0.05, 0.9, 0.05 } },
+		anchors = { { -0.05, 1.08, 0.05 }, { 0.45, 0.76, -0.38 }, { -0.42, 0.76, 0.42 }, { 0.05, 0.45, -0.62 }, { 0.72, 0.5, 0.4 } },
+	},
+	pillar = {
+		height = 2.15, radius = 0.75,
+		blocks = { { 0.8, 1.7, 0.8, 0, 0.85, 0 }, { 1.1, 0.35, 1.1, 0, 0.175, 0 }, { 0.5, 0.8, 0.5, 0.5, 0.4, 0.3 }, { 0.58, 0.35, 0.58, 0.05, 1.86, 0 } },
+		anchors = { { 0.05, 2.03, 0 }, { 0.42, 1.25, -0.1 }, { -0.42, 0.8, 0.1 }, { 0, 1.45, -0.42 }, { 0.5, 0.82, 0.3 }, { 0, 0.65, -0.45 } },
+	},
+	geode = {
+		height = 1.35, radius = 0.95,
+		blocks = { { 1.15, 0.3, 1.1, 0, 0.15, 0, 12 }, { 1.3, 1.15, 0.35, 0, 0.6, 0.5 }, { 0.35, 0.85, 1, 0.58, 0.45, 0.05 }, { 0.35, 0.7, 1, -0.58, 0.4, 0.05 }, { 0.8, 0.3, 0.5, 0, 1.25, 0.45 } },
+		inner = { 0.82, 0.22, 0.85, 0, 0.36, -0.05 },
+		anchors = { { 0, 0.92, 0.02 }, { -0.24, 0.48, -0.12 }, { 0.26, 0.48, -0.16 }, { 0, 0.8, 0.32 }, { 0.3, 0.75, 0.3 } },
+	},
+	slab = {
+		height = 1.05, radius = 1.05,
+		blocks = { { 1.35, 0.42, 1.1, 0, 0.21, 0, 8 }, { 1.2, 0.36, 0.95, 0.1, 0.57, 0.05, -10 }, { 0.8, 0.3, 0.65, -0.1, 0.89, 0.1, 14 }, { 0.75, 0.34, 0.7, 0.66, 0.17, 0.3, 34 }, { 0.7, 0.3, 0.62, -0.66, 0.15, -0.32, 22 } },
+		anchors = { { -0.1, 1.04, 0.1 }, { 0.6, 0.76, -0.2 }, { -0.68, 0.41, -0.4 }, { 0.1, 0.55, -0.5 }, { -0.5, 0.76, 0.3 } },
+	},
+	stack = {
+		height = 1.95, radius = 0.8,
+		blocks = { { 1, 0.78, 1, 0, 0.39, 0 }, { 0.76, 0.66, 0.76, 0.06, 1.1, 0 }, { 0.5, 0.45, 0.5, 0, 1.65, 0.04 }, { 0.42, 0.42, 0.42, -0.62, 0.21, -0.4 } },
+		anchors = { { 0, 1.87, 0.04 }, { 0.5, 0.42, 0.1 }, { -0.36, 1.12, 0 }, { 0, 0.4, -0.5 }, { 0.2, 1.15, -0.42 } },
+	},
+	arch = {
+		height = 1.9, radius = 1.05,
+		blocks = { { 1.1, 0.2, 0.7, 0, 0.1, 0, 10 }, { 0.48, 1.3, 0.6, -0.62, 0.8, 0 }, { 0.48, 1.3, 0.6, 0.62, 0.8, 0 }, { 1.85, 0.42, 0.68, 0, 1.6, 0 } },
+		anchors = { { 0, 1.84, 0 }, { 0, 0.24, 0 }, { -0.62, 0.9, -0.32 }, { 0.62, 0.6, -0.32 } },
+	},
+	cluster = {
+		height = 1.9, radius = 0.85,
+		blocks = { { 0.95, 0.4, 0.95, 0, 0.2, 0, 15 }, { 0.6, 0.3, 0.6, 0.6, 0.15, -0.3, 40 }, { 0.55, 0.34, 0.55, -0.5, 0.17, 0.4, 25 } },
+		anchors = {},
+	},
 }
--- Trozos alrededor y encima según la rareza (1 común ... 5 legendario): cuanto más raro, más mineral.
--- Con el central y la pieza tallada de arriba salen 5, 6, 7, 8 y 8 trozos (más la corona).
-local AROUND = { 3, 4, 4, 5, 5 }
-local ON_TOP = { 0, 0, 1, 1, 1 }
-local PILE_OF = { lump = "lump", mound = "lump", heap = "heap", stack = "heap", pillar = "heap", arch = "heap", geode = "cluster", slab = "slab", cluster = "cluster" }
 
--- Lo más alto de una pieza (con su giro), en el mundo.
-local function topOf(part: BasePart): number
-	local cf, h = part.CFrame, part.Size / 2
-	return cf.Position.Y + math.abs(cf.RightVector.Y) * h.X + math.abs(cf.UpVector.Y) * h.Y + math.abs(cf.LookVector.Y) * h.Z
-end
-
--- Roca con mineral. Devuelve el trozo principal, que es el que lleva la etiqueta "Rock"; el resto
--- va dentro. position = punto del suelo.
--- Encargo de Josemi (20-12): «toda la mena que sea mineral, no pongas cubo». La roca ya no es un
--- bloque de piedra con el mineral encima: es un montón de trozos del propio mineral (pepitas de oro,
--- cristales de amatista, lingotes de plomo...), con la silueta de su dibujo. El trozo del centro está
--- de pie y apoyado en el suelo (su base es el suelo, como pedían DrillController y la barra de vida);
--- todos los trozos encogen con el desgaste (RockWear, «crystal»).
+-- Roca con mineral. Devuelve el bloque principal, que es el que lleva la etiqueta
+-- "Rock"; el resto va dentro. position = punto del suelo.
 function Models.rock(def, tier, position, scale)
-	local kind = PILE_OF[Looks.rockShape(def)] or "heap"
-	local pile = PILES[kind]
+	local kind = Looks.rockShape(def) -- silueta del dibujo de referencia (o la de Fields)
+	local shape = ROCK_SHAPES[kind] or ROCK_SHAPES.mound
 	local s = (3.4 + math.min(tier * 0.15, 1.5) + math.random(0, 2) * 0.4) * (scale or 1)
+	-- Encargo de Josemi (19-12): la roca entera es de su mineral. Antes era un bloque de piedra
+	-- parda con el mineral solo por encima y un ribete oscuro debajo que parecía una peana.
+	local stone, stuff, shine = Looks.body(def)
 	local base = C(position) * A(0, RAD(math.random(0, 23) * 15), 0)
-	local mineral = Looks.color(def)
-	local pal = Looks.palette(def)
-	local function chunk(parent, cf, size, color, extra)
-		local opts = { color = color, stone = color ~= nil and color ~= mineral }
-		for k, v in extra or {} do
-			opts[k] = v
+	local glow = (def.rare or def.glow) and NEON or nil
+	local rock
+	for i, b in shape.blocks do
+		local tone = i == 1 and stone or (i % 2 == 0 and light(stone, 0.12) or dark(stone, 0.12))
+		local part = Looks.stone(i) -- bloque con las aristas rotas
+		part.Size = Vector3.new(s * b[1], s * b[2], s * b[3])
+		part.CFrame = base * C(s * b[4], s * b[5], s * b[6]) * A(0, RAD(b[7] or 0), 0)
+		part.Color = tone
+		part.Material = stuff
+		part.Reflectance = shine
+		part.CanCollide, part.CanTouch, part.CastShadow = true, true, true
+		part.Name = "Piedra"
+		part:SetAttribute("Stone", true)
+		part.Parent = rock
+		if i == 1 then
+			rock = part
+			rock.Name = "Rock"
 		end
-		return Looks.chunk(parent, def, cf, size, opts)
 	end
-
-	-- Trozo del centro: de pie, con la base en el suelo.
-	local round = ({ cubo = 0.8, bola = 0.85, perla = 0.85 })[Looks.fill(def.id)] or 1 -- una pieza llena abulta más
-	local rock = chunk(nil, base, s * pile.root * round, pal.main)
-	rock.CFrame = base * C(0, rock.Size.Y / 2, 0)
-	rock.Name = "Rock"
-	rock.CanCollide, rock.CanTouch, rock.CastShadow = true, true, true
-	local rootTop = rock.Size.Y
-
-	-- Trozos alrededor, inclinados hacia fuera y medio hundidos.
-	local rung = Looks.rung(def.id)
-	local tierIndex = math.clamp(Looks.tier(def.id), 1, 5)
-	local ring = AROUND[tierIndex]
-	-- Si los trozos de relleno no tienen la forma del mineral (corazón, ojo...), algunos sitios del
-	-- anillo los ocupan piezas talladas: así se ven tantas como pide la rareza (Looks.RUNG).
-	local carved = if Looks.fill(def.id) == Looks.shape(def.id) then 0 else math.min(rung.minerals - 1, ring - 1)
-	ring -= carved
-	local turn0 = math.random() * math.pi * 2
-	for i = 1, ring do
-		local a = turn0 + (i - 1) / ring * math.pi * 2 + (math.random() - 0.5) * 0.5
-		local size = s * pile.size * (0.86 + math.random() * 0.28)
-		local far = math.max(s * pile.radius, math.max(rock.Size.X, rock.Size.Z) * 0.46) -- que asome del central
-		local at = base * C(math.cos(a) * far, s * pile.y, math.sin(a) * far)
-		local tilt = RAD(pile.tilt + math.random(-6, 6))
-		local cf = at * A(0, -a, 0) * A(0, 0, -tilt) * A(0, RAD(math.random(0, 7) * 45), 0)
-		if pile.flat then
-			cf = at * A(0, -a + RAD(math.random(-20, 20)), 0) * A(0, 0, -tilt)
-		end
-		local color = if pal.alt and i % 2 == 0 then pal.alt else pal.main
-		local part = chunk(rock, cf, size, color)
-		part.CanCollide, part.CastShadow = true, true
+	local first = shape.blocks[1]
+	-- Épico y legendario: aro brillante del color de la rareza asomando por debajo del ribete.
+	local wide = math.max(first[1], first[3]) * s + 3.2
+	Looks.ring(rock, def.id, base, wide, wide)
+	if shape.inner then
+		local n = shape.inner
+		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(Looks.color(def), 0.2), glow)
 	end
-	-- Encima del central (capas y montones).
-	for i = 1, ON_TOP[tierIndex] do
-		local size = s * pile.size * 0.8
-		local cf = base * C(s * 0.12, rootTop * 0.92, -s * 0.06) * A(RAD(14), RAD(math.random(0, 7) * 45), RAD(-10))
-		if pile.flat then
-			cf = base * C(s * 0.08, rootTop + size * 0.08, 0) * A(0, RAD(math.random(20, 70)), 0)
-		end
-		chunk(rock, cf, size, if pal.alt then pal.alt else pal.main).CastShadow = true
-	end
-
-	-- Lo que distingue el dibujo: trocitos que brillan entre los trozos (lava, rayo), manto de musgo
-	-- o nieve encima y motas de otro color.
+	-- Vetas luminosas en la piedra de los minerales más valiosos.
 	local finish = Looks.finish(def.id)
-	if pal.glow then
-		for i = 1, 3 do
-			local a = turn0 + (i - 0.5) / 3 * math.pi * 2
-			local cf = base * C(math.cos(a) * s * 0.42, s * 0.3, math.sin(a) * s * 0.42) * A(RAD(30), RAD(i * 50), RAD(20))
-			chunk(rock, cf, s * 0.34, pal.glow, { stone = false, shape = "tosco", neon = finish >= 3 }).Name = "Detalle"
+	if finish >= 4 and kind ~= "cluster" then
+		local w, h, d = s * first[1], s * first[2], s * first[3]
+		local mid = base * C(s * first[4], s * first[5], s * first[6])
+		local tone = light(Looks.color(def), 0.2)
+		for i, side in finish == 5 and { -1, 1 } or { 1 } do
+			local len, thick = h * 0.42, s * 0.05
+			box(rock, thick, len, 0.16, mid * C(side * w * 0.22, h * 0.14, -side * d / 2), tone, NEON)
+			box(rock, thick, len * 0.8, 0.16, mid * C(side * w * 0.22 + thick, -h * 0.2, -side * d / 2), tone, NEON)
+			box(rock, 0.16, len, thick, mid * C(side * w / 2, h * 0.1, i * d * 0.12), tone, NEON)
 		end
 	end
-	if pal.caps then
-		for i, at in { { 0, 1, 0 }, { 0.5, 0.55, 0.3 } } do
-			local w = s * (if i == 1 then 0.95 else 0.55)
-			local cap = chunk(rock, base * C(s * at[1] * 0.6, rootTop * at[2] + s * 0.02, s * at[3] * 0.6) * A(0, RAD(i * 40), 0), w, pal.caps, { stone = true, shape = "tosco" })
-			cap.Size = Vector3.new(cap.Size.X, cap.Size.Y * 0.34, cap.Size.Z)
-			cap.CFrame = cap.CFrame - Vector3.yAxis * cap.Size.Y * 0.2
-			cap.Name = "Detalle"
+	Looks.detail(rock, def, rock) -- motas, vetas, grietas, musgo o nieve del dibujo
+	Settle.fix(rock)
+	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks).
+	-- Cuántos salen depende de la rareza (Looks.RUNG): el común lleva 2 y el épico 5.
+	local rung = Looks.rung(def.id)
+	local hero: BasePart? = nil
+	if kind == "cluster" then -- el propio mineral es la roca
+		for i, c in { { 1.45, 0, 0.05 }, { 1.0, 0.4, 0.2 }, { 0.9, -0.4, 0.12 }, { 0.7, 0.14, -0.36 }, { 0.55, -0.28, -0.36 } } do
+			if i <= rung.minerals then
+				local size = s * c[1]
+				local lean = Vector3.new(c[2], 2.4, c[3]).Unit
+				local gem = Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true)
+				hero = hero or gem
+			end
 		end
 	end
-	if pal.specks then
-		local half = rock.Size / 2
-		for i, at in { { 0.45, 0.55, -0.62 }, { -0.5, 0.25, -0.55 }, { 0.1, 0.92, 0.2 } } do
-			local p = rock.CFrame * C(at[1] * half.X, (at[2] - 0.5) * 2 * half.Y * 0.8, at[3] * half.Z)
-			chunk(rock, p * A(RAD(i * 33), RAD(i * 57), RAD(i * 21)), s * (0.2 - i * 0.015), pal.specks[(i - 1) % #pal.specks + 1], { stone = true, shape = "cubo" }).Name = "Detalle"
+	for i, a in shape.anchors do
+		if i <= rung.minerals then
+			local top = i == 1 or a[2] > shape.height * 0.72 -- el principal, siempre de pie
+			local out = Vector3.new(a[1], top and 1.6 or 0.45, a[3])
+			local size = s * ((i == 1 and Looks.HERO or Looks.SIZE)[finish] - (i - 1) * 0.02)
+			local gem = Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
+			if i == 1 and kind ~= "cluster" then
+				hero = gem
+			end
 		end
 	end
-
-	-- Minerales: piezas talladas con la forma del dibujo (corazón, ojo, gema...). La principal, arriba;
-	-- cuántas salen depende de la rareza (Looks.RUNG): el común lleva 2 y el épico 5.
-	local hero = Looks.grow(rock, def, (rock.CFrame * C(0, rock.Size.Y * 0.36, 0)).Position, base:VectorToWorldSpace(Vector3.new(0.15, 1.6, -0.25)), s * Looks.HERO[finish] * 0.82, 1)
-	for i = 2, carved + 1 do
-		local a = turn0 + (i - 1.5) / (ring + carved) * math.pi * 2
-		local out = Vector3.new(math.cos(a), 0.7, math.sin(a))
-		Looks.grow(rock, def, (base * C(math.cos(a) * s * 0.6, s * 0.34, math.sin(a) * s * 0.6)).Position, base:VectorToWorldSpace(out), s * (Looks.SIZE[finish] - (i - 2) * 0.03), i)
-	end
-
 	-- Encima del principal: corona de gemas (legendario) y estrellas blancas (raro y mejores).
-	local top = hero.Position + Vector3.yAxis * (hero.Size.Y * 0.5)
-	for k = 1, rung.crown do
-		local angle = RAD(k * 120 + 30)
-		local out = base:VectorToWorldSpace(Vector3.new(math.cos(angle), 1.5, math.sin(angle)))
-		local at = top + base:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle))) * hero.Size.X * 0.32
-		Looks.grow(rock, def, at - Vector3.yAxis * hero.Size.Y * 0.18, out, s * 0.36, k + 6, false, true)
-	end
-	Looks.stars(rock, def.id, top + Vector3.yAxis * s * 0.12, s)
-
-	-- Medidas para el resto del juego: altura (barra de vida, desgaste) y radio (robots, venas).
-	local height, radius = rootTop, 0
-	for _, part in rock:GetDescendants() do
-		if part:IsA("BasePart") and part.Name ~= "Destello" then
-			height = math.max(height, topOf(part) - position.Y)
-			local flat = (part.Position - position) * Vector3.new(1, 0, 1)
-			radius = math.max(radius, flat.Magnitude + math.max(part.Size.X, part.Size.Z) * 0.4)
+	local crownTop = 0
+	if hero then
+		local top = hero.Position + Vector3.yAxis * (hero.Size.Y * 0.5)
+		for k = 1, rung.crown do
+			local angle = RAD(k * 120 + 30)
+			local out = base:VectorToWorldSpace(Vector3.new(math.cos(angle), 1.5, math.sin(angle)))
+			local at = top + base:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle))) * hero.Size.X * 0.32
+			local gem = Looks.grow(rock, def, at - Vector3.yAxis * hero.Size.Y * 0.18, out, s * 0.36, k + 6, false, true)
+			crownTop = math.max(crownTop, gem.Position.Y + gem.Size.Y * 0.5 - position.Y)
 		end
+		Looks.stars(rock, def.id, top + Vector3.yAxis * s * 0.12, s)
 	end
-	-- Épico y legendario: aro brillante del color de la rareza en el suelo, alrededor del montón.
-	Looks.ring(rock, def.id, base, radius * 2 + 1.2, radius * 2 + 1.2)
-	rock:SetAttribute("OreColor", mineral)
-	rock:SetAttribute("Height", height)
-	rock:SetAttribute("Radius", radius)
-	Looks.aura(rock, def, height, position)
+	rock:SetAttribute("OreColor", Looks.color(def))
+	rock:SetAttribute("Height", math.max(s * shape.height, crownTop))
+	rock:SetAttribute("Radius", s * shape.radius)
+	Looks.aura(rock, def, s * shape.height, position)
 	return rock
 end
 
