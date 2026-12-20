@@ -1,5 +1,7 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+**Studio en uso: hilo del mapa, probando desde 03:18 (copia parcelas-studio)**
+
 > 20-12 · **Plaza del principio, guía de pantalla, detalle del mapa y PvE juntados en modo parcelas. En archivos; SIN cargar en Studio y SIN probar en Play** (hilo del mapa).
 > - Se empieza en la plaza antigua (`ParcelasHorno.plaza` trae tiendas, Caja Fuerte, gachapón y Bujía), sin menú JUGAR ni portales a otras regiones; queda solo la puerta del mundo PvE. Camino y flecha a la parcela 1.
 > - Bujía enseña la pantalla con un círculo que parpadea (`Config/Tutorial`, `BujiaGuia`, `Spotlight`). Renacer, apagado.
