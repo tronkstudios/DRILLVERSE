@@ -1,5 +1,7 @@
 # Estado DRILLVERSE · registro de sesiones de Claude
 
+> 22-12 · **Subida a GitHub y al place.** El place de Roblox (105066796348766, versión 176, privado) seguía con el juego del 17-18-12: el modo parcelas solo vivía en `parcelas-studio/Parcelas-Studio.rbxl`. Se cargó en esa copia el código de qa-clasica (incluye «Menas: vuelven las de antes»), se horneó y se probó en Play en PC: arranca sin errores (solo el aviso de espera de `ReplicatedStorage.Navidad`, que aparece luego). IDs de productos a cero. Copia previa: `parcelas-studio/Parcelas-2026-12-22_antes-de-publicar.rbxl`. Código en la rama `claude/subida-22-dic`.
+
 > 20-12 · **Plaza del principio, guía de pantalla, detalle del mapa y PvE juntados en modo parcelas. Cargado en `parcelas-studio/Parcelas-Studio.rbxl`; en Play solo se ha mirado la llegada y el tutorial** (hilo del mapa).
 > - Se empieza en la plaza antigua (`ParcelasHorno.plaza` trae tiendas, Caja Fuerte, gachapón y Bujía), sin menú JUGAR ni portales a otras regiones; queda solo la puerta del mundo PvE. Camino y flecha a la parcela 1.
 > - Bujía enseña la pantalla con un círculo que parpadea (`Config/Tutorial`, `BujiaGuia`, `Spotlight`). Renacer, apagado.
