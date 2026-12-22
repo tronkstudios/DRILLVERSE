@@ -1,87 +1,93 @@
 # DRILLVERSE
 
-**Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`.
+Juego de Roblox para niños pequeños: picas rocas con un taladro, vendes lo que llevas en la mochila, compras taladros y robots mejores y abres parcelas nuevas. Lo hace TronkStudios como proyecto final en grupo.
 
-Simulador de minería de Roblox. El código de Git se compila en dos lugares. Para recuperar la edición que está en Studio hace falta comparar sus exportaciones actuales. **Evita conectar Rojo al original hasta completar esa comparación.**
+[Arquitectura](docs/arquitectura.md) · [Recorrido de la demo](docs/recorrido.md) · [Guion de la demo](docs/demo.md) · [Decisiones y recortes](docs/decisiones.md) · [Pruebas con jugadores](docs/entrevistas/README.md) · [Bitácora](docs/BITACORA.md) · [Guía de entorno](docs/INICIO.md)
 
-[Bitácora de decisiones](docs/BITACORA.md) · [Exportar y comparar con Studio](places/README.md) · [Instrucciones para colaboradores](AGENTS.md)
+## Ficha
 
-## Empezar desde una copia limpia
+| | |
+|---|---|
+| Qué es | Simulador de minería incremental («modo parcelas»): 12 parcelas; la siguiente se abre con más potencia de taladro. |
+| Para quién | Niños de unos 5 años que juegan en Roblox (PC y móvil). |
+| Dónde se juega | Experiencia de Roblox «DRILLVERSE» (place 105066796348766). Ahora es **privada**: solo entran sus colaboradores desde Studio. |
+| Versión jugable | La de `main` del 22-12-2026 (commit 0a397d6), cargada en `Parcelas-Studio.rbxl` y probada en Play en PC ese día. **Aún no está publicada en el place** (ver [decisiones](docs/decisiones.md)). En pantalla sigue poniendo «v0.1.9» (`Config/Version`): **pendiente** de cambiar. |
+| Modelo de ingresos | **Pendiente.** La tienda de Robux está oculta y todos sus IDs están a cero, así que no puede cobrar. No se venden cajas aleatorias, suerte ni monedas. Faltan los números: coste al mes, quién paga, cuánto y cuántos jugadores hacen falta. |
+| Ficha v2 | **Pendiente**: se escribe después de las pruebas con jugadores de fuera ([docs/entrevistas](docs/entrevistas/README.md)). |
 
-Instala Python 3.10 o posterior y [Rojo 7.7.1](https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1). Desde la raíz ejecuta los siguientes comandos. En Windows también puedes usar py.
+## Arrancar el juego desde cero
 
-```sh
-python -m unittest discover -s tests
-python tools/places.py
+El juego tiene dos partes: el **mundo** (mapa, terreno y piezas), que vive en un archivo de lugar de Roblox, y el **código**, que vive en este repositorio, en `studio/src`. Una herramienta copia el código de Git dentro del lugar abierto en Studio.
+
+### 1. Herramientas
+
+- [Roblox Studio](https://create.roblox.com/) con una cuenta que sea colaboradora de DRILLVERSE.
+- [Git](https://git-scm.com/downloads) y [Python 3.10 o posterior](https://www.python.org/downloads/).
+- En Windows, PowerShell. En macOS, cambia `py` por `python3`.
+
+### 2. Clonar
+
+```powershell
+git clone https://github.com/tronkstudios/DRILLVERSE.git
+cd DRILLVERSE
 ```
 
-Abre localmente builds/default.rbxlx o builds/world.rbxlx en Studio y usa Play. No publiques sobre un lugar existente. Los IDs, permisos y datos persistentes de Roblox se gestionan por separado.
+### 3. Abrir el mundo
 
-## Estructura de trabajo
+- **Opción A (equipo):** en Studio abre la experiencia DRILLVERSE desde «Mis experiencias» o «Compartidas conmigo». Hace falta que el dueño te añada con el botón Colaborar.
+- **Opción B (copia local):** abre un archivo `.rbxl` del mundo de parcelas. Está en el PC de josemi (`parcelas-studio/Parcelas-Studio.rbxl`) y **no** se sube a este repositorio porque es público y pesa unos 5 MB. Pídelo al equipo.
 
-| Ruta | Uso |
+**Pendiente:** no hay ninguna forma de levantar el mundo solo con lo que hay en Git. Ver [decisiones](docs/decisiones.md).
+
+### 4. Cargar el código de Git en el lugar
+
+En una terminal, desde la raíz del repositorio, deja corriendo:
+
+```powershell
+py tools/studio_sync/servir_src.py 34902
+```
+
+En Studio, con el lugar abierto en modo Edit, pega en la barra de comandos (o ejecuta con el asistente) el contenido de `tools/studio_sync/sincronizar_y_hornear_parcelas.luau`. Copia todos los scripts de `studio/src`, renueva los módulos y vuelve a construir parcelas, plaza y gachapón. Al acabar devuelve qué scripts han cambiado y si ha fallado alguno.
+
+### 5. Jugar
+
+Pulsa **Probar** (Play) en Studio. En la consola deben salir `[Drillverse] servidor listo` y ningún error en rojo. Studio avisa de que sin publicar no se guarda la partida: es normal.
+
+### 6. Pruebas sin Studio
+
+```powershell
+py tests/luau/qa_correr.py
+py -m unittest discover -s tests
+```
+
+Las pruebas de `tests/luau` ejecutan el código real de `studio/src` sobre un Roblox simulado (necesitan `luau` en el PATH). Qué mira cada una: `tests/luau/QA_LEEME.md`. Algunas todavía esperan el mapa de antes del modo parcelas y fallan; la lista está en `docs/parcelas/INFORME-montaje.md`.
+
+### Claves y datos
+
+El juego no usa claves ni variables de entorno: Roblox da el guardado (DataStore) y las compras. Por eso no hay `.env.example`. Las partidas se guardan con la clave `player_<UserId>`. No se suben datos de jugadores ni archivos privados.
+
+## Estructura
+
+| Ruta | Qué hay |
 |---|---|
-| src/client, src/server, src/shared | Cliente, servidor y módulos comunes |
-| src/world | Lugar de mundo abierto, incluido el taller de mechas |
-| default.project.json, world.project.json | Configuraciones de compilación de Rojo |
-| syncback.project.json | Extracción aislada mediante la guía de places/ |
-| assets/icons, assets/audio, assets/intro, assets/animations | Originales gráficos, sonoros y animaciones |
-| models/robots, models/drills, models/buildings | Modelos exportados y revisados |
-| maps, places | Mapas exportados y copias históricas |
-| tools, tests, docs | Herramientas, pruebas y bitácora |
-| studio, incoming, integracion-misiones | Referencias de integración de versiones anteriores |
+| `studio/src` | **Código del juego actual**: servidor, cliente, módulos comunes, audio, Navidad. Ver [arquitectura](docs/arquitectura.md). |
+| `studio/docs/ESTADO_DRILLVERSE.md` | Qué está hecho, qué se ha probado y cómo, día a día |
+| `tools/studio_sync` | Copiar `studio/src` dentro del lugar abierto en Studio |
+| `tests/luau`, `tests/studio`, `tests` | Pruebas sin Studio, guiones para Studio y pruebas de las herramientas |
+| `tools/economia` | Simulaciones de ritmo y economía (`partida.py`, `sim_pve.py`) |
+| `assets` | Iconos, sonidos e imágenes propios |
+| `docs` | Documentos del proyecto y bitácora |
+| `src`, `default.project.json`, `world.project.json` | Versión anterior (v0.1.9) que se compila con Rojo. **No** es el juego actual. |
+| `incoming`, `integracion-misiones`, `places`, `snapshots` | Referencias e importaciones de versiones anteriores |
 
-Los documentos históricos pueden mencionar las rutas anteriores assets/iconos, assets/sounds y studio/docs para los ensayos. Los directorios de recursos sin exportar están reservados. La compilación solo incluye lo mapeado por cada proyecto Rojo.
+## Cómo trabajamos
 
-## Referencia de la versión anterior
-
-Juego incremental de Roblox: taladra rocas, vende los minerales, compra mejores
-taladros, abre zonas nuevas y monta tu propia mina con robots que pican solos.
-
-## Estado
-
-En desarrollo, sin publicar. Las miniversiones v0.1.N van sumando piezas hasta la **v0.2**; la **v1.0** será
-la que se lance al público. Qué trae cada una y qué falta por comprobar: `CHANGELOG.md`.
-
-Pendiente: llevar el estilo natural del mapa a las otras 11 zonas (hechas: plaza, Pradera y minas privadas), subir los sonidos y logos propios,
-iconos de minerales, probar en móvil y mando, y dar de alta los productos de Robux.
-
-## Contenido
-
-- Plaza de 280 x 280 con tiendas, puesto de venta, tablones de clasificación y calle de minas privadas.
-- 3 regiones a pie con 12 zonas. Cada una tiene 5 minerales (uno raro), una mecánica propia,
-  un personaje con misiones, un tablón con 3 encargos que suben de nivel y, desde la segunda, enemigos (menos en Islas Flotantes). La siguiente se abre con potencia y con los encargos hechos.
-- 14 taladros, 4 mejoras y álbum de minerales raros (+5 % de monedas cada uno). No hay renacimientos.
-- Misiones que dan robots, cajas y tuercas. Los robots tienen rareza, función y nivel.
-- Combate: temblores, enemigos por zona, habilidad de cada taladro, choque de taladros y PvP opcional.
-- Carretillas para correr más y mechas en la última fase (`docs/README_MECHAS.md`).
-- Mina privada mejorable. Los robots pican en ella; con "Mis robots" eliges cuáles te acompañan.
-- Clasificaciones globales: monedas ganadas, rocas rotas y enemigos derrotados.
-- Premio diario con racha, misiones del día, panel «Top» (servidor, semana y siempre), comercio entre jugadores, códigos y premio por el grupo. Eventos y jefes hechos pero apagados (`docs/RETENCION.md`).
-- Robux: robot dorado, nivel de mina, hueco extra y pase x2. Los IDs van en `src/shared/Config/Products.lua`.
-
-Todos los modelos se hacen con piezas desde código (`src/shared/Models.lua`).
-
-## Para conectar otros módulos
-
-`MinerService` (robots acompañantes en el combate):
-
-- `getFollowers(player)` -> `{ { id, model, power }, ... }`
-- `followerDps(player)` -> daño por segundo de todos los acompañantes
-- `setCombatTarget(player, model, onHit)`: van a por ese modelo. `onHit(id, power, model)` es
-  opcional y se llama en cada golpe. MinerService no reparte daño. Con `nil`, terminan.
-- `setSpectating(player, true, posición)`: semicírculo mirando el choque. `false` para volver.
-
-`GameService`: `damageRock(rock, damage, player)` devuelve `def, value` si la roca se rompe;
-`collect`, `addCoins(player, data, amount)`, `sync(player)`, `notify(player, texto)`, `remotes`.
-
-`MapService.MOUNTAIN_ORIGIN`: borde de entrada de la parcela de 960 x 1120, a la altura del suelo
-y mirando hacia dentro. El penúltimo taladro es el 13 (potencia 95000).
-
-Rocas: etiqueta `Rock`; atributos `FieldId`, `RockId`, `HP`, `MaxHP`, `Value`, `OwnerId` (mina privada),
-`Spot`, `SpawnPos`, `OreColor`, `Height`, `Radius`, `Ice`, `Temp`.
-Marcador de Roblox (leaderstats): `Monedas` y `Potencia`. Para el combate: `data.enemiesBeaten`.
+- `main` es la versión que se enseña. Cada tarea va en su rama y entra en `main` con una PR que revisa otra persona del equipo, con la prueba manual del recorrido (plantilla en `.github/pull_request_template.md`).
+- Cada cambio deja motivo y pruebas en la [bitácora](docs/BITACORA.md) y en `studio/docs/ESTADO_DRILLVERSE.md`.
+- «Probado» quiere decir ejecutado. Se separa PC, móvil real, mando, dos jugadores y guardado real.
+- Se usa un agente de IA (Claude). En cada PR se dice qué hizo el agente y qué decidió la persona.
+- No se publica en Roblox ni se activan cobros sin permiso expreso del equipo.
 
 ## Dónde equilibrar
 
-`src/shared/Config/` y `src/shared/Formulas.lua`.
+`studio/src/shared/Config/` (parcelas, taladros, robots, premios) y `studio/src/shared/Formulas.lua`.

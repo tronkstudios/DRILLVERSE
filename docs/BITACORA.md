@@ -316,3 +316,9 @@ Pruebas: `qa_economia` 7 (nueva «presupuesto de premios al picar»), `qa_suerte
 Cambio: sincronizado todo `studio/src` (mapa, combate, sonidos, iconos, guía de Bujía y economía) y horneado `BosqueBuilder.build()`. `SNOW_BY_ZONE["Bosque"] = 0.08`, luz violeta más suave, cartel de las minas 2 a 4 sin «¡Entra y pica!» y `DialogoNpc` en `QuestController` (este último en archivos, sin instalar). `tools/studio_sync/sincronizar.luau` guarda el guion de copia.
 Motivo: josemi pidió parar la partida e instalar; la Navidad pintaba de blanco toda la región y la caja de Bujía se montaba con la de Chispa.
 Pruebas en Play (PC): 304 rocas, ninguna fuera de su zona; se entra y se sale andando de la cueva 1; la barrera de la mina 2 no deja pasar; 60 fps en el campamento; consola sin errores. Sin probar: móvil, minas 3 y 4, combate, sonidos, economía, mando a fondo, dos jugadores y guardado real.
+
+## 22-12-2026 · Documentos de la rúbrica del proyecto final
+
+Cambio: README reescrito (ficha, arranque desde cero con `studio/src` y `servir_src.py`, estructura actual); nuevos `docs/arquitectura.md`, `docs/recorrido.md`, `docs/demo.md`, `docs/decisiones.md`, `docs/entrevistas/` (README y plantilla) y `.github/pull_request_template.md`.
+Motivo: josemi pidió seguir la rúbrica de clase (aulaenlanube.com, proyecto final en grupo): README con arranque, arquitectura que coincida con el código, guion de demo con tabla hecho/simulado/pendiente, decisiones con fecha y motivo, fichas de pruebas con jugadores y plantilla de PR con prueba manual y «Qué hizo el agente y qué decidí yo».
+Pruebas: solo documentación. Las rutas, servicios, remotos y la clave de guardado se comprobaron en el código de `studio/src`. Lo que no consta (modelo de ingresos, reparto de la demo, pruebas con jugadores, motivo de apagar el renacer) queda marcado como pendiente.
