@@ -1,0 +1,62 @@
+DRILLVERSE / GUÍA RÁPIDA
+
+PARA JUGAR
+En GitHub o en tu clon local, abre parcelas-studio/DRILLVERSE-Parcelas.rbxl.
+Es la versión buena de parcelas del 22/12/2026. Abre Play en Roblox Studio.
+Para guardar cambios, detén Play y pulsa Ctrl+S.
+
+PARA PROGRAMAR CON IA
+1. Abre la raíz del repositorio en Claude Code o Codex.
+2. En Studio activa el MCP oficial y Quick Connect. Pide a la IA comprobar
+   que está conectada a DRILLVERSE-Parcelas.rbxl.
+3. Desde el repositorio ejecuta:
+   rojo serve parcelas-studio/default.project.json --address 127.0.0.1 --port 34872
+   En una copia del .rbxl, sal de Play y conecta Plugins > Rojo.
+   Comprueba que el proyecto se llama DRILLVERSE-Parcelas. Revisa cambios.
+   Si propone borrados inesperados, cancela.
+No uses builds/default.rbxlx, que pertenece a la versión antigua.
+No uses Rojo build para reconstruir el mapa: el .rbxl ya contiene el mundo.
+Consulta parcelas-studio/README.md para instalar herramientas.
+
+CÓMO PEDIRLO
+Escribe «Usa roblox-ui para que la mochila no tape el botón de salto en móvil».
+También vale /roblox-ui en Claude Code o $roblox-ui en Codex.
+Si trabajas con ambos, deja que uno edite y que el otro revise.
+
+LAS QUE MÁS VAS A USAR
+
+roblox-ui  ·  Cuando un menú tapa el juego o se corta en móvil.
+https://github.com/EL4CTEO/roblox-skills/tree/main/skills/roblox-ui
+
+roblox-vfx  ·  Chispas y roturas. Pide «Distingue el último golpe sin tapar la roca».
+https://github.com/zriptic/roclicks-skills/tree/main/roblox-vfx
+
+roblox-audio  ·  Mezcla música y sonidos. Pide «Que el metal suene distinto al cristal».
+https://github.com/EL4CTEO/roblox-skills/tree/main/skills/roblox-audio
+
+roblox-characters-animation  ·  Haz coincidir la punta del taladro con el impacto.
+https://github.com/EL4CTEO/roblox-skills/tree/main/skills/roblox-characters-animation
+
+roblox-world-building  ·  Para iluminar la mina, colocar modelos o guiar al jugador.
+https://github.com/EL4CTEO/roblox-skills/tree/main/skills/roblox-world-building
+
+roblox-performance  ·  Si bajan los FPS, mide qué lo causa antes de quitar efectos.
+https://github.com/EL4CTEO/roblox-skills/tree/main/skills/roblox-performance
+
+PARA PROGRAMAR Y REVISAR
+Estas seis están en https://github.com/EL4CTEO/roblox-skills/tree/main/skills
+
+roblox-game-systems  ·  Calcula cuánto hay que picar para comprar el siguiente taladro.
+roblox-luau          ·  Escribe y revisa los scripts del juego.
+roblox-data-stores   ·  Revisa si se guardan las monedas, los robots y las mejoras.
+roblox-security      ·  Comprueba que el servidor valide compras y recompensas.
+roblox-testing       ·  Reproduce un fallo y comprueba si se ha arreglado.
+roblox-studio-mcp    ·  Pide a la IA que inspeccione y pruebe la copia abierta.
+
+La de efectos está adaptada a DRILLVERSE. Las demás proceden de EL4CTEO.
+En el Asistente de Studio también tienes rbx-generate-animation para animar,
+rbx-device-simulator-lua para móvil y rbx-perf-profiling para medir rendimiento.
+Las skills guían a la IA. Rojo sincroniza el código. MCP le da acceso a Studio.
+Juego   https://github.com/tronkstudios/DRILLVERSE
+Rojo    https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1
+MCP     https://create.roblox.com/docs/studio/mcp

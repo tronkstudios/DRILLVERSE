@@ -1,5 +1,7 @@
 # DRILLVERSE
 
+> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+
 **Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`.
 
 Simulador de minería de Roblox. El código de Git se compila en dos lugares. Para recuperar la edición que está en Studio hace falta comparar sus exportaciones actuales. **Evita conectar Rojo al original hasta completar esa comparación.**

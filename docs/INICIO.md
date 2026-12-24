@@ -1,5 +1,7 @@
 # Retomar DRILLVERSE en otro ordenador
 
+> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](../parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](../parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+
 Cada persona trabaja con su propia copia de Git. GitHub guarda el historial, Rojo convierte los archivos en lugares y Roblox Studio permite abrirlos y jugar. La primera vez sigue los pasos en orden. Si ya tienes las herramientas, empieza por el diagnóstico y omite lo que esté listo.
 
 ## 1. Preparar el equipo
