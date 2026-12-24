@@ -1,7 +1,7 @@
 -- Región 1 (docs/regiones/PLAN.md). Encargo de Josemi (19-12): «el hub no está para picar, está para
 -- ir», un solo hub, sencillo, y cada sitio en su propio mapa. Son seis mapas cerrados y lejos unos de
 -- otros (Config/Mapas):
---   * El campamento (hub): el árbol gigante en medio, Bujía, Chispa, las tiendas, la Caja Fuerte y una
+--   * El campamento (hub): el árbol gigante en medio, Bujía, Chispa, las tiendas y una
 --     entrada pequeña a cada zona (E), todo unido por senderos.
 --   * Pradera Pedrusca, Bosque de Setas, Playa de Coral y Cantera Vieja: un mapa por zona, con sus
 --     mina grande por plantas dentro de una montaña (MinaGrande) y la puerta de vuelta.
@@ -525,7 +525,7 @@ local function onlyHere(model)
 end
 
 -- Senderos del mapa, cada uno con sus puntos. Campamento: avenida de la aparición al árbol, corro
--- alrededor del árbol y ramales a las entradas, las tiendas y la Caja Fuerte. En las zonas: de la
+-- alrededor del árbol y ramales a las entradas, las tiendas. En las zonas: de la
 -- llegada al centro y del centro a cada mina, con una curva suave.
 local function routes()
 	if routeList then
@@ -727,30 +727,6 @@ function Bosque.arrival(parent, Props)
 end
 
 ------------------------------------------------------------------ CAJA FUERTE Y SALIDAS
--- Puerta de la Caja Fuerte del campamento (CajaFuerteService.bindDoor la conecta al arrancar).
-local function vault(parent, cf)
-	local model = group(parent, "CajaFuerte")
-	local stone, steel, gold = RGB(150, 146, 140), RGB(120, 126, 136), RGB(236, 190, 70)
-	box(model, 18, 1, 14, cf * C(0, 0.5, 0), dark(stone, 0.15), SOLID)
-	box(model, 16, 11, 12, cf * C(0, 6.5, 2), stone, SOLID)
-	box(model, 17, 1.2, 13, cf * C(0, 12.6, 2), light(stone, 0.12), SOLID)
-	for _, x in { -6.6, 6.6 } do
-		box(model, 1.6, 11, 1.4, cf * C(x, 6.5, -4.3), dark(stone, 0.12), SOLID)
-	end
-	-- Puerta redonda de acero (en cubos) con su rueda dorada.
-	box(model, 8, 8, 0.8, cf * C(0, 5.6, -4.2), steel, SOLID)
-	box(model, 6, 9.2, 0.8, cf * C(0, 5.6, -4.25), steel, SOLID)
-	box(model, 9.2, 6, 0.8, cf * C(0, 5.6, -4.25), steel, SOLID)
-	box(model, 3.6, 0.6, 0.6, cf * C(0, 5.6, -4.9), gold, SOFT)
-	box(model, 0.6, 3.6, 0.6, cf * C(0, 5.6, -4.9), gold, SOFT)
-	box(model, 1.2, 1.2, 0.8, cf * C(0, 5.6, -5), light(gold, 0.15), SOFT)
-	local door = box(model, 9, 10, 1, cf * C(0, 5.6, -5.4), RGB(0, 0, 0), { Name = "PuertaCaja", Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
-	door:SetAttribute("CajaFuerte", 1)
-	prompt(door, "Abrir", "Caja Fuerte", 14)
-	sign(model, cf * C(0, 15.2, -2), 15, 3, "CAJA FUERTE", RGB(60, 64, 72), gold)
-	return model
-end
-
 ------------------------------------------------------------------ CAMPAMENTO
 function Bosque.camp(parent, Props, QuestNpcs)
 	local camp = group(parent, "Campamento")
@@ -767,7 +743,6 @@ function Bosque.camp(parent, Props, QuestNpcs)
 	sell:SetAttribute("Bellota", true)
 	-- Don Bellota detrás de su mostrador, y Bujía a un lado de la aparición.
 	QuestNpcs.build(camp, sell.CFrame * C(0, -1.9, 2.6), "Bellota")
-	vault(camp, CFrame.lookAt(plaza(-46, -54), plaza(-6, 0)))
 	-- Bujía y Chispa se mudan al campamento (en la plaza no quedan dos iguales).
 	local plazaModel = parent.Parent:FindFirstChild("Plaza")
 	for _, id in { "Bujia", "Chispa" } do

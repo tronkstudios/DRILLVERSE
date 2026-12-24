@@ -31,6 +31,8 @@ local gui, scale, right, events, lane, band
 local changed = Instance.new("BindableEvent")
 HudLayout.Changed = changed.Event -- se dispara al cambiar el tamaño de pantalla o el estado
 HudLayout.folded = false
+-- ¿Cabe la fila de la meta (HudController)? Si se ve, es LA meta: la tarjeta del objetivo se queda breve.
+HudLayout.metaFits = true
 
 local function viewport()
 	return workspace.CurrentCamera.ViewportSize
@@ -74,9 +76,10 @@ end
 -- La banda se estrecha hasta BAND_MIN para caber en el hueco libre (móvil de 568 o de 320 px);
 -- HudController reparte ese ancho entre sus cifras.
 local BAND_MIN = 220
+local BAND_WIDE = 474 -- con el valor de la mochila («≈ 45») al lado de 19/25
 local bandWidth = nil
 function HudLayout.bandWidth()
-	return bandWidth or (if HudLayout.compact() then 290 else 392)
+	return bandWidth or (if HudLayout.compact() then 290 else BAND_WIDE)
 end
 function HudLayout.cardWidth()
 	return if HudLayout.compact() then 240 else 300
@@ -120,19 +123,19 @@ local function jumpTop()
 	if jump and jump.Visible and jump.AbsoluteSize.Y > 0 then
 		top = jump.AbsolutePosition.Y
 	end
-	-- También los botones táctiles de combate (ATQ, DEF, ESQ) y los del Brainbot pilotado: con un
-	-- enemigo cerca los copos y los avisos se apartan de ellos.
+	-- Reservar los mandos de ataque y su pista.
 	if right then
 		local left = right.AbsolutePosition.X
 		local edge = left + right.AbsoluteSize.X
-		for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
+		for _, name in { "CombatHud" } do
 			local hud = player.PlayerGui:FindFirstChild(name)
 			if hud and hud.Enabled ~= false then
 				for _, d in hud:GetChildren() do
-					if d:IsA("GuiButton") and d.Visible and d.AbsoluteSize.Y > 0 then
+					if (d:IsA("GuiButton") or d.Name=="Mandos") and d.Visible and d.AbsoluteSize.Y > 0 then
 						local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
 						if x1 > left and x0 < edge then
-							top = math.min(top, d.AbsolutePosition.Y)
+							local lock=d:FindFirstChild("Objetivo")
+							top = math.min(top, if lock and lock.Visible then lock.AbsolutePosition.Y else d.AbsolutePosition.Y-4)
 						end
 					end
 				end
@@ -161,6 +164,18 @@ end
 -- Los eventos (copos, Megaveta) se apartan si la columna los llevaría hasta el botón de saltar.
 local eventsHeight = 54
 local toastActive, toastHeight = false, 0
+-- Si la barra de mandos ocupa el espacio de la misión, el selector de rival tiene prioridad.
+function HudLayout.coveredByCombat()
+ if not right or not HudLayout.compact() then return false end
+ local c=player.PlayerGui:FindFirstChild("CombatHud")
+ local m=c and c:FindFirstChild("Mandos")
+ if not m or not m.Visible then return false end
+ local card=right:FindFirstChild("Objetivo")
+ local top=jumpTop()
+ local height=if card and card.AbsoluteSize.Y>10 then card.AbsoluteSize.Y else 110
+ return right.AbsolutePosition.Y+height+GAP>top
+end
+
 local function eventsFit()
 	local card = right:FindFirstChild("Objetivo")
 	local bottom = if card and card.Visible then card.AbsolutePosition.Y + card.AbsoluteSize.Y else right.AbsolutePosition.Y
@@ -176,7 +191,7 @@ local function updateEvents()
 	end
 	-- En compacto, mientras se ve un aviso, el aviso ocupa el sitio de los eventos.
 	local toastHere = toastActive and HudLayout.compact()
-	local show = not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen() and not toastHere and eventsFit()
+	local show = not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen() and not toastHere and not HudLayout.coveredByCombat() and eventsFit()
 	if events.Visible ~= show then
 		events.Visible = show
 	end
@@ -196,7 +211,7 @@ local function place()
 	-- Banda de recursos en el hueco entre el Menú (compacto) y la tarjeta; centrada si cabe y,
 	-- si no, más estrecha (hasta BAND_MIN). Si ni así cabe al lado de la tarjeta (móvil en
 	-- vertical), la tarjeta baja bajo la banda y la banda usa todo el ancho que queda.
-	local base = if compact then 290 else 392
+	local base = if compact then 290 else BAND_WIDE
 	local left = MARGIN + (if compact then (MENU + GAP) * s else 0)
 	local rightEdge = size.X - MARGIN - HudLayout.cardWidth() * s - GAP
 	local free = (rightEdge - left) / s
@@ -213,6 +228,11 @@ local function place()
 		top = math.max(top, math.ceil(8 + ((if compact then BAND_H.small else BAND_H.wide) + 5 + GOAL_H) * s + GAP))
 	end
 	right.Position = UDim2.new(1, -MARGIN, 0, top)
+	-- Al lado de la banda, los eventos (RENACER, copos) no son más anchos que la tarjeta: con la
+	-- tarjeta breve suben hasta la altura de la meta y la pisarían. Lo que no quepa baja de fila.
+	if events then
+		events.Size = UDim2.fromOffset(if compact and not HudLayout.stacked then HudLayout.cardWidth() else 300, 0)
+	end
 	changed:Fire()
 end
 

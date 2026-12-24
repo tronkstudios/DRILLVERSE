@@ -5,6 +5,7 @@ local ConfigService = game:GetService("ConfigService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config.Navidad)
@@ -183,11 +184,21 @@ local function robotHat(model)
 end
 
 ------------------------------------------------------------------ ENCENDER Y APAGAR
+-- Decoración de invierno del mapa (grupo NavidadOpus): fuera de temporada se guarda en ServerStorage.
+local opus = workspace:WaitForChild("Map"):FindFirstChild("NavidadOpus") or ServerStorage:FindFirstChild("NavidadOpus")
+local function dressMap(on)
+	if opus then
+		opus.Parent = if on then workspace.Map else ServerStorage
+	end
+end
+dressMap(false)
+
 local function set(on)
 	if on == active then
 		return
 	end
 	active = on
+	dressMap(on)
 	ReplicatedStorage:SetAttribute("NavidadActiva", on)
 	local miners = workspace:FindFirstChild("Miners")
 	if on then
@@ -269,7 +280,7 @@ end
 
 -- El juego tiene que estar en marcha: el remoto Reveal lo crea VeinService.start, lo último que hace falta.
 ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Reveal", 60)
-workspace:WaitForChild("CanteraBienvenida", 30)
+-- Los puntos de bienvenida se conectan al aparecer, sin demorar la Navidad.
 
 -- Enganches sin tocar los otros servicios: se envuelven sus funciones.
 local rockBroken = VeinService.rockBroken
@@ -287,12 +298,18 @@ MapService.onRespawn = function(field, rock)
 	end
 	maybeRock(rock, Config.ROCK_CHANCE)
 end
-local quarry = workspace:FindFirstChild("CanteraBienvenida")
-if quarry then
+local function welcome(quarry)
+	if quarry.Name ~= "CanteraBienvenida" then return end
 	quarry.ChildAdded:Connect(function(rock)
 		maybeRock(rock, Config.QUARRY_CHANCE)
 	end)
+	if active then
+		for _,rock in quarry:GetChildren() do maybeRock(rock, Config.QUARRY_CHANCE) end
+	end
 end
+workspace.ChildAdded:Connect(welcome)
+local quarry = workspace:FindFirstChild("CanteraBienvenida")
+if quarry then welcome(quarry) end
 local miners = workspace:WaitForChild("Miners", 30)
 if miners then
 	miners.ChildAdded:Connect(robotHat)

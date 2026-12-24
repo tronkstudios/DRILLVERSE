@@ -24,12 +24,23 @@ local Products = {
 	},
 }
 
--- Lo que enseña la tienda. testPrice = precio de prueba: solo se ve en Studio. En el juego
+-- RETENIDOS (24-12-2026, revisión de vías de dinero a azar): aunque un día tengan ID, no se ofrecen
+-- mientras haya premios al azar que se paguen con monedas del juego: aceleran las monedas que los
+-- pagan o tocan el combate. Quien ya tenga uno lo conserva: la entrega y los derechos
+-- (MonetizationService) no pasan por aquí.
+Products.HELD = {
+	DoubleCoins = "x2 monedas: paga más premios al azar",
+	Vip = "más robots: más monedas para premios al azar",
+	MineSlot = "más robots: más monedas para premios al azar",
+	MechaDorado = "robot con producción y combate",
+	Starter = "lleva un robot que produce y pelea",
+}
+
+-- Lo que enseña la tienda: un solo aspecto, sin ventaja.
+-- testPrice = precio de prueba: solo se ve en Studio. En el juego
 -- se enseña siempre el precio real que da Roblox (puede cambiar por región).
 Products.CATALOG = {
 	{ name = "SkinNeon", kind = "pass", testPrice = 49 },
-	{ name = "MineSlot", kind = "product", testPrice = 79, max = 4 },
-	{ name = "Starter", kind = "pass", testPrice = 99 },
 }
 
 Products.STARTER = { robot = "Tractoron", skin = "Pionera" } -- contenido fijo, sin azar
@@ -40,7 +51,7 @@ function Products.idOf(name)
 end
 
 function Products.onSale(name)
-	return Products.idOf(name) ~= 0
+	return Products.idOf(name) ~= 0 and Products.HELD[name] == nil
 end
 
 -- ¿Se enseña la tienda? Solo si hay algo a la venta (o en la vista previa de Studio).

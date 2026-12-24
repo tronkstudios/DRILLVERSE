@@ -13,6 +13,9 @@
 -- scrap, vault, megavein, portal. Atlas4 (assets/icons/generados): talk, sound, unlock, zone, tap,
 -- comfort, soundOff. Todos con sprite propio en IconSprites (tools/iconos_generados.py).
 -- Minerales, tesoros y premios (MineralSprites): Icons.art(parent, props) + Icons.setArt(hueco, clave).
+-- En la versión local priorizamos los dibujos del taller cuando el dispositivo los admite.
+local workshop = script.Parent:FindFirstChild("AtlasTaller")
+local Atlas = if workshop then require(workshop) else nil
 local Sprites = require(script.Parent.IconSprites)
 local Art = require(script.Parent.MineralSprites) -- minerales, tesoros y premios (assets/icons/minerales)
 
@@ -40,8 +43,9 @@ end
 -- los mismos dibujos a 32x32 desde MineralSprites. Uso: Icons.art(...) y Icons.setArt(...).
 Icons.ART = { 0, 0, 0, 0, 0 }
 
--- Imágenes sueltas de los iconos que el pack no trae (tuercas y visto bueno).
-Icons.IMAGES = { nut = 116259696023449, check = 114768756376610 }
+-- Imágenes sueltas subidas a Roblox. Vacío: las de tuercas y visto bueno no tenían permiso en este
+-- juego y solo daban un aviso al cargar. Las dos se pintan con su dibujo local (AtlasTaller, IconHD).
+Icons.IMAGES = {} :: { [string]: number }
 
 -- Iconos que Josemi entrega en assets/icons/chatgpt (tools/iconos_entrantes.py, Shared/IconExtra):
 -- normal = iconos nuevos; navidad = versión navideña, solo con ReplicatedStorage.NavidadActiva.
@@ -115,6 +119,7 @@ local ALIAS = {
 
 -- Un nombre desconocido se prueba en minúsculas («Coin» → «coin») antes de caer en la estrella.
 local function resolve(name: string): string
+	if Atlas and Atlas.has(name) then return name end
 	if extraCell.normal[name] ~= nil then
 		return name -- un dibujo propio entregado después (p. ej. rebirth) gana al alias antiguo
 	end
@@ -128,7 +133,7 @@ end
 
 function Icons.has(name: string): boolean
 	name = resolve(name)
-	return Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil or extraCell.normal[name] ~= nil
+	return (Atlas and Atlas.has(name)) or Sprites[name] ~= nil or SLOTS[name] ~= nil or previews[name] ~= nil or extraCell.normal[name] ~= nil
 end
 
 -- Navidad activa (la pone navidad/Navidad.server.lua). Los iconos ya pintados que tienen versión
@@ -403,9 +408,12 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 	local atlasId = atlasIndex and Icons.ATLAS[atlasIndex]
 	local image = Icons.IMAGES[name]
 	local holder: GuiObject
-	local special = (Icons.navidad() and extraLabel(name, "navidad")) or nil
-	local extra = if not special and extraCell.normal[name] ~= nil then extraLabel(name, "normal") else nil
-	if special then
+	local painted = Atlas and Atlas.new(name)
+	local special = not painted and (Icons.navidad() and extraLabel(name, "navidad")) or nil
+	local extra = if not painted and not special and extraCell.normal[name] ~= nil then extraLabel(name, "normal") else nil
+	if painted then
+		holder = painted
+	elseif special then
 		holder = special
 		holder:SetAttribute("Navidad", true)
 	elseif atlasId and atlasId ~= 0 and loaded["#atlas" .. atlasIndex] then
@@ -428,7 +436,7 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		(label :: any).ImageContent = hdContent[name]
 		holder = label
 	else
-		local spriteName = if Sprites[name] then name else (fallback[name] or "star")
+		local spriteName = if Sprites[name] then name else (fallback[name] or ({attack="sword",especial="power",guard="heart",dodge="speed"})[name] or "star")
 		local content = contentFor(if previews[name] then name else spriteName, Sprites[spriteName])
 		if content then
 			local label = Instance.new("ImageLabel")
@@ -466,7 +474,7 @@ function Icons.new(parent: Instance?, name: string, props: { [string]: any }?): 
 		end
 	end
 	holder.Parent = parent
-	if parent and extraCell.navidad[name] ~= nil and holder:IsA("ImageLabel") then
+	if not painted and parent and extraCell.navidad[name] ~= nil and holder:IsA("ImageLabel") then
 		watchFestive(holder, name)
 	end
 	if parent and parent:IsA("GuiButton") then
@@ -529,7 +537,12 @@ function Icons.setArt(holder: Frame, key: string?): boolean
 	local show: GuiObject? = nil
 	if cell then
 		local atlasId = Icons.ART[cell[1]]
-		if atlasId ~= 0 and loaded["#art" .. cell[1]] then
+		local rich=Atlas and Atlas.texture(key)
+		if rich then
+			local label=artLabel(holder,"Espiral")
+			label.ImageContent=rich
+			show=label
+		elseif atlasId ~= 0 and loaded["#art" .. cell[1]] then
 			local label = artLabel(holder, "Atlas")
 			label.Image = "rbxassetid://" .. atlasId
 			label.ImageRectSize = Vector2.new(256, 256)

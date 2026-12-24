@@ -14,7 +14,7 @@ local function defaults()
 	return {
 		brainbots = {
 			owned = {},      -- [id] = { level = 0..MAX_LEVEL }
-			active = "",     -- Brainbot que pilotas ("" = ninguno)
+			active = "",     -- Ayudante que trabaja en la mina ("" = ninguno)
 			mode = "",       -- modo puesto ("" = el modo estrella del robot)
 			paints = {},     -- [pintura] = true (pinturas de jefe)
 		},
@@ -125,7 +125,7 @@ end
 
 -- Lo que CombatService aplica a un jugador: { dealt, taken, reach, speed }.
 -- species = especie del bicho golpeado (para el bonus del trofeo) o nil.
--- withBot = false: no cuenta el Brainbot (p. ej. aún no está montado).
+-- withBot = false: no cuenta el Brainbot (el trabajo de mina no altera al jugador).
 function PveFormulas.combatModifiers(data, species: string?, withBot: boolean?)
 	local dealt, taken, reach, speed = 1, 1, 0, 1
 	local bb = data and data.brainbots

@@ -11,6 +11,10 @@
 --   * Prioridad: escena (menú principal, MusicController.setScene) > jefe > mina > zona > región (el
 --     Bosque, Assets.MusicRegions) > plaza. La región es el fondo: al salir de una mina o zona vuelve
 --     la del bosque, no la de la plaza.
+--   * Parcela recién abierta (MusicController.welcome): tras el motivo entra suave su música un rato, aunque aún no
+--     hayas llegado. Si llegas mientras suena, sigue sin cortarse; si no, vuelve la del sitio.
+--   * Una pista que ya suena no se corta ni se duplica: si la comparte el sitio nuevo sigue por donde va, y si
+--     vuelves mientras se apagaba, sube otra vez desde ahí.
 --   * Respeta los ajustes: con la música (o todo) en 0 las pistas se pausan en vez de sonar a volumen cero,
 --     y al volver el volumen siguen por donde iban. Lo mismo con el ambiente y los efectos.
 local Players = game:GetService("Players")
@@ -41,6 +45,8 @@ local scene: string? = nil -- "menu" mientras está el menú principal
 -- grave al bajar cada planta. Para salir hace falta estar fuera un momento (la boca no parpadea).
 local MINE_LEAVE_WAIT = 1.5
 local inMine, mineOutAt, planta = false, 0, nil
+local WELCOME_WAIT, WELCOME_TIME = 1.5, 30 -- s que se deja al motivo de la parcela y s que suena su música sin estar en ella
+local welcome: { theme: string, from: number, zone: number? }? = nil
 local SCENE_FADE = 1.5 -- la música del menú entra algo más rápido que un cambio de zona
 
 local function insideZone(id: number, position: Vector3, extra: number): boolean
@@ -136,7 +142,12 @@ local function festive(): boolean
 	return ReplicatedStorage:GetAttribute("NavidadActiva") == true
 end
 
+local preview = require(Shared.AudioTaller)
+local localTrack = if preview[1] then { { preview[1], 0.29 } } else nil
+local winterTrack = if preview[19] then { { preview[19], 0.26 } } else nil
 local function listOf(name: string)
+	if winterTrack and (name == "navidad/hub" or name == "navidad/plaza") then return winterTrack end
+	if localTrack then return localTrack end
 	return Assets.MusicNavidad[name:match("^navidad/(.+)$") or ""] or Assets.Music[name]
 end
 
@@ -148,9 +159,14 @@ local function start(name: string, seconds: number)
 	active = 3 - active
 	local deck = decks[active]
 	local sound = deck.sound
+	if deck.track == track[1] and sound.IsPlaying then -- aún se estaba apagando: vuelve a subir sin reiniciarse
+		fade(deck, track[2], seconds)
+		return
+	end
+	deck.track = track[1]
 	sound:Stop()
 	sound.Volume = 0 -- antes del fundido: el tween parte de aquí y no hay chasquido
-	sound.SoundId = "rbxassetid://" .. track[1]
+	sound.SoundId = if type(track[1]) == "string" then track[1] else "rbxassetid://" .. track[1]
 	sound:Play()
 	sound.TimePosition = saved.time
 	deck.startedAt = os.clock()
@@ -166,10 +182,17 @@ function ambience(name: string?)
 		return
 	end
 	bedName = key
-	stopDeck(beds[bedOn], 2.5)
+	local before = beds[bedOn]
+	if def and before.track == def[1] and before.sound.IsPlaying then -- el mismo bucle en los dos sitios: no se corta
+		TweenService:Create(before.sound, TweenInfo.new(2.5), { PlaybackSpeed = def[3] or 1 }):Play()
+		fade(before, def[2], 2.5)
+		return
+	end
+	stopDeck(before, 2.5)
 	if def then
 		bedOn = 3 - bedOn
 		local deck = beds[bedOn]
+		deck.track = def[1]
 		deck.sound:Stop()
 		deck.sound.SoundId = "rbxassetid://" .. def[1]
 		deck.sound.PlaybackSpeed = def[3] or 1
@@ -222,25 +245,46 @@ local function step()
 	end
 	local isBoss = wanted == "boss"
 	ambience(if isBoss or isScene then nil else wanted)
+	if welcome and os.clock() >= welcome.from then
+		local elsewhere = zone ~= nil and zone ~= welcome.zone -- has entrado en una parcela: manda la suya
+		if isBoss or isScene or elsewhere or os.clock() > welcome.from + WELCOME_TIME then
+			welcome = nil
+		else
+			wanted = welcome.theme
+		end
+	end
 	if not musicOn then
 		return -- con la música en 0 no se cambia de pista: al subirla sigue por donde iba
 	end
-	if festive() and Assets.MusicNavidad[wanted] then
+	if festive() and (Assets.MusicNavidad[wanted] or (winterTrack and (wanted == "hub" or wanted == "plaza"))) then
 		wanted = "navidad/" .. wanted
 	end
 	local deck = decks[active]
 	if wanted ~= context then
+		local previous = context
 		local seconds = if isBoss or (context and context:find("boss", 1, true)) then BOSS_FADE
 			elseif isScene then SCENE_FADE
 			else FADE
-		if context then
-			if silenceUntil == 0 and deck.sound.IsPlaying then
-				place[context].time = deck.sound.TimePosition
+		local shared = nil -- ¿la pista que suena está también en la lista del sitio nuevo?
+		if context and silenceUntil == 0 and deck.sound.IsPlaying then
+			place[context].time = deck.sound.TimePosition
+			for i, track in listOf(wanted) do
+				if track[1] == deck.track then
+					shared = i
+					break
+				end
 			end
-			stopDeck(deck, seconds)
 		end
 		context = wanted
 		silenceUntil = 0
+		if shared then
+			place[wanted] = { index = shared, time = deck.sound.TimePosition }
+			fade(deck, listOf(wanted)[shared][2], seconds)
+			return
+		end
+		if previous then
+			stopDeck(deck, seconds)
+		end
 		start(wanted, seconds)
 		return
 	end
@@ -253,6 +297,10 @@ local function step()
 	end
 	-- Fin de pista: se funde antes de acabar y, tras el descanso, entra la siguiente de la lista.
 	local sound = deck.sound
+	if localTrack and sound.IsLoaded then
+		sound.Looped = true
+		return
+	end
 	local ending = sound.IsLoaded and sound.TimeLength > 0 and sound.TimePosition >= sound.TimeLength - FADE
 	local failed = os.clock() - deck.startedAt > 12 and not (sound.IsLoaded and sound.IsPlaying) -- retirada o no carga
 	if ending or failed then
@@ -266,6 +314,13 @@ end
 -- música del sitio con el fundido normal). Se puede llamar antes de start.
 function MusicController.setScene(name: string?)
 	scene = name
+end
+
+-- Parcela recién abierta: deja sonar su motivo y luego entra su música (tema de Config/Fields).
+function MusicController.welcome(theme: string)
+	if Assets.Music[theme] then
+		welcome = { theme = theme, from = os.clock() + WELCOME_WAIT, zone = zone }
+	end
 end
 
 function MusicController.scene(): string?

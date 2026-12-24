@@ -267,7 +267,7 @@ function PremiosController.start()
 	-- Botón debajo de "Misiones", en la columna de la derecha. Sube si la pantalla es baja.
 	corner = UiKit.new("Frame", { Name = "Boton", Size = UDim2.fromOffset(92, 76), AnchorPoint = Vector2.new(1, 0.5), BackgroundTransparency = 1, Visible = false }, gui)
 	Ui.scaled(corner)
-	local button, label = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.gold }, "gem", function()
+	local button, label = Ui.button(corner, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.gold }, "trophy", function()
 		SoundController.play("click")
 		if window.frame.Visible then
 			window.close()
@@ -276,6 +276,7 @@ function PremiosController.start()
 		end
 	end)
 	label.Text = "Premios"
+	require(script.Parent.Cabina).key(button,label,COLORS.gold)
 	dot = UiKit.dot(button, { Position = UDim2.new(1, 8, 0, -8), AnchorPoint = Vector2.new(1, 0), Visible = false, ZIndex = 6 }, "1")
 	local function place()
 		local height = gui.AbsoluteSize.Y

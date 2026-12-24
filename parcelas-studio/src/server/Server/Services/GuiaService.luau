@@ -4,13 +4,17 @@
 --   data.guia = { estado = "nueva" | "saltada" | "hecha" }  (sin el campo: "nueva", o "hecha" si
 --   la partida ya va avanzada). Se crea al cargar; las partidas viejas no cambian en nada más.
 --   Atributo GuiaBujia en el jugador: el estado, para que el cliente sepa si debe hablar.
---   Remoto ReplicatedStorage.GuiaBujia (RemoteEvent): "saltada", "hecha" o "volver".
+--   Remoto ReplicatedStorage.GuiaBujia (RemoteEvent): "saltada", "hecha", "volver" o "visto:<ayuda>".
+--   data.guia.vistos = { mochila = true, ... }: ayudas sueltas ya contadas (una vez en la partida).
+--   Atributo GuiaVistos: esas claves separadas por comas.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GuiaService = {}
 GuiaService.WAIT = 60 -- segundos que espera a que cargue la partida
 GuiaService.GAP = 1 -- segundos entre peticiones de un jugador
+
+GuiaService.VISTOS = { mochila = true, robotCompra = true, robotPon = true, geoda = true, combate = true }
 
 local ACTIONS = { saltada = "saltada", hecha = "hecha", volver = "nueva" }
 local DataService = nil
@@ -25,7 +29,41 @@ function GuiaService.estado(data)
 		guia = { estado = if (data.zones or 1) >= 2 or step > 4 then "hecha" else "nueva" }
 		data.guia = guia
 	end
+	if type(guia.vistos) ~= "table" then
+		guia.vistos = {}
+		-- Quien ya jugaba y va avanzado no necesita las ayudas sueltas, salvo la Geoda, nueva para todos.
+		local bujia = type(data.quests) == "table" and data.quests.Bujia
+		if (data.zones or 1) >= 3 or (type(bujia) == "table" and (bujia.step or 1) > 4) then
+			for key in GuiaService.VISTOS do
+				guia.vistos[key] = key ~= "geoda" or nil
+			end
+		end
+	end
 	return guia.estado
+end
+
+-- Ayudas ya contadas, para el atributo del jugador.
+function GuiaService.vistos(data)
+	GuiaService.estado(data)
+	local list = {}
+	for key in data.guia.vistos do
+		if GuiaService.VISTOS[key] then
+			table.insert(list, key)
+		end
+	end
+	table.sort(list)
+	return table.concat(list, ",")
+end
+
+-- Apunta una ayuda como contada. Devuelve true si la clave vale.
+function GuiaService.marcar(data, action)
+	local key = type(action) == "string" and string.match(action, "^visto:(%a+)$")
+	if not key or not GuiaService.VISTOS[key] or type(data) ~= "table" then
+		return false
+	end
+	GuiaService.estado(data)
+	data.guia.vistos[key] = true
+	return true
 end
 
 -- Aplica una petición del cliente. Devuelve el estado nuevo, o nil si no vale.
@@ -46,6 +84,7 @@ local function loaded(player)
 		end
 		local data = DataService.get(player)
 		if data then
+			player:SetAttribute("GuiaVistos", GuiaService.vistos(data))
 			player:SetAttribute("GuiaBujia", GuiaService.estado(data))
 			return
 		end
@@ -63,7 +102,12 @@ function GuiaService.start(dataService)
 			return
 		end
 		last[player] = now
-		local new = GuiaService.apply(DataService.get(player), action)
+		local data = DataService.get(player)
+		if GuiaService.marcar(data, action) then
+			player:SetAttribute("GuiaVistos", GuiaService.vistos(data))
+			return
+		end
+		local new = GuiaService.apply(data, action)
 		if new then
 			player:SetAttribute("GuiaBujia", new)
 		end

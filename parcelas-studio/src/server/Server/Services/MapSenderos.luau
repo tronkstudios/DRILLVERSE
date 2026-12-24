@@ -22,6 +22,7 @@ Senderos.ZONES = {
 }
 
 local Parcelas = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Parcelas)
+local Luminarias = require(script.Parent.LuminariaService)
 if Parcelas.ON then
 	Senderos.ROAD = Parcelas.CAMINO
 	Senderos.ZONES[1].text, Senderos.ZONES[2].text = "PARCELA 1", "PARCELA 2"
@@ -103,6 +104,15 @@ local function lantern(at)
 	local h = 6
 	block("Poste", V(0.8, h, 0.8), CFrame.new(at.X, y + h / 2, at.Z), WOOD_DARK, { CanCollide = true })
 	flat("Base", V(1.6, 0.6, 1.6), CFrame.new(at.X, y + 0.3, at.Z), RGB(120, 120, 130))
+	-- Farol de la región colgado de un brazo. Si no se puede tallar, el cubo de luz de siempre.
+	local family = Luminarias.familyAt(V(at.X, y, at.Z))
+	local hung = CFrame.new(at.X, y + h - 0.35, at.Z)
+	if Luminarias.place(folder, hung * CFrame.new(1.35, 0.15 - Luminarias.HEIGHT, 0), family, nil, true) then
+		block("Brazo", V(2.3, 0.4, 0.4), hung * CFrame.new(0.75, 0.3, 0), WOOD_DARK, GHOST)
+		flat("Nieve", V(2.4, 0.2, 0.6), hung * CFrame.new(0.75, 0.6, 0), SNOW)
+		flat("Nieve", V(1, 0.25, 1), CFrame.new(at.X, y + h + 0.12, at.Z), SNOW)
+		return true
+	end
 	local lamp = flat("Farol", V(1.3, 1.3, 1.3), CFrame.new(at.X, y + h + 0.65, at.Z), LANTERN)
 	lamp.Material = Enum.Material.Neon
 	flat("Tapa", V(1.8, 0.35, 1.8), CFrame.new(at.X, y + h + 1.45, at.Z), WOOD_DARK)

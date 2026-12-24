@@ -10,11 +10,13 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 
 local UiKit = require(script.Parent.UiKit)
+local Filigrana = require(script.Parent.Filigrana)
 local HudLayout = require(script.Parent.HudLayout)
 local SoundController = require(script.Parent.SoundController)
 
 local COLORS = UiKit.COLORS
 local WHITE = Color3.new(1, 1, 1)
+local GOLD = Color3.fromRGB(255, 208, 80)
 local KEYS = {
 	Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five,
 	Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine,
@@ -25,6 +27,7 @@ local SPIN_SPEED = 0.6 -- rad/s del objeto equipado
 
 local HotbarController = {}
 
+local Controls = require(script.Parent.Controles)
 local player = Players.LocalPlayer
 local bar: ScrollingFrame
 local slots = {}
@@ -104,8 +107,14 @@ local function arrange()
 	local stride = m.size + GAP
 	local total = #order * stride + 4
 	local width = math.min(total, m.available)
+	local xShift=0
+	if HudLayout.combatLeft and HudLayout.profile().touch and view.Y<500 then
+		local stop=HudLayout.combatLeft-8
+		width=math.min(width,math.max(m.size+14,stop-151))
+		xShift=math.floor(math.min(0,stop-width*.5-view.X*.5))
+	end
 	bar.Size = UDim2.fromOffset(width, m.height)
-	bar.Position = UDim2.new(0.5, 0, 1, -m.bottom)
+	bar.Position = UDim2.new(0.5, xShift, 1, -m.bottom)
 	bar.CanvasSize = UDim2.fromOffset(total, 0)
 	bar.ScrollingEnabled = total > width
 	bar.ScrollBarThickness = if total > width then 3 else 0
@@ -115,7 +124,7 @@ local function arrange()
 		local x = 7 + (i - 1) * stride
 		slot.frame.Size = UDim2.fromOffset(m.size, m.size)
 		slot.frame.Position = UDim2.fromOffset(x, m.height - m.size - 7)
-		slot.key.Visible = not m.compact
+		slot.key.Visible = not m.compact and not Controls.pad()
 		slot.name.Visible = not m.compact and tool.Parent == player.Character
 		if tool.Parent == player.Character then
 			if x < scroll then
@@ -173,7 +182,8 @@ local function newSlot(index: number)
 	UiKit.new("UICorner", { CornerRadius = UDim.new(0, 16) }, frame)
 	local stroke = UiKit.new("UIStroke", { Thickness = 3, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, frame)
 	UiKit.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, Color3.fromRGB(190, 190, 205)) }, frame)
-	local glow = UiKit.glow(frame, WHITE, { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), Visible = false })
+	Filigrana.panel(frame, 2, 0.24) -- el marco de las teclas del menú; el borde queda para lo equipado
+	local glow = UiKit.glow(frame, GOLD, { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), Visible = false })
 	local holder = UiKit.new("Frame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, ZIndex = 2 }, frame)
 	local key = UiKit.label(frame, { Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(5, 3), Text = tostring(index), ZIndex = 3 })
 	local name = UiKit.label(frame, {
@@ -229,8 +239,9 @@ local function render()
 		slot.name.Text = tool.Name
 		slot.name.Visible = equipped
 		slot.frame.BackgroundColor3 = if equipped then COLORS.blue else COLORS.row
-		slot.stroke.Color = if equipped then WHITE else COLORS.ink
-		slot.stroke.Thickness = if equipped then 4 else 3
+		slot.stroke.Color = if equipped then GOLD else COLORS.ink
+		slot.stroke.Thickness = if equipped then 5 else 3 -- 3 px a la vista: el marco tapa los otros dos
+		slot.stroke.Transparency = if equipped then 0 else 1
 		slot.glow.Visible = equipped
 		TweenService:Create(slot.scale, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Scale = if equipped then 1.035 else 1 }):Play()
 	end
@@ -284,7 +295,7 @@ function HotbarController.start()
 	arrange()
 
 	ContextActionService:BindAction("DrillverseHotbar", function(_, inputState, input)
-		if inputState ~= Enum.UserInputState.Begin then
+		if inputState ~= Enum.UserInputState.Begin or not Controls.foot() then
 			return Enum.ContextActionResult.Pass
 		end
 		local index = table.find(KEYS, input.KeyCode)
@@ -295,6 +306,18 @@ function HotbarController.start()
 		return Enum.ContextActionResult.Pass
 	end, false, table.unpack(KEYS))
 
+	local function cycle(dir)
+		if not Controls.foot() or #order == 0 then return end
+		for i, tool in order do
+			if tool.Parent == player.Character then
+				toggle((i - 1 + dir) % #order + 1)
+				return
+			end
+		end
+		toggle(if dir==1 then 1 else #order)
+	end
+	Controls.bind("HerramientaAnterior",Enum.KeyCode.ButtonL1,function() cycle(-1) end)
+	Controls.bind("HerramientaSiguiente",Enum.KeyCode.ButtonR1,function() cycle(1) end)
 	local function onCharacter(character: Model)
 		watch(character)
 		task.defer(render)

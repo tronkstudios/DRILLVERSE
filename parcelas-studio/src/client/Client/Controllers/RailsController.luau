@@ -49,26 +49,40 @@ end
 
 local function buildPanel()
 	local gui = Ui.make("ScreenGui", nil, { Name = "Vagonetas", ResetOnSpawn = false, DisplayOrder = 7, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	panel = Ui.frame(gui, { Size = UDim2.fromOffset(360, 74 + #Rails.stations * 50), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = RGB(74, 54, 42), Visible = false })
-	Ui.scaled(panel)
-	title = Ui.text(panel, { Size = UDim2.new(1, -70, 0, 32), Position = UDim2.fromOffset(16, 12) })
-	local x = Ui.button(panel, { Size = UDim2.fromOffset(38, 38), Position = UDim2.new(1, -48, 0, 10), BackgroundColor3 = Ui.COLORS.red }, nil, close)
-	x.Name = "Cerrar"
-	x:FindFirstChildOfClass("TextLabel").Text = "X"
+	panel = Ui.frame(gui, { Size = UDim2.fromOffset(360, 74 + #Rails.stations * 53), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = RGB(74, 54, 42), Visible = false })
+	Ui.scaled(panel, true)
+	require(script.Parent.Controles).window(panel,close)
+	-- La misma cabecera y la misma X que las demás ventanas.
+	Ui.canvas(panel)
+	title = Ui.header(Ui.make("Frame", panel, { Name = "Cabecera", Size = UDim2.new(1, 0, 0, 48), BorderSizePixel = 0 }), "cart", "")
+	Ui.close(panel, close)
 	rows = {}
 	for i, station in ipairs(Rails.stations) do
-		local button, name = Ui.button(panel, { Size = UDim2.new(1, -32, 0, 42), Position = UDim2.fromOffset(16, 8 + i * 50), AutoButtonColor = true }, nil, function()
+		local button, name = Ui.button(panel, { Size = UDim2.new(1, -32, 0, 47), Position = UDim2.fromOffset(16, 5 + i * 53), AutoButtonColor = true }, nil, function()
 			if rows[i].button.Active then
 				close()
 				ReplicatedStorage.Remotes.RideRails:InvokeServer(station.id)
 			end
 		end)
-		name.Size, name.Position = UDim2.new(1, -116, 1, -16), UDim2.fromOffset(12, 8)
+		name.Size, name.Position = UDim2.new(1, -124, 0, 27), UDim2.fromOffset(18, 10)
 		name.TextXAlignment = Enum.TextXAlignment.Left
-		local note = Ui.text(button, { Size = UDim2.new(0, 88, 1, -20), Position = UDim2.new(1, -98, 0, 10), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = RGB(255, 226, 150) })
+		local note = Ui.text(button, { Size = UDim2.new(0, 88, 0, 24), Position = UDim2.new(1, -106, 0, 11), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = RGB(255, 226, 150) })
 		rows[i] = { button = button, name = name, note = note }
 	end
 	gui.Parent = player:WaitForChild("PlayerGui")
+	-- Con el móvil tumbado, en dos columnas: en una sola las filas se quedaban en 30 px para el dedo.
+	Ui.onResize(gui, function()
+		local space = Ui.available(gui)
+		local columns = if space.Y < 400 and space.X > 540 then 2 else 1
+		local each = math.ceil(#rows / columns)
+		local width = math.min(if columns == 2 then 620 else 360, space.X - 20)
+		local wide = math.floor((width - 32 - (columns - 1) * 8) / columns)
+		panel.Size = UDim2.fromOffset(width, 74 + each * 53)
+		for i, row in rows do
+			row.button.Size = UDim2.fromOffset(wide, 47)
+			row.button.Position = UDim2.fromOffset(16 + ((i - 1) // each) * (wide + 8), 58 + ((i - 1) % each) * 53)
+		end
+	end)
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		if player:GetAttribute("OpenPanel") then
 			close()

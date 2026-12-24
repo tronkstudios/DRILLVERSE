@@ -1,6 +1,6 @@
--- Bloque de la Suerte en pantalla (reglas en Config/LuckyBlock; el servidor, LuckyService, decide
+-- Prisma de la Suerte en pantalla (reglas en Config/LuckyBlock; el servidor, LuckyService, decide
 -- cuándo sale y qué da). Aquí solo se dibuja:
---   * el bloque: colores de arcoíris que cambian y un «¡Rómpelo!» que bota encima del tuyo;
+--   * el Prisma: su modelo (PrismaVisual) sobre la roca del servidor y un «¡Rómpelo!» encima del tuyo;
 --   * la tabla de premios con su probabilidad real (la misma con la que tira el servidor), cada
 --     cuántas rocas sale y cuánto falta para el seguro;
 --   * los premios de tiempo activos (Lluvia de minerales, Taladro turbo, Robots a tope) con lo
@@ -12,11 +12,16 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LuckyBlock = require(Shared.Config.LuckyBlock)
+local PrismaModel = require(Shared.PrismaModel)
 local Minerals = require(Shared.Config.Minerals)
 local IconosTexto = require(Shared.IconosTexto)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 local HudLayout = require(script.Parent.HudLayout)
+local PrismaVisual = require(script.Parent.PrismaVisual)
+local RockWear = require(Shared.RockWear)
+local RockWearController = require(script.Parent.RockWearController)
+local SoundController = require(script.Parent.SoundController)
 
 local COLORS = UiKit.COLORS
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
@@ -27,7 +32,7 @@ local state = nil
 local window, rowsFrame, oneInLabel, setPity
 local strip, chips = nil, {}
 local boostsLeft, boostsAt = {}, 0
-local blocks = {} -- [bloque] = cartel
+local blocks = {} -- [bloque] = { sign, rig, ground, mine }
 
 local function percent(chance)
 	local text = string.format("%.2f", chance * 100):gsub("0+$", ""):gsub("%.$", "")
@@ -65,7 +70,7 @@ end
 
 local function build()
 	local gui = UiKit.new("ScreenGui", { Name = "BloqueSuerte", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Suerte", "BLOQUE DE LA SUERTE", IconosTexto.elige({ "luckyBlock", "gem" }), COLORS.gold, Vector2.new(580, 520), {})
+	window = UiKit.window(gui, "Suerte", "PRISMA DE LA SUERTE", PrismaModel.build(CFrame.new()).model, COLORS.gold, Vector2.new(580, 520), {})
 	window.frame:AddTag("PanelGrande")
 	oneInLabel = UiKit.label(window.frame, { Size = UDim2.new(1, -36, 0, 22), Position = UDim2.fromOffset(18, 62), Text = "", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
 	rowsFrame = UiKit.grid(window.frame, { Size = UDim2.new(1, -36, 0, 360), Position = UDim2.fromOffset(18, 90) }, Vector2.new(520, 44))
@@ -130,6 +135,14 @@ local function buildStrip()
 end
 
 ------------------------------------------------------------------ EL BLOQUE EN EL MUNDO
+-- Acorde de cristal que sube, nota a nota (el mismo tono de la racha, siempre en la misma escala).
+local CHORD = { 1, 1.25, 1.5, 1.875, 2.5 }
+local function chord(position, gain, delay, notes)
+	for i = 1, notes do
+		task.delay(delay + (i - 1) * 0.085, SoundController.play, "streak", position, CHORD[i], gain, 3)
+	end
+end
+
 local function decorate(block)
 	if blocks[block] or not block:IsA("BasePart") then
 		return
@@ -140,7 +153,7 @@ local function decorate(block)
 	sign.Name = "Rompelo"
 	sign.Adornee = block
 	sign.Size = UDim2.fromOffset(170, 48)
-	sign.StudsOffset = Vector3.new(0, 6.5, 0)
+	sign.StudsOffset = Vector3.new(0, 5.6, 0)
 	sign.AlwaysOnTop = true
 	sign.MaxDistance = 140
 	sign.Active = true
@@ -150,17 +163,68 @@ local function decorate(block)
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.FredokaOne
 	text.TextScaled = true
-	text.Text = "¡Rómpelo!  ?"
+	text.Text = "¡Rómpelo!"
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextStrokeTransparency = 0
 	text.Activated:Connect(SuerteController.open)
 	text.Parent = sign
 	sign.Parent = player:WaitForChild("PlayerGui")
-	blocks[block] = sign
+	local ground = block.Position - Vector3.new(0, block.Size.Y / 2, 0)
+	local item = { sign = sign, rig = nil :: any, ground = ground, mine = mine }
+	blocks[block] = item
+	local hp = block:GetAttribute("HP") or 1
+	local maxHp = block:GetAttribute("MaxHP") or hp
+	-- El modelo se talla la primera vez (menos de un segundo): mientras, se ve la roca del servidor.
+	task.spawn(function()
+		local ok, rig = pcall(PrismaVisual.new, ground, block.Position.X * 0.7 % 6.28, mine)
+		if not ok then
+			warn("[SuerteController] sin modelo del Prisma:", rig)
+			return
+		elseif blocks[block] ~= item then
+			rig.destroy()
+			return
+		end
+		item.rig = rig
+		block.LocalTransparencyModifier = 1
+		rig.setStage(RockWear.stageOf(block:GetAttribute("HP") or hp, maxHp))
+		RockWearController.setCustom(block, {
+			model = rig.model, topY = rig.topY,
+			jolt = function(from, strength)
+				-- El punto que toca la broca: el lado del Prisma que mira al jugador, a la altura del pecho.
+				local toward = (from - ground) * Vector3.new(1, 0, 1)
+				local side = if toward.Magnitude > 0.1 then toward.Unit else Vector3.zAxis
+				rig.hit(ground + side * 1.8 + Vector3.new(0, 2, 0), from, strength)
+			end,
+		})
+		if mine then
+			chord(ground, 0.5, 0.3, 3)
+		end
+	end)
+	block:GetAttributeChangedSignal("HP"):Connect(function()
+		hp = block:GetAttribute("HP") or 0
+		if item.rig then
+			item.rig.setStage(RockWear.stageOf(hp, maxHp))
+			if not mine then
+				item.rig.hit(ground + Vector3.new(0, 2, 0)) -- los golpes de otro: solo la onda, sin sacudida
+			end
+		end
+	end)
 	block.AncestryChanged:Connect(function()
-		if not block.Parent then
-			blocks[block] = nil
-			sign:Destroy()
+		if block.Parent then
+			return
+		end
+		blocks[block] = nil
+		RockWearController.setCustom(block, nil)
+		sign:Destroy()
+		if item.rig then
+			if hp <= 1e-3 then -- rota (si te vas sin romperla, se quita sin más)
+				item.rig.shatter()
+				if mine then
+					chord(ground, 1, 0.12, 5)
+				end
+			else
+				item.rig.destroy()
+			end
 		end
 	end)
 	-- El primer bloque de tu vida: la tabla se enseña sola una vez (qué es y qué puede dar).
@@ -174,10 +238,14 @@ local stripClock = 0
 local function animate(dt)
 	local t = os.clock()
 	local reduced = Ui.reducedMotion and Ui.reducedMotion()
-	for block, sign in blocks do
-		if block.Parent and not reduced then
-			block.Color = Color3.fromHSV((t * 0.25 + block.Position.X * 0.01) % 1, 0.65, 1)
-			sign.StudsOffset = Vector3.new(0, 6.5 + math.sin(t * 4) * 0.4, 0)
+	local camera = workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	for _, item in blocks do
+		if item.rig then
+			item.rig.update(t, reduced == true, (eye - item.ground).Magnitude)
+		end
+		if item.mine and not reduced then
+			item.sign.StudsOffset = Vector3.new(0, 5.6 + math.sin(t * 4) * 0.3, 0)
 		end
 	end
 	stripClock += dt

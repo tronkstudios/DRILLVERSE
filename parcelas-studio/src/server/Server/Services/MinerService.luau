@@ -1,13 +1,5 @@
--- Robots mineros (rehecho el 19-12-2026 para el mapa nuevo, sin parcela «Mi mina»).
--- Cada robot trabaja en una MINA o te ACOMPAÑA:
---   * Mina de una zona abierta (Shared.RobotWork): se ponen en la boca de esa mina picando y lo que
---     sacan (la cuenta de RobotWork.rate) va a la Caja Fuerte, estés donde estés. Si la Caja está
---     llena, paran («mira») hasta que vendas.
---   * Mina privada (cuando el mapa tenga parcelas: PlotService): pican sus rocas de verdad, como antes.
---   * Los que te acompañan (data.followers) te siguen en formación, pican las rocas de la zona en la
---     que estés y ayudan en los combates. Lo que rompen también va a la Caja Fuerte.
--- Antes, sin parcela no aparecía ningún robot (rebuildSquad salía sin hacer nada).
---
+-- Mineros, acompañantes y ayudantes especiales con broca y mochila independiente.
+-- La animación nunca decide cuánto se cobra. El servidor conserva los lotes.
 -- Tienda de robots (RobotShop): remoto RobotWork (RemoteFunction) con "State" (estado de la
 -- tienda), "Upgrade" (mejorar con monedas) y "Work" ({ id, where = "conmigo" | zona |
 -- "privada" }), y RobotState (RemoteEvent) con lo que enseña la tienda (MinerService.state).
@@ -30,7 +22,7 @@ local Models = require(Shared.Models)
 local Miners = require(Shared.Config.Miners)
 local Fields = require(Shared.Config.Fields)
 local Products = require(Shared.Config.Products)
-local CajaFuerte = require(Shared.Config.CajaFuerte)
+local Packs = require(Shared.Config.MochilasRobots)
 local Zonas = require(Shared.Zonas)
 local Parcelas = require(Shared.Config.Parcelas)
 local RobotWork = require(Shared.RobotWork)
@@ -42,7 +34,8 @@ local PlotService = require(script.Parent.PlotService)
 local GameService = require(script.Parent.GameService)
 local MechanicsService = require(script.Parent.MechanicsService)
 local MissionService = require(script.Parent.MissionService)
-local CajaFuerteService = require(script.Parent.CajaFuerteService)
+local Sales = require(script.Parent.VentaRobotsService)
+local GachaService = require(script.Parent.GachaService)
 
 local ORES_PER_ROCK = 4  -- media de minerales por roca (3 a 5)
 local MINE_SPEED = 13    -- studs por segundo en la mina
@@ -52,7 +45,7 @@ local SNAP_DISTANCE = 140 -- si se quedan más lejos, aparecen a su lado
 local SPECTATE_RADIUS = 18
 local TICK = 1 / 20
 local SYNC_EVERY = 0.3   -- como mucho, un aviso de monedas cada 0,3 s
-local RATE_EVERY = 5     -- cada cuánto se rehace la cuenta de lo que sacan las minas (y si la Caja está llena)
+local RATE_EVERY = 5     -- cada cuánto se rehace la cuenta de lo que sacan las minas
 local STATE_EVERY = 2    -- cada cuánto se mira si ha cambiado lo que enseña la tienda
 local REQUEST_GAP = 0.15 -- entre dos peticiones de la tienda del mismo jugador
 local FLAT = Vector3.new(1, 0, 1)
@@ -60,7 +53,7 @@ local WITH_ME = "conmigo"
 
 local MinerService = {}
 local folder
--- [Player] = { list = robots, groundY, target, onHit, focus, dirty, crews, rates, carry, full, nextRate }
+-- [Player] = { list = robots, groundY, target, onHit, focus, dirty, crews, rates, carry, byKey, byPlace, turn, nextRate }
 -- robot = { id, interval, model, escort, slot, place, home, position, target, nextHit, phase }
 --   place = mina donde trabaja (zona o "privada"); home = su sitio allí (CFrame mirando a la roca)
 local squads = {}
@@ -160,6 +153,21 @@ local function zoneSpot(zone: number, k: number, id: string): CFrame
 	return CFrame.lookAt(at, at + look)
 end
 
+local function attach(squad, data, miner, n)
+	local key = Packs.key(miner.id, n)
+	miner.key = key
+	miner.units = Packs.load(Packs.state(data), key)
+	miner.model:SetAttribute("Reparto", key)
+	miner.model:SetAttribute("Capacidad", Packs.CAPACITY)
+	miner.model:SetAttribute("Carga", miner.units)
+	squad.byKey[key] = miner
+	if not miner.escort then
+		squad.byPlace[miner.place] = squad.byPlace[miner.place] or {}
+		table.insert(squad.byPlace[miner.place], miner)
+	end
+	table.insert(squad.list, miner)
+end
+
 local function rebuildSquad(player)
 	local old = squads[player]
 	clearSquad(player)
@@ -172,7 +180,8 @@ local function rebuildSquad(player)
 	local root = rootOf(player)
 	local squad = {
 		list = {}, groundY = root and root.Position.Y - 3 or 0, target = old and old.target, onHit = old and old.onHit, focus = old and old.focus,
-		carry = old and old.carry or {}, rates = {}, crews = RobotWork.crews(data, hasPrivate), nextRate = 0, full = false,
+		carry = old and old.carry or {}, rates = {}, crews = RobotWork.crews(data, hasPrivate), nextRate = 0,
+		byKey = {}, byPlace = {}, turn = old and old.turn or {},
 	}
 	local atMine, escorts = 0, 0
 	local perPlace = {}
@@ -208,12 +217,34 @@ local function rebuildSquad(player)
 			miner.model:SetAttribute("Escort", escort)
 			miner.model:SetAttribute("Mina", if type(place) == "number" then place else 0)
 			if not escort and place ~= RobotWork.PRIVATE then
+				miner.model:SetAttribute("Banco",miner.home)
+				miner.model:SetAttribute("AlturaBanco",Models.MINER_HEIGHT[def.id])
 				miner.model:SetAttribute("Polvo", Fields[RobotWork.zoneOf(data, place)].rocks[1].color)
 			end
 			miner.model:PivotTo(if escort then CFrame.new(miner.position) else miner.home)
+			attach(squad, data, miner, n)
 			miner.model.Parent = folder
-			table.insert(squad.list, miner)
 		end
+	end
+	-- Un especial, siempre en su propia veta. No es una montura ni escolta.
+	local extra=RobotWork.helper(data)
+	if extra then
+		local id,place=extra.id,extra.zone
+		local home=zoneSpot(place,(perPlace[place] or 0)+1,id)
+		local model=Models.miner(id)
+		model:SetAttribute("OwnerId",player.UserId)
+		model:SetAttribute("Especial",data.brainbots.active)
+		model:SetAttribute("Escort",false)
+		model:SetAttribute("Mina",place)
+		model:SetAttribute("Banco",home)
+		model:SetAttribute("AlturaBanco",Models.MINER_HEIGHT[id])
+		model:SetAttribute("Polvo",Fields[place].rocks[1].color)
+		model:PivotTo(home)
+		squad.helper=id
+		squad.helperZone=place
+		attach(squad,data,{id=id,interval=extra.interval,escort=false,nextHit=0,phase=math.random()*6,
+			place=place,home=home,position=home.Position,model=model},1)
+		model.Parent=folder
 	end
 	squads[player] = squad
 end
@@ -273,6 +304,17 @@ local function ready(miner, now)
 	return true
 end
 
+local function displayLoad(miner, units, phase)
+	if miner.units ~= units then
+		miner.units = units
+		miner.model:SetAttribute("Carga", units)
+	end
+	if miner.phaseSale ~= phase then
+		miner.phaseSale = phase
+		miner.model:SetAttribute("Venta", phase)
+	end
+end
+
 -- Pica la roca miner.target. Devuelve false si no tiene.
 local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 	local rock = miner.target
@@ -313,8 +355,9 @@ local function drillRock(player, squad, miner, data, baseY, speed, now, dt)
 			if rock:GetAttribute("Giant") then -- la geoda gigante reparte su propio premio
 				MechanicsService.broken(player, data, rock, def, value)
 			else
-				-- A la Caja Fuerte, no a monedas: el jugador la vende allí (Config/CajaFuerte).
-				CajaFuerteService.deposit(player, data, def, value, ORES_PER_ROCK)
+				Sales.deposit(player, data, def, value, ORES_PER_ROCK, miner.key)
+				miner.model:SetAttribute("Mena", def.color)
+				displayLoad(miner, Packs.load(data.silo, miner.key), nil)
 			end
 			squad.dirty = squad.dirty or now
 		end
@@ -338,6 +381,87 @@ local function workAtMine(player, squad, miner, data, mine, taken, now, dt)
 	end
 end
 
+------------------------------------------------------------------ EL PASEO A VENDER
+-- Cada mochila recorre un trayecto hasta un puesto existente de su propia
+-- parcela. Los acompañantes parten del punto en el que acabaron de picar.
+local function pathToStall(miner)
+	local home = miner.position
+	local field = not miner.escort and type(miner.place) == "number" and Fields[miner.place]
+	local best, length, counter
+	for _, point in MapService.sellPoints do
+		local offset = (point.Position - (field and field.center or home)) * FLAT
+		if point.Parent and offset.Magnitude < 105 and math.abs(point.Position.Y - home.Y) < 14 then
+			local front = point.Position + point.CFrame.LookVector * FLAT * 4.5
+			local stop = Vector3.new(front.X, home.Y, front.Z)
+			local corner = if math.abs(point.CFrame.LookVector.Z) > .5
+				then Vector3.new(home.X, home.Y, front.Z) else Vector3.new(front.X, home.Y, home.Z)
+			local total = (corner - home).Magnitude + (stop - corner).Magnitude
+			if not length or total < length then
+				best, length, counter = { home, corner, stop }, total, point
+			end
+		end
+	end
+	return best, length, counter
+end
+
+local function route(player, data, key)
+	local squad = squads[player]
+	local miner = squad and squad.byKey[key]
+	if not miner or not miner.model.Parent then return nil end
+	local path, length, counter = pathToStall(miner)
+	if not path then return nil end
+	miner.target = nil
+	miner.courier = { path = path, length = length, look = (counter.Position - path[3]) * FLAT }
+	return length / Packs.SPEED, counter.Position
+end
+
+local function along(path, distance)
+	for i = 1, #path - 1 do
+		local leg = path[i + 1] - path[i]
+		if distance <= leg.Magnitude then
+			return path[i] + (if leg.Magnitude > 0 then leg.Unit * distance else Vector3.zero), leg
+		end
+		distance -= leg.Magnitude
+	end
+	return path[#path], path[#path] - path[#path - 1]
+end
+
+local function walkToSell(data, miner, now, dt): boolean
+	local phase, fraction, trip = Sales.trip(data, now, miner.key)
+	if not phase then
+		miner.courier = nil
+		if miner.phaseSale then displayLoad(miner, Packs.load(data.silo, miner.key), nil) end
+		return false
+	end
+	displayLoad(miner, if trip.paid then 0 else miner.units, phase)
+	local courier = miner.courier
+	if not courier then
+		-- Si se reconstruye el equipo durante un viaje se respeta el cobro ya
+		-- programado. En la nueva ubicación espera hasta terminar el recorrido.
+		setState(miner, "mira")
+		return true
+	end
+	local distance = if phase == "carga" then 0 elseif phase == "entrega" then courier.length elseif phase == "va" then fraction * courier.length else (1 - fraction) * courier.length
+	local at, leg = along(courier.path, distance)
+	local look = (if phase == "vuelve" then -leg else leg) * FLAT
+	if phase == "entrega" then
+		look = courier.look
+	elseif phase == "carga" then
+		look = miner.home.LookVector
+	end
+	look = if look.Magnitude > 0.1 then look.Unit else miner.home.LookVector
+	if phase == "entrega" and trip.paid and not courier.cheered then
+		courier.cheered = true
+		count(miner, "Rotas") -- suelta la carga y lo celebra
+	end
+	setState(miner, if phase == "carga" or phase == "entrega" then "mira" else "anda")
+	miner.position = at
+	local root = miner.model.PrimaryPart
+	local turn = root.CFrame.Rotation:Lerp(CFrame.lookAt(at, at + look).Rotation, math.min(dt * 10, 1))
+	root.CFrame = CFrame.new(at) * turn
+	return true
+end
+
 -- Robot en la boca de una mina de zona: va a su sitio y pica (solo se ve; lo que saca lo cuenta
 -- mineZones). Quieto en su sitio no se mueve la pieza en cada paso: solo al dar un golpe.
 local function workAtZone(squad, miner, now, dt)
@@ -351,7 +475,7 @@ local function workAtZone(squad, miner, now, dt)
 			return
 		end
 	end
-	if squad.full or miner.escort then -- Caja llena (o acompañante aparcado): esperan mirando
+	if miner.escort then
 		setState(miner, "mira")
 		return
 	end
@@ -363,47 +487,39 @@ local function workAtZone(squad, miner, now, dt)
 	end
 end
 
--- Lo que sacan las minas de zona: rocas enteras a la Caja Fuerte, con el mineral de esa zona.
+-- Reparto por turnos. El ritmo teórico de la cuadrilla se conserva durante
+-- los viajes. Las rocas pendientes se asignan al regresar, nunca en el puesto.
 local function mineZones(player, squad, data, now, dt)
 	if now >= squad.nextRate then
 		squad.nextRate = now + RATE_EVERY
 		local rates = {}
 		for place, crew in squad.crews do
-			if place ~= RobotWork.PRIVATE then
-				rates[place] = (RobotWork.rate(data, place, crew))
-			end
+			if place ~= RobotWork.PRIVATE then rates[place] = (RobotWork.rate(data, place, crew)) end
 		end
 		squad.rates = rates
-		squad.full = CajaFuerte.ENABLED and CajaFuerte.total(data) >= CajaFuerteService.capacity(data)
-	end
-	if squad.full then
-		return
 	end
 	for place, rocks in squad.rates do
 		local carry = (squad.carry[place] or 0) + rocks * dt
-		while carry >= 1 do
-			carry -= 1
-			local zone = RobotWork.zoneOf(data, place)
-			local def = RobotWork.pickRock(zone, rng:NextNumber())
-			local _, value = Formulas.mineRock(data, def)
-			if CajaFuerteService.deposit(player, data, def, value, RobotWork.ORES_PER_ROCK) <= 0 then
-				squad.full = true
-				carry = 0
-				break
-			end
-			data.rocksBroken += 1
-			MissionService.event(player, data, "mine", { amount = 1 })
-			squad.dirty = squad.dirty or now
-			-- Celebra uno de los que trabajan ahí (por turnos).
-			squad.cheer = (squad.cheer or 0) + 1
-			local workers = {}
-			for _, miner in squad.list do
-				if miner.place == place and not miner.escort then
-					table.insert(workers, miner)
-				end
-			end
-			if #workers > 0 then
-				count(workers[(squad.cheer - 1) % #workers + 1], "Rotas")
+		local crew = squad.byPlace[place]
+		if crew and carry >= 1 then
+			local last = squad.turn[place] or 0
+			for i = 1, #crew do
+				local n = (last + i - 1) % #crew + 1
+				local worker = crew[n]
+				if worker.phaseSale or worker.units >= Packs.CAPACITY or worker.courier then continue end
+				local zone = RobotWork.zoneOf(data, place)
+				local def = RobotWork.pickRock(zone, rng:NextNumber())
+				local _, value = Formulas.mineRock(data, def)
+				if Sales.deposit(player, data, def, value, RobotWork.ORES_PER_ROCK, worker.key) <= 0 then continue end
+				squad.turn[place] = n
+				carry -= 1
+				data.rocksBroken += 1
+				MissionService.event(player, data, "mine", { amount = 1 })
+				squad.dirty = squad.dirty or now
+				count(worker, "Rotas")
+				worker.model:SetAttribute("Mena", def.color)
+				displayLoad(worker, Packs.load(data.silo, worker.key), nil)
+				if carry < 1 then break end
 			end
 		end
 		squad.carry[place] = carry
@@ -531,6 +647,13 @@ local function step(dt)
 		-- En mecha los robots no te siguen: vuelven a su mina hasta que bajes.
 		local parked = player:GetAttribute("CombatDisabled") == true
 		for _, miner in squad.list do
+			if walkToSell(data, miner, now, delta) then
+				continue
+			end
+			if miner.units >= Packs.CAPACITY then
+				setState(miner, "mira")
+				continue
+			end
 			if miner.escort and parked and not miner.parked then
 				miner.parked = true
 				miner.position, miner.target = miner.home.Position, nil
@@ -599,16 +722,56 @@ function MinerService.state(player, data)
 			robots = robotsThere, perMinute = math.floor(perSecond * 60 * mult),
 		})
 	end
+	-- Lo que cambia lo que suma cada compra sin que se note en lo demás (mejoras de la mina y multiplicador).
+	local mine = {}
+	for kind, level in data.mine do
+		table.insert(mine, kind .. tostring(level))
+	end
+	table.sort(mine)
 	return {
+		base = table.concat(mine, ",") .. string.format(":%.2f", mult),
 		robots = robots, places = places, zones = data.zones,
 		used = Formulas.minerCount(data), slots = Formulas.mineSlots(data), slotCost = RobotWork.slotCost(data) or false,
 		escorts = Formulas.escortCount(data), maxEscorts = Formulas.maxEscorts(data),
-		full = CajaFuerte.ENABLED and CajaFuerte.total(data) >= CajaFuerteService.capacity(data),
+		loads = Sales.summary(data),
 	}
 end
 
+-- Cuánto suma de verdad cada compra, en monedas por minuto, y si casi no ayuda (RobotWork.weak):
+-- buyGain/buyWeak y upGain/upWeak en cada robot; slotGain/slotWeak en el paquete, si no cabe ninguno más.
+-- Va aparte de state porque es la cuenta cara: solo se hace cuando se va a mandar.
+local function addGains(player, data, packet)
+	local hasPrivate = PlotService.get(player) ~= nil
+	local now = RobotWork.total(data, hasPrivate)
+	local mult = Formulas.coinMultiplier(data) * 60
+	local full = packet.used >= packet.slots
+	local slotCost = if full then packet.slotCost or 0 else 0
+	local best = math.huge -- lo que tarda en pagarse la mejor forma de llenar un sitio más
+	for id, r in packet.robots do
+		if r.price then
+			r.buyGain = RobotWork.gain(data, hasPrivate, id, "buy", now) * mult
+			r.buyWeak = RobotWork.weak(r.price + slotCost, r.buyGain)
+		end
+		if full and packet.slotCost and (r.stored > 0 or (r.price and r.forSale)) then
+			local gain = r.buyGain or RobotWork.gain(data, hasPrivate, id, "buy", now) * mult
+			local cost = slotCost + (if r.stored > 0 then 0 else r.price)
+			if gain > 0 and cost / gain < best then
+				best = cost / gain
+				packet.slotGain, packet.slotWeak = gain, RobotWork.weak(cost, gain)
+			end
+		end
+		r.upWeak = false
+		if r.upgrade then
+			r.upGain = RobotWork.gain(data, hasPrivate, id, "up", now) * mult
+			-- Los guardados y los que te acompañan no suman en la mina: ahí no se avisa.
+			r.upWeak = r.count > 0 and r.followers == 0 and RobotWork.weak(r.upgrade, r.upGain)
+		end
+	end
+	return packet
+end
+
 local function signature(packet): string
-	local parts = { packet.zones, packet.used, packet.slots, tostring(packet.slotCost), packet.escorts, packet.maxEscorts, tostring(packet.full) }
+	local parts = { packet.base, packet.zones, packet.used, packet.slots, tostring(packet.slotCost), packet.escorts, packet.maxEscorts, tostring(packet.loads.units), tostring(packet.loads.delivering), tostring(packet.loads.sold) }
 	local ids = {}
 	for id in packet.robots do
 		table.insert(ids, id)
@@ -634,7 +797,7 @@ function MinerService.pushState(player, force: boolean?)
 	local sig = signature(packet)
 	if force or shown[player] ~= sig then
 		shown[player] = sig
-		remotes.RobotState:FireClient(player, packet)
+		remotes.RobotState:FireClient(player, addGains(player, data, packet))
 	end
 end
 
@@ -697,11 +860,31 @@ function actions.Work(player, data, arg)
 	return true
 end
 
+-- «Poner a trabajar» un robot del almacén: a un hueco libre o en el sitio del que menos saca, que
+-- pasa al almacén. Nadie se pierde ni se desguaza.
+function actions.Relevo(_, data, id)
+	local def = type(id) == "string" and Miners.byId[id]
+	if not def or (data.stored[id] or 0) <= 0 then
+		return false
+	end
+	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
+		local worst = GachaService.swapFor(data, id)
+		if not worst then
+			return false, "Los que trabajan ya sacan más que ese"
+		end
+		data.miners[worst] -= 1
+		data.stored[worst] = (data.stored[worst] or 0) + 1
+	end
+	data.stored[id] -= 1
+	data.miners[id] = (data.miners[id] or 0) + 1
+	return true, "¡" .. def.name .. " ya trabaja!"
+end
+
 local function onRobotWork(player, action, arg)
 	local data = DataService.get(player)
 	if data and action == "State" then
 		-- La tienda lo pide al abrirse por primera vez (luego le llega por RobotState).
-		return MinerService.state(player, data)
+		return addGains(player, data, MinerService.state(player, data))
 	end
 	local handler = type(action) == "string" and actions[action]
 	if not data or not handler then
@@ -774,6 +957,7 @@ function MinerService.setSpectating(player, active, focusPosition)
 end
 
 function MinerService.start()
+	Sales.route = route
 	folder = Instance.new("Folder")
 	folder.Name = "Miners"
 	folder.Parent = workspace
@@ -798,7 +982,8 @@ function MinerService.start()
 				local squad = squads[player]
 				if data and squad then
 					local crews = RobotWork.crews(data, PlotService.get(player) ~= nil)
-					local moved = false
+					local extra=RobotWork.helper(data)
+					local moved = squad.helper~=(extra and extra.id) or squad.helperZone~=(extra and extra.zone)
 					for place in crews do
 						moved = moved or squad.crews[place] == nil
 					end

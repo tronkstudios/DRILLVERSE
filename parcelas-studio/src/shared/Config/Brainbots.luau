@@ -1,12 +1,4 @@
--- Brainbots: robots de combate de cubos que se pilotan (te subes y el Brainbot pasa a ser tu
--- personaje). Diseño: docs/combate-robots/PROPUESTA.md (sección 5) e IMPLEMENTACION.md.
---
--- Nombres y diseños PROPIOS, con el humor absurdo del estilo brainrot (objeto + animal + nombre
--- que rima), pero sin copiar nombre, cara ni silueta de ningún personaje concreto. No añadas
--- personajes del meme tal cual: algunos están en pleitos de derechos de autor.
---
--- Todo lo que decide el juego (precios, mejoras, daño, modos) se lee de aquí en el SERVIDOR.
--- El cliente solo lo usa para pintar la tienda.
+-- Ayudantes especiales de geoda. Mantenemos los identificadores y datos antiguos.
 local Brainbots = {}
 
 -- Multiplicador de potencia por rareza (como los robots mineros: nunca se quedan viejos porque
@@ -79,19 +71,19 @@ Brainbots.List = {
 	{
 		id = "Pumpum", name = "Pumpum Pistón", rarity = "C", zone = 2, price = 950,
 		ability = "BB_Redoble", mode = "Choque",
-		blurb = "Un pistón saltarín con mazo de madera. ¡Pum, pum, pum!",
+		blurb = "Su puño abre la veta y su broca extrae el cristal.",
 		body = Color3.fromRGB(196, 140, 86), accent = Color3.fromRGB(255, 150, 40), eye = Color3.fromRGB(40, 40, 50),
 	},
 	{
 		id = "Cangrejillo", name = "Cangrejo Martillejo", rarity = "C", zone = 3, price = 3900,
 		ability = "BB_Tenaza", mode = "Escudo",
-		blurb = "Cangrejo cuadrado con pinzas de martillo y ojos en antenas.",
+		blurb = "Su martillo abre grietas entre los corales.",
 		body = Color3.fromRGB(240, 110, 80), accent = Color3.fromRGB(255, 205, 90), eye = Color3.fromRGB(30, 30, 40),
 	},
 	{
 		id = "Tostavuela", name = "Tostadora Voladora", rarity = "PC", zone = 4, price = 17000,
 		ability = "BB_Tostadas", mode = "Lejos",
-		blurb = "Una tostadora con alas de gaviota que dispara tostadas.",
+		blurb = "Vuela sobre la mina y recoge gemas recién hechas.",
 		body = Color3.fromRGB(205, 210, 220), accent = Color3.fromRGB(230, 170, 90), eye = Color3.fromRGB(30, 30, 40),
 	},
 	{
@@ -109,13 +101,13 @@ Brainbots.List = {
 	{
 		id = "Saxofante", name = "Saxofante Turbina", rarity = "E", zone = 7, price = 390000,
 		ability = "BB_Jazz", mode = "Lejos",
-		blurb = "Elefante con trompa de saxofón. Su solo de jazz empuja a todos.",
+		blurb = "La vibración de su trompa suelta las piedras.",
 		body = Color3.fromRGB(150, 160, 190), accent = Color3.fromRGB(255, 200, 70), eye = Color3.fromRGB(30, 30, 50),
 	},
 	{
 		id = "Pinguidrino", name = "Pingüino Taladrino", rarity = "E", zone = 8, price = 1700000,
 		ability = "BB_Tobogan", mode = "Choque",
-		blurb = "Pingüino con taladro en el pico. Patina y congela.",
+		blurb = "Patina entre las vetas de hielo con su broca de escarcha.",
 		body = Color3.fromRGB(45, 55, 80), accent = Color3.fromRGB(120, 220, 255), eye = Color3.fromRGB(255, 255, 255),
 	},
 	{

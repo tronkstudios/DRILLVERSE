@@ -1,5 +1,31 @@
 # Bitácora técnica de DRILLVERSE
 
+## 24-12-2026 · Geodas, ayudantes e interfaces de Parcelas
+
+El lugar completo y las fuentes de Parcelas se entregan juntos. Se conserva el trazado de las 22 zonas del mapa. La caja fuerte se retira de la plaza, los ayudantes venden sus propias cargas y los datos de lotes anteriores se recuperan al migrar. Los recursos de sonido para Studio tienen una [guía local](../parcelas-studio/recursos/sonidos/README.md).
+
+Los puestos conservan sus posiciones. Los rótulos de la plaza incorporan esmalte y medallones de oficio, la losa de llegada lleva una espiral dorada y los adornos navideños se guardan por separado.
+
+Las cabeceras, los diales y los botones del taller, los robots y el inventario comparten el acabado de esmalte. La guía recoloca sus avisos cuando hay otros controles cerca. En móvil aparecen **Abrir taller** y **Vender ahora** al llegar desde el menú.
+
+La comparación con el plano de referencia conserva la posición, dimensiones, orientación, contacto y colisiones de 78.385 piezas, además de 62 puntos de interacción. Esta fase añade 59 adornos fijos y 119 de temporada, todos anclados sin colisión. Se comprobó que la receta permite recuperar la paleta de origen y volver a aplicarla.
+
+Al combinar las interfaces con la plaza se conservó la restauración de materiales tras el evento. Se ajustó la separación entre el título de Ayudantes y las monedas en vertical. En el Galaxy A06 simulado se probó un toque en Picar, el acceso directo al taller y la venta de siete unidades. La selección de la tienda respondió a cruceta, botón superior, confirmación y vuelta en los emuladores de PS5 y Xbox.
+
+La entrega del entorno se limita a la fase de llegada y plaza, con una primera pasada de materiales en los alrededores. Los rótulos y adornos restantes de Superficie, valle, montañas y biomas quedan fuera de esta versión. En teléfono algunas ventanas secundarias todavía requieren desplazarse lateralmente. El acceso táctil al llegar evita depender del aviso nativo del mostrador en vertical.
+
+Las comparaciones de interfaz con los dobles históricos dieron 22 fallos en tiendas, 4 en solapes y 2 en la guía de Bujía, iguales a la base previa a esta integración. Se conserva el [doble de interfaz ampliado](../parcelas-studio/referencia-qa/interfaz/tiendas_ui.luau) como material de referencia para esos ensayos. Parte de sus expectativas todavía utiliza el diseño anterior. Esos ensayos se contabilizan aparte de las cinco suites de Parcelas.
+
+Las cinco suites locales de Parcelas pasan 41 comprobaciones. Se verificaron los 10.000 intervalos de probabilidad de una apertura normal, los premios garantizados, el cobro de vales y monedas, los reintentos, la reconexión con una revelación pendiente y las ventas de los ayudantes. Se aislaron los datos de las partidas de prueba.
+
+En Studio se comprobó el arranque en PC con el avatar de la cuenta. Cinco piedras dieron 19 unidades y la venta permitió comprar el taladro de mano por 60 monedas. En otra sesión se usó una semilla de prueba para ver la salida de Pumpum con el emulador de PS5. Se gastó un solo vale, el avatar siguió siendo R15 y el ayudante trabajó y vendió por separado. La semilla y las herramientas de prueba temporales quedaron fuera del juego.
+
+El evento de invierno se probó en Play con la plaza, activado, apagado y de nuevo en automático. Al apagarlo, los 119 adornos de esa fase pasaron al almacén del servidor y 2.469 piezas recuperaron la hierba en el valle y las montañas. Las pruebas de entrada en móvil y consola se realizaron con los simuladores de Studio.
+
+Las compilaciones históricas de la raíz siguen funcionando. Sus pruebas de Python conservan dos fallos de balance en `test_persistent_levels` y `test_progress` y dos pruebas omitidas. Los directorios históricos de código y pruebas siguen intactos. Las comprobaciones de esta rama se ejecutan según la [guía de Parcelas](../parcelas-studio/README.md).
+
+No se han publicado cambios en Roblox ni se han activado cobros. Quedan fuera de esta comprobación las partidas de producción, la carga multijugador y las pruebas con dispositivos físicos.
+
 ## 24-12-2026 — Recuperación de Parcelas desde el USB
 
 Se conserva la versión completa del Studio del 22/12 con sus 209 scripts activos extraídos y 26 modelos auxiliares, arte adicional y guías de IA. Los recursos que coinciden con main y las versiones anteriores se conservan en su sitio. Validación: identidad SHA-256, comparación de los scripts con el lugar binario, compilación Luau y Rojo. Play del archivo original comprobado el 23/12 (plaza, Bujía, HUD y ruta a parcelas). Sin cambios sobre partidas ni publicación en Roblox. La suite anterior mantiene 2 fallos de balance y 2 pruebas omitidas por falta de Pillow. Los dos builds históricos compilan. Ver [guía](../parcelas-studio/README.md).

@@ -4,7 +4,6 @@
 --   * Cada jugador carga solo el relieve de su mapa (modelos con la etiqueta RelieveMapa, que son
 --     PersistentPerPlayer): keepLoaded lo cambia al viajar.
 --   * Puerta de la parcela antigua de cada zona (etiqueta PasoPradera): lleva a la zona de verdad.
---   * Puerta de la Caja Fuerte del campamento: CajaFuerteService.bindDoor(pieza, 1).
 -- El servidor decide todo; el cliente (BosqueController) solo pinta el candado y el cartel de viaje.
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
@@ -93,17 +92,12 @@ local function travel(player: Player, id: any)
 	end
 end
 
-function BosqueService.start(gameService, dataService, mapService, travelService, cajaFuerteService)
+function BosqueService.start(gameService, dataService, mapService, travelService)
 	GameService, DataService, TravelService = gameService, dataService, travelService
 	local bosque = mapService.bosque
-	-- Modo parcelas: la Caja Fuerte está en la plaza y se ponen las farolas del camino a las parcelas.
+	-- Farolas del camino a las parcelas.
 	local plaza = Parcelas.ON and workspace.Map:FindFirstChild("Plaza")
 	if plaza then
-		for _, d in cajaFuerteService and plaza:GetDescendants() or {} do
-			if d:IsA("BasePart") and d:GetAttribute("CajaFuerte") then
-				cajaFuerteService.bindDoor(d, d:GetAttribute("CajaFuerte"))
-			end
-		end
 		local okPath, problem = pcall(require(script.Parent.MapSenderos).build) -- farolas y el poste con las flechas
 		if not okPath then
 			warn("[BosqueService] senderos:", problem)
@@ -131,13 +125,6 @@ function BosqueService.start(gameService, dataService, mapService, travelService
 				travel(player, pad:GetAttribute("Zona"))
 			end
 		end)
-	end
-	if cajaFuerteService then
-		for _, d in bosque:GetDescendants() do
-			if d:IsA("BasePart") and d:GetAttribute("CajaFuerte") then
-				cajaFuerteService.bindDoor(d, d:GetAttribute("CajaFuerte"))
-			end
-		end
 	end
 	local function join(player)
 		BosqueService.keepLoaded(player, "hub")

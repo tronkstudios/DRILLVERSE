@@ -15,6 +15,8 @@
 -- en forma de estrella, luz y columna. Glow solo arriba de la escalera (nota de la bóveda
 -- «Voxel Chibi Heroes - Class Roster and Rarity Ladder»: el brillo en todo aplana la escalera).
 local Fields = require(script.Parent.Config.Fields)
+local Talla = require(script.Parent.Talla)
+local Facets=require(script.Parent.GeodaModelo)
 local Minerals = require(script.Parent.Config.Minerals)
 local Treasures = require(script.Parent.Config.Treasures)
 
@@ -39,10 +41,10 @@ local RGB = Color3.fromRGB
 -- shape "cubo" y "bola" son piezas normales de Roblox, no hace falta el GemKit.
 local LOOKS: { [string]: any } = {
 	-- Pradera Pedrusca
-	["Piedra"] = { shape = "tosco", rock = "lump", color = RGB(182, 180, 204) },
+	["Piedra"] = { shape = "tosco", rock = "lump", color = RGB(146, 166, 205), body = RGB(103, 113, 144) },
 	["Arcilla"] = { shape = "pepita", rock = "lump", color = RGB(246, 116, 56) },
-	["Carbón"] = { shape = "cubos", rock = "cluster", color = RGB(78, 78, 100), body = RGB(70, 70, 88) },
-	["Cobre"] = { shape = "cubos", rock = "cluster", metal = true, color = RGB(240, 120, 50), body = RGB(150, 90, 60) },
+	["Carbón"] = { shape = "tosco", rock = "cluster", color = RGB(78, 78, 100), body = RGB(70, 70, 88) },
+	["Cobre"] = { shape = "cristal", rock = "cluster", metal = true, color = RGB(240, 120, 50), body = RGB(150, 90, 60) },
 	["Oro"] = { shape = "pepita", rock = "cluster", metal = true, color = RGB(252, 186, 20), body = RGB(170, 120, 60) },
 	-- Bosque de Setas
 	["Musgorita"] = { shape = "tosco", rock = "lump", color = RGB(120, 200, 30), body = RGB(160, 160, 178),
@@ -206,11 +208,21 @@ function Looks.rockShape(def: any): string
 	return look and look.rock or def.shape
 end
 
+local molded={roca="Roca",roca2="Roca",tosco="Roca",pepita="Roca",cristal="Cristal",aguja="Cristal",cubo="Bisel"}
 local function raw(shape: string): BasePart
 	local kit = script.Parent:FindFirstChild("GemKit")
 	local source = kit and kit:FindFirstChild(shape)
 	local part: BasePart
-	if shape == "cubo" or shape == "bola" then -- piezas normales de Roblox, sin GemKit
+	local use=molded[shape]
+	if use and Talla.has(use) then
+		part=Talla.make(use)
+		part.CanQuery=true
+		if shape=="cristal" or shape=="aguja" then
+			part.Size=Vector3.new(.64,1,.65)
+		elseif shape=="pepita" then
+			part.Size=Vector3.new(1,.70,.84)
+		end
+	elseif shape == "cubo" or shape == "bola" then -- piezas normales de Roblox, sin GemKit
 		part = Instance.new("Part");
 		(part :: any).Shape = if shape == "bola" then Enum.PartType.Ball else Enum.PartType.Block
 		part.Size = Vector3.one;
@@ -393,6 +405,12 @@ function Looks.ring(parent: Instance, id: string, base: CFrame, width: number, d
 	local ring = Looks.rung(id).ring
 	local color = Looks.rarityColor(id)
 	for i = 1, ring do
+		if Talla.has("Aro") then
+			local k=if i==1 then 1 else .82
+			local p=Talla.shape(parent,"Aro","Aro",Vector3.new(width*k,depth*k,.09),base*C(0,.085+(i-1)*.025,0)*A(math.pi/2,0,0),color,Enum.Material.Neon)
+			p.Transparency=if i==1 then .58 else .37
+			continue
+		end
 		local part = Instance.new("Part")
 		part.Name = "Aro"
 		part.Transparency = 0.6 -- de día, opaco, parecía una baldosa rosa
@@ -413,6 +431,28 @@ end
 -- grietas (3 rayas; brillan de neón solo si el mineral es épico o mejor), musgo o nieve
 -- (2 mantos planos encima). Piezas sin Gem: al desgastarse la roca se van con la piedra.
 local DOTS = { { 0.22, 0.5, -0.5 }, { -0.26, 0.1, 0.5 }, { 0.05, 0.5, 0.12 }, { -0.2, 0.3, -0.5 } }
+-- La veta sigue el contorno y comparte los puntos de corte de las geodas.
+-- Las marcas son visuales. Los rayos y la colisión usan el cuerpo de la roca.
+function Looks.seam(stone,kind)
+	if not Talla.has("Roca") then return end
+	local tint=if kind=="Piedra" then RGB(195,237,255) else RGB(255,209,121)
+	local points={{-.89,-.39},{-.42,.06},{-.16,.015},{.16,.52},{.55,.44},{.84,.93}}
+	for _,side in {-1,1} do
+		local prior
+		for i,pt in points do
+			local v=Vector3.new(pt[1]*side,pt[2],side)
+			local pos=Facets.facetPoint(stone,v)
+			if prior then
+				local dist=(pos-prior).Magnitude
+				local w=stone.Size.Y*(if i==2 or i==6 then .022 else .037)
+				local p=Talla.shape(stone,"Detalle","Bisel",Vector3.new(w,w,dist+.052),CFrame.lookAt((prior+pos)*.5,pos),tint,Enum.Material.Neon)
+				p.Transparency=.13
+			end
+			prior=pos
+		end
+	end
+end
+
 function Looks.detail(parent: Instance, def: any, stone: BasePart)
 	local look = LOOKS[def.id]
 	local detail = look and look.detail

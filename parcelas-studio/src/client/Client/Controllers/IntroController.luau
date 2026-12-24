@@ -433,6 +433,43 @@ local function makeSound(parent, def, looped)
 	return sound
 end
 
+-- Notas de un sonido sin ID propio (Config.Sounds[...].notes). Van con el reloj de la intro, no con task.delay:
+-- al saltar no entra ninguna nota suelta.
+local function makeNotes(parent, def)
+	if not def or not def.notes or (def.id and def.id ~= 0) then
+		return nil
+	end
+	local notes = {}
+	for i, note in def.notes do
+		local take = note[1] -- { id, segundo del ataque, ganancia }
+		local volume = note[4] * (take[3] or 1)
+		notes[i] = {
+			sound = make("Sound", parent, { SoundId = "rbxassetid://" .. tostring(take[1]), PlaybackSpeed = note[2], Volume = volume }),
+			from = take[2] or 0, delay = note[3], volume = volume, cut = note[5], played = false,
+		}
+	end
+	return notes
+end
+
+local NOTE_FADE = 0.25 -- s que tarda en apagarse la cola de una nota
+-- elapsed = segundos desde que empezó el sonido.
+local function stepNotes(notes, elapsed: number)
+	for _, note in notes do
+		local at = elapsed - note.delay
+		if at >= 0 and not note.played then
+			note.played = true
+			note.sound:Play()
+			note.sound.TimePosition = note.from
+		elseif note.played and at > note.cut and note.sound.IsPlaying then
+			local k = clamp01(1 - (at - note.cut) / NOTE_FADE)
+			note.sound.Volume = note.volume * k
+			if k <= 0 then
+				note.sound:Stop()
+			end
+		end
+	end
+end
+
 -- ------------------------------------------------------------------ Tiempos (igual que ArranqueLogos)
 
 local INICIO_LDF = T.negroInicial
@@ -543,12 +580,16 @@ local function run()
 		sharpen = makeSound(gui, S.sharpen),
 		shine = makeSound(gui, S.shine),
 	}
+	local notes = { ldf = makeNotes(gui, S.ldf), sharpen = makeNotes(gui, S.sharpen), shine = makeNotes(gui, S.shine) }
 	local played = {}
+	local notesFrom = {} -- [nombre] = segundo de la intro en que empezó
+	local t = 0
 	local function playOnce(name)
 		if played[name] then
 			return
 		end
 		played[name] = true
+		notesFrom[name] = if notes[name] then t else nil
 		local sound = sounds[name]
 		if sound then
 			sound:Play()
@@ -591,7 +632,6 @@ local function run()
 		end
 	end)
 
-	local t = 0
 	local wasCutting = false
 	local spawnDebt = 0
 	local done = false
@@ -657,6 +697,11 @@ local function run()
 			for _, sound in sounds do
 				sound.Volume = (sound:GetAttribute("BaseVolume") or 0.5) * k
 			end
+			for _, list in notes do
+				for _, note in list do
+					note.sound.Volume = math.min(note.sound.Volume, note.volume * k) -- la que ya se apagaba no revive
+				end
+			end
 			skipButton.Visible = false
 			if skipping >= T.saltar then
 				closing = 0
@@ -670,6 +715,10 @@ local function run()
 			skipButton.Visible = false
 			closing = 0
 			return
+		end
+
+		for name, from in notesFrom do
+			stepNotes(notes[name], t - from)
 		end
 
 		-- ---------------- LDF: fundido lento de entrada y de salida

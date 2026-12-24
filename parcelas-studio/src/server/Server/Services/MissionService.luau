@@ -9,7 +9,7 @@
 -- Avisos que tiene que recibir (los llaman otros servicios):
 --   progress(player, data, zona, "break" | "ore" | "mechanic", mineral, cantidad)
 --   event(player, data, "shiny" | "sell" | "mine" | "enemies" | "boss", { zone, amount })
---     "boss" (lo llama CombatService al caer un jefe): da vales de cápsula, una caja y experiencia.
+--     "boss" (lo llama CombatService al caer un jefe): da vales de geoda, una caja y experiencia.
 --   playerLoaded(player, data)  al cargar sus datos (convierte datos viejos y envía el estado)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -92,7 +92,7 @@ local function addToDex(player, data, robotId)
 		end
 		if reward.tickets then
 			data.tickets += reward.tickets
-			table.insert(parts, reward.tickets .. " vales de cápsula")
+			table.insert(parts, reward.tickets .. " vales de geoda")
 		end
 		if reward.slot then
 			data.questSlots += reward.slot
@@ -178,14 +178,15 @@ function MissionService.openCrate(player, data, crateId)
 end
 
 -- Premio de una misión. power = potencia de la zona del personaje (para las monedas).
-local function giveReward(player, data, reward, power, xp)
+-- Devuelve el texto de lo que ha dado; quiet = no avisa (quien llama lo junta en su propio aviso).
+local function giveReward(player, data, reward, power, xp, quiet)
 	local parts = {}
 	if xp then
 		MissionService.addXp(player, data, xp)
 	end
 	if reward.tickets then
 		data.tickets += reward.tickets
-		table.insert(parts, reward.tickets .. (reward.tickets == 1 and " vale de cápsula" or " vales de cápsula"))
+		table.insert(parts, reward.tickets .. (reward.tickets == 1 and " vale de geoda" or " vales de geoda"))
 	end
 	if reward.coins then
 		local coins = GameService.addCoins(player, data, reward.coins * power)
@@ -209,9 +210,11 @@ local function giveReward(player, data, reward, power, xp)
 	if reward.crate then
 		MissionService.openCrate(player, data, reward.crate)
 	end
-	if #parts > 0 then
-		notify(player, "Premio: " .. table.concat(parts, ", "))
+	local text = table.concat(parts, ", ")
+	if #parts > 0 and not quiet then
+		notify(player, "Premio: " .. text)
 	end
+	return text
 end
 
 -- Míticos: se dan solos una vez.
@@ -453,13 +456,11 @@ local function autoAdvance(player, data, npc)
 			entry.step += 1
 			entry.progress = 0
 			advanced = true
-			notify(player, npc.name .. ": ¡hecho! " .. MissionService.questText(quest, goal))
 			local zone = type(npc.place) == "number" and npc.place or data.zones
-			giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone)
-			local nextQuest = npc.chain[entry.step]
-			if nextQuest and MissionService.npcStatus(data, npc) == "active" then
-				notify(player, string.format("Misión %d de %d: %s", entry.step, #npc.chain, MissionService.questText(nextQuest, goalOf(data, nextQuest))))
-			end
+			-- Un solo aviso por encargo: qué era y qué ha dado. El premio va aparte de la venta, que se ve
+			-- en la ficha de monedas. La misión siguiente ya la enseña la tarjeta del objetivo.
+			local premio = giveReward(player, data, quest.reward, npcPower(npc, data), 60 + 20 * zone, true)
+			notify(player, "¡Encargo hecho! " .. MissionService.questText(quest, goal) .. (if premio ~= "" then ". Premio: " .. premio else ""))
 		end
 	end)
 	advancing[player] = nil
@@ -584,7 +585,7 @@ function MissionService.event(player, data, kind, info)
 		local zone = math.clamp(tonumber(info.zone) or data.zones, 1, #Fields)
 		data.tickets += 2
 		MissionService.addXp(player, data, 100 + 30 * zone)
-		notify(player, "¡Jefe derrotado! +2 vales de cápsula")
+		notify(player, "¡Jefe derrotado! +2 vales de geoda")
 		MissionService.openCrate(player, data, Quests.REGION_CRATE[Fields[zone].region])
 		feed(player, data, kind, info)
 		GameService.sync(player)

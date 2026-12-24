@@ -1,6 +1,12 @@
 # DRILLVERSE
 
-> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+**[Abrir la versión jugable de Parcelas](parcelas-studio/DRILLVERSE-Parcelas.rbxl)** · [Cómo jugar, conectar Rojo y verificar la copia](parcelas-studio/README.md) · [Banco de sonido de Studio](parcelas-studio/recursos/sonidos/README.md)
+
+La versión de desarrollo de esta rama contiene geodas que se abren al taladrar, ayudantes que venden el mineral de sus mochilas y acabados de invierno. El lugar completo incluye el mapa y los modelos. El código activo está en `parcelas-studio/src/`.
+
+> Trabaja en una copia de ese lugar. Para sincronizar scripts usa únicamente `parcelas-studio/default.project.json`. El resto de esta página documenta los proyectos históricos de la raíz, que siguen disponibles para consulta.
+
+## Proyectos históricos
 
 **Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`.
 

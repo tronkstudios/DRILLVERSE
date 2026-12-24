@@ -3,7 +3,7 @@
 --     compra (monedas). Si ya lo tienes, lo mejora (también con monedas). A la derecha, la ficha
 --     del robot elegido: dónde trabaja ([<] Contigo / una mina [>]), COMPRAR y MEJORAR.
 --   · MINAS: cuántos robots trabajan (y el botón de un sitio más) y, por cada mina abierta,
---     cuántos robots hay en ella y cuántas monedas por minuto dejan en la Caja Fuerte.
+--     cuántos robots hay en ella y cuántas monedas por minuto venden.
 -- Antes había COMPRAR / MIS ROBOTS, solo un robot de cada zona se compraba con monedas, los
 -- otros salían con candado y «Abre la zona N» aunque la zona estuviera abierta, y mejorar
 -- costaba tuercas. Ahora el servidor (MinerService) dice qué se ve y cuánto cuesta.
@@ -30,6 +30,7 @@ local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
+local Filigrana = require(script.Parent.Filigrana)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = UiKit.COLORS
@@ -62,6 +63,23 @@ end
 
 local function faltan(n: number): string
 	return "Faltan " .. NumberFormat(n)
+end
+
+-- Lo que suma una compra, tal como lo manda el servidor (monedas por minuto), y si casi no ayuda.
+local function gainText(gain: number?, weak: boolean?): string
+	if not gain then
+		return ""
+	end
+	local n = math.floor(gain)
+	if weak then
+		return "Casi no suma" .. (if n >= 1 then ": +" .. NumberFormat(n) .. "/min" else "")
+	end
+	return if n >= 1 then "≈ +" .. NumberFormat(n) .. " monedas/min" else ""
+end
+local function paintGain(label: TextLabel, text: string, weak: boolean?)
+	label.Text = text
+	label.TextColor3 = if weak then COLORS.cantAfford else COLORS.soft
+	label.Visible = text ~= ""
 end
 
 local function at(object: GuiObject, x: number, y: number, w: number, h: number)
@@ -262,10 +280,18 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 
 	------------------------------------------------------------------ CABECERA
 	-- Robots trabajando y monedas, entre el título y la X.
-	local slotsLabel = UiKit.label(window.header, { Size = UDim2.fromOffset(150, 26), Position = UDim2.new(1, -330, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
-	local coinBox = UiKit.box(window.header, { Size = UDim2.fromOffset(118, 34), Position = UDim2.new(1, -170, 0, 10) }, COLORS.well, 17, true)
-	Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(-10, -3), ZIndex = 3 })
+	local function combatWorkshop()
+		window.close()
+		require(script.Parent.BrainbotController).open()
+	end
+	local heading=window.header:FindFirstChildWhichIsA("TextLabel")
+	if heading then heading.Size=UDim2.fromOffset(220,38) end
+	UiKit.button(window.header,{Name="Combate",Size=UDim2.fromOffset(185,46),Position=UDim2.fromOffset(321,4)},"ESPECIALES",COLORS.purple,"bbWorkshop",combatWorkshop)
+	local slotsLabel = UiKit.label(window.header, { Size = UDim2.fromOffset(150, 26), Position = UDim2.new(1, -350, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
+	local coinBox = UiKit.box(window.header, { Name = "Monedas", Size = UDim2.fromOffset(124, 36), Position = UDim2.new(1, -180, 0, 9) }, COLORS.well, 17, true)
+	local coinIcon = Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(-10, -3), ZIndex = 3 })
 	local coinText = UiKit.label(coinBox, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = Enum.TextXAlignment.Left })
+	Filigrana.dial(coinBox, coinIcon, coinText, "r5", 0.26) -- como los diales de la cabina
 
 	------------------------------------------------------------------ FICHA (GRANDE Y COMPACTA)
 	local function fichaParts(box: GuiObject)
@@ -288,10 +314,13 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end)
 		local placeBox = UiKit.box(f.where, { Name = "Sitio", Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(50, 0) }, COLORS.well, 12, true)
 		f.icons = {}
-		for _, icon in { "follow", "vault", "mine" } do
+		for _, icon in { "follow", "bag", "mine" } do
 			f.icons[icon] = Icons.new(placeBox, icon, { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(0, 4, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Visible = false })
 		end
 		f.place = UiKit.label(placeBox, { Size = UDim2.new(1, -42, 1, -12), Position = UDim2.fromOffset(36, 6), TextWrapped = true })
+		-- Encima de cada botón, cuánto suma esa compra (o el aviso de que casi no ayuda).
+		f.buyGain = UiKit.label(box, { Name = "SumaComprar", Size = UDim2.fromOffset(100, 16) }, true)
+		f.upGain = UiKit.label(box, { Name = "SumaMejorar", Size = UDim2.fromOffset(100, 16) }, true)
 		f.buy = UiKit.button(box, { Name = "Comprar", Size = UDim2.fromOffset(100, 48) }, "COMPRAR", COLORS.green, "coin", function()
 			if selected then
 				buy(selected, f.buy)
@@ -315,11 +344,13 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			local text = width - 96
 			at(f.name, 88, 10, text, 24)
 			at(f.kind, 88, 40, text, 18)
-			at(f.hint, 8, 86, width - 16, 40)
-			at(f.where, 8, 132, width - 16, 44)
-			at(f.buy.frame, 8, 186, width - 16, 48)
-			at(f.up.frame, 8, 242, width - 16, 48)
-			height = 298
+			at(f.hint, 8, 84, width - 16, 32)
+			at(f.where, 8, 120, width - 16, 44)
+			at(f.buyGain, 8, 168, width - 16, 16)
+			at(f.buy.frame, 8, 186, width - 16, 44)
+			at(f.upGain, 8, 234, width - 16, 16)
+			at(f.up.frame, 8, 252, width - 16, 44)
+			height = 304
 		else
 			local right = 176
 			local text = width - 96 - right - 8
@@ -327,11 +358,14 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			at(f.kind, 88, 34, text, 18)
 			at(f.hint, 88, 54, text, 32)
 			at(f.where, 8, 92, width - right - 24, 48)
-			at(f.buy.frame, width - 8 - right, 8, right, 60)
-			at(f.up.frame, width - 8 - right, 80, right, 60)
+			at(f.buyGain, width - 8 - right, 6, right, 16)
+			at(f.buy.frame, width - 8 - right, 24, right, 46)
+			at(f.upGain, width - 8 - right, 76, right, 16)
+			at(f.up.frame, width - 8 - right, 94, right, 46)
 			height = 148
 		end
 		f.buyAt, f.upAt = f.buy.frame.Position, f.up.frame.Position
+		f.buyGainAt, f.upGainAt = f.buyGain.Position, f.upGain.Position
 		return height
 	end
 
@@ -347,7 +381,7 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		local rarity = Miners.RARITY[def.rarity]
 		local mine = owned(info)
 		f.name.Text = def.name .. (if mine then "  Nv. " .. info.level else "")
-		f.kind.Text = string.upper(rarity.name) .. "  ·  " .. string.upper(Miners.ROLES[def.role].name)
+		f.kind.Text = UiKit.upper(rarity.name) .. "  ·  " .. UiKit.upper(Miners.ROLES[def.role].name)
 		f.kind.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
 		f.stage.BackgroundColor3 = UiKit.tint(rarity.color, 0.6)
 		if f.shown ~= id then
@@ -366,7 +400,7 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		if mine then
 			local place = placeNow(id, info)
 			f.place.Text = placeLabel(place)
-			local icon = if place == WITH_ME then "follow" elseif place == STORED then "vault" else "mine"
+			local icon = if place == WITH_ME then "follow" elseif place == STORED then "bag" else "mine"
 			for name, object in f.icons do
 				object.Visible = name == icon
 			end
@@ -415,6 +449,10 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 		-- Si solo está COMPRAR, va donde MEJORAR (abajo del todo), como en las tarjetas.
 		f.buy.frame.Position = if mine then f.buyAt else f.upAt
+		f.buyGain.Position = if mine then f.buyGainAt else f.upGainAt
+		paintGain(f.buyGain, if canBuy then gainText(info.buyGain, info.buyWeak) else "", info.buyWeak)
+		local beside = mine and info.upgrade and info.followers > 0 and info.followers >= info.count
+		paintGain(f.upGain, if beside then "Más fuerza a tu lado" elseif mine then gainText(info.upGain, info.upWeak) else "", info.upWeak)
 	end
 
 	-- Botón de una tarjeta o fila: texto, color, icono ("coin", "up" o nil) y qué hace.
@@ -458,11 +496,14 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end)
 		cell.view = robotView(cell.card.holder, id, { Size = UDim2.fromScale(1, 1) })
 		local function press(button)
+			local seen = selected == id -- ya tenía delante su ficha, con el aviso
 			selected = id
 			local info = robo and robo.robots[id]
 			if info then
 				local _, _, _, kind = cardAction(Miners.byId[id], info)
-				if kind == "buy" then
+				if not seen and ((kind == "buy" and info.buyWeak) or (kind == "up" and info.upWeak)) then
+					shake(button) -- casi no suma: primero se ve la ficha; con otro toque se compra
+				elseif kind == "buy" then
 					buy(id, button, ficha.buy)
 				elseif kind == "up" then
 					upgrade(id, button, ficha.up)
@@ -509,7 +550,7 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			cell.card.name.Text = def.name
 			cell.card.badge.Text = if def.currency == "robux" then "ESPECIAL" else rarity.name
 			cell.card.badge.BackgroundColor3 = if def.currency == "robux" then COLORS.gold else rarity.color
-			cell.card.badge.TextColor3 = COLORS.ink
+			cell.card.badge.TextColor3 = WHITE -- en oscuro, con su borde oscuro, era una mancha
 			cell.card.badge.Visible = not locked
 			cell.card.count.Text = "x" .. (info.count + info.stored)
 			cell.card.count.Visible = owned(info)
@@ -542,11 +583,11 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		v.list:FindFirstChildOfClass("UIPadding"):Destroy()
 		UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, v.list)
 		UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, v.list)
-		-- Arriba: robots trabajando, botón de un sitio más, los que te acompañan y la Caja Fuerte.
+		-- Arriba: robots trabajando, botón de un sitio más, los que te acompañan y sus entregas.
 		v.info = UiKit.box(v.list, { Name = "Sitios", Size = UDim2.new(1, -12, 0, 108), LayoutOrder = 1 }, COLORS.row, 14)
 		v.used = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 28), Position = UDim2.fromOffset(12, 10), TextXAlignment = Enum.TextXAlignment.Left })
 		v.escorts = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 20), Position = UDim2.fromOffset(12, 44), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
-		v.vault = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 32), Position = UDim2.fromOffset(12, 68), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
+		v.delivery = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 32), Position = UDim2.fromOffset(12, 68), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
 		v.slot = UiKit.button(v.info, { Name = "Sitio", Size = UDim2.fromOffset(176, 56), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0) }, "+1 SITIO", COLORS.blue, "robot", function()
 			if robo and robo.slotCost and coins() >= robo.slotCost then
 				callbacks.request("UpgradeMine", "Slots")
@@ -554,6 +595,7 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 				v.slot.shake()
 			end
 		end)
+		v.gain = UiKit.label(v.info, { Name = "SumaSitio", Size = UDim2.fromOffset(176, 16), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8) }, true)
 		local function placeRow(r)
 			if v.narrow then
 				-- Nombre arriba a todo lo ancho; debajo, robots y monedas por minuto.
@@ -585,7 +627,8 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			r.name = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 24), Position = UDim2.fromOffset(56, 6), TextXAlignment = Enum.TextXAlignment.Left })
 			r.sub = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 18), Position = UDim2.fromOffset(56, 32), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 			r.tag = UiKit.box(box, { Size = UDim2.fromOffset(132, 40) }, COLORS.grey, 10, true)
-			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromOffset(5, 6) })
+			Filigrana.accion(r.tag, 0.36)
+			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -28, 1, -14), Position = UDim2.fromOffset(14, 7), ZIndex = 2 })
 			placeRow(r)
 			v.rows[key] = r
 			return r
@@ -593,13 +636,18 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		function v.layout(narrow: boolean)
 			v.narrow = narrow
 			v.info.Size = UDim2.new(1, -12, 0, if narrow then 168 else 108)
-			for _, l in { v.used, v.escorts, v.vault } do
+			for _, l in { v.used, v.escorts, v.delivery } do
 				l.Size = UDim2.new(1, if narrow then -24 else -208, 0, l.Size.Y.Offset)
 			end
 			if narrow then
-				at(v.slot.frame, 12, 106, 0, 52)
-				v.slot.frame.Size = UDim2.new(1, -24, 0, 52)
+				at(v.gain, 12, 100, 0, 16)
+				v.gain.Size = UDim2.new(1, -24, 0, 16)
+				at(v.slot.frame, 12, 116, 0, 46)
+				v.slot.frame.Size = UDim2.new(1, -24, 0, 46)
 			else
+				v.gain.AnchorPoint = Vector2.new(1, 0)
+				v.gain.Position = UDim2.new(1, -12, 0, 8)
+				v.gain.Size = UDim2.fromOffset(176, 16)
 				v.slot.frame.AnchorPoint = Vector2.new(1, 0.5)
 				v.slot.frame.Position = UDim2.new(1, -12, 0.5, 0)
 				v.slot.frame.Size = UDim2.fromOffset(176, 56)
@@ -614,8 +662,13 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			end
 			v.used.Text = string.format("Robots trabajando: %d de %d", robo.used, robo.slots)
 			v.escorts.Text = string.format("Te acompañan %d de %d", robo.escorts, robo.maxEscorts)
-			v.vault.Text = if robo.full then "¡La Caja Fuerte está llena! Ve a vender" else "Lo que pican va a la Caja Fuerte"
-			v.vault.TextColor3 = if robo.full then COLORS.cantAfford else COLORS.soft
+			local packs = robo.loads or {}
+			local n = packs.delivering or 0
+			local first = if n > 0 then (if n == 1 then "1 en ruta" else n.." en ruta") else "Venta automática"
+			local second = if (packs.units or 0) > 0 then NumberFormat(packs.units).." en mochilas"
+				elseif (packs.sold or 0) > 0 then "+"..NumberFormat(packs.sold).." vendidos" else "Cada robot lleva su mochila"
+			v.delivery.Text = first .. "  ·  " .. second
+			v.delivery.TextColor3 = if n > 0 then COLORS.green else COLORS.soft
 			if not robo.slotCost then
 				v.slot.setText("NO HAY MÁS")
 				v.slot.setColor(COLORS.grey)
@@ -626,6 +679,9 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 				v.slot.setText("+1 SITIO " .. NumberFormat(robo.slotCost))
 				v.slot.setColor(COLORS.blue)
 			end
+			-- Con todos los sitios ocupados, lo que sumaría llenar uno más.
+			local gain = if robo.slotGain then math.floor(robo.slotGain) else 0
+			paintGain(v.gain, if robo.slotWeak then "Otro robot casi no suma" elseif gain >= 1 then "Con otro robot: +" .. NumberFormat(gain) .. "/min" else "", robo.slotWeak)
 			local used = {}
 			for i, p in robo.places do
 				local key = tostring(p.id)
@@ -661,8 +717,10 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			window.close()
 		end)
 		cp.coinsBox = UiKit.box(root, { Size = UDim2.fromOffset(120, 40) }, COLORS.well, 20, true)
-		Icons.new(cp.coinsBox, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
+		local coin = Icons.new(cp.coinsBox, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
 		cp.coins = UiKit.label(cp.coinsBox, { Size = UDim2.new(1, -44, 0, 26), Position = UDim2.fromOffset(38, 7), TextXAlignment = Enum.TextXAlignment.Left })
+		Filigrana.dial(cp.coinsBox, coin, cp.coins, "r5", 0.28)
+		cp.combat=UiKit.button(root,{Name="Combate",Size=UDim2.fromOffset(130,48)},"ESPECIALES",COLORS.purple,nil,combatWorkshop)
 		cp.tabs, cp.pages = {}, {}
 		function cp.showPages(index: number)
 			for i, page in cp.pages do
@@ -701,11 +759,12 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 				sub = UiKit.label(button, { Size = UDim2.new(1, -142, 0, 18), Position = UDim2.fromOffset(10, 31), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true),
 				tag = UiKit.box(button, { Size = UDim2.fromOffset(120, 40), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, COLORS.grey, 10, true),
 			}
-			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -10, 1, -12), Position = UDim2.fromOffset(5, 6) })
+			Filigrana.accion(r.tag, 0.36)
+			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -20, 1, -12), Position = UDim2.fromOffset(10, 6), ZIndex = 2 })
 			button.Activated:Connect(function()
 				selected = id
 				renderAll()
-				cp.list.CanvasPosition = Vector2.zero -- la ficha, con sus botones, queda a la vista
+				if not cp.split then cp.list.CanvasPosition = Vector2.zero end
 			end)
 			cp.rows[id] = r
 			return r
@@ -717,23 +776,27 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			local top
 			if inner >= NARROW then
 				-- [ROBOTS][MINAS][monedas] ...... [X]
-				local tab = math.min(160, math.floor((inner - 48 - 8 - 120 - 8 - 8) / 2))
+				local tab = math.min(155,math.floor((inner-48-120-32)/3))
 				cp.tabs[1].frame.Position = UDim2.fromOffset(0, 0)
 				cp.tabs[2].frame.Position = UDim2.fromOffset(tab + 8, 0)
-				cp.coinsBox.Position = UDim2.fromOffset(tab * 2 + 16, 4)
+				cp.combat.frame.Position=UDim2.fromOffset(tab*2+16,0)
+				cp.combat.frame.Size=UDim2.fromOffset(tab,48)
+				cp.coinsBox.Position = UDim2.fromOffset(tab * 3 + 26, 4)
 				for i = 1, 2 do
 					cp.tabs[i].frame.Size = UDim2.fromOffset(tab, 48)
 				end
+				UiKit.even({ cp.tabs[1], cp.tabs[2], cp.combat }, 24)
 				top = 56
 			else
 				-- [monedas] ......... [X]
-				-- [ ROBOTS ][ MINAS ]
-				local tab = math.floor((inner - 8) / 2)
+				-- [ROBOTS][MINAS][ESPECIALES], cada uno según su texto y todos con la misma letra
 				cp.coinsBox.Position = UDim2.fromOffset(0, 4)
-				cp.tabs[1].frame.Position = UDim2.fromOffset(0, 56)
-				cp.tabs[2].frame.Position = UDim2.fromOffset(tab + 8, 56)
-				for i = 1, 2 do
-					cp.tabs[i].frame.Size = UDim2.fromOffset(tab, 48)
+				local row = { cp.tabs[1], cp.tabs[2], cp.combat }
+				local x = 0
+				for i, width in UiKit.even(row, 20, inner, 8) do
+					row[i].frame.Position = UDim2.fromOffset(x, 56)
+					row[i].frame.Size = UDim2.fromOffset(width, 48)
+					x += width + 8
 				end
 				top = 112
 			end
@@ -742,7 +805,46 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 				page.Size = UDim2.new(1, 0, 1, -top)
 			end
 			local content = inner - 6 -- menos la barra de la lista
-			cp.fichaBox.Size = UDim2.new(1, 0, 0, placeFicha(cp.ficha, content, content < NARROW))
+			-- En apaisado el catálogo y la ficha quedan visibles a la vez. La columna conserva la selección al girar.
+			local availableY=space.Y-28-top
+			cp.split=inner>=546 and availableY>=149
+			if cp.split then
+				local side=math.clamp(math.floor(inner*.34),184,286)
+				local w=inner-side-10
+				cp.list.Size=UDim2.new(0,side,1,0)
+				cp.list.Position=UDim2.fromOffset(0,0)
+				cp.fichaBox.Parent=cp.pages[1]
+				cp.fichaBox.Size=UDim2.new(0,w,1,0)
+				cp.fichaBox.Position=UDim2.fromOffset(side+10,0)
+				local f=cp.ficha
+				local function pos(obj,x,y,a,b) obj.Size=UDim2.fromOffset(a,b) obj.Position=UDim2.fromOffset(x,y) end
+				local wide=math.clamp(math.floor(w*.40),137,174)
+				local left=w-wide-20
+				local h=math.min(availableY-5,240)
+				local pic=math.clamp(math.floor(math.min(left*.37,h*.39)),55,90)
+				pos(f.stage,8,7,pic,pic)
+				pos(f.name,14+pic,9,left-pic-8,25)
+				pos(f.kind,14+pic,37,left-pic-8,24)
+				pos(f.hint,8,pic+11,left,math.clamp(h-pic-60,25,48))
+				pos(f.where,8,h-43,left,44)
+				pos(f.buyGain,w-wide-8,6,wide,17)
+				pos(f.buy.frame,w-wide-8,25,wide,46)
+				pos(f.upGain,w-wide-8,h-64,wide,17)
+				pos(f.up.frame,w-wide-8,h-45,wide,46)
+				f.buyAt,f.upAt=f.buy.frame.Position,f.up.frame.Position
+				f.buyGainAt,f.upGainAt=f.buyGain.Position,f.upGain.Position
+			else
+				cp.list.Size=UDim2.fromScale(1,1)
+				cp.fichaBox.Parent=cp.list
+				cp.fichaBox.Position=UDim2.fromOffset(0,0)
+				cp.fichaBox.Size = UDim2.new(1, 0, 0, placeFicha(cp.ficha, content, content < NARROW))
+			end
+			for _,r in cp.rows do
+				local tag=if cp.split then 87 else 120
+				r.tag.Size=UDim2.fromOffset(tag,40)
+				r.name.Size=UDim2.new(1,-tag-25,0,24)
+				r.sub.Size=UDim2.new(1,-tag-25,0,18)
+			end
 			cp.mines.layout(content < NARROW)
 		end
 	end
@@ -758,6 +860,10 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			local def, info = e.def, e.info
 			used[def.id] = true
 			local r = cp.row(def.id)
+			local tag=if cp.split then 87 else 120
+			r.tag.Size=UDim2.fromOffset(tag,40)
+			r.name.Size=UDim2.new(1,-tag-25,0,24)
+			r.sub.Size=UDim2.new(1,-tag-25,0,18)
 			r.frame.Visible = true
 			r.frame.LayoutOrder = 10 + i
 			local rarity = Miners.RARITY[def.rarity]

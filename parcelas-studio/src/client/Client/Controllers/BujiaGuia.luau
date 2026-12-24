@@ -1,17 +1,19 @@
 -- Bujía enseña a jugar al empezar (pensado para niños de 5 años): frases cortísimas, cada una con
--- un dibujo grande, y un aro que late sobre el botón que hay que tocar. Es el kit básico:
---   qué hay → picar → la mochila → vender → una mochila más grande → taladro nuevo → qué es una
---   mina → «¡ahora te toca a ti!».
+-- un dibujo grande, y un aro que late sobre el botón que hay que tocar.
+--   Modo parcelas (el activo): ¡Sígueme! → ¡Pica aquí! → ¡A tu mochila! → ¡Vende tus piedras! →
+--   ¡Mejora tu taladro! → ¡Prueba tu taladro! y ahí acaba. Después, ayudas sueltas: una vez en la
+--   partida y solo cuando vienen a cuento (más sitio, elige tu robot, ponlo a picar, cápsulas, luchar).
 -- No es una segunda guía: los pasos son la cadena de misiones de Bujía (MissionService) y la
 -- tarjeta con flecha sigue siendo GuideController. Aquí Bujía solo explica lo que el servidor ya
--- ha confirmado (State y QuestState), así que al volver a entrar sigue donde iba y no repite lo
--- hecho. El único paso nuevo, «mochila más grande», se deduce de data.upgrades.Backpack (la mejora
--- Mochila de la tienda de TALADROS): GuideController lo enseña en la tarjeta con BujiaGuia.objetivo.
+-- ha confirmado (State y QuestState), así que al volver a entrar sigue donde iba, no repite lo hecho
+-- y quien se adelanta no tiene que esperar. «Más sitio» y «Prueba tu taladro» salen en la tarjeta con
+-- BujiaGuia.objetivo.
 -- Se puede saltar (botón «Saltar» de la caja, dos toques, o la fila del menú de ajustes). Saltada o
--- terminada, se guarda en la partida (GuiaService) y no vuelve.
+-- terminada, se guarda en la partida (GuiaService) y no vuelve. Desde los ajustes se repite sin premios.
 -- Piezas que reutiliza: BujiaDialogue (caja con su cara y el dibujo) y Spotlight (aro y cartel).
--- Bóveda: «First-Time User Experience and Onboarding» (una frase, un destino y un señalador; dibujos
--- antes que texto; recordatorio una sola vez; saltar con confirmación; quien vuelve sigue donde iba).
+-- Bóveda: «First-Time User Experience and Onboarding» y «Tutorial Step Design Patterns» (una frase, un
+-- destino y un señalador; dibujos antes que texto; si se atasca, primero se resalta el destino).
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -49,6 +51,13 @@ local active = false
 local said = {} -- momentos ya contados en esta sesión
 local before = nil -- foto de lo que había en la vuelta anterior: { step, progress, count, backpack, drill }
 local lastMove, reminded = os.clock(), {}
+local guide = nil -- GuideController (para que lata el destino del mundo)
+local aro = nil -- botón del HUD que se señala: { key, hasta }
+local prueba = nil -- piedras que llevaba al estrenar el taladro (paso 4): con una más, ya lo ha probado
+local vistos = {} -- ayudas sueltas ya contadas (atributo GuiaVistos, más las de esta sesión)
+local ayudaAt = 0 -- cuándo salió la última ayuda suelta
+local mochilaHasta = 0 -- hasta cuándo pide la tarjeta «¡Más sitio!»
+local llenaVista = false -- la mochila se ha llenado alguna vez en esta sesión
 local settingsLabel = nil -- rehace el texto de la fila del menú de ajustes
 
 ------------------------------------------------------------------ REGLAS (sin pantalla: se prueban)
@@ -68,7 +77,8 @@ function BujiaGuia.mochilaPendiente(info, s)
 		return false
 	end
 	local step = info.step or 0
-	if step < 3 or step > BujiaGuia.LAST_STEP or (s.upgrades.Backpack or 0) > 0 then
+	-- Modo parcelas: primero el taladro (paso 3 de la cadena); la mochila, después.
+	if step < (if Parcelas.ON then 4 else 3) or step > BujiaGuia.LAST_STEP or (s.upgrades.Backpack or 0) > 0 then
 		return false
 	end
 	local cost = s.upgradeCosts.Backpack
@@ -79,20 +89,31 @@ end
 -- tienda de taladros. Devuelve lo mismo que objective(), pero el destino como clave de tienda.
 -- La clave «paso3m» mantiene el número del paso: la tarjeta no celebra al entrar ni al salir.
 function BujiaGuia.objetivo(info, s, how)
-	if not active or not BujiaGuia.mochilaPendiente(info, s) then
+	if Parcelas.ON then
+		if active and info.step == 4 then
+			return "paso4t", "¡Prueba tu taladro!", if how then how.pick else "", nil, "Roca", "Rocas"
+		elseif os.clock() > mochilaHasta then
+			return nil
+		end
+	elseif not active then
+		return nil
+	end
+	if not BujiaGuia.mochilaPendiente(info, s) then
 		return nil
 	end
 	local text = if how and how.shop then how.shop else "Acércate y pulsa E"
 	if player:GetAttribute("OpenPanel") or player:GetAttribute("VentanaCentro") then
 		text = "Toca el botón de la Mochila"
 	end
-	return "paso" .. tostring(info.step) .. "m", "¡Mochila más grande!", text, nil, "Mochila", "Taller"
+	return "paso" .. tostring(info.step) .. "m", if Parcelas.ON then "¡Más sitio!" else "¡Mochila más grande!", text, nil, "Mochila", "Taller"
 end
 
 ------------------------------------------------------------------ PANTALLA
 local function say(key, options)
 	local lines = GUIA[key]
 	if lines then
+		options = options or {}
+		options.guia = true
 		BujiaDialogue.say(lines, options)
 	end
 end
@@ -110,10 +131,50 @@ local function ring(key, seconds)
 	pcall(Spotlight.show, key, ROTULOS[key], { seconds = seconds or 6, dim = false })
 end
 
+-- Aro que se queda hasta que se cumple el paso (o pasan los segundos). En pantallas bajas los botones
+-- están en la bandeja «Menú»: mientras esté cerrada se señala el Menú.
+local BAND = { coins = true, bag = true, power = true }
+local IN_SHOP = { buy = true, mochila = true, botas = true }
+local pintado = nil -- clave que tiene ahora el aro puesta por aquí
+local function soltar()
+	aro = nil
+	if pintado and Spotlight.current() == pintado then
+		Spotlight.clear()
+	end
+	pintado = nil
+end
+local function senalar(key, seconds)
+	soltar()
+	aro = { key = key, hasta = os.clock() + (seconds or 6) }
+end
+local function pintarAro()
+	if not aro then
+		return
+	end
+	local puesto = aro.key == "viajeVender" and guide ~= nil and guide.puestoCerca ~= nil and guide.puestoCerca()
+	if os.clock() > aro.hasta or puesto then -- junto al puesto ya se señala el puesto de verdad
+		if not puesto or pintado then
+			local keep = if puesto then aro else nil
+			soltar()
+			aro = keep
+		end
+		return
+	end
+	local now = Spotlight.current()
+	if now and now ~= pintado then
+		return -- otro módulo (la Caja Fuerte) está señalando algo suyo
+	end
+	local key = aro.key
+	if HudLayout.compact() and not BAND[key] and not IN_SHOP[key] and not player:GetAttribute("MenuAbierto") then
+		key = "menu"
+	end
+	local ok, seen = pcall(Spotlight.show, key, ROTULOS[key], { seconds = 1, dim = false })
+	pintado = if ok and seen then key else nil
+end
+
 -- Paseo por la pantalla: un círculo que parpadea sobre la pieza del HUD de la que habla la frase. En
 -- pantallas bajas los botones están en la bandeja «Menú» (se abre sola) y la potencia no cabe en la
 -- banda de arriba (se señala la meta del taladro siguiente, que es lo que la sube).
-local BAND = { coins = true, bag = true, power = true }
 local touring, opened = false, false
 local function onLine(line)
 	local key = line and line[4]
@@ -155,7 +216,9 @@ end
 
 local function finish(how)
 	active = false
+	prueba = nil
 	shopOpensOn(nil)
+	soltar()
 	pcall(Spotlight.clear)
 	BujiaDialogue.allowSkip(false)
 	player:SetAttribute("BujiaHabla", nil)
@@ -163,6 +226,7 @@ local function finish(how)
 		remote:FireServer(how)
 	end
 	status = how
+	ayudaAt = os.clock()
 	if settingsLabel then
 		settingsLabel()
 	end
@@ -179,6 +243,199 @@ local function atCamp()
 	return map ~= nil and map.id == "hub"
 end
 
+------------------------------------------------------------------ MOMENTOS (MODO PARCELAS)
+local function price()
+	local value = state and state.nextDrillPrice
+	return if type(value) == "number" then value else nil
+end
+
+-- Un momento cada vez, en el orden de la cadena y solo cuando el servidor lo confirma.
+local function pasoParcelas(now, was, full)
+	if now.step ~= was.step then
+		soltar()
+	end
+	if now.step == 1 then
+		if now.progress == 0 and now.count == 0 then
+			local root = rootNow()
+			if root and not said.llegada and Zonas.at(root.Position) == 1 then
+				once("llegada", { append = BujiaDialogue.talking() })
+				lastMove = os.clock()
+			end
+		elseif once("primeraRoca") then
+			said.llegada = true
+			senalar("bag", 5)
+		end
+		return
+	end
+	if now.step == 2 then
+		if now.count > 0 and once("vende") then
+			senalar("viajeVender", 30)
+		end
+		return
+	end
+	if full then
+		if once("llena") then
+			senalar("viajeVender", 20)
+		end
+		return
+	end
+	if now.step == 3 then
+		local cost = price()
+		if cost and (state.coins or 0) >= cost then
+			local frame = shop()
+			if frame and frame.Visible then
+				if not aro or aro.key ~= "buy" then
+					senalar("buy", 20)
+				end
+			elseif once("taladro") then
+				senalar("drills", 30)
+			end
+		end
+		return
+	end
+	-- Paso 4: de vuelta en la roca, la misma piedra se rompe antes. Aquí acaba la guía básica.
+	if not prueba or now.count < prueba then
+		prueba = now.count
+	end
+	once("taladroHecho")
+	if now.count > prueba then
+		once("fin")
+		finish("hecha")
+	end
+end
+
+-- Atascado: la primera vez late el destino, sin más texto; la segunda, Bujía repite la orden.
+local function ayudar(now, full)
+	if os.clock() - lastMove <= Tutorial.GUIA_RECORDAR or BujiaDialogue.talking() or BujiaDialogue.busy() then
+		return
+	end
+	local times = (reminded[now.step] or 0) + 1
+	if times > 2 then
+		return
+	end
+	reminded[now.step] = times
+	lastMove = os.clock()
+	local cost = price()
+	local text
+	if full or (now.step == 2 and now.count > 0) then
+		text = "vende"
+		senalar("viajeVender", 12)
+	elseif now.step == 3 and cost and (state.coins or 0) >= cost then
+		text = "taladro"
+		senalar("drills", 12)
+	else
+		text = if now.step == 1 and atCamp() then "viajar" else "picar"
+		if guide and guide.nudge then
+			guide.nudge(8)
+		end
+	end
+	if times == 2 then
+		say(text)
+	end
+end
+
+------------------------------------------------------------------ AYUDAS SUELTAS
+local AYUDA_GAP = 8 -- segundos entre una ayuda y la siguiente
+
+local function cerca(tag, distance, accept)
+	local root = rootNow()
+	for _, item in if root then CollectionService:GetTagged(tag) else {} do
+		if item:IsDescendantOf(workspace) and (not accept or accept(item)) then
+			local at = if item:IsA("Model") then item:GetPivot().Position else item.Position
+			if (at - root.Position).Magnitude <= distance then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function contar(key)
+	if vistos[key] then
+		return false
+	end
+	vistos[key] = true
+	ayudaAt = os.clock()
+	say(key)
+	if remote then
+		remote:FireServer("visto:" .. key)
+	end
+	return true
+end
+
+-- Precio del robot más barato a la venta por monedas.
+local function robotBarato()
+	local best = nil
+	for _, miner in state.miners or {} do
+		if miner.forSale and type(miner.price) == "number" and (not best or miner.price < best) then
+			best = miner.price
+		end
+	end
+	return best
+end
+
+local function ayudas()
+	local info = bujia(quest)
+	if not state or not info then
+		return
+	end
+	local full = (state.backpackCount or 0) >= (state.backpackCapacity or math.huge)
+	llenaVista = llenaVista or full
+	-- «¡Más sitio!» sigue en la tarjeta y con su aro hasta comprarla o que pase su rato.
+	if os.clock() < mochilaHasta then
+		if not BujiaGuia.mochilaPendiente(info, state) then
+			if (state.upgrades.Backpack or 0) > 0 or not full then
+				mochilaHasta = 0
+				soltar()
+				shopOpensOn(nil)
+			end
+		else
+			shopOpensOn("Upgrade")
+			local frame = shop()
+			local key = if frame and frame.Visible then "mochila" else "drills"
+			if not aro or aro.key ~= key then
+				senalar(key, 20)
+			end
+		end
+		return
+	elseif mochilaHasta ~= 0 then
+		mochilaHasta = 0
+		shopOpensOn(nil)
+	end
+	if os.clock() - ayudaAt < AYUDA_GAP or BujiaDialogue.talking() or BujiaDialogue.busy() or player:GetAttribute("Taladrando") then
+		return
+	end
+	-- Las del sitio donde está el jugador, primero.
+	if not vistos.combate and cerca("PuertaViaje", 22, function(pad)
+		return pad:GetAttribute("Zona") == "salvaje"
+	end) then
+		contar("combate")
+	elseif not vistos.geoda and cerca("GeodaMecanica", 16) then -- etiqueta del puesto; sin puesto, calla
+		contar("geoda")
+	elseif info.step == 4 then
+		local cost = robotBarato()
+		if cost and (state.coins or 0) >= cost then
+			if contar("robotCompra") then
+				senalar("shopRobots", 20)
+			end
+		elseif llenaVista and not vistos.mochila and BujiaGuia.mochilaPendiente(info, state) then
+			contar("mochila")
+			mochilaHasta = os.clock() + 40
+		end
+	elseif info.step > 4 and not vistos.robotPon and quest.robots then
+		local stored, working = 0, 0
+		for _, robot in quest.robots do
+			stored += robot.stored or 0
+			working += robot.active or 0
+		end
+		if working > 0 then
+			vistos.robotPon = true -- ya pica: no hace falta decirlo
+		elseif stored > 0 and contar("robotPon") then
+			senalar("shopRobots", 20)
+		end
+	end
+end
+
 ------------------------------------------------------------------ MOMENTOS
 -- Se mira cada cuarto de segundo. Cada momento se cuenta una vez y solo cuando ha pasado de
 -- verdad (lo confirma el servidor); el orden es el de la cadena.
@@ -188,12 +445,8 @@ local function step()
 		return
 	end
 	if pasada(info, state) then
-		-- Ya ha abierto la segunda zona (o, en modo parcelas, se ha hecho un robot): la guía ha cumplido.
-		if Parcelas.ON and said.robotCompra then
-			once("robotHecho", { append = true })
-			once("parcelas", { append = true })
-			once("fin", { append = true })
-		elseif said.mina then
+		-- Ya ha abierto la segunda zona (o, en modo parcelas, se ha adelantado): la guía ha cumplido.
+		if said.mina then
 			once("fin", { append = true })
 		end
 		finish("hecha")
@@ -209,6 +462,14 @@ local function step()
 		lastMove = os.clock()
 	end
 	local full = now.count >= (state.backpackCapacity or math.huge)
+	llenaVista = llenaVista or full
+	if Parcelas.ON then
+		pasoParcelas(now, was, full)
+		if active then
+			ayudar(now, full)
+		end
+		return
+	end
 
 	-- Recién llegado a la Pradera: qué hay y cómo se pica.
 	if now.step == 1 and now.progress == 0 and now.count == 0 and not said.llegada then
@@ -261,31 +522,11 @@ local function step()
 	if now.step == 3 and once("taladro", { append = true }) then
 		return
 	end
-	-- Modo parcelas: el gachapón se explica la primera vez que vuelve al campamento (a por el taladro).
-	if Parcelas.ON and now.step >= 3 and atCamp() and said.taladro and once("gachapon", { append = true }) then
-		return
-	end
 	-- Paso 4: el taladro nuevo y la mina.
 	if now.step >= 4 and was.step == 3 and once("taladroHecho") then
 		return
 	end
-	if Parcelas.ON and now.step == 4 then
-		-- Las botas (mejora de TALADROS) y después el robot. Todo con dibujo y con aro en el botón.
-		if once("botas", { append = true }) then
-			ring("drills", 6)
-			return
-		end
-		local frame = shop()
-		if frame and frame.Visible and not said.botasAro then
-			said.botasAro = true
-			ring("botas", 4)
-			return
-		end
-		if once("robotCompra", { append = true }) then
-			ring("shopRobots", 8)
-			return
-		end
-	elseif now.step == 4 then
+	if now.step == 4 then
 		if atCamp() then
 			once("volver", { append = true })
 		elseif once("mina", { append = true }) then
@@ -310,9 +551,6 @@ local function step()
 		elseif full or (now.step == 2 and now.count > 0) then
 			say("vender")
 			ring("viajeVender", 6)
-		elseif Parcelas.ON and now.step == 4 then
-			say("robotCompra")
-			ring("shopRobots", 6)
 		end
 	end
 end
@@ -355,13 +593,20 @@ function BujiaGuia.skip()
 	if not active then
 		return
 	end
-	BujiaDialogue.say(GUIA.saltar)
+	BujiaDialogue.clear()
 	finish("saltada")
+	say("saltar")
 end
 
--- Volver a verla desde los ajustes: empieza por el paso en que está la partida.
+-- Volver a verla desde los ajustes: empieza por el paso en que está la partida. Si ya va avanzada, un
+-- repaso corto con círculos sobre cada botón (no toca la partida ni da premios).
 function BujiaGuia.restart()
-	if active then
+	if active or BujiaDialogue.talking() then
+		return
+	end
+	local info = bujia(quest)
+	if Parcelas.ON and (not info or pasada(info, state)) then
+		say("repaso")
 		return
 	end
 	if remote then
@@ -390,11 +635,14 @@ function BujiaGuia.begin()
 		-- Vuelve a mitad: saludo corto. Lo ya hecho no se repite (se marca como contado).
 		say("otraVez")
 		said.hola, said.llegada, said.primeraRoca = true, true, true
+		if (info.step or 0) == 1 then
+			said.primeraRoca = (info.progress or 0) > 0 or nil
+		end
 		if (info.step or 0) >= 3 then
 			said.robot, said.monedas = true, true
 		end
 		if (info.step or 0) >= 4 then
-			said.taladro, said.taladroHecho = true, true
+			said.taladro, said.taladroHecho = true, not Parcelas.ON or nil
 		end
 	end
 	return true
@@ -423,7 +671,8 @@ function BujiaGuia.start()
 		BujiaDialogue.start()
 		local okGuide, Guide = pcall(require, script.Parent:FindFirstChild("GuideController"))
 		if okGuide and type(Guide) == "table" then
-			Guide.extra = BujiaGuia.objetivo -- la tarjeta enseña el paso de la mochila
+			guide = Guide
+			Guide.extra = BujiaGuia.objetivo -- la tarjeta enseña los pasos propios de la guía
 		end
 		BujiaDialogue.onSkip = BujiaGuia.skip
 		BujiaDialogue.onLine = onLine
@@ -447,6 +696,9 @@ function BujiaGuia.start()
 		end
 		task.wait(1) -- que se vea el mundo antes de hablar
 		status = player:GetAttribute("GuiaBujia")
+		for key in string.gmatch(player:GetAttribute("GuiaVistos") or "", "%a+") do
+			vistos[key] = true
+		end
 		if status == "nueva" then
 			BujiaGuia.begin()
 		end
@@ -457,17 +709,30 @@ function BujiaGuia.start()
 				return
 			end
 			elapsed = 0
-			if not active then
-				return
-			end
 			local talking = BujiaDialogue.talking()
 			if (player:GetAttribute("BujiaHabla") == true) ~= talking then
-				player:SetAttribute("BujiaHabla", talking or nil) -- GuideController calla su bocadillo
+				player:SetAttribute("BujiaHabla", talking or nil) -- GuideController calla su bocadillo y Toasts espera
 			end
-			local ok, err = pcall(step)
+			-- Una sola explicación a la vez: espera a la Caja Fuerte, a los personajes y a los premios.
+			if BujiaDialogue.foreign() or player:GetAttribute("DialogoNpc") or player:GetAttribute("DescubrimientoHUD") then
+				return
+			end
+			if not active and (not Parcelas.ON or status ~= "hecha") then
+				return
+			end
+			local ok, err = pcall(function()
+				if active then
+					step()
+				else
+					ayudas()
+				end
+				if not touring then
+					pintarAro()
+				end
+			end)
 			if not ok then -- un fallo de la guía nunca para el juego: se apaga y ya
 				warn("[BujiaGuia]", err)
-				active = false
+				active, status = false, "error"
 				pcall(Spotlight.clear)
 				player:SetAttribute("BujiaHabla", nil)
 			end

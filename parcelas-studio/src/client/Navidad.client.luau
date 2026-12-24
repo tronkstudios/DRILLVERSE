@@ -12,6 +12,7 @@ local Config = require(Shared.Config.Navidad)
 local Zonas = require(Shared.Zonas)
 local Controllers = script.Parent:WaitForChild("Client"):WaitForChild("Controllers")
 local Ui = require(Controllers:WaitForChild("Ui"))
+local Filigrana = require(Controllers:WaitForChild("Filigrana"))
 local SoundController = require(Controllers:WaitForChild("SoundController"))
 
 local player = Players.LocalPlayer
@@ -22,7 +23,7 @@ local CENTER = Enum.TextXAlignment.Center
 local active = false
 
 ------------------------------------------------------------------ MAPA NEVADO
-local originals = {} -- [pieza] = color de siempre (claves fuertes: con débiles se perdían y la nieve no se quitaba)
+local originals = {} -- [pieza] = { color, material } de siempre (claves fuertes: con débiles se perdían y la nieve no se quitaba)
 workspace:WaitForChild("Map").DescendantRemoving:Connect(function(part)
 	originals[part] = nil
 end)
@@ -63,8 +64,11 @@ local function paint(part)
 	if part:IsA("BasePart") and not originals[part] then
 		local color = snowColor(part)
 		if color then
-			originals[part] = part.Color
+			originals[part] = { part.Color, part.Material }
 			part.Color = color
+			if part.Material == Enum.Material.Grass and zoneAmount(part) >= 0.6 then
+				part.Material = Enum.Material.Snow -- donde cuaja de verdad: nieve, no hierba gris
+			end
 		end
 	end
 end
@@ -92,8 +96,8 @@ local function snowMap(on)
 		local n = 0
 		local list = originals
 		originals = {}
-		for part, color in list do
-			part.Color = color
+		for part, saved in list do
+			part.Color, part.Material = saved[1], saved[2]
 			n += 1
 			if n % 1500 == 0 then
 				task.wait()
@@ -115,7 +119,12 @@ local function startSnow()
 	flakes.Name = "Copos"
 	flakes.EmissionDirection = Enum.NormalId.Bottom
 	flakes.Color = ColorSequence.new(WHITE)
-	flakes.Size = NumberSequence.new(0.42)
+	flakes.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	flakes.Size = NumberSequence.new(0.32)
+	flakes.Rotation = NumberRange.new(0,180)
+	flakes.RotSpeed = NumberRange.new(-35,35)
+	flakes.LightEmission=.38
+	flakes.Rate=0
 	flakes.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.1, 0.1), NumberSequenceKeypoint.new(0.85, 0.2), NumberSequenceKeypoint.new(1, 1) })
 	flakes.Lifetime = NumberRange.new(4.5, 6)
 	flakes.Speed = NumberRange.new(6, 9)
@@ -142,7 +151,7 @@ task.spawn(function()
 			local zone = Zonas.at(camera.Position)
 			local inside = zone ~= nil and y < 30 and Zonas.inMine(zone, camera.Position) -- bajo techo no nieva
 			snow.Copos.Enabled = not inside and y > -80 and y < 260 -- ni en el espacio de los mechas
-			snow.Copos.Rate = (touch and 26 or 60) * calm
+			snow.Copos.Rate = (touch and 35 or 76) * calm
 			turn += 0.15
 			if turn >= 1.4 and not Ui.reducedMotion() then -- cambio lento: nada de parpadeos
 				turn = 0
@@ -162,12 +171,13 @@ end)
 -- que cambia solo con NavidadActiva (Shared/Icons).
 
 ------------------------------------------------------------------ MISIÓN DE COPOS
-local folder = ReplicatedStorage:WaitForChild("Navidad")
+local folder = ReplicatedStorage:WaitForChild("Navidad",60)
+if not folder then return end
 local state
 local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseNavidad", ResetOnSpawn = false, DisplayOrder = 5, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 
 -- Pastilla a la izquierda del nivel: cuántos copos llevas y cuántos pide el siguiente premio.
-local pillHolder = Ui.make("Frame", gui, { Size = UDim2.fromOffset(112, 46), AnchorPoint = Vector2.new(1, 0.5), BackgroundTransparency = 1, Visible = false })
+local pillHolder = Ui.make("Frame", gui, { Size = UDim2.fromOffset(117, 48), AnchorPoint = Vector2.new(1, 0.5), BackgroundTransparency = 1, Visible = false })
 Ui.scaled(pillHolder)
 local panel
 local pill, pillLabel = Ui.button(pillHolder, { Name = "Copos", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Config.RED }, nil, function()
@@ -182,44 +192,43 @@ local pill, pillLabel = Ui.button(pillHolder, { Name = "Copos", Size = UDim2.fro
 	end
 	panel.Visible = open
 end)
-pillLabel.Size, pillLabel.Position = UDim2.new(1, -40, 1, -20), UDim2.fromOffset(34, 8)
-Ui.icon(pill, "snow", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, -2) })
+pillLabel.Size, pillLabel.Position = UDim2.new(1, -26, 1, -20), UDim2.fromOffset(13, 10)
+local pillIcon = Ui.icon(pill, "snow", { Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 13, 0.5, 0) })
 
-local levelBox -- panel de Nivel (QuestController): en móvil está más arriba que en PC
-local function place() -- pegada a ese panel (150 de ancho y 14 de margen) a cualquier escala
-	local y = levelBox and levelBox.Position.Y or UDim.new(0.5, -82)
-	pillHolder.Position = UDim2.new(UDim.new(1, -14 - math.ceil(150 * pillHolder.UIScale.Scale) - 10), y)
-end
-local function findLevel()
-	local quests = not levelBox and playerGui:FindFirstChild("DrillverseMisiones")
-	for _, frame in quests and quests:GetChildren() or {} do
-		if frame:IsA("Frame") and frame.Size == UDim2.fromOffset(150, 46) then
-			levelBox = frame
-			frame:GetPropertyChangedSignal("Position"):Connect(place)
-			place()
-		end
-	end
-end
-place()
-pillHolder.UIScale:GetPropertyChangedSignal("Scale"):Connect(place)
+-- La fila de eventos de HudLayout adopta el control al crearse el HUD.
+pillHolder.Name="EventoInvierno"
+pillHolder.Position=UDim2.new(1,-132,0,158)
+pillHolder.Visible=false
+local stroke=pill:FindFirstChildWhichIsA("UIStroke") or Ui.make("UIStroke",pill,{})
+stroke.Color=RGB(255,209,94)
+stroke.Thickness=2
+stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+pillLabel.Font=Enum.Font.FredokaOne
+pillLabel.TextColor3=WHITE
+local fill=pill:FindFirstChildWhichIsA("UIGradient") or Ui.make("UIGradient",pill,{})
+fill.Rotation=90
+fill.Color=ColorSequence.new(RGB(31,77,132),RGB(14,32,63))
+pill.BackgroundColor3=WHITE
+-- Copo y cuenta, centrados juntos entre los remates (la cuenta se salía por la derecha).
+local pillLimit = pillLabel:FindFirstChildOfClass("UITextSizeConstraint") or Ui.make("UITextSizeConstraint", pillLabel, {})
+pillLimit.MaxTextSize = 18
+Filigrana.conjunto(pill, pillIcon, pillLabel, 15, 5)
 
 panel = Ui.frame(gui, { Name = "PanelNavidad", Size = UDim2.fromOffset(460, 400), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54), BackgroundColor3 = Ui.COLORS.panel, Visible = false, Active = true })
 Ui.make("UICorner", panel, { CornerRadius = UDim.new(0, 14) })
 panel:FindFirstChildOfClass("UIStroke").LineJoinMode = Enum.LineJoinMode.Round
-Ui.scaled(panel)
+Ui.scaled(panel, true)
+Ui.canvas(panel)
 panel:AddTag("PanelGrande")
 panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	player:SetAttribute("OpenPanel", panel.Visible and "Navidad" or nil)
 end)
-local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = Config.RED, BorderSizePixel = 0 })
-Ui.make("UICorner", header, { CornerRadius = UDim.new(0, 14) })
-Ui.text(header, { Size = UDim2.new(1, -116, 1, -16), Position = UDim2.fromOffset(52, 8), Text = "Copos de Navidad" })
-Ui.icon(header, "snow", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0) })
-local _, closeLabel = Ui.button(header, { Name = "Cerrar", Size = UDim2.fromOffset(38, 38), Position = UDim2.new(1, -45, 0, 6), BackgroundColor3 = RGB(120, 24, 32) }, nil, function()
+local header = Ui.make("Frame", panel, { Name = "Cabecera", Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = Config.RED, BorderSizePixel = 0 })
+Ui.header(header, "snow", "Copos de Navidad")
+Ui.close(panel, function()
 	SoundController.play("click")
 	panel.Visible = false
 end)
-closeLabel.Text = "X"
 local total = Ui.text(panel, { Size = UDim2.new(1, -28, 0, 26), Position = UDim2.fromOffset(14, 58), TextColor3 = Config.GOLD })
 local help = Ui.text(panel, { Size = UDim2.new(1, -28, 0, 38), Position = UDim2.fromOffset(14, 86), TextWrapped = true, TextScaled = false, TextSize = 16, TextStrokeTransparency = 1 })
 
@@ -307,8 +316,3 @@ end
 
 ReplicatedStorage:GetAttributeChangedSignal("NavidadActiva"):Connect(refresh)
 refresh()
--- La interfaz se termina de montar un poco después: se repasa al principio.
-for _ = 1, 8 do
-	findLevel()
-	task.wait(3)
-end

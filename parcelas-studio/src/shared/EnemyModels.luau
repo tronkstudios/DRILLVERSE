@@ -52,6 +52,9 @@ local KINDS = { Grunt = true, Swarm = true, Charger = true, Shooter = true, Brut
 -- look: { name, body, accent, size, kind, theme }  elite: más grande, con cuernos dorados.
 -- kind = tipo de enemigo (diseño). theme = número de zona (tocado).
 function EnemyModels.enemy(look, elite: boolean?)
+	if require(Shared.Talla).has("Rosca") then
+		return require(Shared.Guardianes).build(look,elite,P)
+	end
 	local s = look.size * (elite and 1.35 or 1)
 	local kind = KINDS[look.kind] and look.kind or "Grunt"
 	local T = math.min(0.2, s * 0.04) -- grosor de las placas finas

@@ -22,7 +22,6 @@ IconosTexto.elige = elige
 -- Se mira en orden y gana la primera que aparezca en el texto (en minúsculas): primero lo raro y
 -- concreto, al final lo genérico (monedas sale en casi todos los premios).
 local REGLAS: { { any } } = {
-	{ "caja fuerte", "vaultFull", "vault" },
 	{ "caja de chatarra", "crateChatarra", "chest", "gift" },
 	{ "caja de engranajes", "crateEngranajes", "chest", "gift" },
 	{ "caja estelar", "crateEstelar", "chest", "gift" },

@@ -1,4 +1,5 @@
--- Foco sobre un elemento del HUD: un aro que late, una flecha y un rótulo corto.
+-- Foco sobre un elemento del HUD: un aro que late y un rótulo corto con su punta. El rótulo busca solo un
+-- hueco junto al botón: no se pone encima de un texto ni de otro botón (ver «SITIO DEL RÓTULO»).
 --   Spotlight.show("bag", "Tu mochila", { seconds = 5, dim = true })   Spotlight.clear()
 -- Nunca captura clics. Los elementos se buscan por el atributo Tutorial (Tutorial = "bag" en el
 -- marco o botón); si nadie lo ha puesto, por su nombre o su texto de siempre. Si no aparece, no
@@ -6,6 +7,7 @@
 -- Spotlight.celebrate(título, detalle) es el cartel de los momentos grandes.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local SoundController = require(script.Parent.SoundController)
@@ -16,7 +18,7 @@ local RGB = Color3.fromRGB
 local GOLD, INK, BACK = RGB(255, 214, 90), RGB(10, 16, 26), RGB(23, 35, 51)
 
 local Spotlight = {}
-local gui, root, ring, ringCorner, ringStroke, callout, calloutText, arrow
+local gui, root, ring, ringCorner, ringStroke, callout, calloutText, tip, seam
 local shades = {}
 local active = nil -- { key, target, untilTime, dim, born }
 local cache = {}
@@ -113,6 +115,160 @@ local function onScreen(target)
 	return node ~= nil and (not node:IsA("ScreenGui") or node.Enabled) and target.AbsoluteSize.X > 1
 end
 
+------------------------------------------------------------------ SITIO DEL RÓTULO
+-- Se miran los textos y botones a la vista y se prueban los cuatro lados del botón señalado, con el
+-- rótulo normal, uno más pequeño y, si no hay más hueco, uno pegado al aro. Gana el que menos tapa; a
+-- igualdad, el lado de siempre. Se repasa cada SCAN segundos y solo cambia si mejora de verdad.
+local SCAN = 0.4
+local STYLES = {
+	{ text = 18, padX = 12, padY = 7, gap = 25, tip = 14, cost = 0 },
+	{ text = 15, padX = 9, padY = 4, gap = 21, tip = 11, cost = 160 },
+	{ text = 14, padX = 8, padY = 3, gap = 5, tip = 0, cost = 420 },
+}
+local SIDES = { "abajo", "arriba", "derecha", "izquierda" }
+
+local function common(a, b) -- superficie que comparten dos rectángulos { x1, y1, x2, y2 }
+	local w = math.min(a[3], b[3]) - math.max(a[1], b[1])
+	local h = math.min(a[4], b[4]) - math.max(a[2], b[2])
+	return if w > 0 and h > 0 then w * h else 0
+end
+
+local function cut(a, b)
+	return { math.max(a[1], b[1]), math.max(a[2], b[2]), math.min(a[3], b[3]), math.min(a[4], b[4]) }
+end
+
+local function rectOf(object)
+	local at, size = object.AbsolutePosition - root.AbsolutePosition, object.AbsoluteSize
+	return { at.X, at.Y, at.X + size.X, at.Y + size.Y }
+end
+
+-- La parte del botón que de verdad se ve: en una lista con desplazamiento puede estar cortado.
+local function shown(target)
+	local rect, node = rectOf(target), target.Parent
+	while node and node:IsA("GuiObject") do
+		if node.ClipsDescendants then
+			rect = cut(rect, rectOf(node))
+		end
+		node = node.Parent
+	end
+	return rect
+end
+
+-- Lo que no se debe tapar: { x1, y1, x2, y2, peso }. Un texto pesa el triple que un botón.
+local function busy(target)
+	local list = {}
+	local screen = root.AbsoluteSize
+	local huge = screen.X * screen.Y * 0.35 -- un botón así es un fondo, no un botón
+	local function put(rect, clip, weight)
+		local r = cut(rect, clip)
+		if r[3] - r[1] > 1 and r[4] - r[2] > 1 then
+			r[5] = weight
+			table.insert(list, r)
+		end
+	end
+	local function visit(node, clip, zoom)
+		for _, d in node:GetChildren() do
+			if not d:IsA("GuiObject") or not d.Visible or d == target or (d:IsA("CanvasGroup") and d.GroupTransparency > 0.95) then
+				continue
+			end
+			local scale = d:FindFirstChildOfClass("UIScale")
+			local own = if scale then zoom * scale.Scale else zoom
+			local rect = rectOf(d)
+			-- Los diales no son botones: se conocen por el atributo Tutorial.
+			if (d:IsA("GuiButton") or d:GetAttribute("Tutorial")) and (rect[3] - rect[1]) * (rect[4] - rect[2]) < huge then
+				put(rect, clip, 1)
+			end
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" and d.TextTransparency < 0.9 then
+				local w, h = d.TextBounds.X * own, d.TextBounds.Y * own
+				local freeX, freeY = rect[3] - rect[1] - w, rect[4] - rect[2] - h
+				local x = rect[1] + (if d.TextXAlignment == Enum.TextXAlignment.Left then 0 elseif d.TextXAlignment == Enum.TextXAlignment.Right then freeX else freeX / 2)
+				local y = rect[2] + (if d.TextYAlignment == Enum.TextYAlignment.Top then 0 elseif d.TextYAlignment == Enum.TextYAlignment.Bottom then freeY else freeY / 2)
+				put({ x, y, x + w, y + h }, clip, 3)
+			end
+			visit(d, if d.ClipsDescendants then cut(clip, rect) else clip, own)
+		end
+	end
+	for _, layer in playerGui() and playerGui():GetChildren() or {} do
+		if layer:IsA("ScreenGui") and layer.Enabled and layer ~= gui then
+			visit(layer, { 0, 0, screen.X, screen.Y }, 1)
+		end
+	end
+	return list
+end
+
+-- Dónde cae el rótulo de una opción { estilo, lado, desliz } junto al rectángulo r.
+local function lay(option, r)
+	local style, side = STYLES[option[1]], option[2]
+	local screen = root.AbsoluteSize
+	local text = active.sizes[option[1]]
+	if not text then
+		text = TextService:GetTextSize(calloutText.Text, style.text, Enum.Font.FredokaOne, Vector2.new(2000, 200))
+		active.sizes[option[1]] = text
+	end
+	local w, h = math.ceil(text.X) + style.padX * 2 + 2, math.ceil(text.Y) + style.padY * 2
+	local cx, cy = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
+	local x, y
+	if side == "abajo" or side == "arriba" then
+		-- Junto a un botón ancho puede correrse a lo largo de él.
+		x = cx - w / 2 + option[3] * math.max(0, w / 2 - 18, (r[3] - r[1] - w) / 2 - 12)
+		y = if side == "abajo" then r[4] + style.gap else r[2] - style.gap - h
+	else
+		x = if side == "derecha" then r[3] + style.gap else r[1] - style.gap - w
+		y = cy - h / 2 + option[3] * math.max(0, h / 2 - 12)
+	end
+	x = math.clamp(x, 8, math.max(screen.X - w - 8, 8))
+	y = math.clamp(y, 4, math.max(screen.Y - h - 4, 4))
+	return { x, y, x + w, y + h }
+end
+
+local function usual(r) -- el lado con más sitio, como siempre
+	local screen, x, y = root.AbsoluteSize, (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
+	if r[1] > screen.X * 0.6 then
+		return "izquierda"
+	elseif x < screen.X * 0.3 then
+		return "derecha"
+	end
+	return if y < screen.Y / 2 then "abajo" else "arriba"
+end
+
+local function choose(r)
+	local list, first = busy(active.target), usual(r)
+	local function price(option)
+		local box = lay(option, r)
+		local wide = { box[1] - 3, box[2] - 3, box[3] + 3, box[4] + 3 }
+		local style, side = STYLES[option[1]], option[2]
+		local cost = style.cost + math.abs(option[3]) * 40 + (if side == first then 0 else 140) + common(box, r) * 8
+		-- La punta también tapa (a los lados sale siempre sobre el hueco del propio aro).
+		local point = nil
+		if style.tip > 0 and (side == "abajo" or side == "arriba") then
+			local x, half = math.clamp((r[1] + r[3]) / 2, box[1] + style.tip / 2 + 12, box[3] - style.tip / 2 - 12), style.tip * 0.7 + 3
+			point = if side == "abajo" then { x - half, box[2] - half, x + half, box[2] - 3 } else { x - half, box[4] + 3, x + half, box[4] + half }
+		end
+		for _, o in list do
+			cost += (common(wide, o) + (if point then common(point, o) else 0)) * o[5]
+		end
+		return cost
+	end
+	local best, bestCost = nil, math.huge
+	for style, look in STYLES do
+		if bestCost <= look.cost then
+			break -- ya hay un sitio mejor que cualquiera de los que quedan
+		end
+		for _, side in SIDES do
+			for _, slide in { 0, -0.5, 0.5, -1, 1 } do
+				local option = { style, side, slide }
+				local cost = price(option)
+				if cost < bestCost then
+					best, bestCost = option, cost
+				end
+			end
+		end
+	end
+	if not active.spot or price(active.spot) > bestCost + 200 then
+		active.spot = best
+	end
+end
+
 ------------------------------------------------------------------ DIBUJO
 local function update()
 	local target = active and active.target
@@ -120,7 +276,15 @@ local function update()
 		Spotlight.clear()
 		return
 	end
-	local seen = onScreen(target)
+	local covered=player:GetAttribute("PanelDeJuego")
+	local node=target
+	while covered and node and not node:IsA("ScreenGui") do
+		if node:HasTag("PanelGrande") then covered=false end
+		node=node.Parent
+	end
+	local seen=not covered and onScreen(target)
+	local view=shown(target)
+	seen=seen and view[3]-view[1]>10 and view[4]-view[2]>10
 	root.Visible = seen
 	if not seen then
 		return
@@ -128,7 +292,7 @@ local function update()
 	local now, reduced = os.clock(), Ui.reducedMotion()
 	local pulse = if reduced then 0 else (math.sin((now - active.born) * 5) + 1) / 2
 	local pad = 6 + pulse * 5
-	local at, size = target.AbsolutePosition - root.AbsolutePosition, target.AbsoluteSize
+	local at, size = Vector2.new(view[1], view[2]), Vector2.new(view[3] - view[1], view[4] - view[2])
 	ring.Position = UDim2.fromOffset(at.X - pad, at.Y - pad)
 	ring.Size = UDim2.fromOffset(size.X + pad * 2, size.Y + pad * 2)
 	ringStroke.Thickness = if active.circle then 6 + pulse * 3 else 4 + pulse * 1.5
@@ -146,29 +310,39 @@ local function update()
 		shade.BackgroundTransparency = 1 - dark
 		shade.Position, shade.Size = UDim2.fromOffset(r[1], r[2]), UDim2.fromOffset(math.max(r[3], 0), math.max(r[4], 0))
 	end
-	-- Rótulo en el lado con más sitio, siempre dentro de la pantalla.
 	if not callout.Visible then
 		return
 	end
-	local cs, center = callout.AbsoluteSize, at + size / 2
-	local nudge = if reduced then 0 else math.sin(now * 6) * 4
-	local pos, glyph, arrowAt
-	if at.X > screen.X * 0.6 and at.X - cs.X - 44 > 0 then
-		pos = Vector2.new(at.X - cs.X - 40 + nudge, center.Y - cs.Y / 2)
-		glyph, arrowAt = "▶", Vector2.new(pos.X + cs.X + 2, center.Y)
-	elseif center.X < screen.X * 0.3 and at.X + size.X + cs.X + 44 < screen.X then
-		pos = Vector2.new(at.X + size.X + 40 + nudge, center.Y - cs.Y / 2)
-		glyph, arrowAt = "◀", Vector2.new(pos.X - 26, center.Y)
-	elseif center.Y < screen.Y / 2 then
-		pos = Vector2.new(center.X - cs.X / 2, at.Y + size.Y + 38 + nudge)
-		glyph, arrowAt = "▲", Vector2.new(center.X - 12, pos.Y - 14)
-	else
-		pos = Vector2.new(center.X - cs.X / 2, at.Y - cs.Y - 38 + nudge)
-		glyph, arrowAt = "▼", Vector2.new(center.X - 12, pos.Y + cs.Y + 14)
+	if now >= active.scanAt then
+		active.scanAt = now + SCAN
+		choose(view)
 	end
-	callout.Position = UDim2.fromOffset(math.clamp(pos.X, 8, math.max(screen.X - cs.X - 8, 8)), math.clamp(pos.Y, 4, math.max(screen.Y - cs.Y - 4, 4)))
-	arrow.Text = glyph
-	arrow.Position = UDim2.fromOffset(arrowAt.X, arrowAt.Y)
+	local option = active.spot
+	local style, side, box = STYLES[option[1]], option[2], lay(option, view)
+	-- La punta mira al centro del botón y todo el rótulo se acerca y se aleja un poco.
+	local away = Vector2.new(if side == "derecha" then 1 elseif side == "izquierda" then -1 else 0, if side == "abajo" then 1 elseif side == "arriba" then -1 else 0)
+	local move = away * (if reduced or style.tip == 0 then 0 else (math.sin(now * 6) - 1) * 2)
+	local w, h = box[3] - box[1], box[4] - box[2]
+	callout.Size = UDim2.fromOffset(w, h)
+	callout.Position = UDim2.fromOffset(box[1] + move.X, box[2] + move.Y)
+	calloutText.TextSize = style.text
+	tip.Visible, seam.Visible = style.tip > 0, style.tip > 0
+	if style.tip > 0 then
+		local center, edge = at + size / 2, style.tip / 2 + 12
+		local point
+		if away.X == 0 then
+			point = Vector2.new(math.clamp(center.X, box[1] + edge, box[3] - edge), if away.Y > 0 then box[2] else box[4])
+		else
+			point = Vector2.new(if away.X > 0 then box[1] else box[3], math.clamp(center.Y, box[2] + edge - 4, math.max(box[2] + edge - 4, box[4] - edge + 4)))
+		end
+		point += move
+		tip.Size = UDim2.fromOffset(style.tip, style.tip)
+		tip.Position = UDim2.fromOffset(point.X - away.X * 2, point.Y - away.Y * 2)
+		-- Remiendo dorado sobre el borde, para que punta y rótulo sean una sola pieza.
+		local long = style.tip * 1.1
+		seam.Size = if away.X == 0 then UDim2.fromOffset(long, 8) else UDim2.fromOffset(8, long)
+		seam.Position = UDim2.fromOffset(point.X + away.X * 1.5, point.Y + away.Y * 1.5)
+	end
 end
 
 local connection
@@ -197,10 +371,10 @@ function Spotlight.show(key, text, options)
 		active.untilTime = os.clock() + (options.seconds or 6)
 		return true
 	end
-	active = { key = key, target = target, untilTime = os.clock() + (options.seconds or 6), dim = options.dim, circle = options.circle, born = os.clock() }
+	active = { key = key, target = target, untilTime = os.clock() + (options.seconds or 6), dim = options.dim, circle = options.circle, born = os.clock(), scanAt = 0, sizes = {} }
 	calloutText.Text = text or ""
 	callout.Visible = text ~= nil
-	arrow.Visible = text ~= nil
+	tip.Visible, seam.Visible = false, false
 	connection = connection or RunService.RenderStepped:Connect(update)
 	update()
 	return true
@@ -281,17 +455,16 @@ function Spotlight.start()
 	ring = Ui.make("Frame", root, { Name = "Aro", BackgroundTransparency = 1, ZIndex = 2, Active = false })
 	ringCorner = Ui.make("UICorner", ring, { CornerRadius = UDim.new(0, 16) })
 	ringStroke = Ui.make("UIStroke", ring, { Thickness = 4, Color = GOLD })
-	callout = Ui.make("Frame", root, { Name = "Rotulo", AutomaticSize = Enum.AutomaticSize.XY, BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 3, Active = false })
+	tip = Ui.make("Frame", root, { Name = "Punta", AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = GOLD, BorderSizePixel = 0, Rotation = 45, Visible = false, ZIndex = 3, Active = false })
+	Ui.make("UICorner", tip, { CornerRadius = UDim.new(0, 3) })
+	Ui.make("UIStroke", tip, { Thickness = 3, Color = INK })
+	callout = Ui.make("Frame", root, { Name = "Rotulo", BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 4, Active = false })
 	Ui.make("UICorner", callout, { CornerRadius = UDim.new(0, 10) })
 	Ui.make("UIStroke", callout, { Thickness = 3, Color = INK })
-	Ui.make("UIPadding", callout, { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7) })
 	calloutText = Ui.make("TextLabel", callout, {
-		AutomaticSize = Enum.AutomaticSize.XY, BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextSize = 18, TextColor3 = INK, Text = "", ZIndex = 4,
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextSize = 18, TextColor3 = INK, Text = "", ZIndex = 4,
 	})
-	arrow = Ui.make("TextLabel", root, {
-		Name = "Flecha", Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, TextSize = 26,
-		TextColor3 = GOLD, TextStrokeColor3 = INK, TextStrokeTransparency = 0, Text = "▲", ZIndex = 4,
-	})
+	seam = Ui.make("Frame", root, { Name = "Remiendo", AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = GOLD, BorderSizePixel = 0, Visible = false, ZIndex = 5, Active = false })
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

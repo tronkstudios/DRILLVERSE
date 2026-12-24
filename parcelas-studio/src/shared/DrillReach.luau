@@ -113,4 +113,41 @@ function DrillReach.decide(touchGap: number, surfaceGap: number, reach: number, 
 	return "approach", false
 end
 
+------------------------------------------------------------------ REGLAS DEL SERVIDOR
+-- Las usa GameService.onDrill. Están aquí, junto al alcance del cliente, para que los dos midan la
+-- misma roca: el radio que se ve (atributo Radius), no el ancho de la pieza principal, que en el
+-- cobre es una losa de 4,5 studs dentro de un racimo de 8.
+DrillReach.SERVER_REACH = 14 -- brazo y taladro (unos 6) + STALL_SLACK + lo que se anda en 0,2 s de retraso
+DrillReach.SERVER_HEIGHT = 14 -- igual que la búsqueda «delante del personaje» del cliente
+DrillReach.CADENCE_MARGIN = 0.9 -- a la larga, como mucho un 11 % más rápido que el taladro
+DrillReach.CADENCE_BURST = 2 -- golpes que pueden llegar juntos tras un tirón de la red
+
+function DrillReach.radiusOf(rock: BasePart): number
+	local radius = tonumber(rock:GetAttribute("Radius")) or 0
+	return math.max(radius, rock.Size.X / 2, rock.Size.Z / 2)
+end
+
+function DrillReach.inServerRange(from: Vector3, center: Vector3, radius: number): boolean
+	return math.abs(from.Y - center.Y) <= DrillReach.SERVER_HEIGHT + radius and flatGap(from, center) <= DrillReach.SERVER_REACH + radius
+end
+
+-- Ritmo de golpes con hucha: cada golpe cuesta 1 y la hucha se llena al ritmo del taladro. Dos
+-- golpes que la red junta entran los dos (antes el segundo se perdía), y nadie pica más deprisa.
+export type Cadence = { saved: number, at: number }
+
+function DrillReach.cadence(): Cadence
+	return { saved = DrillReach.CADENCE_BURST, at = -math.huge }
+end
+
+function DrillReach.spend(c: Cadence, now: number, hitsPerSecond: number): boolean
+	local gained = (now - c.at) * hitsPerSecond / DrillReach.CADENCE_MARGIN
+	c.saved = math.min(c.saved + gained, DrillReach.CADENCE_BURST)
+	c.at = now
+	if c.saved < 1 then
+		return false
+	end
+	c.saved -= 1
+	return true
+end
+
 return DrillReach

@@ -8,7 +8,7 @@ local Players = game:GetService("Players")
 
 local Onboarding = {}
 
-Onboarding.VERSION = 1 -- súbelo si cambia la introducción: los hitos se vuelven a medir
+Onboarding.VERSION = 2 -- (2: guía corta que empieza picando, 24-12) súbelo si cambia la introducción: los hitos se vuelven a medir
 Onboarding.ACTIVE_SECONDS = 300
 Onboarding.KEYS = { joined = true, first_rock = true, first_robot = true, first_sale = true, first_drill = true, active_5m = true, zone_2 = true }
 

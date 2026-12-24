@@ -1,4 +1,5 @@
--- Bloque de la Suerte (números y premios en Config/LuckyBlock). Todo se decide aquí; el cliente
+-- Prisma de la Suerte (antes Bloque de la Suerte; los nombres internos no cambian, que están en las
+-- partidas guardadas). Números y premios en Config/LuckyBlock. Todo se decide aquí; el cliente
 -- (SuerteController) solo pinta el arcoíris, la flecha y el panel de probabilidades.
 --   * Cada roca que rompes tú en una planta suma 1 a data.lucky.since y tira la probabilidad de la
 --     planta. Con PITY rocas seguidas sin bloque, la siguiente lo trae.
@@ -29,7 +30,9 @@ LuckyService.rng = Random.new() -- las pruebas lo cambian para fijar las tiradas
 local GameService -- se enlaza en start (GameService requiere este módulo)
 local folder
 local blocks = {} -- [player] = bloque vivo (uno como mucho por jugador)
-local SIZE = 4.6
+local PrismaModel = require(Shared.PrismaModel)
+-- Lo que se pica mide lo mismo que se ve: se puede apuntar a la punta y a los lados.
+local SIZE, HEIGHT = PrismaModel.WIDTH, PrismaModel.HEIGHT
 
 local function reveal(player, info)
 	local remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Reveal")
@@ -55,44 +58,18 @@ function LuckyService.blockOf(player)
 end
 
 ------------------------------------------------------------------ APARECER
-local function dress(block)
-	-- Un «?» en cada lado. El arcoíris y las chispas los pone el cliente (SuerteController).
-	local sign = Instance.new("BillboardGui")
-	sign.Name = "SuerteSigno"
-	sign.Size = UDim2.fromScale(4, 4)
-	sign.StudsOffset = Vector3.new(0, SIZE * 0.9, 0)
-	sign.MaxDistance = 180
-	local mark = Instance.new("TextLabel")
-	mark.Size = UDim2.fromScale(1, 1)
-	mark.BackgroundTransparency = 1
-	mark.Font = Enum.Font.FredokaOne
-	mark.TextScaled = true
-	mark.Text = "?"
-	mark.TextColor3 = LuckyBlock.COLOR
-	mark.TextStrokeColor3 = Color3.fromRGB(10, 16, 26)
-	mark.TextStrokeTransparency = 0
-	mark.Parent = sign
-	sign.Parent = block
-	local light = Instance.new("PointLight")
-	light.Range = 10
-	light.Brightness = 1.5
-	light.Color = LuckyBlock.COLOR
-	light.Shadows = false
-	light.Parent = block
-end
-
 function LuckyService.spawn(player, data, floor, position)
 	floor = math.clamp(tonumber(floor) or 1, 1, #Fields)
 	local def = Fields[floor].rocks[LuckyBlock.HP_RARITY]
 	local hp = LuckyBlock.hp(floor)
 	local block = Instance.new("Part")
 	block.Name = "BloqueSuerte"
-	block.Size = Vector3.new(SIZE, SIZE, SIZE)
+	block.Size = Vector3.new(SIZE, HEIGHT, SIZE)
 	block.Anchored = true
 	block.CanCollide = true
 	block.Material = Enum.Material.SmoothPlastic
-	block.Color = LuckyBlock.COLOR
-	block.Position = position + Vector3.new(0, SIZE / 2, 0)
+	block.Color = Color3.fromRGB(56, 40, 104)
+	block.Position = position + Vector3.new(0, HEIGHT / 2, 0)
 	block:SetAttribute("Lucky", true)
 	block:SetAttribute("OwnerId", player.UserId)
 	block:SetAttribute("FieldId", floor)
@@ -102,13 +79,12 @@ function LuckyService.spawn(player, data, floor, position)
 	block:SetAttribute("Value", 0)
 	block:SetAttribute("SpawnPos", position)
 	block:SetAttribute("Radius", SIZE / 2)
-	block:SetAttribute("Height", SIZE)
+	block:SetAttribute("Height", HEIGHT)
 	block:SetAttribute("Temp", true)
-	dress(block)
 	block.Parent = folder
 	block:AddTag("Rock")
 	blocks[player] = block
-	GameService.notify(player, "¡Ha salido un Bloque de la Suerte! Rómpelo")
+	GameService.notify(player, "¡Ha salido un Prisma de la Suerte! Rómpelo")
 	return block
 end
 
@@ -161,7 +137,7 @@ local function give(player, data, prize, floor)
 		local tuercas = math.max(math.floor(prize.tuercas * Legacy.effects(data).tuercas), 1)
 		data.tuercas += tuercas
 		data.tickets += prize.tickets
-		return string.format("+%d tuercas y +%d vale de cápsula", tuercas, prize.tickets)
+		return string.format("+%d tuercas y +%d vale de geoda", tuercas, prize.tickets)
 	elseif prize.kind == "prism" then
 		-- A la mochila sin ocupar sitio, como los tesoros: un premio nunca se pierde por ir llena.
 		local value = LuckyBlock.prismValue(floor)
@@ -201,7 +177,7 @@ function LuckyService.open(player, data, rock)
 	if prize.rarity >= 5 then
 		for _, other in Players:GetPlayers() do
 			if other ~= player then
-				GameService.notify(other, string.format("¡%s ha sacado %s en un Bloque de la Suerte! (%s)", player.DisplayName, prize.name, Plantas.name(floor)))
+				GameService.notify(other, string.format("¡%s ha sacado %s en un Prisma de la Suerte! (%s)", player.DisplayName, prize.name, Plantas.name(floor)))
 			end
 		end
 	end

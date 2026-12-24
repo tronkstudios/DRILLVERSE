@@ -35,8 +35,8 @@ LuckyBlock.COLOR = Color3.fromRGB(255, 200, 60)
 --   coins   : monedas = potencia de la planta x power (un jugador medio gana unas 100 x potencia
 --             por minuto en su planta: 150 es minuto y medio)
 --   boost   : kind = ores (más minerales al picar), speed (más golpes por segundo) o robots (tus
---             robots guardan el doble en la Caja Fuerte); mult = lo que suma; seconds = duración
---   nuts    : tuercas y vales de cápsula
+--             robots llevan el doble de mineral en sus mochilas); mult = lo que suma; seconds = duración
+--   nuts    : tuercas y vales de geoda
 --   prism   : mineral prismático de la planta, a la mochila sin ocupar sitio; vale value x su legendario
 --   skin    : broca de arcoíris de la región (única)       drill : Taladro Prisma (único, +10 % de potencia)
 -- Los únicos que ya tienes pasan su parte al mineral prismático (la tabla que ves se actualiza).
@@ -47,9 +47,9 @@ LuckyBlock.PRIZES = {
 	{ id = "Turbo", name = "Taladro turbo", rarity = 2, weight = 15, kind = "boost", boost = "speed", mult = 0.5, seconds = 600, icon = "speed",
 		text = "+50 % de golpes por segundo durante 10 minutos" },
 	{ id = "Robots", name = "Robots a tope", rarity = 3, weight = 12, kind = "boost", boost = "robots", mult = 1, seconds = 1200, icon = "robot",
-		text = "Tus robots guardan el doble en la Caja Fuerte durante 20 minutos" },
+		text = "Tus robots cargan el doble de mineral en sus mochilas durante 20 minutos" },
 	{ id = "Tuercas", name = "Tuercas y vale", rarity = 3, weight = 8, kind = "nuts", tuercas = 25, tickets = 1, icon = "nut",
-		text = "25 tuercas y 1 vale de cápsula" },
+		text = "25 tuercas y 1 vale de geoda" },
 	{ id = "Prisma", name = "Mineral prismático", rarity = 4, weight = 6, kind = "prism", value = 10, icon = "gem",
 		text = "Vale 10 veces el legendario de la planta" },
 	{ id = "Broca", name = "Broca arcoíris", rarity = 5, weight = 1.5, kind = "skin", unique = true, icon = "drill",

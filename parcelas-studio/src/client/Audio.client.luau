@@ -1,5 +1,5 @@
 -- Arranque del audio. Va en su propio script para no tocar el resto del cliente: escucha los
--- remotos que ya existen (nivel, cajas, cápsulas, avisos) y les pone sonido.
+-- remotos que ya existen (nivel, cajas, geodas, avisos) y les pone sonido.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
@@ -59,7 +59,14 @@ end)
 -- Las cajas y los robots de regalo suenan al abrirse (CrateOpening), no al llegar el aviso.
 -- Las tarjetas salen una a una; las épicas o mejores esperan más (mismos tiempos que GachaController).
 on("GachaResult", function(_, results)
+	if results[1] and results[1].kind then return end
 	for _, result in results do
+		if result.kind=="boost" then
+			SoundController.play("upgrade")
+			continue
+		elseif result.kind=="combat" then
+			continue
+		end
 		reveal(result.id, #results > 1)
 		local def = Miners.byId[result.id]
 		task.wait(if def and Miners.RARITY[def.rarity].order >= 4 then 0.45 else 0.14)
@@ -75,7 +82,7 @@ local NOTICES = {
 	{ "hallazgo_cofre", { "¡cofre escondido" } },
 	{ "hallazgo_mena", { "¡mena gigante" } },
 	{ "hallazgo_jefe", { "¡jefe derrotado", "¡piloto derrotado" } },
-	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de cápsula", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo", "¡encargo nivel" } },
+	{ "reward", { "premio:", "hecho", "misión cumplida", "vale de geoda", "¡robot dorado", "¡eco de la era", "tu mina te ha dado", "¡combo", "¡encargo nivel" } },
 	{ "quest_new", { "misión 1 de", "misión 2 de", "misión 3 de", "misión 4 de", "misión 5 de", "misión 6 de", "misión 7 de", "misión 8 de", "misión 9 de", "nueva misión" } },
 	{ "notice", { "pica un poco más", "¡lluvia de meteoritos", "¡roca cargada", "¡dos de ", "demo lista" } },
 }

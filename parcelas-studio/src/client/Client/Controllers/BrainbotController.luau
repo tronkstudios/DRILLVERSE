@@ -1,23 +1,12 @@
--- Brainbots (cliente): la tienda del Taller y los botones de piloto. Solo pide y dibuja: comprar,
--- mejorar, pilotar y cambiar de modo los decide BrainbotService en el servidor.
---   * El Taller se abre con su aviso (BrainbotFx "open") o con OpenShop "Brainbots".
---   * Cada Brainbot: modelo 3D, rareza, especial, modo, potencia y el botón que toque
---     (Comprar, Mejorar, Pilotar, Bajar). Los bloqueados dicen en qué zona se abren.
---   * Arriba: chatarra, núcleos y trofeos; abajo, lo que suelta cada bicho (probabilidades reales).
---   * Pilotando: botón MODO (tecla T o cruceta arriba en mando) a la derecha. La especial es el
---     botón de siempre (R / Y), que Abilities cambia solo al ver el atributo BrainbotAbility.
--- Bóveda: "HUD Design" (un botón grande por acción, 44 px mínimo) y "Paid Random Items and Odds
--- Disclosure in Practice" (aunque aquí nada se paga, las probabilidades se enseñan igual).
+-- El taller de ayudantes enseña la mina, los ingresos y el coste antes de elegir.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Brainbots = require(Shared.Config.Brainbots)
-local Combat = require(Shared.Config.Combat)
 local BrainbotModels = require(Shared.BrainbotModels)
-local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
+local Controls=require(script.Parent.Controles)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 
@@ -33,7 +22,6 @@ local window, state = nil, nil
 local header = {}
 local rows = {}
 local oddsLabel
-local pilotGui, modeButton
 local busy = false
 
 local function rarityOf(def)
@@ -58,6 +46,7 @@ local function render()
 	if not window or not state then
 		return
 	end
+	header.coins.Text=NumberFormat(state.coins or 0).." monedas"
 	header.scrap.Text = "Chatarra: " .. NumberFormat(state.scrap or 0)
 	header.cores.Text = "Núcleos: " .. NumberFormat(state.cores or 0)
 	header.trophies.Text = "Trofeos: " .. NumberFormat(state.trophies or 0)
@@ -65,10 +54,18 @@ local function render()
 		local row = rows[info.id]
 		local def = Brainbots.byId[info.id]
 		if row and def then
-			local piloting = state.active == info.id
-			row.level.Text = info.owned and string.format("Nivel %d/%d · potencia x%.2f", info.level, Brainbots.MAX_LEVEL, info.power)
-				or string.format("Potencia x%.2f", info.power)
-			if not info.unlocked then
+			local working = state.active == info.id
+			local gain=info.gain or 0
+			local money=if gain>=100 then NumberFormat(math.floor(gain+.5)) else string.format("%.1f",gain)
+			row.level.Text=(if info.owned then "Nv. "..info.level.."  ·  " else "").."≈ +"..money.." monedas/min"
+			row.power.Text=if working then "Picando en "..(state.mine or "tu mina") else (rarityOf(def).name.." · Puesto extra")
+			row.power.TextColor3=if working then Color3.fromRGB(102,255,194) else COLORS.soft
+			row.box.BackgroundColor3=if working then Color3.fromRGB(21,72,77) else COLORS.row
+			local offset=if working then -40 elseif info.owned then -20 else 0
+			row.box.LayoutOrder=offset+row.index
+			row.action.frame.SelectionOrder=offset*2+row.index*2
+			row.upgrade.frame.SelectionOrder=row.action.frame.SelectionOrder+1
+			if not info.unlocked and not info.owned then
 				row.action.setText("Se abre en " .. info.zoneName)
 				row.action.setColor(COLORS.row)
 				row.cost.Text = ""
@@ -79,9 +76,9 @@ local function render()
 				row.cost.Text = NumberFormat(info.price) .. " monedas"
 				row.act = { "buy", info.id }
 			else
-				row.action.setText(piloting and "Bajar" or "Pilotar")
-				row.action.setColor(piloting and COLORS.red or COLORS.blue)
-				row.act = { "pilot", piloting and "" or info.id }
+				row.action.setText(working and "Descansar" or (state.active~="" and "Relevar" or "Trabajar"))
+				row.action.setColor(working and COLORS.row or COLORS.green)
+				row.act = { "work", working and "" or info.id }
 				if info.nextCost then
 					row.cost.Text = "Mejorar: " .. costText(info.nextCost)
 						.. (info.stored and string.format(" (tienes %s en el almacén)", NumberFormat(info.stored)) or "")
@@ -94,59 +91,119 @@ local function render()
 	end
 end
 
+local list
 local function request(action, arg)
 	if busy or not remote then
 		return
 	end
 	busy = true
-	local ok, _, snapshot = pcall(remote.InvokeServer, remote, action, arg)
+	local ok, accepted, message, snapshot=pcall(remote.InvokeServer,remote,action,arg)
 	busy = false
 	if ok and type(snapshot) == "table" then
 		state = snapshot
 		render()
+		if accepted and action=="work" and list then list.CanvasPosition=Vector2.zero end
+	elseif not ok then
+		warn("[Taller de combate] sin respuesta",accepted)
 	end
+	return ok and accepted==true
 end
 
 local function build()
-	local gui = UiKit.new("ScreenGui", { Name = "TallerBrainbots", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Brainbots", "TALLER DE BRAINBOTS", "bbWorkshop", COLORS.purple, Vector2.new(720, 560), {})
-	window.frame:AddTag("PanelGrande")
-	for i, names in { { "pveScrap", "scrap" }, { "pveCore", "gem" }, { "pveTrophy", "trophy" } } do
-		Ui.icon(window.frame, IconosTexto.elige(names) or "info", { Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(({ 16, 248, 478 })[i], 60) })
+	local gui=UiKit.new("ScreenGui",{Name="TallerBrainbots",ResetOnSpawn=false,DisplayOrder=12,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},player:WaitForChild("PlayerGui"))
+	window=UiKit.window(gui,"Brainbots","AYUDANTES","bbWorkshop",COLORS.purple,Vector2.new(754,580),{})
+	window.ownCompact=true
+	Controls.window(window.frame,window.close)
+	window.frame.Cerrar.SelectionOrder=40
+	local zoom=window.frame:FindFirstChildOfClass("UIScale")
+	local hText=window.header:FindFirstChildWhichIsA("TextLabel")
+	if hText then hText.Size=UDim2.new(.54,-68,0,38) end
+	header.coins=UiKit.label(window.header,{Size=UDim2.new(.46,-73,0,30),Position=UDim2.new(.54,12,0,12),TextXAlignment=RIGHT,TextColor3=GOLD})
+	for i,k in {"scrap","cores","trophies"} do
+		header[k]=UiKit.label(window.frame,{Size=UDim2.new(.333,-10,0,21),Position=UDim2.new((i-1)/3,5,0,58),TextXAlignment=Enum.TextXAlignment.Center,TextColor3=COLORS.soft},true)
 	end
-	header.scrap = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(48, 62), TextXAlignment = LEFT })
-	header.cores = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(280, 62), TextXAlignment = LEFT })
-	header.trophies = UiKit.label(window.frame, { Size = UDim2.fromOffset(170, 22), Position = UDim2.fromOffset(510, 62), TextXAlignment = LEFT })
-	local list = UiKit.grid(window.frame, { Size = UDim2.new(1, -28, 1, -150), Position = UDim2.fromOffset(14, 90) }, Vector2.new(668, 104))
-	for i, def in Brainbots.List do
-		local tier = rarityOf(def)
-		local row = UiKit.box(list, { LayoutOrder = i, Size = UDim2.fromOffset(668, 104) }, COLORS.row, 12)
-		local stage = UiKit.box(row, { Size = UDim2.fromOffset(92, 92), Position = UDim2.fromOffset(6, 6) }, UiKit.tint(tier.color, 0.6), 10, true)
-		UiKit.viewport(stage, BrainbotModels.build(def, false), { Size = UDim2.fromScale(1, 1) }, math.rad(30))
-		UiKit.label(row, { Size = UDim2.fromOffset(330, 24), Position = UDim2.fromOffset(108, 6), Text = def.name, TextXAlignment = LEFT, TextColor3 = tier.color:Lerp(Color3.new(1, 1, 1), 0.35) })
-		local ability = Combat.Abilities[def.ability]
-		local mode = Brainbots.MODES[def.mode]
-		UiKit.label(row, {
-			Size = UDim2.fromOffset(330, 18), Position = UDim2.fromOffset(108, 32), TextXAlignment = LEFT, TextColor3 = COLORS.soft,
-			Text = string.format("%s · especial: %s · modo %s", tier.name, ability and ability.name or "?", mode and mode.name or def.mode),
-		}, true)
-		UiKit.label(row, { Size = UDim2.fromOffset(330, 18), Position = UDim2.fromOffset(108, 52), TextXAlignment = LEFT, Text = def.blurb or "" }, true)
-		local level = UiKit.label(row, { Size = UDim2.fromOffset(330, 18), Position = UDim2.fromOffset(108, 74), TextXAlignment = LEFT, TextColor3 = GOLD }, true)
-		local cost = UiKit.label(row, { Size = UDim2.fromOffset(210, 34), Position = UDim2.fromOffset(448, 64), TextXAlignment = RIGHT, TextWrapped = true }, true)
-		local entry = { level = level, cost = cost }
-		entry.action = UiKit.button(row, { Size = UDim2.fromOffset(128, 48), Position = UDim2.fromOffset(530, 8) }, "...", COLORS.row, nil, function()
+	list=UiKit.grid(window.frame,{Name="Modelos",Size=UDim2.new(1,-16,1,-94),Position=UDim2.fromOffset(8,84)},Vector2.new(704,112))
+	list.UIGridLayout:Destroy()
+	UiKit.new("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,8)},list)
+	for i,def in Brainbots.List do
+		local tier=rarityOf(def)
+		local row=UiKit.box(list,{Name=def.id,LayoutOrder=i,Size=UDim2.new(1,-8,0,116)},COLORS.row,14)
+		local entry={box=row,index=i}
+		entry.stage=UiKit.box(row,{Name="Vista",Size=UDim2.fromOffset(96,96),Position=UDim2.fromOffset(7,8)},UiKit.tint(tier.color,.6),11,true)
+		UiKit.viewport(entry.stage,BrainbotModels.build(def,false,true),{Size=UDim2.fromScale(1,1)},math.pi-.55+math.rad(22))
+		local function line(name,text,tint,plain)
+			return UiKit.label(row,{Name=name,Text=text,TextColor3=tint,TextXAlignment=LEFT},plain)
+		end
+		entry.name=line("Nombre",def.name,tier.color:Lerp(Color3.new(1,1,1),.42),false)
+		entry.power=line("Especial","",COLORS.soft,true)
+		entry.desc=line("Historia",def.blurb or "",COLORS.soft,true)
+		entry.level=line("Nivel","",GOLD,true)
+		entry.cost=line("Coste","",Color3.new(1,1,1),true)
+		entry.cost.TextWrapped=true
+		entry.action=UiKit.button(row,{Name="Accion",SelectionOrder=i*2},"Ver",COLORS.row,nil,function()
 			if entry.act then
-				request(entry.act[1], entry.act[2])
+				request(entry.act[1],entry.act[2])
 			else
 				entry.action.shake()
 			end
 		end)
-		entry.upgrade = UiKit.button(row, { Size = UDim2.fromOffset(84, 48), Position = UDim2.fromOffset(440, 8) }, "Mejorar", COLORS.orange, nil, function()
-			request("upgrade", def.id)
+		entry.upgrade=UiKit.button(row,{Name="Mejorar",SelectionOrder=i*2+1},"Mejorar",COLORS.orange,nil,function()
+			request("upgrade",def.id)
 		end)
-		rows[def.id] = entry
+		rows[def.id]=entry
 	end
-	oddsLabel = UiKit.label(window.frame, { Size = UDim2.new(1, -36, 0, 40), Position = UDim2.new(0, 18, 1, -52), TextXAlignment = LEFT, TextWrapped = true, TextColor3 = COLORS.soft }, true)
+	oddsLabel=UiKit.label(list,{Name="Botin",LayoutOrder=90,Size=UDim2.new(1,-14,0,72),TextXAlignment=LEFT,TextWrapped=true,TextColor3=COLORS.soft},true)
+	local top=UiKit.button(list,{Name="AlInicio",LayoutOrder=91,SelectionOrder=35,Size=UDim2.new(1,-12,0,48)},"Volver al primer ayudante",COLORS.blue,nil,function()
+		list.CanvasPosition=Vector2.zero
+		if Controls.pad() then
+			local first
+			for _,r in rows do if not first or r.box.LayoutOrder<first.box.LayoutOrder then first=r end end
+			if first then game.GuiService.SelectedObject=first.action.frame end
+		end
+	end)
+	local function place(f,x,y,w,h)
+		f.Position=UDim2.fromOffset(x,y)
+		f.Size=UDim2.fromOffset(w,h)
+	end
+	local function layout()
+		local a=Ui.available(gui)
+		if a.X<190 or a.Y<156 then return end
+		local scale=math.clamp(math.min(a.X/1100,a.Y/725),1,1.22)
+		zoom:SetAttribute("Fija",scale)
+		zoom:SetAttribute("Base",scale)
+		zoom.Scale=scale
+		local w,h=math.min(804,math.floor((a.X-32)/scale)),math.min(620,math.floor((a.Y-32)/scale))
+		window.frame.Size=UDim2.fromOffset(w,h)
+		window.frame.Position=UDim2.fromScale(.5,.5)
+		local room=w-42
+		oddsLabel.Size=UDim2.new(1,-14,0,if w<510 then 106 else 68)
+		local tiny=room<565
+		local icon=if tiny then 78 else 96
+		for _,e in rows do
+			e.box.Size=UDim2.new(1,-8,0,if tiny then 184 else 116)
+			local left=icon+15
+			local wide=room-left-(if tiny then 7 else 231)
+			place(e.stage,7,9,icon,icon)
+			place(e.name,left,6,wide,24)
+			place(e.power,left,32,wide,18)
+			place(e.level,left,54,wide,20)
+			e.desc.Visible=not tiny
+			if tiny then
+				place(e.cost,8,90,room-16,34)
+				local half=math.floor((room-24)*.46)
+				place(e.upgrade.frame,8,129,half,46)
+				place(e.action.frame,half+16,129,room-half-24,46)
+			else
+				place(e.desc,left,79,wide,24)
+				place(e.upgrade.frame,room-220,10,95,48)
+				place(e.action.frame,room-117,10,111,48)
+				place(e.cost,room-218,62,208,46)
+			end
+		end
+	end
+	Ui.onResize(gui,layout)
+	layout()
+	window.layout=layout
 end
 
 local function renderOdds()
@@ -157,10 +214,11 @@ local function renderOdds()
 	for _, line in state.odds do
 		table.insert(parts, line.label .. ": " .. line.text)
 	end
-	oddsLabel.Text = "Lo que sueltan los bichos (igual para todos): " .. table.concat(parts, "  ·  ")
+	oddsLabel.Text = "Botín de los bichos  ·  " .. table.concat(parts, "  ·  ")
 end
 
-function BrainbotController.open(snapshot)
+function BrainbotController.open(snapshot,selected: string?)
+	if not remote then return end
 	if not window then
 		build()
 	end
@@ -171,52 +229,15 @@ function BrainbotController.open(snapshot)
 	end
 	render()
 	renderOdds()
+	window.layout()
 	window.open()
-end
-
------------------------------------------------------------------- PILOTAR
-local function nextMode()
-	local current = player:GetAttribute("BrainbotMode")
-	for i, name in Brainbots.MODE_ORDER do
-		if name == current then
-			return Brainbots.MODE_ORDER[i % #Brainbots.MODE_ORDER + 1]
-		end
+	list.CanvasPosition=Vector2.zero
+	if selected and rows[selected] then
+		local entry=rows[selected]
+		entry.box.LayoutOrder=-99
+		entry.action.frame.SelectionOrder=-200
+		if Controls.pad() then game.GuiService.SelectedObject=entry.action.frame end
 	end
-	return Brainbots.MODE_ORDER[1]
-end
-
-local MODE_ICONS = { Choque = "modeMelee", Lejos = "modeRanged", Escudo = "modeShield" }
-
-local function refreshPilot()
-	if not pilotGui then
-		return
-	end
-	local piloting = type(player:GetAttribute("Brainbot")) == "string" and player:GetAttribute("Brainbot") ~= ""
-	pilotGui.Enabled = piloting and not player:GetAttribute("Cinematic")
-	local mode = Brainbots.MODES[player:GetAttribute("BrainbotMode") or ""]
-	if mode then
-		local gamepad = string.find(UserInputService:GetLastInputType().Name, "Gamepad") ~= nil
-		modeButton.setText(string.format("MODO: %s  [%s]", string.upper(mode.name), gamepad and "↑" or "T"))
-		local name = MODE_ICONS[player:GetAttribute("BrainbotMode")]
-		local old = modeButton.frame:FindFirstChild("Icon")
-		if name and old and old:GetAttribute("Kind") ~= name then
-			old:Destroy()
-			Ui.icon(modeButton.frame, name, { Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
-		end
-	end
-end
-
-local function buildPilot()
-	pilotGui = UiKit.new("ScreenGui", { Name = "PilotoBrainbot", ResetOnSpawn = false, DisplayOrder = 4, Enabled = false }, player:WaitForChild("PlayerGui"))
-	-- A la derecha, por encima del botón de la especial: no tapa el joystick ni el botón de saltar.
-	modeButton = UiKit.button(pilotGui, { Size = UDim2.fromOffset(190, 56), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 0.62, 0) }, "MODO", COLORS.purple, MODE_ICONS.Choque, function()
-		request("mode", nextMode())
-	end)
-	player:GetAttributeChangedSignal("Brainbot"):Connect(refreshPilot)
-	player:GetAttributeChangedSignal("BrainbotMode"):Connect(refreshPilot)
-	player:GetAttributeChangedSignal("Cinematic"):Connect(refreshPilot)
-	UserInputService.LastInputTypeChanged:Connect(refreshPilot)
-	refreshPilot()
 end
 
 function BrainbotController.start()
@@ -240,15 +261,6 @@ function BrainbotController.start()
 	remotes:WaitForChild("OpenShop").OnClientEvent:Connect(function(key)
 		if key == "Brainbots" then
 			BrainbotController.open()
-		end
-	end)
-	buildPilot()
-	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or not pilotGui.Enabled then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.T or input.KeyCode == Enum.KeyCode.DPadUp then
-			request("mode", nextMode())
 		end
 	end)
 	-- Botín del PvE: aviso corto con lo conseguido (el servidor ya lo guardó).

@@ -13,7 +13,10 @@ local AUTOSAVE_SECONDS = 60
 
 local store = nil
 local ok, err = pcall(function()
-	store = DataStoreService:GetDataStore(STORE_NAME)
+	-- Un .rbxl local trabaja en memoria incluso si Studio tiene acceso a las API.
+	if not (RunService:IsStudio() and game.PlaceId == 0) then
+		store = DataStoreService:GetDataStore(STORE_NAME)
+	end
 end)
 if not ok then
 	warn("[DataService] Sin guardado: publica el juego para usar DataStore.", err)
@@ -55,7 +58,7 @@ local function defaultData()
 		level = 1,           -- nivel de jugador (sin tope)
 		xp = 0,              -- experiencia hacia el siguiente nivel
 		gacha = { sinceE = 0, sinceL = 0, rolls = 0 }, -- tiradas sin épico / sin legendario / totales
-		tickets = 0,         -- vales de cápsula (misiones, diario, tiempo jugado y Robux)
+		tickets = 0,         -- vales de cápsula (misiones, diario y tiempo jugado; nunca con Robux)
 		dex = {},            -- Robodéx: [robotId o "Robot+G"] = true
 		dexClaimed = 0,      -- premios del Robodéx ya cobrados
 		luckUntil = 0,       -- os.time() hasta el que dura la poción de suerte
@@ -96,8 +99,8 @@ local function defaultData()
 		-- Bloque de la Suerte (Config/LuckyBlock): seguro, abiertos, premios únicos y bloques pendientes.
 		lucky = { since = 0, opened = 0, waiting = 0, owned = {}, found = {} },
 		boosts = {},         -- premios de tiempo del Bloque de la Suerte: [tipo] = segundos que quedan
-		-- Caja Fuerte (Config/CajaFuerte): lo que guardan los robots, vendido, paso del tutorial.
-		silo = { ores = {}, count = 0, sold = 0, tuto = 0 },
+		-- Lotes de los mineros. El nombre de la clave conserva las partidas anteriores.
+		silo = { bags = {}, sold = 0, rest = 0, trips = 0, autoSold = 0 },
 		saveId = 0,          -- sube en cada guardado: el place de llegada espera al último
 	}
 end

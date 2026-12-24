@@ -1,5 +1,5 @@
 -- Piezas con las que se construyen los robots (RobotKinds, RobotExtras y RobotModels).
--- Todo son bloques rectos. Se dibuja en el espacio del robot: centro en el origen, mirando a -Z.
+-- Las coordenadas se dibujan mirando a -Z.
 local Models = require(script.Parent.Models)
 
 local C, A, RAD, RGB = CFrame.new, CFrame.Angles, math.rad, Color3.fromRGB
@@ -30,7 +30,11 @@ local function B(sx, sy, sz, x, y, z, color, mat, rx, ry, rz, name)
 	end
 	serial += 1
 	local grow = serial % 7 * 0.008
-	local part = Models.box(model, sx + grow, sy + grow, sz + grow, cf, color, mat and MATERIAL[mat])
+	local opt=table.clone(mat and MATERIAL[mat] or {})
+	if name~="HatMount" and math.min(sx,sy,sz)>.055 then
+		opt.Talla=if name=="Eye" or name=="EyeHappy" then "Suave" elseif mat=="G" then "Cristal" else "Bisel"
+	end
+	local part = Models.box(model, sx + grow, sy + grow, sz + grow, cf, color, opt)
 	if sx * sy * sz < 0.2 then
 		part.CastShadow = false -- los detalles no merecen sombra en el móvil
 	end
@@ -43,10 +47,9 @@ Parts.B = B
 
 -- Bloque con las esquinas escalonadas: se lee redondeado sin salirse del estilo.
 function Parts.R(sx, sy, sz, x, y, z, color, mat)
-	local e = math.min(sx, sy, sz) * 0.2
-	B(sx, sy - e, sz - e * 0.6, x, y, z, color, mat)
-	B(sx - e, sy, sz - e * 1.4, x, y, z, color, mat)
-	B(sx - e * 1.6, sy - e * 1.8, sz, x, y, z, color, mat)
+	local options=table.clone(mat and MATERIAL[mat] or {})
+	options.Talla="Suave"
+	return Models.box(model,sx,sy,sz,C(origin)*C(x,y,z),color,options)
 end
 
 -- Articulación: lo que construya fn se mueve con ella.
@@ -63,14 +66,16 @@ function Parts.at(x, y, z, fn)
 end
 
 -- Pieza suelta respecto a un CFrame (herramientas).
-function Parts.piece(cf, sx, sy, sz, color, mat)
-	local part = Models.box(model, sx, sy, sz, cf, color, mat and MATERIAL[mat])
+function Parts.piece(cf, sx, sy, sz, color, mat, style)
+	local opt=table.clone(mat and MATERIAL[mat] or {})
+	opt.Talla=style
+	local part = Models.box(model, sx, sy, sz, cf, color, opt)
 	part.CastShadow = false
 	return part
 end
 
 function Parts.bit(cf, length, width, color, tip, mat)
-	Models.bit(model, C(origin) * cf, length, width, color, tip, mat and MATERIAL[mat])
+	return Models.bit(model, C(origin) * cf, length, width, color, tip, mat and MATERIAL[mat])
 end
 
 function Parts.emitter(parent, name, props)

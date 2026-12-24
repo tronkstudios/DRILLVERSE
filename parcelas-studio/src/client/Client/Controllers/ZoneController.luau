@@ -1,6 +1,7 @@
 -- Al entrar en una zona enseña su nombre, su mecánica y tus encargos, y pinta los
 -- tablones de encargos del mapa (etiqueta "MissionBoard") con el encargo exacto, su
 -- nivel, tu progreso y el premio. Los encargos se repiten: cada nivel pide más y paga más.
+-- Al abrir una parcela lo celebra una vez: luz por los faroles hasta su arco, su motivo, el cartel y su música.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,10 @@ local Zonas = require(Shared.Zonas)
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
 local ZonaAmbiente = require(script.Parent.ZonaAmbiente)
+local Motion = require(script.Parent.Motion)
+local SoundController = require(script.Parent.SoundController)
+local MusicController = require(script.Parent.MusicController)
+local IntroController = require(script.Parent.IntroController)
 
 local RGB = Color3.fromRGB
 local GOLD, GREEN, WHITE = RGB(255, 214, 90), RGB(120, 255, 140), Color3.new(1, 1, 1)
@@ -206,8 +211,161 @@ local function refreshAll()
 	end
 end
 
+------------------------------------------------------------------ PARCELA NUEVA
+-- Lo confirma el servidor: el aviso «¡Zona abierta: X!» (llega antes) o el número de zonas abiertas del estado.
+-- El primer estado solo es el punto de partida, así que al entrar no se celebra nada. Renacer baja el número y
+-- volver a abrirla sí cuenta. Si un taladro abre varias de golpe, un cartel con la última. No para los controles,
+-- no mueve la cámara y no captura toques.
+local ARTICLE = { Bosque = "el ", ["Volcán"] = "el ", Desierto = "el ", Islas = "las " } -- las demás, «la»
+local CARD_WIDTH, CARD_HEIGHT, CARD_TIME = 340, 84, 3.6
+local opened: number? = nil -- última parcela abierta que se conoce
+local pendingFrom: number? = nil -- hay una celebración a punto de salir; última que ya estaba abierta
+local cardGui, cardHolder, shownCard
+
+function ZoneController.openedText(field): string
+	return "¡Has desbloqueado " .. (ARTICLE[string.match(field.name, "^%S+")] or "la ") .. field.name .. "!"
+end
+
+-- Centro del arco de una parcela, a ras de suelo (el mismo punto que MapBuilder).
+local function gateOf(field): Vector3
+	return field.center + Vector3.new(if field.entry == "E" then Zonas.HALF - 2 else 2 - Zonas.HALF, 0, 0)
+end
+
+-- Luz por los faroles (LanternController, del integrador). Si aún no está, el resto sale igual.
+local function pulseLanterns(field)
+	local module = script.Parent:FindFirstChild("LanternController")
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not module or not root then
+		return
+	end
+	task.spawn(function()
+		local ok, err = pcall(function()
+			require(module).pulse(root.Position, gateOf(field))
+		end)
+		if not ok then
+			warn("[Parcela nueva] faroles:", err)
+		end
+	end)
+end
+
+-- Bajo la banda de recursos y sin llegar a la columna derecha; en vertical, algo por encima del centro.
+local function placeCard()
+	local size, s = cardGui.AbsoluteSize, HudLayout.scale()
+	local left, right = 14, size.X - 14
+	local y = 8 + 90 * s
+	if HudLayout.stacked then
+		y = size.Y * 0.36
+	else
+		right -= HudLayout.cardWidth() * s + 8
+	end
+	local fit = math.min(s, (right - left) / CARD_WIDTH)
+	local half = CARD_WIDTH * fit / 2
+	cardHolder.UIScale.Scale = fit
+	cardHolder.Position = UDim2.fromOffset(math.clamp(size.X / 2, left + half, math.max(left + half, right - half)), y)
+end
+
+local function showCard(field, more: number)
+	if not cardGui then
+		cardGui = Ui.make("ScreenGui", nil, {
+			Name = "ParcelaNueva", ResetOnSpawn = false, DisplayOrder = 12, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+			ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		})
+		cardHolder = Ui.make("Frame", cardGui, { Size = UDim2.fromOffset(CARD_WIDTH, CARD_HEIGHT), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1 })
+		Ui.make("UIScale", cardHolder)
+		cardGui.Parent = player:WaitForChild("PlayerGui")
+		cardGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeCard)
+		HudLayout.Changed:Connect(placeCard)
+	end
+	if shownCard then
+		shownCard:Destroy()
+	end
+	placeCard()
+	local mine = Ui.frame(cardHolder, { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Ui.COLORS.panel, Visible = false })
+	shownCard = mine
+	local emblem = Ui.frame(mine, { Size = UDim2.fromOffset(64, 64), Position = UDim2.fromOffset(10, 10), BackgroundColor3 = Ui.COLORS.row })
+	local icon = { Size = UDim2.fromOffset(54, 54), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) }
+	local lock = Ui.icon(emblem, "zoneLocked", icon)
+	local drawing = Ui.icon(emblem, string.format("zone%02d", field.id), icon)
+	drawing.Visible = false
+	Ui.text(mine, {
+		Size = UDim2.new(1, -94, 0, if more > 0 then 44 else 64), Position = UDim2.fromOffset(84, 10), TextWrapped = true,
+		TextColor3 = GOLD, Text = ZoneController.openedText(field),
+	})
+	if more > 0 then
+		Ui.text(mine, { Size = UDim2.new(1, -94, 0, 18), Position = UDim2.fromOffset(84, 56), Text = if more == 1 then "y otra parcela más" else string.format("y %d parcelas más", more) })
+	end
+	Motion.enter(mine)
+	-- Con la última nota del motivo, el candado deja paso al emblema.
+	task.delay(SoundController.ZONE_LANDS, function()
+		if shownCard == mine then
+			lock.Visible, drawing.Visible = false, true
+			emblem.BackgroundColor3 = field.accent
+			Motion.pop(emblem, 0.25)
+		end
+	end)
+	task.delay(CARD_TIME, function()
+		if shownCard == mine then
+			Motion.exit(mine, function()
+				if shownCard == mine then
+					shownCard = nil
+				end
+				mine:Destroy()
+			end)
+		end
+	end)
+end
+
+local function celebrate(before: number)
+	local field = Fields[opened :: number]
+	pulseLanterns(field)
+	SoundController.zoneUnlocked(field.id) -- si el aviso ya lo ha pedido, no se repite
+	MusicController.welcome(field.theme)
+	showCard(field, field.id - before - 1)
+end
+
+local function openedNow(id: number)
+	local before = opened or id - 1
+	if id <= before then
+		return
+	end
+	opened = id
+	if not pendingFrom then
+		pendingFrom = before
+		task.delay(0.06, function() -- junta las que se abren de golpe
+			while IntroController.isRunning() do
+				task.wait(0.25) -- con los logos o el menú delante no se vería: sale una sola al quitarse
+			end
+			local from = pendingFrom :: number
+			pendingFrom = nil
+			celebrate(from)
+		end)
+	end
+end
+
+-- Zonas abiertas según el estado del juego o el de misiones.
+local function track(zones)
+	if type(zones) ~= "number" or not Fields[zones] then
+		return
+	end
+	if opened == nil or zones < opened then
+		opened = zones
+	else
+		openedNow(zones)
+	end
+end
+
+local function onNotify(text)
+	local name = type(text) == "string" and string.match(text, "^¡Zona abierta: (.+)!$")
+	for id, field in Fields do
+		if field.name == name then
+			openedNow(id)
+		end
+	end
+end
+
 function ZoneController.render(newState)
 	gameState = newState
+	track(newState.zones)
 	refreshAll()
 end
 
@@ -236,8 +394,10 @@ function ZoneController.start()
 	CollectionService:GetInstanceAddedSignal("MissionBoard"):Connect(refreshBoard)
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
 		quest = state
+		track(state.zones)
 		refreshAll()
 	end)
+	remotes:WaitForChild("Notify").OnClientEvent:Connect(onNotify)
 
 	task.spawn(function()
 		while true do

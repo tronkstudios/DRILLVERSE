@@ -73,36 +73,64 @@ function Juice.coins(label, box, value)
 end
 
 ------------------------------------------------------------------ VENTA
+local rest = nil -- deja la ficha como la puso Cabina (el importe solo está de paso)
 function Juice.sold(box, amount, compact)
 	local gui = box and box:FindFirstAncestorOfClass("ScreenGui")
 	local balance = box and box:FindFirstChild("Valor")
 	if not gui or not balance then
 		return
 	end
-	-- Dos líneas dentro de la propia ficha. Deja libre la barra de la siguiente compra.
+	-- El importe va dentro de la propia ficha, centrado con la cifra. Con rótulo («MONEDAS») ocupa su
+	-- línea; sin él (pantallas pequeñas) la cifra y el importe se reparten el alto.
 	local gain = box:FindFirstChild("ImporteVenta")
 	if not gain then
 		gain = Instance.new("TextLabel")
 		gain.Name = "ImporteVenta"
 		gain.BackgroundTransparency = 1
-		gain.Position = UDim2.fromOffset(36, 21)
-		gain.Size = UDim2.new(1, -36, 0, 18)
+		gain.AnchorPoint = Vector2.new(0, 0.5)
+		gain.TextXAlignment = Enum.TextXAlignment.Center
 		gain.Font = Enum.Font.FredokaOne
 		gain.TextScaled = true
 		gain.TextColor3 = Color3.fromRGB(127, 245, 157)
 		gain.TextStrokeTransparency = 0.2
-		gain.ZIndex = 3
+		gain.ZIndex = 5
 		gain.Parent = box
+	end
+	if rest then
+		rest() -- otra venta seguida: primero se recoge la anterior
 	end
 	local turn = (gain:GetAttribute("Turno") or 0) + 1
 	gain:SetAttribute("Turno", turn)
 	gain.Text = "+" .. NumberFormat(amount)
 	gain.Visible = true
-	balance.Position = UDim2.fromOffset(38, 11)
-	task.delay(1.6, function()
-		if gain.Parent and gain:GetAttribute("Turno") == turn then
+	local title = box:FindFirstChild("Rotulo")
+	if title and title.Visible then
+		local outline = title.TextStrokeTransparency
+		gain.Position = title.Position
+		gain.Size = UDim2.new(title.Size.X, UDim.new(0, 17))
+		title.TextTransparency, title.TextStrokeTransparency = 1, 1
+		rest = function()
+			rest = nil
 			gain.Visible = false
-			balance.Position = UDim2.new(0, 38, 0.5, 0)
+			title.TextTransparency, title.TextStrokeTransparency = 0, outline
+		end
+	else
+		local at, size = balance.Position, balance.Size
+		local low = UDim2.new(at.X, UDim.new(0.5, 9))
+		balance.Position, balance.Size = low, UDim2.new(size.X, UDim.new(0, 18))
+		gain.Position = UDim2.new(at.X, UDim.new(0.5, -9))
+		gain.Size = UDim2.new(size.X, UDim.new(0, 17))
+		rest = function()
+			rest = nil
+			gain.Visible = false
+			if balance.Position == low then -- si entretanto ha cambiado la pantalla, Cabina ya lo ha recolocado
+				balance.Position, balance.Size = at, size
+			end
+		end
+	end
+	task.delay(1.6, function()
+		if gain.Parent and gain:GetAttribute("Turno") == turn and rest then
+			rest()
 		end
 	end)
 	if Juice.reduced() then
@@ -171,9 +199,10 @@ function Juice.affordable(button, state)
 	if not badge then
 		badge = Instance.new("TextLabel")
 		badge.Name = "YaTeLlega"
-		badge.AnchorPoint = Vector2.new(0.5, 0.5)
-		badge.Position = UDim2.new(1, -4, 0, 4)
-		badge.Size = UDim2.fromOffset(46, 24)
+		-- Dentro del ancho del botón: lo que sobresalía a la derecha quedaba debajo de Vender.
+		badge.AnchorPoint = Vector2.new(1, 0.5)
+		badge.Position = UDim2.new(1, 2, 0, 5)
+		badge.Size = UDim2.fromOffset(44, 22)
 		badge.BackgroundColor3 = Color3.fromRGB(70, 210, 90)
 		badge.Font = Enum.Font.FredokaOne
 		badge.TextScaled = true
@@ -181,6 +210,9 @@ function Juice.affordable(button, state)
 		badge.TextColor3 = Color3.new(1, 1, 1)
 		badge.ZIndex = 20
 		Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
+		local rim = Instance.new("UIStroke")
+		rim.Thickness, rim.Color, rim.ApplyStrokeMode = 2, Color3.fromRGB(8, 18, 33), Enum.ApplyStrokeMode.Border
+		rim.Parent = badge
 		badge.Parent = button
 		-- El botón ya tiene su borde: se reutiliza (un GuiObject solo dibuja un UIStroke).
 		stroke = button:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke", button)

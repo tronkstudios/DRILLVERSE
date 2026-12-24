@@ -1,6 +1,5 @@
--- Modelos originales de estilo voxel: TODO está hecho con bloques rectos, sin bolas
--- ni cilindros. Si más adelante hay modelos de Blender, sustituye estas funciones
--- por clones de los tuyos (mismos nombres).
+-- Modelos de Drillverse. Moldes compartidos, articulaciones y herramientas.
+local Talla=require(script.Parent.Talla)
 local Settle = require(script.Parent.Settle)
 local Looks = require(script.Parent.MineralLooks)
 local DrillModels = require(script.Parent.DrillModels)
@@ -21,15 +20,14 @@ local owners = setmetatable({}, { __mode = "k" })
 local currentGroup = nil
 
 local function P(parent, props)
-	local part = Instance.new("Part")
+	local part = Talla.make(props.Talla)
 	part.Material = Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.CanCollide = false
 	part.Anchored = true
 	for key, value in props do
-		part[key] = value
+		if key~="Talla" then part[key] = value end
 	end
+	if props.Talla and part:IsA("PartOperation") then Talla.fit(part,props.Size,props.CFrame) end
 	if currentGroup then
 		owners[part] = currentGroup
 	end
@@ -199,10 +197,24 @@ function Models.billboard(part, text, size, offset, color)
 end
 
 ------------------------------------------------------------------ TALADROS
--- Broca en espiral: bloques cada vez más finos, cada uno girado un poco más.
+-- Cono y rosca son dos sólidos independientes que giran en la misma articulación.
 -- Apunta hacia -Z de cf y gira alrededor de ese eje (articulación "Bit").
 local function bit(parent, cf, length, width, color, tip, extra)
-	group(parent, "Bit", cf, function()
+	return group(parent, "Bit", cf, function()
+		if Talla.has("Rosca") then
+			local orientation=A(-math.pi*.5,0,0)
+			local center=cf*C(0,0,-length*.5)*orientation
+			local steel=table.clone(extra or {})
+			steel.Talla="Broca"
+			steel.Name="CuerpoBroca"
+			box(parent,width*.99,length,width*.99,center,dark(color,.24),steel)
+			local thread=table.clone(extra or {})
+			thread.Talla="Rosca"
+			thread.Name="Helice"
+			box(parent,width*1.091,length*.974,width*1.015,center,light(color,.22),thread)
+			box(parent,width*.23,length*.17,width*.23,cf*C(0,0,-length*1.008)*orientation,tip,{Name="PuntaCristal",Talla="Broca",Material=Enum.Material.Neon})
+			return
+		end
 		local rings = 7
 		local step = length / rings
 		for i = 1, rings do
@@ -386,8 +398,9 @@ function Models.drillTool(drill)
 	local handle = P(tool, { Name = "Handle", CFrame = CFrame.new() })
 	buildDrill(tool, handle, drill)
 	weldAll(tool, handle)
+	handle.Massless = true
 	handle.Anchored = false
-	-- Empuñadura vertical en la mano, broca hacia delante (-Z).
+	-- Eje sobre la mano, broca hacia delante (-Z).
 	tool.Grip = C(0, 0, 0)
 	return tool
 end
@@ -1131,6 +1144,7 @@ end
 function Models.minerDisplay(parent, minerId, cf, scale)
 	local robot = Models.miner(minerId)
 	robot.Name = "Expo"
+	robot:SetAttribute("MinerId", minerId)
 	robot:AddTag("RobotExpo")
 	robot:ScaleTo(scale or 1)
 	robot:PivotTo(cf * C(0, math.min(Models.MINER_HEIGHT[minerId], 3.15) * (scale or 1), 0))

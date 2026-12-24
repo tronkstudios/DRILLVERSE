@@ -49,6 +49,7 @@ local DRILL_LEAN = 0.2 -- rad que se inclina el cuerpo hacia delante al taladrar
 local DRILL_LEAN_MAX = 0.55 -- inclinación máxima cuando hay que estirarse para llegar
 local DRILL_TWIST = 0.38 -- rad que gira el tronco para adelantar el hombro del taladro
 local DRILL_ELBOW_KICK = 0.3 -- rad que se dobla el codo en cada golpe
+local DRILL_ELBOW_AIM = 0.85 -- parte de ese giro que baja el hombro: así la punta sigue en la roca
 local DRILL_STANCE = 0.24 -- rad que se abren las piernas (una delante y otra detrás)
 -- Pico
 local SWING_MAX_TIME = 0.5 -- duración máxima de un golpe de pico (s); se acorta si golpeas más rápido
@@ -77,13 +78,18 @@ local EFFORT_CROUCH = 0.3 -- rad que se doblan las dos rodillas (piernas flexion
 local EFFORT_PUSH = 0.16 -- rad del empujón hacia delante después de cada golpe
 local BREAK_KICK = 0.45 -- rad del tirón hacia atrás al romper la roca
 
+-- Broca nueva recién comprada: flota delante, entra y encaja (DrillAnimator.install).
+local FIT_TIME, FIT_HOLD, FIT_IN = 0.95, 0.3, 0.62 -- total y fracciones: espera y encaje
+local FIT_OUT = 1.5 -- studs que sale
+
 type Rig = {
 	tool: Tool,
 	baseGrip: CFrame,
 	pivot: CFrame?,
-	welds: { { weld: Weld, base: CFrame, pivot: CFrame, speed: number } },
+	welds: { { weld: Weld, base: CFrame, pivot: CFrame, speed: number, crank: boolean } },
 	sparks: ParticleEmitter?,
 	dirty: boolean,
+	core: Color3, -- color del núcleo: el de la pieza luminosa de la broca
 	length: number, -- studs desde la mano hasta la punta que golpea
 }
 
@@ -110,6 +116,9 @@ local turned = false -- true mientras este script controla hacia dónde mira el 
 local effort = 0 -- 0 = nada, 1 = apretando el taladro contra la roca
 local lastImpact = -10 -- último golpe a una roca
 local hardness = 0.5 -- 0-1: lo dura que es la roca que se taladra
+local fitStart = -10
+local fitted = true -- la broca ya ha encajado (chispas y luz, una vez)
+local hitPower = 1 -- potencia real del taladro (la manda el servidor)
 local kick = 0 -- tirón hacia atrás al romper la roca (se apaga solo)
 
 -- Mueve la herramienta respecto a la mano. Se hace sobre la soldadura "RightGrip" que crea
@@ -147,19 +156,22 @@ local function adopt(tool: Tool)
 	if not handle or not handle:IsA("BasePart") then
 		return
 	end
-	local new: Rig = { tool = tool, baseGrip = tool.Grip, pivot = nil, welds = {}, sparks = nil, dirty = false, length = 1.5 }
+	local new: Rig = { tool = tool, baseGrip = tool.Grip, pivot = nil, welds = {}, sparks = nil, dirty = false, length = 1.5, core = Color3.fromRGB(255, 196, 84) }
 	local topY = 0
 	-- Las brocas son articulaciones "Bit" (Weld "Joint" creado por Models.weldAll): giran sobre su eje Z.
 	local tipZ = 0
 	for _, d in tool:GetDescendants() do
-		if d:IsA("Weld") and d.Name == "Joint" and d.Part1 and d.Part1.Name == "Bit" then
+		if d:IsA("Weld") and d.Name == "Joint" and d.Part1 and (d.Part1.Name == "Bit" or d.Part1.Name == "Manivela") then
 			local speed = d.Part1:GetAttribute("SpinSpeed")
-			table.insert(new.welds, { weld = d, base = d.C0, pivot = CFrame.new(), speed = if typeof(speed) == "number" then speed else 1 })
+			table.insert(new.welds, { weld = d, base = d.C0, pivot = CFrame.new(), crank=d.Part1.Name=="Manivela", speed = if typeof(speed) == "number" then speed else 1 })
 		elseif d:IsA("BasePart") and d ~= handle then
 			-- La punta es la pieza que llega más lejos hacia delante (-Z del Handle).
 			local at = handle.CFrame:PointToObjectSpace(d.Position)
 			tipZ = math.min(tipZ, at.Z - d.Size.Z / 2)
 			topY = math.max(topY, at.Y + d.Size.Y / 2)
+			if d.Material == Enum.Material.Neon then
+				new.core = d.Color
+			end
 		end
 	end
 	-- Pico: llega hasta su cabeza (el mango sube desde la mano). Taladro: hasta la punta de la broca.
@@ -390,6 +402,23 @@ function DrillAnimator.reach(): number
 	return arm + tool * 0.9 + EXTRA_REACH
 end
 
+-- La broca del taladro que acabas de equipar entra y encaja. Se corta sola si te pones a picar.
+function DrillAnimator.install()
+	fitStart, fitted = os.clock(), false
+end
+
+-- Al encajar una broca nueva: function(drillId). Para la firma de motor de cada taladro.
+DrillAnimator.onInstalled = nil :: ((number?) -> ())?
+
+function DrillAnimator.setPower(power: number)
+	hitPower = power
+end
+
+-- La roca que estás picando ahora mismo, o nil.
+function DrillAnimator.working(): BasePart?
+	return if workRock and os.clock() - lastImpact < 0.6 then workRock else nil
+end
+
 function DrillAnimator.setDrilling(active: boolean, hps: number?)
 	drilling = active
 	hitsPerSecond = hps or hitsPerSecond
@@ -432,14 +461,18 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 		if not rock.Parent then
 			return
 		end
-		addShake(0.05)
+		-- Se nota en la mano qué parte de la roca se lleva cada golpe: 1/30 casi nada, 1/4 mucho.
+		local maxHp = rock:GetAttribute("MaxHP")
+		local bite = if typeof(maxHp) == "number" and maxHp > 0 then math.clamp(hitPower / maxHp, 0, 1) else 0.1
+		local strength = 0.7 + 1.3 * math.sqrt(bite)
+		addShake(0.03 + 0.08 * bite)
 		local root = rootPart()
 		local toPlayer = if root then (root.Position + Vector3.new(0, 2, 0) - point) else Vector3.yAxis
 		if root then
-			RockWearController.jolt(rock, root.Position, profile.jolt * (1 + RockFeel.heat() * 0.4))
+			RockWearController.jolt(rock, root.Position, profile.jolt * strength * (1 + RockFeel.heat() * 0.4))
 		end
 		Effects.setTarget(RockWearController.visual(rock))
-		Effects.impact(point, rock.Color, color, material, toPlayer, rock.Position.Y - rock.Size.Y / 2)
+		Effects.impact(point, rock.Color, color, material, toPlayer, rock.Position.Y - rock.Size.Y / 2, strength)
 		local now = rig
 		if now and now.sparks then
 			now.sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
@@ -514,6 +547,8 @@ local function update(dt: number)
 	clock += dt
 	local heat = RockFeel.heat()
 	local targetSpin = if active then (SPIN_BASE + hitsPerSecond * SPIN_PER_HIT) * (1 + heat * HEAT_SPIN) else SPIN_IDLE
+	local fight=if tool then (tool:GetAttribute("GiroHasta") or 0)-now else 0
+	if fight>0 then targetSpin=math.max(targetSpin,math.min(1,fight*8)*(if RockFeel.reducedMotion() then 21 else 61)) end
 	spinSpeed += (targetSpin - spinSpeed) * math.min(dt * 9, 1)
 	angle += spinSpeed * dt
 	recoil *= math.exp(-dt * math.max(RECOIL_RECOVERY, hitsPerSecond * 3.5))
@@ -533,12 +568,44 @@ local function update(dt: number)
 	end
 
 	local current = rig
+	local slide, fitting = 0, false
+	if not fitted then
+		local t = (now - fitStart) / FIT_TIME
+		fitting = true
+		if active or RockFeel.reducedMotion() then
+			t = 1 -- quien ya está picando no espera
+		end
+		if t < FIT_HOLD then
+			slide = FIT_OUT
+		elseif t < FIT_IN then
+			slide = FIT_OUT * (1 - ((t - FIT_HOLD) / (FIT_IN - FIT_HOLD)) ^ 3)
+		else
+			fitted = true
+			if current and current.pivot then
+				recoil, recoilPower = 1, 1
+				spinSpeed = if RockFeel.reducedMotion() then spinSpeed else 34 -- arranca un instante y se para sola
+				local handle = current.tool:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					Effects.ignite(handle, current.welds[1].base.Position, current.core)
+				end
+				if current.sparks then
+					current.sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), current.core)
+					current.sparks:Emit(RockFeel.count(18))
+				end
+				RockFeel.haptic("stage")
+				if DrillAnimator.onInstalled then
+					DrillAnimator.onInstalled(current.tool:GetAttribute("DrillId"))
+				end
+			end
+		end
+	end
 	if current then
 		local pivot = current.pivot
 		if pivot then
-			if math.abs(spinSpeed) > 0.05 then
+			if math.abs(spinSpeed) > 0.05 or fitting then
 				for _, item in current.welds do
-					item.weld.C0 = item.base * CFrame.Angles(0, 0, angle * item.speed)
+					item.weld.C0 = if item.crank then item.base*CFrame.Angles(angle*item.speed,0,0)
+						else item.base * CFrame.new(0, 0, -slide) * CFrame.Angles(0, 0, angle * item.speed)
 				end
 			end
 			if current.sparks then
@@ -661,8 +728,9 @@ local function updateBody()
 		lean -= effort * (0.12 + EFFORT_PUSH * push)
 		lean += kick * BREAK_KICK
 		twist = DRILL_TWIST
-		lift = recoil * 0.05 + kick * 0.3
 		elbowBend = recoil * DRILL_ELBOW_KICK + effort * 0.25
+		-- El codo doblado levanta el taladro: el hombro baja lo mismo para no apuntar al aire.
+		lift = recoil * 0.05 + kick * 0.3 - elbowBend * DRILL_ELBOW_AIM
 	end
 
 	-- Brazo derecho: apunta a la roca (el eje "hacia abajo" del brazo mira a la roca).

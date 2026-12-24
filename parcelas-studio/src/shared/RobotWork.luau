@@ -1,11 +1,10 @@
--- Dónde trabaja cada robot y cuánto saca (docs/regiones/PLAN.md §5, decisión de josemi del 19-12:
--- «los robots farmean dentro de las minas y dejan los materiales en la Caja Fuerte»).
+-- Trabajo por mina y rendimiento de los robots con mochila.
 --
 -- Cada robot que no te acompaña trabaja en una MINA: la de una zona que ya has abierto (1 a 12) o,
 -- cuando el mapa la tenga, tu MINA PRIVADA ("privada", la parcela de PlotService). Se guarda por
 -- tipo de robot en data.robotMine[id] (campo nuevo, se crea al elegir; si falta, va a la mejor mina).
 --   * En la mina privada pican rocas de verdad (MinerService.workAtMine, como siempre).
---   * En las minas de zona la cuenta es la de abajo (rate) y lo que sacan va a la Caja Fuerte;
+--   * En las minas de zona la cuenta es la de abajo (rate) y lo que sacan va a sus mochilas;
 --     MinerService pone los robots en la boca de esa mina para que se vea que trabajan.
 -- Compartido por servidor y cliente (la tienda enseña lo mismo que cobra el servidor).
 local Shared = script.Parent
@@ -70,6 +69,23 @@ function RobotWork.placeName(data, place: any): string
 end
 
 -- Robots que trabajan en cada mina: { [mina] = { [id] = cuántos } }. Los que te acompañan, no.
+-- Los ayudantes excepcionales comparten un único puesto extra. No entran
+-- en miners, followers ni robotMine. Esta clave solo vive en la cuadrilla.
+local share={C=.20,PC=.222,R=.244,E=.266,L=.288,M=.31}
+function RobotWork.helper(data)
+	local bb=data.brainbots
+	if type(bb)~="table" or type(bb.owned)~="table" or type(bb.active)~="string" or bb.active=="" then return nil end
+	local row=bb.owned and bb.owned[bb.active]
+	if type(row)~="table" then return nil end
+	local config=require(Shared.Config.Brainbots)
+	local def=config.byId[bb.active]
+	if not def then return nil end
+	local zone=deepest(data)
+	local level=math.clamp(tonumber(row.level) or 0,0,config.MAX_LEVEL)
+	local power=math.min(.35,(share[def.rarity] or .2)+level*.008)
+	return {id="@"..def.id, zone=zone, power=power, interval=math.max(.41,.79/math.sqrt(power/.2))}
+end
+
 function RobotWork.crews(data, hasPrivate: boolean?)
 	local crews = {}
 	for id, count in data.miners do
@@ -79,6 +95,12 @@ function RobotWork.crews(data, hasPrivate: boolean?)
 			crews[place] = crews[place] or {}
 			crews[place][id] = working
 		end
+	end
+	local extra=RobotWork.helper(data)
+	if extra then
+		local place=extra.zone
+		crews[place]=crews[place] or {}
+		crews[place][extra.id]=1
 	end
 	return crews
 end
@@ -98,6 +120,8 @@ local function rawRate(data, place: any, crew: { [string]: number }): (number, n
 		table.insert(rocks, { hp = hp, weight = def.weight })
 	end
 	local perSecond = 0
+	local average=value/math.max(total,1)*RobotWork.ORES_PER_ROCK
+	local helper=RobotWork.helper(data)
 	for id, count in crew do
 		local def = Miners.byId[id]
 		if def and count > 0 then
@@ -106,6 +130,11 @@ local function rawRate(data, place: any, crew: { [string]: number }): (number, n
 				seconds += (math.ceil(rock.hp / damage) * def.interval + RobotWork.WALK_SECONDS) * rock.weight / total
 			end
 			perSecond += count / seconds
+		elseif helper and id==helper.id and place==helper.zone and count==1 and average>0 then
+			-- Fracción del mismo techo bruto. Se convierte en rocas aquí, pasa por
+			-- el factor común y se paga una sola vez por VentaRobotsService.
+			local target=RobotWork.cap(data)*helper.power
+			perSecond+=math.min(1/(helper.interval*3+RobotWork.WALK_SECONDS),target/average)
 		end
 	end
 	return perSecond, perSecond * value / total * RobotWork.ORES_PER_ROCK
@@ -133,6 +162,19 @@ function RobotWork.rate(data, place: any, crew: { [string]: number }): (number, 
 	local rocks, coins = rawRate(data, place, crew)
 	local factor = RobotWork.factor(data)
 	return rocks * factor, coins * factor
+end
+
+-- Ganancia marginal real a precios actuales, incluidas las demás cuadrillas.
+function RobotWork.extraPerMinute(data, id)
+	local trial=table.clone(data)
+	trial.brainbots=table.clone(data.brainbots)
+	trial.brainbots.owned=table.clone(data.brainbots.owned)
+	trial.brainbots.owned[id]=trial.brainbots.owned[id] or {level=0}
+	trial.brainbots.active=""
+	local without=RobotWork.total(trial,false)
+	trial.brainbots.active=id
+	local with=RobotWork.total(trial,false)
+	return math.max(0,with-without)*60*Formulas.coinMultiplier(data)
 end
 
 -- Lo que sacan todas tus minas: monedas por segundo sin multiplicador, y el detalle por mina.
@@ -185,6 +227,32 @@ function RobotWork.upgradeCost(data, minerId: string): number?
 		return nil
 	end
 	return math.max(math.floor(RobotWork.worth(data, minerId) * Miners.UPGRADE_COINS * Miners.UPGRADE_COINS_GROWTH ^ level), 1)
+end
+
+------------------------------------------------------------------ CUÁNTO SUMA DE VERDAD UNA COMPRA
+-- Con el TECHO, cada robot de más suma menos. La tienda enseña lo que subirían tus minas y avisa si
+-- la compra tardaría más de WEAK_MINUTES en pagarse sola. Medido (entregas/economia-pruebas/resultados/
+-- avisos.md): quien compra todo lo que puede llega al taladro 14 en 26,8 h con el aviso y en 38,8 h sin él.
+RobotWork.WEAK_MINUTES = 120
+
+-- Lo que subirían tus minas, en monedas/s sin multiplicador, con un robot más de ese tipo ("buy") o
+-- con un nivel más ("up"). now = RobotWork.total de ahora, si ya se sabe. No toca data.
+function RobotWork.gain(data, hasPrivate: boolean?, id: string, what: string, now: number?): number
+	local trial = table.clone(data)
+	if what == "buy" then
+		trial.miners = table.clone(data.miners)
+		trial.miners[id] = (trial.miners[id] or 0) + 1
+	else
+		trial.minerLevels = table.clone(data.minerLevels)
+		trial.minerLevels[id] = (trial.minerLevels[id] or 0) + 1
+	end
+	local after = RobotWork.total(trial, hasPrivate) -- solo el primer valor
+	return math.max(after - (now or (RobotWork.total(data, hasPrivate))), 0)
+end
+
+-- ¿Tarda demasiado en pagarse?
+function RobotWork.weak(cost: number, perMinute: number): boolean
+	return perMinute * RobotWork.WEAK_MINUTES < cost
 end
 
 -- Precio de un hueco más (la mejora «Huecos de robots» de la mina), o nil si ya no hay más.

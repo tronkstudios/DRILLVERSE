@@ -13,6 +13,15 @@ local CombatFormulas = require(ReplicatedStorage:WaitForChild("Shared").CombatFo
 
 local player = Players.LocalPlayer
 local VFX = {}
+local Mixer = require(script.Parent.Parent.Controllers.SoundController)
+local Talla = require(ReplicatedStorage.Shared.Talla)
+local GuiService=game:GetService("GuiService")
+local function reduced()
+ return GuiService.ReducedMotionEnabled or player:GetAttribute("ReducedMotion")
+end
+local smallDevice=game:GetService("UserInputService").TouchEnabled
+local samples={Hit="golpeTaller",Clash="paradaTaller",Finisher="sismoTaller",Shatter="fracturaTaller",Quake="sismoTaller",
+ Slash="corteTaller",Dodge="esquivaTaller",Warn="avisoTaller",Parry="paradaTaller",Slam="sismoTaller"}
 
 local folder: Folder
 local gui: ScreenGui
@@ -49,18 +58,17 @@ end
 
 function VFX.part(props): Part
 	ensure()
-	local part = Instance.new("Part")
+	local part = Talla.make(props.Talla)
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
 	part.Material = Enum.Material.Neon
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
 	for key, value in props do
-		(part :: any)[key] = value
+		if key~="Talla" then (part :: any)[key] = value end
 	end
+	if props.Talla then Talla.fit(part,props.Size,props.CFrame or CFrame.new()) end
 	part.Parent = folder
 	return part
 end
@@ -71,14 +79,22 @@ function VFX.tween(object: Instance, time: number, goal, style: Enum.EasingStyle
 	return tween
 end
 
-function VFX.sound(key: string, position: Vector3?)
-	local id = Combat.Sounds[key]
+function VFX.sound(key: string, position: Vector3?, pitch: number?, gain: number?)
+	if not Mixer.audible("sfx") then return end
+	local clip=samples[key]
+	if clip and Mixer.hasSample(clip) then
+		Mixer.play(clip,position,pitch or 1,gain or 1,if key=="Warn" or key=="Parry" then 3 else 2)
+		return
+	end
+	local id = Combat.Sounds[key] or (if key=="Parry" then Combat.Sounds.Clash elseif key=="Slam" then Combat.Sounds.Quake else nil)
 	if not id or id == "" then
 		return
 	end
 	local sound = Instance.new("Sound")
 	sound.SoundId = id
-	sound.Volume = 0.8
+	sound.Volume = 0.49*(gain or 1)
+	sound.PlaybackSpeed=pitch or 1
+	sound.SoundGroup=Mixer.sfxOutput
 	if position then
 		local holder = VFX.part({ Transparency = 1, Size = Vector3.one, Position = position })
 		sound.Parent = holder
@@ -283,7 +299,7 @@ end
 -- Golpe de zoom: el campo de visión se abre de golpe y vuelve.
 function VFX.fovPunch(amount: number, time: number?)
 	local camera = workspace.CurrentCamera
-	if camera.CameraType ~= Enum.CameraType.Custom then
+	if reduced() or not camera or camera.CameraType ~= Enum.CameraType.Custom then
 		return
 	end
 	local base = 70
@@ -300,6 +316,18 @@ EnergyDrill.__index = EnergyDrill
 
 function VFX.energyDrill(length: number, radius: number, color: Color3)
 	local self = setmetatable({ parts = {}, length = length, radius = radius, alive = true }, EnergyDrill)
+	if Talla.has("Rosca") then
+		-- Un núcleo, una hélice y una sola punta. Conservar el eje de los moldes al escalarlos.
+		local rz=CFrame.Angles(-math.pi*.5,0,0)
+		local function add(style,z,diam,h,tint,fade)
+			local part=VFX.part({Talla=style,Size=Vector3.new(diam,h,diam),Color=tint,Transparency=1,CFrame=CFrame.new(0,0,-z)*rz})
+			table.insert(self.parts,{part=part,offset=part.CFrame,size=part.Size,base=fade})
+		end
+		add("Broca",length*.46,2*radius,length*.92,color,.51)
+		add("Rosca",length*.46,2.1*radius,length*.913,color:Lerp(Color3.new(1,1,1),.64),.16)
+		add("Broca",length*.911,radius*.439,length*.178,Color3.new(1,1,1),.08)
+		return self
+	end
 	local slices = 9
 	for i = 1, slices do
 		local t = (i - 0.5) / slices
@@ -370,11 +398,13 @@ end
 -- El enemigo revienta en cubos. Se simulan a mano para que la cámara lenta
 -- (VFX.timeScale) les afecte de verdad.
 function VFX.cubeBurst(position: Vector3, colors: { Color3 }, count: number, power: number, groundY: number, axis: Vector3?)
+	if reduced() then count=math.min(4,count) elseif smallDevice then count=math.ceil(count*.56) end
 	for i = 1, count do
 		local size = math.random(5, 13) / 10
 		local color = colors[math.random(1, #colors)]
 		local part = VFX.part({
-			Size = Vector3.one * size,
+			Talla=if i%3==0 then "Cristal" else "Roca",
+			Size = Vector3.new(1,if i%3==0 then 1.65 else .87,.92) * size,
 			Color = color,
 			Material = (i % 3 == 0) and Enum.Material.Neon or Enum.Material.SmoothPlastic,
 			CFrame = CFrame.new(position + Vector3.new(math.random(-10, 10), math.random(-10, 10), math.random(-10, 10)) / 8)
@@ -479,6 +509,7 @@ end
 
 ------------------------------------------------------------------ SACUDIDA
 function VFX.shake(magnitude: number, time: number)
+	if reduced() then return end
 	table.insert(shakes, { magnitude = magnitude, time = time, age = 0 })
 end
 
@@ -516,6 +547,8 @@ function VFX.drillTip(character: Model?): CFrame?
 		if tool:IsA("Tool") and tool:GetAttribute("DrillId") then
 			local handle = tool:FindFirstChild("Handle")
 			if handle and handle:IsA("BasePart") then
+				local tip=tool:GetAttribute("BitTipZ")
+				if typeof(tip)=="number" then return handle.CFrame*CFrame.new(0,if tool:GetAttribute("ArmMounted") then 0 else .75,tip) end
 				local minZ = -1
 				for _, part in tool:GetDescendants() do
 					if part:IsA("BasePart") then

@@ -66,8 +66,11 @@ end
 
 function LeaderboardService.start()
 	for key, board in BOARDS do
-		local ok, ordered = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, board.store)
-		board.ordered = ok and ordered or nil
+		board.ordered = nil
+		if not (game:GetService("RunService"):IsStudio() and game.PlaceId == 0) then
+			local ok, ordered = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, board.store)
+			board.ordered = ok and ordered or nil
+		end
 		local face = MapService.boards[key]
 		if face then
 			task.spawn(function()

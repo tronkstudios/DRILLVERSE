@@ -198,6 +198,57 @@ local function activeVoices(): number
 	return activeCount
 end
 
+------------------------------------------------------------------ RESERVA
+-- Si Roblox no deja bajar una toma (en el PC de josemi, HTTP 403), suena en su lugar algo de lo que trae el propio
+-- programa: volume_slider.ogg es una nota limpia (las melodías siguen afinadas) y los pasos y saltos, golpes secos.
+-- Solo entra con las tomas que han fallado de verdad (preload); en un servidor normal no cambia nada.
+local NOTE, STEP, THUD = "rbxasset://sounds/volume_slider.ogg", "rbxasset://sounds/action_footsteps_plastic.mp3", "rbxasset://sounds/action_jump_land.mp3"
+local failed: { [any]: boolean } = {} -- tomas que no se han podido bajar
+local spare: { [any]: any } = {} -- [toma] = { archivo, segundo del ataque, ganancia, velocidad }
+local function spareFor(takes, with)
+	for _, take in takes do
+		if type(take[1]) == "number" then
+			spare[take[1]] = with
+		end
+	end
+end
+do
+	local T, S = Assets.Takes, Assets.Sounds
+	for _, def in S do
+		for _, layer in def.layers do
+			spareFor(layer.takes, { NOTE, 0, 0.5, 1 })
+		end
+	end
+	for name, with in {
+		CLINK = { NOTE, 0, 0.5, 2 }, DING = { NOTE, 0, 0.6, 2 }, GLASS = { NOTE, 0, 0.4, 4 }, SHIMMER = { NOTE, 0, 0.15, 4 }, COINS = { NOTE, 0, 0.3, 4 },
+		SLAM = { THUD, 0.02, 2.5, 0.9 }, FIRE = { THUD, 0.02, 2, 0.6 }, SPARK = { STEP, 0.04, 2, 2.2 },
+	} do
+		spareFor(T[name], with)
+	end
+	spareFor(S.hit_stone.layers[1].takes, { THUD, 0.02, 2.5, 1.6 }) -- pico
+	spareFor(S.crack_stone.layers[1].takes, { STEP, 0.04, 2, 1.5 }) -- crujido
+	spareFor(S.crack_ice.layers[1].takes, { STEP, 0.04, 1.6, 2 }) -- hielo
+	spareFor(S.break_stone.layers[2].takes, { STEP, 0.04, 2, 1.1 }) -- escombro
+	-- Las dos fanfarrias no se imitan con una nota: sin ellas queda la melodía.
+	for _, name in { "fanfarria", "fanfarriaMayor" } do
+		spare[Firmas.INSTRUMENTS[name][1][1]] = nil
+	end
+end
+
+-- Una toma no se ha podido bajar. La usa preload (y las pruebas).
+function SoundController.takeFailed(id)
+	failed[id] = true
+end
+
+-- El aviso de PreloadAsync da «Success» también con sonidos que no se han podido bajar (visto en Studio con HTTP 403),
+-- así que se pregunta por el estado de verdad. Una toma fallida se recuerda y no se vuelve a preguntar.
+local function takeFails(id): boolean
+	if not failed[id] and type(id) == "number" and ContentProvider:GetAssetFetchStatus(idOf(id)) == Enum.AssetFetchStatus.Failure then
+		failed[id] = true
+	end
+	return failed[id] == true
+end
+
 local bags: { [any]: { any } } = {}
 local lastTake: { [any]: any } = {}
 local function draw(takes)
@@ -247,7 +298,14 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 	if not SoundController.audible("sfx") then
 		return
 	end
-	local take = draw(layer.takes) -- { id, segundo del ataque, ganancia }
+	local take, rate = draw(layer.takes), 1 -- { id, segundo del ataque, ganancia }
+	if takeFails(take[1]) then
+		take = spare[take[1]]
+		if not take then
+			return
+		end
+		rate = take[4]
+	end
 	local v = voice(idOf(take[1]), position ~= nil, layer.voices)
 	local sound = v.sound
 	v.token += 1
@@ -262,7 +320,7 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 	if v.attachment then
 		v.attachment.WorldPosition = position
 	end
-	sound.PlaybackSpeed = (layer.speed or 1) * pitch * (1 + random:NextNumber(-vary, vary))
+	sound.PlaybackSpeed = (layer.speed or 1) * rate * pitch * (1 + random:NextNumber(-vary, vary))
 	sound.Volume = (layer.volume or 0.5) * (take[3] or 1) * gain * random:NextNumber(0.9, 1.08)
 	sound:Play()
 	sound.TimePosition = take[2] or 0
@@ -289,12 +347,93 @@ local function tooFar(position: Vector3?): boolean
 	return position ~= nil and camera ~= nil and (camera.CFrame.Position - position).Magnitude > HEAR_DISTANCE
 end
 
+-- Sonidos con `merge` (parcelas): si llegan varios de golpe, porque un taladro muy bueno abre tres parcelas a la
+-- vez, suena solo el último.
+local merging: string?, releasing = nil, false
+-- Tirada de diez: un solo robot protagonista. Mientras suena, los iguales o menores van a media voz y sin fanfarria.
+local starDuck, starUntil = 0, 0
+local FANFARE = 4 -- s de cola a partir de los que una capa es fanfarria (Firmas.INSTRUMENTS)
+
 local lastPlayed: { [string]: number } = {}
 local lastFamily: { [string]: { time: number, rank: number } } = {}
 -- Reproduce un sonido de Assets.Sounds. Con position suena en 3D en ese punto.
 -- pitch multiplica el tono y gain el volumen; priority (1 a 3) cambia la importancia por defecto.
 -- Devuelve true si ha sonado.
+local preview = require(game:GetService("ReplicatedStorage").Shared.AudioTaller)
+local function localSample(name, clip, level, gap, duck)
+	if not preview[clip] then return end
+	Assets.Sounds[name] = {layers={{takes={{preview[clip],0,1}},volume=level,vary=0}}, gap=gap,priority=3,duck=duck}
+end
+localSample("robotTaller",3,.53,1.8,1.7)
+localSample("portalTaller",4,.37,4,1.6)
+localSample("cobreTaller",5,.46,.085,.12)
+-- Las grabaciones de Studio pasan por el mismo límite de voces y el grupo de efectos.
+localSample("cuarzoTaller",7,.48,.105,nil)
+localSample("fracturaTaller",8,.37,.135,nil)
+localSample("presionTaller",9,.52,1.3,nil)
+localSample("botonTaller",10,.38,.07,nil)
+localSample("hallazgoTaller",11,.35,.085,nil)
+localSample("mejoraTaller",12,.51,.28,.35)
+localSample("corteTaller",13,.38,.085,nil)
+localSample("golpeTaller",14,.48,.082,nil)
+localSample("paradaTaller",15,.44,.155,nil)
+localSample("esquivaTaller",16,.41,.19,nil)
+localSample("sismoTaller",17,.60,.48,.57)
+localSample("avisoTaller",18,.32,.49,nil)
+-- Grabaciones breves de material. Un canal para el contacto, otro para el
+-- último crujido y otro para el desprendimiento. Sin repetir el premio musical.
+localSample("golpeMetal",20,.385,.142,nil)
+localSample("golpeTierra",21,.34,.122,nil)
+localSample("golpeCarbon",22,.38,.117,nil)
+localSample("golpeRoca",23,.234,.118,nil)
+localSample("golpeGema",24,.26,.155,nil)
+localSample("golpeOro",25,.32,.172,nil)
+localSample("ultimaGrieta",26,.36,.225,nil)
+localSample("pedregal",27,.342,.148,nil)
+localSample("fragmentos",28,.29,.135,nil)
+localSample("desprendeMetal",29,.42,.172,nil)
+localSample("trozosHielo",30,.32,.159,nil)
+localSample("robotGuarda",31,.27,.39,nil)
+localSample("robotCobra",32,.34,.6,nil)
+local banco={
+ stone={"golpeRoca","pedregal"}, soft={"golpeTierra","fragmentos"},
+ coal={"golpeCarbon","pedregal"}, metal={"golpeMetal","desprendeMetal"},
+ gold={"golpeOro","desprendeMetal"}, crystal={"golpeGema","fracturaTaller"},
+ ice={"cuarzoTaller","trozosHielo"}, shell={"golpeGema","fragmentos"},
+ lava={"golpeCarbon","pedregal"}, cosmic={"golpeOro","fracturaTaller"},
+}
+local familias={
+ gold={"Oro","Oro antiguo","Pirita","Electrum"}, coal={"Carbón","Obsidiana"},
+ metal={"Hierro","Cobre","Plata","Estaño","Plomo","Cobalto","Platino","Chatarra","Circuitos","Acero negro","Titanio","Galvanita"},
+ crystal={"Aguamarina","Diamante","Cuarzo","Amatista","Fluorita","Zafiro","Ópalo","Granate","Topacio azul","Rubí","Turquesa","Lapislázuli","Cornalina","Peridoto","Cuarzo rosa","Celestita","Cristal de rayo"},
+ soft={"Arcilla","Arenisca","Musgorita","Esporita","Azufre","Nubita"},
+ ice={"Escarcha","Corazón helado"}, stone={"Piedra","Granito","Pizarra"},
+}
+local especial={}
+for family,names in familias do for _,id in names do especial[id]=family end end
+local function toma(id,material,index)
+ local group=if material=="ice" and index==-1 then "ice" else especial[id] or material
+ local record=banco[group]
+ local key=record and record[math.abs(index)]
+ if index==2 and id=="Cobre" and preview[5] then key="cobreTaller" end
+ if key and Assets.Sounds[key] then return key end
+ return (if math.abs(index)==1 then "hit_" else "break_")..material
+end
+-- También sirve a las pruebas de coherencia de las 12 parcelas.
+function SoundController.samplesFor(id,iced)
+ local material=materialByRock[id] or "stone"
+ if iced then return toma(id,"ice",-1),toma("","ice",2) end
+ return toma(id,material,1),toma(id,material,2)
+end
+local localFx={click="botonTaller",pickup="hallazgoTaller",upgrade="mejoraTaller",geoda_grieta="cuarzoTaller",
+	geoda_abre="fracturaTaller",geoda_ojos="presionTaller",geoda_estallido="fracturaTaller",geoda_pose="robotTaller",
+	geoda_mejora_1="mejoraTaller",geoda_mejora_2="mejoraTaller",geoda_mejora_3="mejoraTaller"}
+function SoundController.hasSample(name:string)
+	return Assets.Sounds[name]~=nil
+end
 function SoundController.play(name: string, position: Vector3?, pitch: number?, gain: number?, priority: number?): boolean
+	local localName = localFx[name]
+	if localName and Assets.Sounds[localName] then name=localName end
 	local def = Assets.Sounds[name]
 	if not def or not SoundController.audible("sfx") or tooFar(position) then
 		return false
@@ -311,6 +450,18 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 			return false
 		end
 	end
+	if def.merge and not releasing then
+		if not merging then
+			task.delay(def.merge, function()
+				local last = merging :: string
+				merging, releasing = nil, true
+				SoundController.play(last, position, pitch, gain, priority)
+				releasing = false
+			end)
+		end
+		merging = name
+		return true
+	end
 	local importance = math.clamp(priority or priorityOf(name, def), 1, 3)
 	if activeVoices() + #def.layers > VOICE_LIMIT[importance] then
 		return false -- demasiados sonidos a la vez: se pierden los de adorno, nunca los premios
@@ -320,7 +471,20 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 		lastFamily[def.family] = { time = now, rank = def.rank or 1 }
 	end
 	local pitchNow, gainNow = pitch or 1, gain or 1
+	local backing = false
+	if name:find("^robot_") then
+		local duck = def.duck or 0
+		backing = now < starUntil and duck <= starDuck
+		if backing then
+			gainNow *= 0.5
+		elseif duck > 0 then
+			starDuck, starUntil = duck, now + duck
+		end
+	end
 	for _, layer in def.layers do
+		if backing and (layer.cut or 0) >= FANFARE then
+			continue
+		end
 		if layer.delay then
 			task.delay(layer.delay, playLayer, layer, position, pitchNow, gainNow)
 		else
@@ -334,10 +498,51 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 			task.delay(layer.delay or 0, playLayer, layer, position, 1, gainNow)
 		end
 	end
-	if def.duck then
+	if def.duck and not backing then
 		SoundController.duck(def.duck)
 	end
 	return true
+end
+
+------------------------------------------------------------------ PARCELA NUEVA
+-- El motivo de DRILLVERSE al abrir una parcela: siempre las mismas cinco notas (se reconoce), con el instrumento
+-- y el tono de cada bioma. La última encaja a ZONE_LANDS s, cuando el emblema (ZoneController), y todo se apaga
+-- hacia el segundo y medio. Ocupa el sitio de Firmas.forZone («zona_N»): Audio.client lo pide igual que antes.
+SoundController.ZONE_LANDS = 0.95
+local ZONE_LENGTH = 1.5
+local MOTIF = { { 0, 0 }, { 7, 0.18 }, { 4, 0.36 }, { 9, 0.62 }, { 12, SoundController.ZONE_LANDS } } -- { semitono, segundo }
+-- tema = { instrumento de la melodía, el que adorna la última nota, tono }. Instrumentos de Shared/Firmas.
+local ZONE_VOICE = {
+	meadow = { "madera", "monedas", 0 }, mushroom = { "madera", "destello", -4 }, coral = { "madera", "cristal", 5 }, quarry = { "metal", "madera", 0 },
+	crystal = { "cristal", "destello", 3 }, mine = { "metal", "tambor", -5 }, ice = { "hielo", "destello", 5 }, volcano = { "campana", "fuego", -5 },
+	ruins = { "campana", "tambor", -2 }, islands = { "campana", "destello", 4 }, scrap = { "metal", "chispa", 3 }, storm = { "cristal", "chispa", -3 },
+}
+for id, field in Fields do
+	local own = ZONE_VOICE[field.theme] or ZONE_VOICE.meadow
+	local name, layers, notes = "zona_" .. id, {}, {}
+	local function add(instrument: string, semitone: number, at: number, gain: number)
+		local def = Firmas.INSTRUMENTS[instrument]
+		table.insert(notes, { instrument = instrument, semitone = semitone, at = at, gain = gain })
+		table.insert(layers, {
+			takes = { def[1] }, speed = Firmas.speedOf(def, semitone), volume = def[3] * gain, vary = 0, voices = 8,
+			cut = math.min(def[4], ZONE_LENGTH - at), delay = if at > 0 then at else nil,
+		})
+	end
+	for i, step in MOTIF do
+		add(own[1], own[3] + step[1], step[2], 0.7 + i * 0.07)
+	end
+	add(own[2], own[3], SoundController.ZONE_LANDS, 0.6)
+	if own[1] ~= "campana" then
+		add("campana", own[3] + 12, SoundController.ZONE_LANDS, 0.6) -- la misma campana cierra las doce
+	end
+	Firmas.scores[name] = { notes = notes, grade = 4, finish = SoundController.ZONE_LANDS }
+	Assets.Sounds[name] = { layers = layers, gap = 4, priority = 3, duck = ZONE_LENGTH, merge = 0.06 }
+	Assets.SoundsNavidad[name] = Assets.SoundsNavidad.unlock
+end
+
+-- Parcela abierta. El aviso del servidor (Audio.client) pide lo mismo: suena una sola vez.
+function SoundController.zoneUnlocked(id: number)
+	SoundController.play(if preview[4] then "portalTaller" else "zona_" .. id)
 end
 
 ------------------------------------------------------------------ PICAR
@@ -351,6 +556,8 @@ local streak, streakTime = 0, 0
 local lastHitPosition: Vector3? = nil
 local lastHitTime, lastMaterial, lastPitch = 0, "stone", 1
 local lastRockId = ""
+local lastFrozen=false
+local previousStrike,beat=0,0
 local lastOtherBreak = -math.huge
 
 function SoundController.streak(): number
@@ -362,17 +569,25 @@ function SoundController.hit(rock: BasePart, position: Vector3?)
 	local material = SoundController.materialOf(rock)
 	local hp, maxHp = rock:GetAttribute("HP"), rock:GetAttribute("MaxHP")
 	local broken = if hp and maxHp and maxHp > 0 then 1 - math.clamp(hp / maxHp, 0, 1) else 0
-	lastHitPosition, lastHitTime, lastMaterial = rock.Position, os.clock(), material
+	local now=os.clock()
+	local elapsed=now-lastHitTime
+	beat=if lastHitPosition==rock.Position and elapsed<.58 then (beat+1)%5 else 0
+	previousStrike=if beat==0 then 0 else elapsed
+	lastFrozen=(tonumber(rock:GetAttribute("Ice")) or 0)>0
+	lastHitPosition, lastHitTime, lastMaterial = rock.Position, now, material
 	lastRockId = tostring(rock:GetAttribute("RockId"))
 	lastPitch = SoundController.pitchOf(lastRockId)
 	local at = position or rock.Position
-	SoundController.play("hit_" .. material, at, lastPitch * (1 + broken * 0.14), 1, 2)
-	if broken > 0.2 then
-		SoundController.play("crack_" .. material, at, lastPitch * (0.95 + broken * 0.15), 0.35 + broken * 0.65)
+	local sample=SoundController.samplesFor(lastRockId,lastFrozen)
+	local speed=lastPitch*(1+broken*.118+(if beat==1 then .018 elseif beat==3 then -.017 else 0))
+	local density=if previousStrike>0 and previousStrike<.16 then .76 else 1
+	SoundController.play(sample,at,speed,density*(if beat==0 then 1.07 else .93),2)
+	if broken>.45 and beat%3==1 then
+		SoundController.play("crack_" .. material,at,lastPitch*(.95+broken*.12),.23+broken*.20,1)
 	end
 	-- Raro, épico o legendario: un «tin» flojito encima, cada vez un poco más alto según cede.
 	local rarity = SoundController.rarityOf(lastRockId)
-	if rarity >= 3 and (tonumber(rock:GetAttribute("Ice")) or 0) <= 0 then
+	if rarity >= 3 and beat==0 and not lastFrozen then
 		SoundController.play("shine_" .. rarity, at, 1 + broken * 0.12, 1, 1)
 	end
 end
@@ -392,7 +607,8 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 	lastHitPosition = nil
 	streak = if now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
 	streakTime = now
-	SoundController.play("break_" .. lastMaterial, position, lastPitch * (1 + math.min(streak, 10) * 0.008), 1, 3)
+	local _,release=SoundController.samplesFor(lastRockId,lastFrozen)
+	SoundController.play(release,position,lastPitch*(1+math.min(streak,10)*.008),1,3)
 	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
 	local own = Firmas.forBreak(lastRockId) -- poco común o mejor: además, el final de su melodía
 	if own then
@@ -414,8 +630,12 @@ function SoundController.stage(material: string, stage: number, position: Vector
 	if not Assets.Sounds["crack_" .. tostring(material)] then
 		material = "stone"
 	end
-	SoundController.play("crack_" .. material, position, pitch * (1.1 - stage * 0.08), 0.8 + stage * 0.25)
-	SoundController.play("stage", position, 1.15 - stage * 0.12, 0.6 + stage * 0.2)
+	if stage==3 and preview[26] then
+		SoundController.play("ultimaGrieta",position,pitch*1.04,1,2)
+	else
+		SoundController.play("crack_"..material,position,pitch*(1.1-stage*.08),.46+stage*.13,2)
+	end
+	SoundController.play("stage",position,1.15-stage*.12,.34+stage*.135,1)
 end
 
 -- Cada gema que llega a ti: pops que suben de nota, y empiezan más arriba con la racha.
@@ -491,9 +711,15 @@ end
 
 ------------------------------------------------------------------ MOTOR DEL TALADRO
 -- Bucle mientras perforas. speed sube con los golpes/s; entra y sale con un fundido corto.
+-- Es uno solo para el taladro de la mano y el de la geoda (GeodaSound): suena si cualquiera de los dos lo pide.
 local loop: Sound? = nil
 local drilling = false
-function SoundController.setDrilling(active: boolean, hitsPerSecond: number?)
+local asking = { hand = false, geode = false }
+function SoundController.setDrilling(active: boolean, hitsPerSecond: number?, who: string?)
+	asking[who or "hand"] = active
+	if not active and (asking.hand or asking.geode) then
+		return -- el otro sigue taladrando
+	end
 	if not active and not drilling then
 		return
 	end
@@ -502,18 +728,22 @@ function SoundController.setDrilling(active: boolean, hitsPerSecond: number?)
 	if not s then
 		s = Instance.new("Sound")
 		s.Name = "MotorTaladro"
-		s.SoundId = idOf(def.id)
+		s.SoundId = preview[6] or idOf(def.id)
 		s.Looped = true
 		s.Volume = 0
 		s.SoundGroup = sfxGroup
-		s.PlaybackRegionsEnabled = true
+		s.PlaybackRegionsEnabled = not preview[6]
 		s.PlaybackRegion = NumberRange.new(def.from, def.to)
 		s.LoopRegion = NumberRange.new(def.from, def.to)
 		s.Parent = sfxGroup
 		loop = s
 	end
+	if not preview[6] and active and not drilling and takeFails(def.id) then -- reserva: el viento de caer, acelerado, hace de motor
+		s.SoundId = "rbxasset://sounds/action_falling.ogg"
+		s.PlaybackRegionsEnabled = false
+	end
 	if active then
-		s.PlaybackSpeed = def.speed * math.clamp(0.85 + (hitsPerSecond or 3) * 0.04, 0.85, 1.5)
+		s.PlaybackSpeed = (preview[6] and 1 or def.speed) * math.clamp(0.85 + (hitsPerSecond or 3) * 0.04, 0.85, 1.5)
 	end
 	if active == drilling then
 		return
@@ -521,7 +751,7 @@ function SoundController.setDrilling(active: boolean, hitsPerSecond: number?)
 	drilling = active
 	if active then
 		s:Play()
-		TweenService:Create(s, TweenInfo.new(0.12), { Volume = def.volume }):Play()
+		TweenService:Create(s, TweenInfo.new(0.12), { Volume = if preview[6] then .56 elseif failed[def.id] then 1.5 else def.volume }):Play()
 	else
 		TweenService:Create(s, TweenInfo.new(0.18), { Volume = 0 }):Play()
 		task.delay(0.2, function()
@@ -562,6 +792,18 @@ function SoundController.preload()
 		end
 	end
 	ContentProvider:PreloadAsync(list)
+	for id in seen do
+		takeFails(id)
+	end
+	-- Solo en Studio y si está la preescucha de Codex (Shared/AudioTaller): su «Robot legendario» hace de fanfarria.
+	local fanfare = Firmas.INSTRUMENTS.fanfarriaMayor[1][1]
+	local module = failed[fanfare] and Shared:FindFirstChild("AudioTaller")
+	if module then
+		local ok, clips = pcall(require, module)
+		if ok and type(clips) == "table" and clips[3] then
+			spare[fanfare] = { clips[3], 0.17, 0.9, 1 }
+		end
+	end
 end
 
 return SoundController

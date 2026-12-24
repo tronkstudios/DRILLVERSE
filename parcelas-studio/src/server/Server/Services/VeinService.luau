@@ -141,7 +141,7 @@ function VeinService.open(player, data, fieldId, hidden)
 	end
 	if prize.tickets then
 		data.tickets += prize.tickets
-		table.insert(lines, "+" .. prize.tickets .. " vale de cápsula")
+		table.insert(lines, "+" .. prize.tickets .. " vale de geoda")
 	end
 	reveal(player, { kind = "vein", rarity = prize.rarity, title = hidden and "¡Veta escondida!" or "¡Veta misteriosa!", text = table.concat(lines, "   ") })
 	return prize

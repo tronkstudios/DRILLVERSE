@@ -5,8 +5,8 @@ local Icons = require(ReplicatedStorage:WaitForChild("Shared").Icons)
 local Theme = require(script.Parent.Theme)
 
 local RGB = Color3.fromRGB
+local Filigrana=require(script.Parent.Filigrana)
 local Ui = {}
-local scales = {}
 
 Ui.COLORS = {
 	panel = RGB(22, 36, 61), row = RGB(36, 54, 86), ink = RGB(10, 16, 28),
@@ -33,18 +33,45 @@ end
 
 -- Fondo de ventana "lienzo al atardecer" (bóveda): un poco más claro arriba que abajo.
 function Ui.canvas(panel)
+	Filigrana.panel(panel,9,.63)
 	Ui.make("UIGradient", panel, { Name = "Lienzo", Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 182, 200)) })
 end
 
--- Cabecera de color con brillo y labio, redondeada como la ventana.
-function Ui.header(header)
-	Ui.make("UICorner", header, { CornerRadius = UDim.new(0, 10) })
-	Ui.make("UIGradient", header, { Name = "Caramelo", Rotation = 90, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.8, Color3.fromRGB(222, 222, 222)),
-		ColorSequenceKeypoint.new(0.82, Color3.fromRGB(160, 160, 160)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 160, 160)),
-	}) })
+-- Cabecera de las ventanas pequeñas: la misma placa azul y dorada que las tiendas (Filigrana.cabecera),
+-- con el dibujo en la medalla. Devuelve el título.
+function Ui.header(header, icon, title)
+	Ui.make("UICorner", header, { CornerRadius = UDim.new(0, 14) })
+	local picture = icon and Icons.new(header, icon, { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(12, 6), ZIndex = 3 })
+	local label = Ui.text(header, { Name = "Titulo", Size = UDim2.new(1, -124, 0, 28), Position = UDim2.fromOffset(56, 9), Text = title or "" })
+	Filigrana.cabecera(header, picture, label, 0.36)
+	return label
+end
+
+-- La X de cerrar, igual en todas las ventanas: roja, en la esquina y con 44 px reales como mínimo para
+-- el dedo, aunque la ventana se haya encogido para caber (en móvil se quedaba en 29).
+function Ui.close(panel, onClick)
+	local button, label = Ui.button(panel, {
+		Name = "Cerrar", Size = UDim2.fromOffset(50, 50), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 8, 0, -8),
+		BackgroundColor3 = Ui.COLORS.red, ZIndex = 5,
+	}, nil, onClick)
+	label.Text = "X"
+	label.TextScaled = false
+	label.TextSize = 24
+	local zoom = panel:FindFirstChildOfClass("UIScale")
+	if zoom then
+		local function fit()
+			local size = math.clamp(math.ceil(44 / math.max(zoom.Scale, 0.1)), 50, 80)
+			button.Size = UDim2.fromOffset(size, size)
+			label.TextSize = math.round(size * 0.48)
+			local art = button:FindFirstChild("Esmalte")
+			if art then
+				art.SliceScale = 0.41 * size / 50
+			end
+		end
+		zoom:GetPropertyChangedSignal("Scale"):Connect(fit)
+		fit()
+	end
+	return button
 end
 
 function Ui.text(parent, props)
@@ -129,30 +156,48 @@ function Ui.button(parent, props, icon, onClick)
 		label = Ui.text(button, { Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6), TextXAlignment = Enum.TextXAlignment.Center })
 	end
 	Ui.candy(button)
+	Filigrana.accion(button,.41)
+	if not icon then
+		-- Entre los dos remates. En un botón pequeño el margen cede para que el texto no se achique.
+		local side = button:GetAttribute("Remate") or 8
+		if button.Size.X.Scale == 0 then
+			side = math.clamp(math.floor((button.Size.X.Offset - 24) / 2), 5, side)
+		end
+		Filigrana.conjunto(button, nil, label, side)
+	end
 	button.Parent = parent
 	button.Activated:Connect(onClick)
 	return button, label
 end
 
--- El marco se encoge en pantallas pequeñas, como el resto de la interfaz.
-local function refresh()
-	local camera = workspace.CurrentCamera
-	if not camera then
-		return
+-- Un panel se mide dentro de la zona segura real. Al destruirlo no queda en una lista global.
+-- `full`: ventana centrada que en una pantalla pequeña crece hasta donde quepa (nunca por encima de su
+-- tamaño) y se recoloca para verse entera.
+function Ui.scaled(frame, full)
+	local zoom = Ui.make("UIScale",frame)
+	local home = frame.Position
+	local function layout()
+		local space = Ui.available(frame)
+		local size = frame.Size
+		local w = size.X.Scale*space.X + size.X.Offset
+		local h = size.Y.Scale*space.Y + size.Y.Offset
+		local normal = math.clamp(math.min(space.X/1000, space.Y/600),0.58,1.25)
+		if full or (w<=420 and h<=500) then normal = math.max(normal,1) end
+		zoom.Scale = math.max(0.1,math.min(normal,(space.X-18)/math.max(1,w),(space.Y-18)/math.max(1,h)))
+		if full then
+			local half = h*zoom.Scale/2 + 7
+			local y = math.clamp(home.Y.Scale*space.Y + home.Y.Offset, half, math.max(half, space.Y - half))
+			local at = UDim2.new(home.X, UDim.new(0, math.round(y)))
+			frame.Position = at
+			if frame:GetAttribute("PosicionBase") then
+				frame:SetAttribute("PosicionBase", at) -- desde aquí entra la ventana (PanelNav)
+			end
+		end
 	end
-	local view = camera.ViewportSize
-	local scale = math.clamp(math.min(view.X / 1000, view.Y / 600), 0.5, 1.25)
-	for _, object in scales do
-		object.Scale = scale
-	end
-end
-
-function Ui.scaled(frame)
-	if #scales == 0 and workspace.CurrentCamera then
-		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refresh)
-	end
-	table.insert(scales, Ui.make("UIScale", frame))
-	refresh()
+	local detach = Ui.onResize(frame,layout)
+	frame:GetPropertyChangedSignal("Size"):Connect(layout)
+	frame.Destroying:Once(detach)
+	return zoom
 end
 
 ------------------------------------------------------------------ VENTANAS QUE CABEN ENTERAS
@@ -174,12 +219,11 @@ function Ui.available(gui)
 	return size
 end
 
--- Escala para que una ventana de width x height quepa con un margen. Tope bajo 0,4 (más pequeño
--- no se lee) y tope alto 1,3 (más grande no aporta).
+-- Escala para que una ventana de width x height quepa con un margen. El tope alto es 1,3 (más grande no aporta).
 function Ui.fitScale(gui, width, height, margin, maxScale)
 	local space = Ui.available(gui)
 	local edge = margin or 12
-	return math.clamp(math.min((space.X - edge * 2) / width, (space.Y - edge * 2) / height), 0.4, maxScale or 1.3)
+	return math.clamp(math.min((space.X - edge * 2) / width, (space.Y - edge * 2) / height), 0.1, maxScale or 1.3)
 end
 
 -- Llama a `apply` ahora y cada vez que cambia el tamaño de pantalla. Devuelve una función para

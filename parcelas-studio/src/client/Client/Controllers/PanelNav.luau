@@ -14,46 +14,67 @@ local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local Motion = require(script.Parent.Motion)
+local Controls = require(script.Parent.Controles)
 local PanelNav = {}
+local opened, clock = setmetatable({}, {__mode="k"}), 0
 local CLOSE_ACTION = "DrillverseCerrarVentana"
 
-local function usingGamepad()
-	local last = UserInputService:GetLastInputType()
-	return last.Name:find("Gamepad") ~= nil
-end
 
 local function openPanels()
 	local list = {}
 	for _, panel in CollectionService:GetTagged("PanelGrande") do
-		if panel:IsA("GuiObject") and panel.Visible and panel:IsDescendantOf(player.PlayerGui) then
+		if panel:IsA("GuiObject") and panel.Visible and Controls.visible(panel) then
 			table.insert(list, panel)
 		end
 	end
+	table.sort(list, function(a,b)
+		local sa,sb = a:FindFirstAncestorWhichIsA("ScreenGui"), b:FindFirstAncestorWhichIsA("ScreenGui")
+		local oa,ob = sa and sa.DisplayOrder or 0,sb and sb.DisplayOrder or 0
+		if oa ~= ob then return oa > ob end
+		return (opened[a] or 0) > (opened[b] or 0)
+	end)
 	return list
 end
 
--- El botón visible más arriba y a la izquierda de la ventana.
-local function firstButton(panel)
-	local best
-	for _, d in panel:GetDescendants() do
-		if d:IsA("GuiButton") and d.Visible and d.Selectable and d.AbsoluteSize.X > 0 then
-			local p = d.AbsolutePosition
-			if not best or p.Y < best.AbsolutePosition.Y - 4 or (math.abs(p.Y - best.AbsolutePosition.Y) <= 4 and p.X < best.AbsolutePosition.X) then
-				best = d
-			end
-		end
+-- Solo botones alcanzables. Las pestañas ocultas pueden tener hijos Visible=true.
+local function eligible(button)
+	return button and button:IsA("GuiButton") and button.Active and button.Selectable
+		and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 and Controls.visible(button)
+end
+
+local function buttons(root)
+	local items = {}
+	for _, button in root:GetDescendants() do
+		if eligible(button) then table.insert(items,button) end
 	end
-	return best
+	table.sort(items,function(a,b)
+		local pa,pb=a.AbsolutePosition,b.AbsolutePosition
+		if a.SelectionOrder~=b.SelectionOrder then return a.SelectionOrder < b.SelectionOrder end
+		if pa.Y~=pb.Y then return pa.Y<pb.Y end
+		if pa.X~=pb.X then return pa.X<pb.X end
+		return a.Name<b.Name
+	end)
+	return items
+end
+
+local function focus(panel)
+	if not Controls.pad() or GuiService.MenuIsOpen then return end
+	local selected=GuiService.SelectedObject
+	if eligible(selected) and (not panel or selected:IsDescendantOf(panel)) then return end
+	GuiService.SelectedObject=panel and buttons(panel)[1] or nil
 end
 
 local function closeAll()
-	for _, panel in openPanels() do
-		Motion.exit(panel) -- sale rápida y sin rebote; la orden más nueva manda
+	local top=openPanels()[1]
+	if top then
+		if not Controls.close(top) then
+			Motion.exit(top)
+			if player:GetAttribute("OpenPanel") then player:SetAttribute("OpenPanel", nil) end
+		end
+	else
+		player:SetAttribute("MenuAbierto",nil)
+		GuiService.SelectedObject=nil
 	end
-	if player:GetAttribute("OpenPanel") then
-		player:SetAttribute("OpenPanel", nil)
-	end
-	GuiService.SelectedObject = nil
 end
 
 -- Fondo para cerrar tocando fuera (móvil): un botón transparente que cubre la pantalla por
@@ -86,6 +107,17 @@ local function backdropFor(screen)
 	return backdrop
 end
 
+-- Salto y joystick no deben capturar pulsaciones mientras la ventana ocupa la pantalla.
+local savedTouch=nil
+local function updateTouch(open)
+ if open and UserInputService.TouchEnabled and savedTouch==nil then
+  savedTouch=GuiService.TouchControlsEnabled
+  if savedTouch then GuiService.TouchControlsEnabled=false end
+ elseif not open and savedTouch~=nil then
+  if savedTouch then GuiService.TouchControlsEnabled=true end
+  savedTouch=nil
+ end
+end
 local function refresh()
 	local centered = false
 	for _, panel in openPanels() do
@@ -118,21 +150,23 @@ local function refresh()
 	if (player:GetAttribute("VentanaCentro") or false) ~= centered then
 		player:SetAttribute("VentanaCentro", centered or nil)
 	end
-	if #openPanels() > 0 then
-		ContextActionService:BindActionAtPriority(CLOSE_ACTION, function(_, state)
-			if state == Enum.UserInputState.Begin then
-				closeAll()
-				return Enum.ContextActionResult.Sink
+	local top=openPanels()[1]
+	local leaving = player:GetAttribute("PanelDeJuego") and not top
+	player:SetAttribute("PanelDeJuego",top and true or nil)
+	updateTouch(top~=nil)
+	if leaving and Controls.pad() then
+		-- Roblox puede elegir el botón de detrás al ocultar el panel. Liberar el mando
+		-- tras ese cambio, solo al volver al mundo y nunca al cambiar de subpágina.
+		GuiService.SelectedObject=nil
+		game:GetService("RunService").Heartbeat:Once(function()
+			if not openPanels()[1] and not GuiService.MenuIsOpen and not player:GetAttribute("MenuAbierto") then
+				GuiService.SelectedObject=nil
 			end
-			return Enum.ContextActionResult.Pass
-		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonB)
-	else
-		ContextActionService:UnbindAction(CLOSE_ACTION)
-		local selected = GuiService.SelectedObject
-		if selected and not selected:IsDescendantOf(player.PlayerGui) then
-			GuiService.SelectedObject = nil
-		end
+		end)
 	end
+	task.defer(function()
+		if top==openPanels()[1] then focus(top) end
+	end)
 end
 
 -- Entrada con rebote para las ventanas marcadas con el atributo AnimarEntrada.
@@ -153,7 +187,14 @@ local function watch(panel)
 	if not panel:IsA("GuiObject") then
 		return
 	end
+	panel.SelectionGroup = true
+	for _,dir in {"Up","Down","Left","Right"} do panel["SelectionBehavior"..dir] = Enum.SelectionBehavior.Stop end
+	local function order()
+		if panel.Visible then clock+=1 opened[panel]=clock end
+	end
+	order()
 	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		order()
 		if panel.Visible and panel:GetAttribute("AnimarEntrada") then
 			popIn(panel)
 		elseif panel.Visible and not panel:GetAttribute("AnimaSola") then
@@ -161,22 +202,69 @@ local function watch(panel)
 			Motion.enter(panel)
 		end
 		refresh()
-		if panel.Visible and usingGamepad() then
-			task.defer(function()
-				local button = firstButton(panel)
-				if button then
-					GuiService.SelectedObject = button
-				end
 			end)
-		end
-	end)
 end
 
 function PanelNav.start()
+	-- Lo elegido con mando se marca igual en todas las ventanas: marco dorado con filo azul.
+	PanelNav.selection = require(script.Parent.Filigrana).seleccion()
+	pcall(function() -- si fallara, queda el marco de Roblox y la navegación sigue igual
+		player.PlayerGui.SelectionImageObject = PanelNav.selection
+	end)
 	for _, panel in CollectionService:GetTagged("PanelGrande") do
 		watch(panel)
 	end
-	CollectionService:GetInstanceAddedSignal("PanelGrande"):Connect(watch)
+	CollectionService:GetInstanceAddedSignal("PanelGrande"):Connect(function(panel)
+		watch(panel)
+		task.defer(refresh)
+	end)
+	CollectionService:GetInstanceRemovedSignal("PanelGrande"):Connect(function() task.defer(refresh) end)
+	local function goToHud()
+		if GuiService.SelectedObject or openPanels()[1] or not Controls.pad() or player:GetAttribute("DialogoNpc") then return end
+		local hud=player.PlayerGui:FindFirstChild("DrillverseHUD")
+		local first=hud and hud:FindFirstChild("Taladros",true)
+		if not eligible(first) then first=hud and hud:FindFirstChild("Menu",true) end
+		if eligible(first) then GuiService.SelectedObject=first end
+	end
+	Controls.bind("Accesos", Enum.KeyCode.DPadDown,goToHud)
+	-- Con los botones superiores también se llega a los controles de listas largas.
+	local function step(dir)
+		local selected=GuiService.SelectedObject
+		local top=openPanels()[1]
+		if not top and not selected then return end
+		local items=buttons(top or player.PlayerGui)
+		if #items>0 then
+			local index=table.find(items,selected) or (dir>0 and 0 or 1)
+			GuiService.SelectedObject=items[(index-1+dir)%#items+1]
+		end
+	end
+	Controls.bind("Anterior",Enum.KeyCode.ButtonL1,function() step(-1) end)
+	Controls.bind("Siguiente",Enum.KeyCode.ButtonR1,function() step(1) end)
+	ContextActionService:BindActionAtPriority(CLOSE_ACTION,function(_,state)
+		if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+		if openPanels()[1] or GuiService.SelectedObject or player:GetAttribute("MenuAbierto") then
+			if state==Enum.UserInputState.Begin then closeAll() end
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end,false,Enum.ContextActionPriority.High.Value,Enum.KeyCode.ButtonB)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		if not Controls.pad() then GuiService.SelectedObject=nil end
+		task.defer(refresh)
+	end)
+	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
+		if GuiService.SelectedObject then Controls.cancel() end
+	end)
+	-- Si una compra reconstruye la fila o desaparece el botón, recupera el foco.
+	local elapsed=0
+	game:GetService("RunService").Heartbeat:Connect(function(dt)
+		elapsed+=dt
+		if elapsed<.16 then return end
+		elapsed=0
+		if not Controls.pad() then return end
+		local top=openPanels()[1]
+		if top then focus(top) end
+	end)
 	refresh()
 end
 

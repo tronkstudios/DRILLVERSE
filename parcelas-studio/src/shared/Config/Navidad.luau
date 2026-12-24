@@ -26,7 +26,7 @@ Navidad.ROCKS_PER_FLAKE = 8    -- sin depender de la suerte: 1 copo cada tantas 
 Navidad.REWARDS = {
 	{ flakes = 15, icon = "🎅", text = "Gorro de Navidad", hat = true },
 	{ flakes = 50, icon = "🔩", text = "20 tuercas", tuercas = 20 },
-	{ flakes = 120, icon = "🎁", text = "1 vale de cápsula", tickets = 1 },
+	{ flakes = 120, icon = "🎁", text = "1 vale de geoda", tickets = 1 },
 	{ flakes = 250, icon = "❄", text = "Estela de copos", trail = true },
 }
 

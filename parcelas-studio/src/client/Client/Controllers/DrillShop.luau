@@ -33,7 +33,9 @@ local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
+local Filigrana = require(script.Parent.Filigrana)
 local Motion = require(script.Parent.Motion)
+local SaltoBars = require(script.Parent.SaltoBars)
 
 local DrillShop = {}
 
@@ -60,6 +62,7 @@ local C = {
 	cardLight = Color3.fromRGB(52, 78, 108),
 	well = Color3.fromRGB(16, 26, 40),
 	stroke = Color3.fromRGB(10, 16, 28),
+	edge = Color3.fromRGB(70, 108, 164), -- filo de acero azul de las fichas, como los diales
 	orange = Color3.fromRGB(255, 138, 31),
 	green = Color3.fromRGB(60, 185, 85),
 	blue = Color3.fromRGB(50, 140, 255),
@@ -133,8 +136,15 @@ local function label(parent: Instance, props: { [string]: any }): TextLabel
 	return l
 end
 
--- Botón "jugoso": degradado, borde, se agranda al pasar el ratón y rebota al pulsar.
--- Devuelve el botón, su etiqueta y su icono (si se pidió).
+-- Ficha del taller: un poco más clara arriba y con filo de acero. Devuelve el filo, para resaltarla.
+local function plate(obj: GuiObject, radius: number): UIStroke
+	corner(obj, radius)
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(168, 180, 210)) }, obj)
+	return stroke(obj, 2, C.edge)
+end
+
+-- Botón "jugoso": esmalte con remate dorado, se agranda al pasar el ratón y rebota al pulsar.
+-- El dibujo y el texto van centrados juntos. Devuelve el botón, su etiqueta y su icono (si se pidió).
 local function juicyButton(parent: Instance, props: { [string]: any }, iconName: string?, onClick: () -> (), textSize: number?)
 	local b = new("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = C.green }, nil)
 	for key, value in props do
@@ -146,14 +156,17 @@ local function juicyButton(parent: Instance, props: { [string]: any }, iconName:
 	local scale = new("UIScale", {}, b)
 	local icon = nil
 	if iconName then
-		icon = Icons.new(b, iconName, { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0) })
+		icon = Icons.new(b, iconName, { Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), ZIndex = 2 })
 	end
 	local text = label(b, {
 		Size = UDim2.new(1, if iconName then -44 else -12, 1, -8),
 		Position = UDim2.fromOffset(if iconName then 38 else 6, 4),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		MaxTextSize = textSize or 22,
+		ZIndex = 2,
 	})
+	Filigrana.accion(b, 0.46)
+	Filigrana.conjunto(b, icon, text)
 	local function to(value: number, time: number, style: Enum.EasingStyle)
 		TweenService:Create(scale, TweenInfo.new(time, style, Enum.EasingDirection.Out), { Scale = value }):Play()
 	end
@@ -189,6 +202,15 @@ local function showcase(parent: Instance, drill, props: { [string]: any })
 
 	local model = Instance.new("Model")
 	local tool = Models.drillTool(drill)
+	-- La broca (pieza «Bit» y lo que lleva soldado) gira sobre su eje en la vitrina que lo pida.
+	local bits = {}
+	for _, d in tool:GetDescendants() do
+		local hub = if d:IsA("WeldConstraint") then d.Part0 elseif d:IsA("BasePart") then d else nil
+		if hub and hub.Name == "Bit" then
+			local piece = if d:IsA("WeldConstraint") then d.Part1 else d
+			table.insert(bits, { part = piece, pivot = hub.CFrame, offset = hub.CFrame:ToObjectSpace(piece.CFrame), speed = hub:GetAttribute("SpinSpeed") or 1 })
+		end
+	end
 	for _, child in tool:GetChildren() do
 		if child:IsA("BasePart") then
 			child.Anchored = true
@@ -209,7 +231,12 @@ local function showcase(parent: Instance, drill, props: { [string]: any })
 		camera.CFrame = CFrame.lookAt(eye, center)
 	end
 	spin(0.6)
-	return viewport, spin
+	local function drillSpin(angle: number)
+		for _, bit in bits do
+			bit.part.CFrame = bit.pivot * CFrame.Angles(0, 0, angle * bit.speed) * bit.offset
+		end
+	end
+	return viewport, spin, drillSpin
 end
 
 local function statLine(parent: Instance, iconName: string, y: number): TextLabel
@@ -244,6 +271,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	}, gui)
 	corner(frame, 20)
 	stroke(frame, 4)
+	local cerco = Filigrana.panel(frame, 11, 0.69) -- el mismo marco que las demás ventanas
 	local fit = new("UIScale", {}, frame)
 	shop.frame = frame
 	frame:SetAttribute("AnimaSola", true) -- entra con su propio rebote: PanelNav no la anima
@@ -252,18 +280,21 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	--   Compacta: a tamaño real, llena la pantalla y se desplaza (móvil), ver más abajo.
 	local full = new("Frame", { Name = "Completa", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, frame)
 
-	-- Cabecera incrustada del color del menú (bóveda: "inset header slab").
-	local header = new("Frame", { Size = UDim2.new(1, -16, 0, 52), Position = UDim2.fromOffset(8, 7), BackgroundColor3 = C.orange, BorderSizePixel = 0 }, full)
+	-- Cabecera: la placa azul y dorada de la cabina, con la broca en su medalla. Las monedas, en un
+	-- dial como el de arriba.
+	local header = new("Frame", { Name = "Cabecera", Size = UDim2.new(1, -8, 0, 52), Position = UDim2.fromOffset(4, 2), BackgroundColor3 = C.blue, BorderSizePixel = 0 }, full)
+	corner(header, 14)
 	stroke(header, 3)
-	Ui.candy(header, 14)
-	Icons.new(header, "drill", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(12, 6) })
-	label(header, { Size = UDim2.new(1, -318, 1, -16), Position = UDim2.fromOffset(60, 8), Text = "TIENDA DE TALADROS", MaxTextSize = 28 })
+	local headerIcon = Icons.new(header, "drill", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(12, 6) })
+	local headerTitle = label(header, { Name = "Titulo", Size = UDim2.new(1, -290, 0, 32), Position = UDim2.fromOffset(60, 10), Text = "TIENDA DE TALADROS", MaxTextSize = 27 })
+	Filigrana.cabecera(header, headerIcon, headerTitle, 0.4)
 
-	local wallet = new("Frame", { Size = UDim2.fromOffset(150, 38), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -50, 0.5, 0), BackgroundColor3 = C.well, BorderSizePixel = 0 }, header)
+	local wallet = new("Frame", { Name = "Monedas", Size = UDim2.fromOffset(150, 38), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -56, 0.5, 0), BackgroundColor3 = C.well, BorderSizePixel = 0, ZIndex = 3 }, header)
 	corner(wallet, 19)
 	stroke(wallet, 2.5)
-	Icons.new(wallet, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 5) })
-	local walletText = label(wallet, { Size = UDim2.new(1, -46, 1, -10), Position = UDim2.fromOffset(40, 5), Text = "0", TextColor3 = C.gold, MaxTextSize = 22 })
+	local walletIcon = Icons.new(wallet, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 5) })
+	local walletText = label(wallet, { Size = UDim2.new(1, -46, 1, -10), Position = UDim2.fromOffset(40, 5), Text = "0", TextColor3 = C.gold, MaxTextSize = 20 })
+	Filigrana.dial(wallet, walletIcon, walletText, "r5", 0.27)
 
 	-- La X va en la esquina, sobresaliendo como en los simuladores clásicos: 56 x 56 (antes 42 x 42),
 	-- unos 45 píxeles en un móvil en horizontal. Sobresale 10, menos que el margen de Ui.fitScale.
@@ -271,6 +302,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		Motion.exit(frame) -- sale rápida, sin rebote
 	end, 28)
 	closeText.Text = "X"
+	closeText.TextScaled = false
+	closeText.TextSize = 24
 	closeText.ZIndex = 6
 
 	---------------------------------------------------------------- cartel de avisos
@@ -318,7 +351,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		for name, page in pages do
 			page.Visible = name == key
 			tabs[name].BackgroundColor3 = if name == key then C.blue else C.card
-			tabs[name].Position = UDim2.new(tabs[name].Position.X.Scale, tabs[name].Position.X.Offset, 0, if name == key then 64 else 68)
+			tabs[name].Position = UDim2.new(tabs[name].Position.X.Scale, tabs[name].Position.X.Offset, 0, if name == key then 66 else 68)
 		end
 		if key == "Buy" and frame.Visible then
 			task.defer(scrollToNext)
@@ -338,8 +371,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	---------------------------------------------------------------- página: mejorar
 	local upgradePage = pages.Upgrade
 	local current = new("Frame", { Size = UDim2.new(0, 210, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
-	corner(current, 14)
-	stroke(current, 2.5)
+	plate(current, 14)
 	label(current, { Size = UDim2.new(1, -20, 0, 16), Position = UDim2.fromOffset(10, 6), Text = "TU TALADRO", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
 	local currentHolder = new("Frame", { Size = UDim2.new(1, -20, 0, 116), Position = UDim2.fromOffset(10, 24), BackgroundTransparency = 1 }, current)
 	local currentName = label(current, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 144), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 20 })
@@ -351,9 +383,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local nextButton, nextTitle = juicyButton(current, { Size = UDim2.new(1, -20, 0, 60), Position = UDim2.new(0, 10, 1, -68), BackgroundColor3 = C.blue }, nil, function()
 		selectTab("Buy")
 	end, 17)
-	nextTitle.Size = UDim2.new(1, -12, 0, 28)
-	nextTitle.Position = UDim2.fromOffset(6, 6)
-	local nextSub = label(nextButton, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 34), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 14, Outline = false })
+	nextTitle.Size = UDim2.new(1, -28, 0, 26)
+	nextTitle.Position = UDim2.fromOffset(14, 7)
+	local nextSub = label(nextButton, { Size = UDim2.new(1, -28, 0, 18), Position = UDim2.fromOffset(14, 33), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 14, Outline = false, ZIndex = 2 })
 
 	local upgradeRows = {}
 	local kinds = {}
@@ -370,8 +402,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	for i, kind in kinds do
 		local info = UPGRADE_INFO[kind] or { icon = "up", effect = "", color = C.blue }
 		local row = new("Frame", { Size = UDim2.new(1, -222, 0, rowHeight), Position = UDim2.fromOffset(222, (i - 1) * (rowHeight + 6)), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
-		corner(row, 14)
-		stroke(row, 2.5)
+		plate(row, 14)
 		local tile = new("Frame", { Size = UDim2.fromOffset(tileSize, tileSize), Position = UDim2.fromOffset(8, tileY), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
 		corner(tile, 12)
 		stroke(tile, 2)
@@ -400,20 +431,23 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	---------------------------------------------------------------- página: comprar
 	local buyPage = pages.Buy
 
-	-- Tarjeta del taladro siguiente: lo que compras, cuánto llevas y un botón.
-	local banner = new("Frame", { Size = UDim2.new(1, 0, 0, 62), BackgroundColor3 = C.card, BorderSizePixel = 0 }, buyPage)
-	corner(banner, 14)
-	local bannerStroke = stroke(banner, 2.5)
-	local bannerTag = label(banner, { Size = UDim2.fromOffset(240, 16), Position = UDim2.fromOffset(14, 6), Text = "SIGUIENTE TALADRO", TextColor3 = C.gold, MaxTextSize = 13, Outline = false })
-	local bannerName = label(banner, { Size = UDim2.fromOffset(250, 30), Position = UDim2.fromOffset(14, 24), Text = "", MaxTextSize = 24 })
-	local barBack = new("Frame", { Size = UDim2.new(1, -452, 0, 26), Position = UDim2.fromOffset(272, 18), BackgroundColor3 = C.well, BorderSizePixel = 0 }, banner)
+	-- Tarjeta del taladro siguiente: su broca girando, cuántos golpes te ahorra en una roca de verdad,
+	-- cuánto llevas y un botón.
+	local banner = new("Frame", { Name = "Siguiente", Size = UDim2.new(1, 0, 0, 104), BackgroundColor3 = C.card, BorderSizePixel = 0 }, buyPage)
+	local bannerStroke = plate(banner, 14)
+	local bannerTag = label(banner, { Size = UDim2.new(1, -300, 0, 15), Position = UDim2.fromOffset(116, 5), Text = "SIGUIENTE TALADRO", TextColor3 = C.gold, MaxTextSize = 13, Outline = false })
+	local bannerName = label(banner, { Size = UDim2.new(1, -300, 0, 26), Position = UDim2.fromOffset(116, 19), Text = "", MaxTextSize = 23 })
+	local bannerStage = new("Frame", { Name = "Escenario", Size = UDim2.fromOffset(100, 92), Position = UDim2.fromOffset(6, 6), BackgroundTransparency = 1 }, banner)
+	local bannerShown, bannerSpin, bannerDrill = 0, nil, nil
+	local bannerBars = SaltoBars.create(banner, { Size = UDim2.new(1, -300, 0, 54), Position = UDim2.fromOffset(116, 47) })
+	local barBack = new("Frame", { Size = UDim2.fromOffset(160, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 70), BackgroundColor3 = C.well, BorderSizePixel = 0 }, banner)
 	corner(barBack, 13)
 	stroke(barBack, 2)
 	local barFill = new("Frame", { Size = UDim2.new(0, 0, 1, -6), Position = UDim2.fromOffset(3, 3), BackgroundColor3 = C.blue, BorderSizePixel = 0 }, barBack)
 	corner(barFill, 10)
 	local barText = label(barBack, { Size = UDim2.new(1, -16, 1, -6), Position = UDim2.fromOffset(8, 3), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 15, Outline = true, ZIndex = 3 })
 	local bannerBuy, bannerBuyText
-	bannerBuy, bannerBuyText = juicyButton(banner, { Size = UDim2.fromOffset(160, BUTTON), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, "coin", function()
+	bannerBuy, bannerBuyText = juicyButton(banner, { Size = UDim2.fromOffset(160, BUTTON), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 9) }, "coin", function()
 		local drill = state and Drills[state.drill + 1]
 		if not drill then
 			return
@@ -427,8 +461,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end, 20)
 
 	local list = new("ScrollingFrame", {
-		Position = UDim2.fromOffset(0, 70),
-		Size = UDim2.new(1, 0, 1, -70),
+		Position = UDim2.fromOffset(0, 112),
+		Size = UDim2.new(1, 0, 1, -112),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 8,
@@ -444,8 +478,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local cards = {}
 	for _, drill in Drills do
 		local card = new("Frame", { BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = drill.id }, list)
-		corner(card, 14)
-		local cardStroke = stroke(card, 2.5)
+		local cardStroke = plate(card, 14)
 		local _, spin = showcase(card, drill, { Size = UDim2.new(1, -12, 0, 96), Position = UDim2.fromOffset(6, 6) })
 		table.insert(spinners, spin)
 		label(card, { Size = UDim2.new(1, -12, 0, 22), Position = UDim2.fromOffset(6, 106), Text = drill.name, TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 18 })
@@ -497,13 +530,15 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compact.root = root
 
 		local titleBox = new("Frame", { Name = "Titulo", BackgroundTransparency = 1, Size = UDim2.fromOffset(100, COMPACT_BAR) }, root)
-		Icons.new(titleBox, "drill", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(0, 6) })
-		label(titleBox, { Size = UDim2.new(1, -42, 0, 30), Position = UDim2.fromOffset(42, 9), Text = "TALADROS", MaxTextSize = 24 })
+		local titleIcon = Icons.new(titleBox, "drill", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(0, 6) })
+		local titleText = label(titleBox, { Name = "Texto", Size = UDim2.new(1, -67, 0, 26), Position = UDim2.fromOffset(42, 9), Text = "TALADROS", MaxTextSize = 22 })
+		Filigrana.cabecera(titleBox, titleIcon, titleText, 0.29)
 		local wallet2 = new("Frame", { Name = "Monedas", Size = UDim2.fromOffset(120, 40), BackgroundColor3 = C.well, BorderSizePixel = 0 }, root)
 		corner(wallet2, 20)
 		stroke(wallet2, 2.5)
-		Icons.new(wallet2, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
-		compact.wallet = label(wallet2, { Size = UDim2.new(1, -46, 1, -12), Position = UDim2.fromOffset(38, 6), TextColor3 = C.gold, MaxTextSize = 22, Text = "0" })
+		local wallet2Icon = Icons.new(wallet2, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
+		compact.wallet = label(wallet2, { Size = UDim2.new(1, -46, 1, -12), Position = UDim2.fromOffset(38, 6), TextColor3 = C.gold, MaxTextSize = 21, Text = "0" })
+		Filigrana.dial(wallet2, wallet2Icon, compact.wallet, "r5", 0.28)
 		local closeButton, closeLabel = juicyButton(root, { Name = "CerrarCompacta", Size = UDim2.fromOffset(COMPACT_BAR, COMPACT_BAR), BackgroundColor3 = C.red }, nil, function()
 			Motion.exit(frame)
 		end, 26)
@@ -551,8 +586,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 		local function box(parent: Instance, height: number, order: number): Frame
 			local f = new("Frame", { Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = order }, parent)
-			corner(f, 12)
-			stroke(f, 2.5)
+			plate(f, 12)
 			return f
 		end
 
@@ -586,11 +620,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		local shortcut, shortcutTitle = juicyButton(upList, { Size = UDim2.new(1, 0, 0, 60), BackgroundColor3 = C.blue, LayoutOrder = 20 }, nil, function()
 			selectTab("Buy")
 		end, 18)
-		shortcutTitle.Size = UDim2.new(1, -12, 0, 28)
-		shortcutTitle.Position = UDim2.fromOffset(6, 5)
+		shortcutTitle.Size = UDim2.new(1, -28, 0, 26)
+		shortcutTitle.Position = UDim2.fromOffset(14, 7)
 		compact.shortcut = shortcut
 		compact.shortcutTitle = shortcutTitle
-		compact.shortcutSub = label(shortcut, { Size = UDim2.new(1, -12, 0, 20), Position = UDim2.fromOffset(6, 34), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 16, Outline = false })
+		compact.shortcutSub = label(shortcut, { Size = UDim2.new(1, -28, 0, 20), Position = UDim2.fromOffset(14, 33), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 16, Outline = false, ZIndex = 2 })
 		local upNote = label(upList, { Size = UDim2.new(1, -8, 0, 44), Text = if tight then "Con taladro nuevo se reinician Potencia y Velocidad. Lo demás se conserva." else "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 21 })
 		upNote.Name = "Nota"
 
@@ -611,6 +645,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compact.barFill = new("Frame", { Size = UDim2.new(0, 0, 1, -6), Position = UDim2.fromOffset(3, 3), BackgroundColor3 = C.blue, BorderSizePixel = 0 }, bar)
 		corner(compact.barFill, 10)
 		compact.barText = label(bar, { Size = UDim2.new(1, -16, 1, -6), Position = UDim2.fromOffset(8, 3), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 16, ZIndex = 3 })
+		compact.bars = SaltoBars.create(card, { Size = UDim2.new(1, -16, 0, 54), Position = UDim2.fromOffset(8, 88) })
 		compact.hint = label(card, { Name = "Aviso", Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 118), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 17, Outline = false })
 		local cardBuy, cardBuyText
 		cardBuy, cardBuyText = juicyButton(card, { Name = "Comprar", Size = UDim2.new(1, -16, 0, BUTTON), Position = UDim2.fromOffset(8, 144) }, "coin", function()
@@ -638,7 +673,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local tag = new("Frame", { Name = "Estado", Size = UDim2.fromOffset(108, 36), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), BackgroundColor3 = C.grey, BorderSizePixel = 0 }, row)
 			corner(tag, 10)
 			stroke(tag, 2)
-			local tagText = label(tag, { Size = UDim2.new(1, -10, 1, -10), Position = UDim2.fromOffset(5, 5), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 17 })
+			Filigrana.accion(tag, 0.36)
+			local tagText = label(tag, { Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(10, 5), ZIndex = 2, TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 17 })
 			compact.drills[drill.id] = { row = row, name = name, stroke = row:FindFirstChildOfClass("UIStroke"), tag = tag, tagText = tagText }
 		end
 
@@ -663,10 +699,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				-- [taladro TALADROS][monedas][X]
 				-- [   MEJORAR   ][   COMPRAR   ]
 				titleBox.Visible = true
-				titleBox.Size = UDim2.fromOffset(math.max(60, inner - COMPACT_BAR - 8 - 120 - 8), COMPACT_BAR)
+				local purse = if inner < 325 then 100 else 120 -- en los móviles más estrechos, sitio para el título
+				titleBox.Size = UDim2.fromOffset(math.max(60, inner - COMPACT_BAR - 8 - purse - 8), COMPACT_BAR)
 				titleBox.Position = UDim2.fromOffset(0, 0)
-				wallet2.Size = UDim2.fromOffset(120, 40)
-				wallet2.Position = UDim2.new(1, -(COMPACT_BAR + 8 + 120), 0, 4)
+				wallet2.Size = UDim2.fromOffset(purse, 40)
+				wallet2.Position = UDim2.new(1, -(COMPACT_BAR + 8 + purse), 0, 4)
 				local tab = math.floor((inner - 8) / 2)
 				tabButtons.Upgrade.Position = UDim2.fromOffset(0, COMPACT_BAR + 8)
 				tabButtons.Upgrade.Size = UDim2.fromOffset(tab, COMPACT_BAR)
@@ -702,7 +739,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 			-- Taladro siguiente: en horizontal si hay ancho; si no, en columna.
 			if content >= 420 then
-				card.Size = UDim2.new(1, 0, 0, 124)
+				card.Size = UDim2.new(1, 0, 0, 180)
+				compact.bars.frame.Position = UDim2.fromOffset(104, 122)
+				compact.bars.frame.Size = UDim2.new(1, -(104 + 12), 0, 54)
 				compact.stage.Size = UDim2.fromOffset(88, 88)
 				compact.stage.Position = UDim2.fromOffset(8, 18)
 				local info = 104
@@ -722,7 +761,10 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				cardBuy.Position = UDim2.new(1, -8, 0.5, 0)
 				cardBuy.Size = UDim2.fromOffset(168, BUTTON + 8)
 			else
-				card.Size = UDim2.new(1, 0, 0, 212)
+				-- (aire alrededor de COMPRAR: el aro del tutorial no pisa los textos de encima y debajo)
+				card.Size = UDim2.new(1, 0, 0, 284)
+				compact.bars.frame.Position = UDim2.fromOffset(12, 222)
+				compact.bars.frame.Size = UDim2.new(1, -24, 0, 54)
 				compact.stage.Size = UDim2.fromOffset(72, 72)
 				compact.stage.Position = UDim2.fromOffset(8, 8)
 				compact.cardTag.Position = UDim2.fromOffset(88, 8)
@@ -737,7 +779,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				compact.hint.Size = UDim2.new(1, -16, 0, 20)
 				compact.hint.TextXAlignment = Enum.TextXAlignment.Center
 				cardBuy.AnchorPoint = Vector2.new(0, 0)
-				cardBuy.Position = UDim2.fromOffset(8, 148)
+				cardBuy.Position = UDim2.fromOffset(8, 153)
 				cardBuy.Size = UDim2.new(1, -16, 0, BUTTON + 4)
 			end
 		end
@@ -774,9 +816,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local function setButton(parts, text: string, color: Color3, iconName: string?)
 		parts.buyText.Text = text
 		parts.buy.BackgroundColor3 = color
-		parts.buyIcon.Visible = iconName ~= nil
-		parts.buyText.Position = UDim2.fromOffset(if iconName then 38 else 6, 4)
-		parts.buyText.Size = UDim2.new(1, if iconName then -44 else -12, 1, -8)
+		parts.buyIcon.Visible = iconName ~= nil -- Filigrana.conjunto vuelve a centrar lo que quede
 	end
 
 	-- Lo que dice cada mejora (lo comparten las dos versiones).
@@ -857,19 +897,27 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 			bannerTag.Text = "SIGUIENTE TALADRO"
 			bannerName.Text = nextOne.drill.name
+			bannerBars.set(state.leap)
+			if bannerShown ~= nextOne.drill.id then
+				bannerShown = nextOne.drill.id
+				bannerStage:ClearAllChildren()
+				local _, spin, drillSpin = showcase(bannerStage, nextOne.drill, { Size = UDim2.fromScale(1, 1) })
+				bannerSpin, bannerDrill = spin, drillSpin
+			end
 			barBack.Visible = true
 			bannerBuy.Visible = true
 			barFill.Size = UDim2.new(nextOne.ratio, -6, 1, -6)
 			barFill.BackgroundColor3 = if nextOne.ready then C.green else C.blue
 			barFill.Visible = state.coins > 0
 			barText.Text = nextOne.bar
-			bannerStroke.Color = if nextOne.ready then C.green else C.stroke
+			bannerStroke.Color = if nextOne.ready then C.green else C.edge
 			bannerBuyText.Text = nextOne.button
 			bannerBuy.BackgroundColor3 = nextOne.color
 		else
 			nextButton.Visible = false
 			bannerTag.Text = "¡TALADRO MÁXIMO!"
 			bannerName.Text = state.drillName
+			bannerBars.set(nil)
 			barBack.Visible = false
 			bannerBuy.Visible = false
 			bannerStroke.Color = C.gold
@@ -880,8 +928,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local isNext = id == state.drill + 1
 			parts.badge.Visible = id > state.drill + 1
 			parts.ribbon.Visible = isNext
-			parts.stroke.Color = if id == state.drill then C.gold elseif isNext then C.orange else C.stroke
-			parts.stroke.Thickness = if isNext then 4 else 2.5
+			parts.stroke.Color = if id == state.drill then C.gold elseif isNext then C.orange else C.edge
+			parts.stroke.Thickness = if isNext then 3.5 else 2
 			parts.card.BackgroundColor3 = if id == state.drill or isNext then C.cardLight else C.card
 			if id == state.drill then
 				setButton(parts, "EQUIPADO", C.blue, nil)
@@ -901,6 +949,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 	local compactShown = 0 -- taladro siguiente cuyo modelo hay en la tarjeta compacta
 	local compactSpin: ((number) -> ())? = nil
+	local compactDrill: ((number) -> ())? = nil
 	local function renderCompact()
 		compact.wallet.Text = NumberFormat(state.coins)
 		compact.mineName.Text = state.drillName
@@ -924,6 +973,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			compact.cardTag.Text = "SIGUIENTE TALADRO"
 			compact.cardName.Text = nextOne.drill.name
 			compact.cardPower.Text = "Potencia " .. NumberFormat(nextOne.drill.power, true) .. "  (ahora " .. NumberFormat(Drills[state.drill].power, true) .. ")"
+			compact.bars.set(state.leap)
 			compact.barFill.Size = UDim2.new(nextOne.ratio, -6, 1, -6)
 			compact.barFill.Visible = state.coins > 0
 			compact.barFill.BackgroundColor3 = if nextOne.ready then C.green else C.blue
@@ -936,13 +986,14 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			if compactShown ~= nextOne.drill.id then
 				compactShown = nextOne.drill.id
 				compact.stage:ClearAllChildren()
-				local _, spin = showcase(compact.stage, nextOne.drill, { Size = UDim2.fromScale(1, 1) })
-				compactSpin = spin
+				local _, spin, drillSpin = showcase(compact.stage, nextOne.drill, { Size = UDim2.fromScale(1, 1) })
+				compactSpin, compactDrill = spin, drillSpin
 			end
 		else
 			compact.cardTag.Text = "¡TALADRO MÁXIMO!"
 			compact.cardName.Text = state.drillName
 			compact.cardPower.Text = "Potencia " .. NumberFormat(state.power, true)
+			compact.bars.set(nil)
 			compact.hint.Text = "Ya tienes el mejor taladro"
 			compact.hint.TextColor3 = C.gold
 			compact.cardStroke.Color = C.gold
@@ -951,8 +1002,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		for id, r in compact.drills do
 			local drill = Drills[id]
 			local isNext = id == state.drill + 1
-			r.stroke.Color = if id == state.drill then C.gold elseif isNext then C.orange else C.stroke
-			r.stroke.Thickness = if isNext then 4 else 2.5
+			r.stroke.Color = if id == state.drill then C.gold elseif isNext then C.orange else C.edge
+			r.stroke.Thickness = if isNext then 3.5 else 2
 			if id == state.drill then
 				r.tagText.Text, r.tag.BackgroundColor3 = "EQUIPADO", C.blue
 			elseif id < state.drill then
@@ -968,6 +1019,14 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	end
 
 	function shop.render(newState)
+		-- Taladro recién comprado: la tienda se aparta sola para verlo encajar en la mano y probarlo.
+		if state and newState.drill > state.drill and frame.Visible then
+			task.delay(0.6, function()
+				if frame.Visible then
+					Motion.exit(frame)
+				end
+			end)
+		end
 		state = newState
 		-- Cerrada no se repinta: el estado llega varias veces por segundo mientras picas y
 		-- aquí hay 14 tarjetas, 4 filas y sus animaciones. Se pone al día al abrirse.
@@ -1025,6 +1084,12 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compactMode = wantCompact
 		full.Visible = not wantCompact
 		compact.root.Visible = wantCompact
+		if cerco then -- a pantalla completa el marco es más fino: si no, sus bordes se salen
+			local over = if wantCompact then 5 else 11
+			cerco.SliceScale = if wantCompact then 0.42 else 0.69
+			cerco.Position = UDim2.fromOffset(-over, -over)
+			cerco.Size = UDim2.new(1, over * 2, 1, over * 2)
+		end
 		if wantCompact then
 			frame.Size = UDim2.new(1, -COMPACT_MARGIN * 2, 1, -COMPACT_MARGIN * 2)
 			compact.arrange(space)
@@ -1081,12 +1146,24 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		if not frame.Visible then
 			return
 		end
-		local angle = os.clock() * 0.9
+		local still = Ui.reducedMotion()
+		local angle = if still then 0.6 else os.clock() * 0.9
+		local turn = if still then 0 else os.clock() * 9
 		if compactMode then
 			if compactSpin and currentTab == "Buy" then
 				compactSpin(angle)
+				if compactDrill then
+					compactDrill(turn)
+				end
+				compact.bars.update()
 			end
 		elseif pages.Buy.Visible then
+			if bannerSpin then
+				-- La broca del siguiente se ve siempre de lado, balanceándose: la vuelta entera la escondía.
+				bannerSpin(if still then 2.1 else 2.1 + math.sin(os.clock() * 0.8) * 0.35)
+				bannerDrill(turn)
+			end
+			bannerBars.update()
 			for i, spin in spinners do
 				spin(angle + i * 0.7)
 			end

@@ -340,11 +340,19 @@ local function gacha(map: Instance, report: { string })
 		table.insert(report, "AVISO: no hay Map.Bosque.Campamento; el gachapón no se ha puesto")
 		return
 	end
+	local GachaMachines = require(script.Parent.GachaMachines)
 	if camp:FindFirstChild("Gacha_1") then
+		-- Solo se migran las máquinas de la versión anterior que tienen cuerpo.
+		for _, capsule in Gacha.CAPSULES do
+			local old=camp:FindFirstChild("Gacha_" .. capsule.id)
+			if old and old:FindFirstChild("Body") and not old:HasTag("GeodaMecanica") then
+				GachaMachines.refresh()
+				break
+			end
+		end
 		return
 	end
 	local Bosque = require(script.Parent.BosqueBuilder)
-	local GachaMachines = require(script.Parent.GachaMachines)
 	local params = RaycastParams.new()
 	params.RespectCanCollide = true
 	local function ground(x, z, y)

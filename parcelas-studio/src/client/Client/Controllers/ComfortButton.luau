@@ -48,10 +48,17 @@ function ComfortButton.start()
 	-- Dibujo «comfort» del pack (antes el texto «⚙»).
 	Icons.new(open, "comfort", { Size = UDim2.fromScale(0.76, 0.76), Position = UDim2.fromScale(0.12, 0.12) })
 	make("UICorner", open, { CornerRadius = UDim.new(1, 0) })
-	local card = make("Frame", gui, {
-		Name = "Opciones", Size = UDim2.fromOffset(270, 48 * #OPTIONS + 12), Position = UDim2.new(0, 60, 1, 8), BackgroundColor3 = PANEL, Visible = false, Active = true,
+	local layer = make("ScreenGui",nil,{Name="DrillverseComodidadPanel",DisplayOrder=17,ResetOnSpawn=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+	local card = make("Frame", layer, {
+		Name = "Opciones", Size = UDim2.fromOffset(270, 48 * #OPTIONS + 62), AnchorPoint=Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5), BackgroundColor3 = PANEL, Visible = false, Active = true,
 	})
 	dress(card, 14)
+	local function close() card.Visible=false end
+	local done=make("TextButton",card,{Name="Hecho",Text="Listo",Font=Enum.Font.GothamBold,TextSize=17,TextColor3=WHITE,BackgroundColor3=Color3.fromRGB(28,110,175),Size=UDim2.new(1,-16,0,42),Position=UDim2.new(0,8,1,-50)})
+	dress(done,10)
+	done.Activated:Connect(close)
+	require(script.Parent.Ui).scaled(card)
+	require(script.Parent.Controles).window(card,close)
 	local touched = false
 	local function save()
 		touched = true
@@ -95,6 +102,7 @@ function ComfortButton.start()
 		card.Visible = not card.Visible
 	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layer.Parent = gui.Parent
 	-- Lo guardado llega del servidor; si el jugador ya ha tocado algo, manda lo suyo.
 	task.spawn(function()
 		local remote = ReplicatedStorage:WaitForChild("ComodidadAjustes", 30)

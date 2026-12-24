@@ -6,7 +6,7 @@
 -- que sobre, así la tabla SIEMPRE suma el 100 % (Drops.odds lo comprueba y lo devuelve ya en %).
 --   kind  ore     = minerales normales de la roca (amount unidades a la mochila)
 --         shiny   = un mineral brillante (vale x5 al venderlo)
---         tuercas = tuercas para subir robots        ticket = vale de cápsula
+--         tuercas = tuercas para subir robots        ticket = vale de geoda
 --   tier  = rareza de la TIRADA (1 común ... 5 legendaria): color y efecto de la tarjeta
 --   lucky = la mejora Suerte y los robots buscadores suben su probabilidad (ver Formulas.dropLuck)
 --   zoneOnly = no sale en la mina privada (allí pican sobre todo los robots)
@@ -14,7 +14,7 @@
 -- Frecuencias con suerte 0 (por roca = alguna de las 3 tiradas):
 --   Mineral x1   85,53 % por tirada                 Doble x2      11 %   -> 1 de cada 3 rocas
 --   Veta rica x4  3 %    -> 1 de cada 11 rocas      Brillante     0,40 % -> 1 de cada 84 rocas
---   Tuercas       0,06 % -> 1 de cada 556 rocas     Vale cápsula  0,01 % -> 1 de cada 3.334 rocas
+--   Tuercas       0,06 % -> 1 de cada 556 rocas     Vale geoda  0,01 % -> 1 de cada 3.334 rocas
 -- Antes: de 3 a 5 minerales iguales por roca y un 1 % de brillante por mineral (un 4 % por
 -- roca). El valor medio de una roca queda casi igual (3,6 minerales frente a 4,2): lo que
 -- cambia es que lo excepcional pasa de «cada 25 rocas» a «cada 84» o mucho más.
@@ -35,7 +35,7 @@ Drops.TABLE = {
 	{ id = "ore4",   kind = "ore",     amount = 4, tier = 3, name = "Veta rica",        weight = 300 },
 	{ id = "shiny",  kind = "shiny",   amount = 1, tier = 4, name = "Brillante",        weight = 40, lucky = true },
 	{ id = "nuts",   kind = "tuercas", amount = 3, tier = 4, name = "Tuercas",          weight = 6,  zoneOnly = true },
-	{ id = "ticket", kind = "ticket",  amount = 1, tier = 5, name = "Vale de cápsula",  weight = 1,  zoneOnly = true },
+	{ id = "ticket", kind = "ticket",  amount = 1, tier = 5, name = "Vale de geoda",  weight = 1,  zoneOnly = true },
 }
 
 Drops.TIER_NAMES = { "Común", "Poco común", "Raro", "Épico", "Legendario" }

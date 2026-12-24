@@ -16,6 +16,8 @@ local Drops = require(Shared.Config.Drops)
 local Formulas = require(Shared.Formulas)
 local Parcelas = require(Shared.Config.Parcelas)
 local Models = require(Shared.Models)
+local DrillReach = require(Shared.DrillReach)
+local Salto = require(Shared.Salto)
 local NumberFormat = require(Shared.NumberFormat)
 
 local DataService = require(script.Parent.DataService)
@@ -28,18 +30,18 @@ local PlotService = require(script.Parent.PlotService)
 local SellLogic = require(script.Parent.SellLogic)
 local VeinService = require(script.Parent.VeinService)
 local LuckyService = require(script.Parent.LuckyService)
-local CajaFuerteService = require(script.Parent.CajaFuerteService)
+local VentaRobotsService = require(script.Parent.VentaRobotsService)
 local Rebirth = require(Shared.Config.Rebirth)
 local LuckyBlock = require(Shared.Config.LuckyBlock)
 
-local MAX_DRILL_DISTANCE = 20
-local HIT_TOLERANCE = 0.8
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
 local WALK_SPEED = 28 -- el mundo es grande y se recorre a pie
 local CHEST_REWARD = 0.15 -- monedas = 15 % del precio del taladro siguiente al de la zona
 
 local GameService = {}
 local remotes
-local lastHit = {}
+local cadence = {} -- [jugador] = hucha de golpes (DrillReach.spend)
+local lastRock = {} -- [jugador] = { field, id } de la última roca picada (comparación del taller)
 local fullNotice = {} -- último aviso de mochila llena al intentar picar
 -- El cliente pregunta como mucho cada 2,5 s con la mochila llena (DrillController); con 2 s aquí
 -- cada pregunta recibe su aviso aunque llegue un poco antes por la red (antes se perdía una de cada dos).
@@ -89,7 +91,7 @@ local function rarityOf(fieldId, def)
 	return 1
 end
 
-local function snapshot(data)
+local function snapshot(data, last)
 	local nextDrill = Drills[data.drill + 1]
 	local upgradeCosts, upgradeCaps = {}, {}
 	for kind in Upgrades do
@@ -124,6 +126,7 @@ local function snapshot(data)
 		drillName = Drills[data.drill].name,
 		nextDrillName = nextDrill and nextDrill.name or false,
 		nextDrillPrice = nextDrill and nextDrill.price or false,
+		leap = Salto.compare(data, last) or false, -- golpes a una roca real ahora y con el siguiente
 		upgrades = data.upgrades,
 		upgradeCosts = upgradeCosts,
 		power = Formulas.power(data),
@@ -158,14 +161,14 @@ local function snapshot(data)
 		skin = data.skin,
 		dropLuck = Formulas.dropLuck(data), -- para enseñar las probabilidades reales de las tres tiradas
 		upgradeCaps = upgradeCaps,
-		-- Renacer, Bloque de la Suerte y Caja Fuerte (docs/minas-interiores, docs/regiones)
+		-- Renacer, Bloque de la Suerte y entregas de robots (docs/minas-interiores, docs/regiones)
 		rebirth = Rebirth.state(data),
 		sellBonus = Formulas.sellBonus(data),
 		rebirthReady = (Rebirth.ready(data)),
 		boosts = data.boosts,
 		lucky = LuckyBlock.state(data),
 		luckyOneIn = LuckyBlock.oneIn(data.zones, Rebirth.mult(data, "Lucky")),
-		caja = CajaFuerteService.summary(data),
+		cargaRobots = VentaRobotsService.summary(data),
 	}
 end
 
@@ -177,7 +180,7 @@ function GameService.syncNow(player)
 	end
 	syncDirty[player] = nil
 	lastSync[player] = os.clock()
-	local packet = snapshot(data)
+	local packet = snapshot(data, lastRock[player])
 	local cache = robotCache[player]
 	if cache then
 		local now = os.clock()
@@ -245,6 +248,7 @@ function GameService.damageRock(rock, damage, player)
 			MapService.updateRockLabel(rock)
 			return nil
 		end
+		rock:SetAttribute("HP", 0) -- así cada cliente sabe que se ha roto y no que se ha quitado
 		rock:RemoveTag("Rock")
 		return MapService.defOf(rock), 0
 	end
@@ -421,19 +425,37 @@ local function rescue(player)
 end
 
 -- weakHit = el golpe ha dado en el punto débil (solo cuenta si la roca tiene uno).
+-- Solo en Studio: por qué no ha contado un golpe (atributos GolpesOk y Rechazo_<motivo> del jugador).
+local function tally(player, reason)
+	if IS_STUDIO then
+		local name = if reason then "Rechazo_" .. reason else "GolpesOk"
+		player:SetAttribute(name, (player:GetAttribute(name) or 0) + 1)
+	end
+end
+
 local function onDrill(player, rock, weakHit)
 	local data = DataService.get(player)
-	if not data or typeof(rock) ~= "Instance" or not rock:IsA("BasePart") or not rock:HasTag("Rock") then
+	if not data then
+		return
+	end
+	if typeof(rock) ~= "Instance" or not rock:IsA("BasePart") or not rock:HasTag("Rock") then
+		tally(player, "agotada")
 		return
 	end
 	local now = os.clock()
-	if lastHit[player] and now - lastHit[player] < (1 / Formulas.hitsPerSecond(data)) * HIT_TOLERANCE then
+	local rhythm = cadence[player]
+	if not rhythm then
+		rhythm = DrillReach.cadence()
+		cadence[player] = rhythm
+	end
+	if not DrillReach.spend(rhythm, now, Formulas.hitsPerSecond(data)) then
+		tally(player, "ritmo")
 		return
 	end
-	lastHit[player] = now
 
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	if not root or (root.Position - rock.Position).Magnitude > MAX_DRILL_DISTANCE + rock.Size.X / 2 then
+	if not root or not DrillReach.inServerRange(root.Position, rock.Position, DrillReach.radiusOf(rock)) then
+		tally(player, "lejos")
 		return
 	end
 	local fieldId = rock:GetAttribute("FieldId")
@@ -441,16 +463,19 @@ local function onDrill(player, rock, weakHit)
 	local lucky = rock:GetAttribute("Lucky") == true
 	if ownerId then
 		if ownerId ~= player.UserId then
-			GameService.notify(player, if lucky then "Este Bloque de la Suerte es de otro jugador" else "Esta mina es de otro jugador")
+			tally(player, "ajena")
+			GameService.notify(player, if lucky then "Este Prisma de la Suerte es de otro jugador" else "Esta mina es de otro jugador")
 			return
 		end
 	elseif not Formulas.fieldUnlocked(data, fieldId) then
+		tally(player, "cerrada")
 		GameService.notify(player, "Esta zona está cerrada: mira lo que pide su puerta")
 		return
 	end
 	-- Mochila llena: el taladro no pica (antes rompía la roca y tiraba lo que soltaba). Un aviso
 	-- cada FULL_NOTICE_GAP segundos como mucho, aunque se mantenga pulsado.
 	if not lucky and data.backpackCount >= Formulas.backpackCapacity(data) then
+		tally(player, "llena")
 		if now - (fullNotice[player] or -math.huge) >= FULL_NOTICE_GAP then
 			fullNotice[player] = now
 			GameService.notify(player, "¡Mochila llena! Pulsa VENDER para vaciarla")
@@ -458,6 +483,14 @@ local function onDrill(player, rock, weakHit)
 		return
 	end
 
+	tally(player)
+	if not lucky then
+		local rockId = rock:GetAttribute("RockId")
+		local seen = lastRock[player]
+		if not seen or seen.id ~= rockId or seen.field ~= fieldId then
+			lastRock[player] = { field = fieldId, id = rockId }
+		end
+	end
 	local power = Formulas.power(data) * MechanicsService.hitMultiplier(player, data, rock, weakHit)
 	-- Piezas del taladro reliquia (Config/Legacy): golpe doble, crítico, onda y cadena.
 	local legacy = Legacy.effects(data)
@@ -559,7 +592,7 @@ local function nearSellSpot(player)
 	return false
 end
 
-GameService.nearSellSpot = nearSellSpot -- la Caja Fuerte también se vende junto a un vendedor
+GameService.nearSellSpot = nearSellSpot
 
 -- Devuelve true y las monedas cobradas, o false y el motivo (clave de SELL_TEXT o "busy").
 local function trySell(player)
@@ -922,9 +955,6 @@ function GameService.start()
 			end
 			GameService.syncNow(player)
 			MissionService.syncNow(player)
-			if CajaFuerteService.resume then
-				CajaFuerteService.resume(player) -- tutorial de la Caja Fuerte a medias
-			end
 		end
 	end)
 
@@ -935,7 +965,7 @@ function GameService.start()
 	MissionService.start(GameService)
 	MechanicsService.start(GameService)
 	LuckyService.start(GameService)
-	CajaFuerteService.start(GameService)
+	VentaRobotsService.start(GameService)
 
 	-- Tiendas de la plaza, puestos de venta de las regiones y cofres.
 	-- Todas las tiendas (plaza y campamento del Bosque), no solo la que usan los viajes.
@@ -992,7 +1022,8 @@ function GameService.start()
 		task.spawn(onPlayerAdded, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		lastHit[player] = nil
+		cadence[player] = nil
+		lastRock[player] = nil
 		fullNotice[player] = nil
 		lastRescue[player] = nil
 		syncDirty[player] = nil

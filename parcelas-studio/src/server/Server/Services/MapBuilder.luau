@@ -584,13 +584,13 @@ end
 local function setupLighting()
 	Lighting.ClockTime = 15.2
 	Lighting.GeographicLatitude = 22
-	Lighting.Brightness = 2.3
-	Lighting.ExposureCompensation = 0
-	Lighting.Ambient = RGB(112, 112, 118)
-	Lighting.OutdoorAmbient = RGB(128, 128, 132)
-	Lighting.ColorShift_Top = RGB(255, 238, 208)
-	Lighting.EnvironmentDiffuseScale = 0.25
-	Lighting.EnvironmentSpecularScale = 0.1
+	Lighting.Brightness = 2.15
+	Lighting.ExposureCompensation = -0.18
+	Lighting.Ambient = RGB(73, 78, 111)
+	Lighting.OutdoorAmbient = RGB(105, 121, 154)
+	Lighting.ColorShift_Top = RGB(243, 211, 176)
+	Lighting.EnvironmentDiffuseScale = 0.51
+	Lighting.EnvironmentSpecularScale = 0.83
 	Lighting.GlobalShadows = true
 	local function effect(class, props)
 		local e = Lighting:FindFirstChildOfClass(class) or Instance.new(class)

@@ -6,6 +6,8 @@
 --   * Con «menos movimiento» el texto sale entero y la caja no se desliza.
 --   * Cada frase puede llevar un dibujo grande a la derecha ({ texto, gesto, dibujo }, nombre de
 --     Shared.Icons): los niños que aún no leen entienden la frase por el dibujo (BujiaGuia).
+--   * Una sola explicación a la vez: la guía (BujiaGuia) marca sus frases con { guia = true }. Lo que
+--     dice otro módulo (la Caja Fuerte) espera a que ella acabe, y la guía espera a que acabe lo otro.
 -- Uso: say(lista de { texto, gesto, dibujo? }, opciones) · clear() · onSkip = función del botón Saltar.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -30,12 +32,12 @@ local GOLD = "#FFD65A"
 local BujiaDialogue = {}
 BujiaDialogue.onSkip = nil
 
-local gui, box, body, skip, hint, view, camera
-local badge -- dibujo grande de la frase (a la derecha del texto)
-local badgeSize, portraitSize = 0, 72
-local drawnFace -- cara dibujada: se ve mientras el personaje 3D no haya llegado (lejos, streaming)
-local head, lids, baseView = nil, {}, CFrame.new()
+local Filigrana=require(script.Parent.Filigrana)
+local gui,box,body,skip,hint,view
+local badge,badgeSize,drawnFace
+local tab,tagFrame,orla
 local queue = {}
+local foreign = setmetatable({}, { __mode = "k" }) -- frases de otros módulos (no son de la guía)
 local current = nil -- { text, mood, typing, shown, total, doneAt, life }
 local token = 0
 local skipArmed = 0
@@ -72,74 +74,41 @@ end
 
 ------------------------------------------------------------------ RETRATO
 -- Copia la cabeza del personaje del mapa. Si aún no ha llegado (streaming), se reintenta.
+local animada
 local function buildPortrait()
-	if head and head.Parent then
-		return true
-	end
-	local model = NpcAnimator.find("Bujia")
-	local source = model and model:FindFirstChild("Head")
-	if not source or not source:FindFirstChildWhichIsA("BasePart", true) then
-		return false
-	end
-	head = source:Clone()
-	lids = {}
-	for _, part in head:GetDescendants() do
-		if part:IsA("BasePart") and part.Name == "Lid" then
-			part.Transparency = 1
-			table.insert(lids, part)
-		end
-	end
-	head.Parent = view
-	if drawnFace then
-		drawnFace.Visible = false
-	end
-	local face = head:FindFirstChild("Head", true)
-	local center, size = head:GetBoundingBox()
-	local look = face and face:IsA("BasePart") and face.CFrame.LookVector or Vector3.new(0, 0, -1)
-	local target = center.Position - Vector3.new(0, size.Y * 0.05, 0)
-	baseView = CFrame.lookAt(target + look * (size.Magnitude * 0.95 + 1) + Vector3.new(0, size.Y * 0.1, 0), target)
-	camera.CFrame = baseView
-	return true
+ local mood=current and current.mood or "alegre"
+ local key=if mood=="asombro" then 2 elseif mood=="pensar" or mood=="enfado" then 3
+  elseif mood=="celebrar" or mood=="orgullo" or (current and current.raw:match("¡.*!")) then 4 else 1
+ if animada and animada:GetAttribute("Dibujo")=="bujia"..key then return true end
+ local pic=Filigrana.retrato(view,key,3)
+ if not pic then return drawnFace~=nil end
+ if animada then animada:Destroy() end
+ if drawnFace then drawnFace.Visible=false end
+ animada=pic
+ if not Ui.reducedMotion() then
+  local pop=Ui.make("UIScale",pic,{Scale=.87})
+  TweenService:Create(pop,TweenInfo.new(.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1}):Play()
+ end
+ return true
 end
-
-local nextBlink, blinkUntil = 0, 0
 local function animatePortrait(now)
-	if not head then
-		return
-	end
-	if now > nextBlink then
-		blinkUntil = now + 0.12
-		nextBlink = now + 2 + math.random() * 3
-	end
-	for _, lid in lids do
-		lid.Transparency = if now < blinkUntil or (current and current.mood == "enfado" and not current.typing) then 0 else 1
-	end
-	if Ui.reducedMotion() then
-		camera.CFrame = baseView
-		return
-	end
-	local mood = current and current.mood or "alegre"
-	local talking = current and current.typing
-	local bob = if talking then math.abs(math.sin(now * 13)) * 0.09 else math.sin(now * 1.6) * 0.04
-	local tilt, zoom = 0, 0
-	if mood == "pensar" then
-		tilt = math.rad(9) + math.sin(now * 1.2) * math.rad(2)
-	elseif mood == "enfado" then
-		tilt = math.sin(now * 18) * math.rad(if talking then 2.5 else 0)
-		zoom = 0.35
-	elseif mood == "asombro" then
-		zoom = 0.55
-		bob *= 1.6
-	else
-		tilt = math.sin(now * 3) * math.rad(4)
-	end
-	camera.CFrame = baseView * CFrame.new(0, -bob, -zoom) * CFrame.Angles(0, 0, tilt)
+ if not animada then return end
+ if Ui.reducedMotion() then
+  animada.Position=UDim2.fromScale(.5,.5)
+  animada.Rotation=0
+  return
+ end
+ local mood=current and current.mood
+ local talking=current and current.typing
+ local bob=if talking then math.abs(math.sin(now*12))*.031 else math.sin(now*2)*.012
+ animada.Position=UDim2.fromScale(.5,.50-bob)
+ animada.Rotation=if mood=="pensar" then -5 elseif mood=="enfado" then math.sin(now*18)*1.6 else math.sin(now*2.7)*1.8
 end
 
------------------------------------------------------------------- SITIO EN PANTALLA
+-- SITIO EN PANTALLA
 -- Encima de la barra de herramientas y entre el joystick y el botón de saltar.
 -- Lo que la caja de Bujía no debe tapar (en coordenadas de pantalla): el botón de saltar táctil,
--- la habilidad, los botones de combate, los del Brainbot pilotado y la columna derecha (tarjeta
+-- la habilidad, los botones de combate y la columna derecha (tarjeta
 -- del objetivo, copos, premios, encargos de la zona y avisos).
 local function obstacles()
 	local list = {}
@@ -158,6 +127,12 @@ local function obstacles()
 	local jump = frame and frame:FindFirstChild("JumpButton")
 	if jump then
 		add(jump)
+	end
+	local main = playerGui:FindFirstChild("DrillverseHUD")
+	for _, child in if main then main:GetChildren() else {} do
+		if child:GetAttribute("Acceso") then -- «Abrir taller» y «Vender ahora» (TravelController)
+			add(child)
+		end
 	end
 	for _, name in { "AbilityHud", "CombatHud", "PilotoBrainbot" } do
 		local hud = playerGui:FindFirstChild(name)
@@ -264,23 +239,48 @@ local function place()
 	end
 	local center = if spot then spot[1] else size.X / 2
 	width = if spot then spot[2] else width
-	box.Size = UDim2.fromOffset(math.floor(width), 0)
-	local newHome = UDim2.new(0, math.floor(center), 1, -math.floor(bottom))
-	local moved = newHome ~= home
-	home = newHome
-	portraitSize = portrait
-	view.Size = UDim2.fromOffset(portrait, portrait)
-	-- Letra grande: la leen (o se la leen) niños de 5 años.
-	body.TextSize = if small then 17 else 22
-	badgeSize = if small then 42 else 60
-	badge.Size = UDim2.fromOffset(badgeSize, badgeSize)
-	local room = if badge.Visible then badgeSize + 8 else 0
-	body.Size = UDim2.new(1, -(portrait + 12 + room), 0, 0)
-	body.Position = UDim2.new(1, -room, 0, 6)
-	body.Parent.UISizeConstraint.MinSize = Vector2.new(0, portrait)
-	if visible and moved then
-		box.Position = home
-	end
+ local compact=width<420
+ local micro=width<316
+ local px=math.clamp(width/594,.475,.91)
+ if small then px=math.min(px,.675) end
+ local scale=if micro then .428 else px
+ local fontsize=if micro then 14 elseif compact then 16 elseif small then 17 else 21
+ local plain=if current then BujiaDialogue.format(current.raw,true) else ""
+ local showArt=badge:GetAttribute("HayDibujo") and width>=388
+ badge.Visible=showArt==true
+ badgeSize=if showArt then math.round(61*scale) else 0
+ badge.Size=UDim2.fromOffset(badgeSize,badgeSize)
+ badge.Position=UDim2.new(1,-math.round(78*scale),.51,0)
+ badge.AnchorPoint=Vector2.new(1,.5)
+ local xBegin=math.round(172*scale)
+ local room=math.round(72*scale)+(if showArt then badgeSize+9 else 0)
+ local textWidth=math.max(76,width-xBegin-room)
+ local sizeText=game:GetService("TextService"):GetTextSize(plain,fontsize,Enum.Font.FredokaOne,Vector2.new(textWidth-4,1200))
+ local required=math.ceil(sizeText.Y*1.11)+math.floor(39*scale)+6
+ local height=math.max(math.round(104*scale),required)
+ box.Size=UDim2.fromOffset(math.floor(width),height)
+ local newHome=UDim2.new(0,math.floor(center),1,-math.floor(bottom))
+ local moved=newHome~=home
+ home=newHome
+ if orla then
+  orla.SliceScale=scale
+  orla.Size=UDim2.new(1,0,1,math.round(73*scale))
+  orla.Position=UDim2.new(0,0,0,-math.round(34*scale))
+ end
+ view.Size=UDim2.fromOffset(math.round(119*scale),math.round(119*scale))
+ view.Position=UDim2.new(0,math.round(89*scale),.5,0)
+ body.TextSize=fontsize
+ body.Size=UDim2.fromOffset(textWidth,height-math.round(27*scale))
+ body.Position=UDim2.new(0,xBegin,.5,math.round(2*scale))
+ tab.Size=UDim2.fromOffset(if compact then 99 else 133,if compact then 25 else 32)
+ tab.Position=UDim2.fromOffset(xBegin-7,1)
+ tab.TextSize=if compact then 12 else 15
+ tagFrame.Size=tab.Size
+ tagFrame.Position=tab.Position
+ skip.Position=UDim2.new(1,-math.round(53*scale),0,17)
+ skip.Size=UDim2.fromOffset(if compact then 80 else 102,44)
+ hint.Position=UDim2.new(1,-math.round(44*scale),1,-math.round(9*scale))
+ if visible and moved then box.Position=home end
 end
 
 -- ¿Hay algo delante que ya pide la atención del jugador?
@@ -357,9 +357,7 @@ local function setBadge(name)
 			TweenService:Create(pop, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 		end
 	end
-	local room = if badge.Visible then badgeSize + 8 else 0
-	body.Size = UDim2.new(1, -(portraitSize + 12 + room), 0, 0)
-	body.Position = UDim2.new(1, -room, 0, 6)
+	badge:SetAttribute("HayDibujo",badge.Visible)
 end
 
 local function nextLine()
@@ -380,7 +378,7 @@ local function nextLine()
 	for _, code in utf8.codes(plain) do
 		table.insert(chars, utf8.char(code))
 	end
-	current = { mood = line[2] or "alegre", typing = true, life = Tutorial.READ_BASE + #chars * Tutorial.READ_PER_CHAR, doneAt = 0, raw = line[1] }
+	current = { mood = line[2] or "alegre", typing = true, life = Tutorial.READ_BASE + #chars * Tutorial.READ_PER_CHAR, doneAt = 0, raw = line[1], foreign = foreign[line] }
 	body.Text = BujiaDialogue.format(line[1])
 	hint.Text = if #queue > 0 then "▶" else ""
 	if not buildPortrait() then
@@ -413,18 +411,41 @@ local function nextLine()
 	end)
 end
 
+-- ¿Está hablando otro módulo (no la guía)?
+function BujiaDialogue.foreign()
+	if current and current.foreign then
+		return true
+	end
+	for _, line in queue do
+		if foreign[line] then
+			return true
+		end
+	end
+	return false
+end
+
 -- options.append = detrás de lo que esté diciendo; si no, lo sustituye (un paso nuevo manda).
+-- options.guia = es la guía de Bujía. Nadie corta la explicación del otro: se pone detrás.
 function BujiaDialogue.say(lines, options)
 	if not gui or not lines then
 		return
 	end
-	if options and options.append then
-		for _, line in lines do
+	local guide = options ~= nil and options.guia == true
+	local other = BujiaDialogue.foreign()
+	local fresh = {}
+	for i, line in lines do
+		fresh[i] = table.clone(line)
+		if not guide then
+			foreign[fresh[i]] = true
+		end
+	end
+	if (options and options.append) or (BujiaDialogue.talking() and guide == other) then
+		for _, line in fresh do
 			table.insert(queue, line)
 		end
 		return
 	end
-	queue = table.clone(lines)
+	queue = fresh
 	token += 1
 	current = nil
 end
@@ -436,6 +457,16 @@ function BujiaDialogue.clear()
 	if gui then
 		show(false)
 	end
+end
+
+-- Lo que ocupa la caja en pantalla, con su orla, o nil si no se ve. GuideController aparta «Picar».
+function BujiaDialogue.area(): Rect?
+	if not visible or not box or not box.Visible then
+		return nil
+	end
+	local at, size = box.AbsolutePosition, box.AbsoluteSize
+	local over = if orla then orla.AbsoluteSize.Y - size.Y else 0
+	return Rect.new(at.X, at.Y - over * 0.47, at.X + size.X, at.Y + size.Y + over * 0.53)
 end
 
 function BujiaDialogue.talking()
@@ -457,60 +488,52 @@ function BujiaDialogue.start()
 	end
 	-- 15: por encima de la sombra del foco (BujiaFoco, 14), que si no oscurece el texto.
 	gui = Ui.make("ScreenGui", nil, { Name = "BujiaSubtitulos", ResetOnSpawn = false, DisplayOrder = 15, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	box = Ui.make("Frame", gui, {
-		Name = "Caja", Active = false, AnchorPoint = Vector2.new(0.5, 1), AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = BACK, BackgroundTransparency = 0.18, BorderSizePixel = 0, Visible = false,
-	})
-	Ui.make("UICorner", box, { CornerRadius = UDim.new(0, 14) })
-	Ui.make("UIStroke", box, { Thickness = 3, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	local content = Ui.make("Frame", box, { Name = "Contenido", Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
-	Ui.make("UIPadding", content, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 8) })
-	local row = Ui.make("Frame", content, { Name = "Fila", Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
-	Ui.make("UISizeConstraint", row, {})
-	view = Ui.make("ViewportFrame", row, {
-		Name = "Retrato", BackgroundColor3 = ORANGE:Lerp(INK, 0.45), BorderSizePixel = 0,
-		Ambient = RGB(195, 195, 205), LightColor = WHITE, LightDirection = Vector3.new(-0.5, -1, 0.6),
-	})
-	Ui.make("UICorner", view, { CornerRadius = UDim.new(0, 12) })
-	Ui.make("UIStroke", view, { Thickness = 2.5, Color = ORANGE })
-	camera = Ui.make("Camera", view, { FieldOfView = 40 })
-	view.CurrentCamera = camera
-	local face2d = IconosTexto.personaje("Bujia")
-	if face2d then
-		drawnFace = Ui.icon(view, face2d, { Name = "Cara", Size = UDim2.fromScale(0.96, 0.96), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
-	end
-	body = Ui.make("TextLabel", row, {
-		Name = "Texto", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 6), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-		Font = Enum.Font.FredokaOne, TextColor3 = WHITE, TextWrapped = true, RichText = true, Text = "", LineHeight = 1.08,
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-	})
-	badge = Ui.make("Frame", row, {
-		Name = "Dibujo", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(60, 60),
-		BackgroundTransparency = 1, Visible = false,
-	})
-	-- Nombre en una pestaña, montada sobre el borde de arriba.
-	local tab = Ui.make("TextLabel", box, {
-		Name = "Nombre", Size = UDim2.fromOffset(112, 24), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(14, -2), BackgroundColor3 = ORANGE,
-		Font = Enum.Font.FredokaOne, TextSize = 15, TextColor3 = INK, Text = "JEFA BUJÍA", ZIndex = 3,
-	})
-	Ui.make("UICorner", tab, { CornerRadius = UDim.new(0, 8) })
-	Ui.make("UIStroke", tab, { Thickness = 2.5, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	hint = Ui.make("TextLabel", box, {
-		Name = "Sigue", Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -6, 1, -3), BackgroundTransparency = 1,
-		Font = Enum.Font.FredokaOne, TextSize = 14, TextColor3 = RGB(255, 214, 90), Text = "", ZIndex = 3,
-	})
-	-- Saltar: pide una segunda pulsación para que nadie lo pierda sin querer.
-	skip = Ui.make("TextButton", box, {
-		Name = "Saltar", Size = UDim2.fromOffset(104, 44), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -6, 0, 10), BackgroundTransparency = 1,
-		Text = "", ZIndex = 4, Visible = skipAllowed, Selectable = false,
-	})
-	local pill = Ui.make("TextLabel", skip, {
-		Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -0), BackgroundColor3 = BACK,
-		Font = Enum.Font.FredokaOne, TextSize = 14, TextColor3 = RGB(200, 210, 224), Text = "Saltar »", ZIndex = 4,
-	})
-	Ui.make("UICorner", pill, { CornerRadius = UDim.new(0, 8) })
-	Ui.make("UIStroke", pill, { Thickness = 2, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	skip.Activated:Connect(function()
+ box=Ui.make("Frame",gui,{
+  Name="Caja",Active=false,AnchorPoint=Vector2.new(.5,1),Size=UDim2.fromOffset(516,96),
+  BackgroundColor3=BACK,BackgroundTransparency=1,BorderSizePixel=0,Visible=false,
+ })
+ orla=Filigrana.insignia(box,"r5",1)
+ if not orla then
+  box.BackgroundTransparency=.01
+  Ui.make("UICorner",box,{CornerRadius=UDim.new(0,20)})
+  Ui.make("UIStroke",box,{Thickness=2,Color=RGB(250,186,45)})
+ end
+ local content=Ui.make("Frame",box,{Name="Contenido",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=2})
+ local row=Ui.make("Frame",content,{Name="Fila",Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+ view=Ui.make("Frame",row,{Name="Retrato",BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5)})
+ if not buildPortrait() then
+  local icon=IconosTexto.personaje("Bujia")
+  if icon then drawnFace=Ui.icon(view,icon,{Name="Cara",Size=UDim2.fromScale(.94,.94),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5)}) end
+ end
+ body=Ui.make("TextLabel",row,{
+  Name="Texto",AnchorPoint=Vector2.new(0,.5),BackgroundTransparency=1,
+  Font=Enum.Font.FredokaOne,TextColor3=WHITE,TextWrapped=true,RichText=true,Text="",LineHeight=1.06,
+  TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,
+ })
+ Filigrana.sombra(body,1.8)
+ badge=Ui.make("Frame",row,{Name="Dibujo",Size=UDim2.fromOffset(60,60),BackgroundTransparency=1,Visible=false,ClipsDescendants=true})
+ tagFrame=Ui.make("Frame",box,{Name="Cartela",AnchorPoint=Vector2.new(0,.5),BackgroundTransparency=1,ZIndex=3})
+ Filigrana.boton(tagFrame,"ambar",1,.34)
+ tab=Ui.make("TextLabel",box,{
+  Name="Nombre",AnchorPoint=Vector2.new(0,.5),BackgroundTransparency=1,
+  Font=Enum.Font.FredokaOne,TextColor3=RGB(255,244,197),Text="JEFA BUJÍA",ZIndex=4,
+ })
+ Filigrana.sombra(tab,1.6)
+ hint=Ui.make("TextLabel",box,{
+  Name="Sigue",Size=UDim2.fromOffset(17,17),AnchorPoint=Vector2.new(1,1),BackgroundTransparency=1,
+  Font=Enum.Font.FredokaOne,TextSize=14,TextColor3=RGB(255,214,90),Text="",ZIndex=4,
+ })
+ skip=Ui.make("TextButton",box,{
+  Name="Saltar",AnchorPoint=Vector2.new(1,1),BackgroundTransparency=1,Text="",ZIndex=5,Visible=skipAllowed,Selectable=false,
+ })
+ local edge=Filigrana.boton(skip,"indigo",1,.31)
+ if edge then edge.AnchorPoint=Vector2.new(.5,.5) edge.Position=UDim2.fromScale(.5,.55) edge.Size=UDim2.new(1,0,0,28) end
+ local pill=Ui.make("TextLabel",skip,{
+  Size=UDim2.fromScale(1,1),Position=UDim2.fromOffset(0,2),BackgroundTransparency=1,
+  Font=Enum.Font.FredokaOne,TextSize=13,TextColor3=WHITE,Text="Saltar »",ZIndex=4,
+ })
+ Filigrana.sombra(pill,1.35)
+ skip.Activated:Connect(function()
 		if os.clock() < skipArmed then
 			skipArmed = 0
 			pill.Text = "Saltar »"
@@ -538,7 +561,7 @@ function BujiaDialogue.start()
 	face.Activated:Connect(advance)
 	local pressed = 0
 	ContextActionService:BindAction("BujiaAvanzar", function(_, inputState)
-		if not visible or not current then
+		if not visible or not current or require(script.Parent.Controles).busy() then
 			return Enum.ContextActionResult.Pass
 		end
 		if inputState == Enum.UserInputState.Begin then
@@ -564,6 +587,7 @@ function BujiaDialogue.start()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
 		if current then
 			body.Text = BujiaDialogue.format(current.raw)
+			place()
 		end
 	end)
 	gui.Parent = player:WaitForChild("PlayerGui")

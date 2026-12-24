@@ -28,7 +28,7 @@ local cooldowns = {}      -- [movimiento] = os.clock() en que vuelve a estar lis
 local charging = nil      -- { startedAt, drill } mientras se carga la Perforación
 local plunging = nil      -- { startedAt } mientras cae en barrena
 local chargeFx = {}       -- [Player] = taladro de energía de quien está cargando
-local spinUi = nil
+local wasFull = false
 
 local function parts(who: Player)
 	local character = who.Character
@@ -412,59 +412,17 @@ function Moves.isBusy(): boolean
 end
 
 ------------------------------------------------------------------ MEDIDOR DE GIRO
-local function buildSpinUi()
-	local frame = Instance.new("Frame")
-	frame.Name = "SpinMeter"
-	frame.AnchorPoint = Vector2.new(0.5, 1)
-	frame.Position = UDim2.new(0.5, 0, 1, -118)
-	frame.Size = UDim2.fromOffset(220, 16)
-	frame.BackgroundColor3 = Color3.fromRGB(30, 20, 40)
-	frame.BorderSizePixel = 0
-	frame.Visible = false
-	frame.Parent = VFX.gui()
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = Color3.fromRGB(20, 10, 30)
-	stroke.Parent = frame
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromScale(0, 1)
-	fill.BorderSizePixel = 0
-	fill.Parent = frame
-	corner:Clone().Parent = fill
-	local label = Instance.new("TextLabel")
-	label.AnchorPoint = Vector2.new(0.5, 1)
-	label.Position = UDim2.new(0.5, 0, 0, -2)
-	label.Size = UDim2.new(1, 0, 0, 18)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.TextColor3 = WHITE
-	label.TextStrokeTransparency = 0.2
-	label.Text = "GIRO"
-	label.Parent = frame
-	return { frame = frame, fill = fill, label = label, shown = 0, wasFull = false }
+-- La carga y el giro comparten la barra de mandos. El destello de giro sigue siendo de combate.
+function Moves.chargeTime()
+ return charging and os.clock()-charging.startedAt or nil
 end
-
-local function updateSpinUi(dt: number)
-	local ui = spinUi
-	local spin = player:GetAttribute("Spin") or 0
+function Moves.left(move)
+ return math.max(0,(cooldowns[move] or 0)-os.clock())
+end
+local function updateSpinUi(_dt)
 	local character = player.Character
-	ui.shown += (spin - ui.shown) * math.min(dt * 10, 1)
-	ui.frame.Visible = (ui.shown > 0.5 or spin > 0) and not player:GetAttribute("CombatDisabled") and not player:GetAttribute("Cinematic")
-	if not ui.frame.Visible then
-		ui.wasFull = false
-		return
-	end
-	local full = spin >= 100
-	local energy = VFX.energyOf(character)
-	ui.fill.Size = UDim2.fromScale(math.clamp(ui.shown / 100, 0, 1), 1)
-	ui.fill.BackgroundColor3 = full and GOLD:Lerp(WHITE, 0.5 + math.sin(os.clock() * 12) * 0.5) or energy
-	ui.label.Text = full and "¡GIRO AL MÁXIMO! Mantén ataque" or "GIRO"
-	ui.label.TextColor3 = full and GOLD or WHITE
-	if full and not ui.wasFull then
+	local full = (player:GetAttribute("Spin") or 0)>=100
+	if full and not wasFull and not player:GetAttribute("Cinematic") and not player:GetAttribute("CombatDisabled") then
 		VFX.slam("¡GIRO AL MÁXIMO!", GOLD, 0.9, 0.42)
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
@@ -472,13 +430,13 @@ local function updateSpinUi(dt: number)
 			VFX.ring(CFrame.lookAt(root.Position, root.Position + Vector3.yAxis), GOLD, 1, 14, 0.4)
 		end
 	end
-	ui.wasFull = full
+	wasFull = full
 end
 
 ------------------------------------------------------------------ ARRANQUE
 function Moves.start(combatRemotes)
 	remotes = combatRemotes
-	spinUi = buildSpinUi()
+	wasFull = false
 	-- Movimientos de los demás (los míos ya se han dibujado al pulsar).
 	remotes.Move.OnClientEvent:Connect(function(who, move, a, b)
 		if typeof(who) ~= "Instance" or not who:IsA("Player") or type(move) ~= "string" then

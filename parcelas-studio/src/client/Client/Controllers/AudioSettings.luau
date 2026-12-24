@@ -156,6 +156,7 @@ function AudioSettings.start()
 	Ui.make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
 	Ui.make("UIStroke", panel, { Thickness = 3, Color = INK })
 	Ui.scaled(panel)
+	require(script.Parent.Controles).window(panel,function() setOpen(false) end)
 	for i, def in { { "music", "Música" }, { "sfx", "Efectos" } } do
 		local key, y = def[1], 8 + (i - 1) * 66
 		Ui.text(panel, { Size = UDim2.fromOffset(160, 20), Position = UDim2.fromOffset(14, y), Text = def[2] })
@@ -175,12 +176,14 @@ function AudioSettings.start()
 		end
 		rows[key] = row
 	end
-	muteButton, muteLabel = Ui.button(panel, { Name = "Silenciar", Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -54), BackgroundColor3 = RED }, nil, function()
+	muteButton, muteLabel = Ui.button(panel, { Name = "Silenciar", Size = UDim2.new(1, -116, 0, 44), Position = UDim2.new(0, 12, 1, -54), BackgroundColor3 = RED }, nil, function()
 		state.muted = not state.muted
 		apply()
 		save()
 		SoundController.play("click")
 	end)
+	local _,done=Ui.button(panel,{Name="Hecho",Position=UDim2.new(1,-94,1,-54),Size=UDim2.fromOffset(82,44),BackgroundColor3=BLUE},nil,function() setOpen(false) end)
+	done.Text="Listo"
 	button.Activated:Connect(function()
 		setOpen(not panel.Visible)
 		SoundController.play("click")

@@ -9,6 +9,8 @@
 --   * Cada tipo tiene su icono de 38 px (Icons: noticeBag, noticeGift, noticeBell, noticeWarning)
 --     sobre su color, para no depender solo del color. Texto de 16 px en hasta 6 líneas: nunca
 --     se encoge para caber (en móvil el carril ya va a escala 1 o más).
+--   * Mientras habla Bujía o se enseña un hallazgo, los avisos esperan su turno (los problemas no): una
+--     sola cosa que leer a la vez.
 --   * Duran según lo que se tarda en leerlos. Con la bandeja del menú abierta se esperan ocultos
 --     y el tiempo no corre.
 local Players = game:GetService("Players")
@@ -17,6 +19,7 @@ local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local Ui = require(script.Parent.Ui)
+local Filigrana = require(script.Parent.Filigrana)
 local HudLayout = require(script.Parent.HudLayout)
 local Juice = require(script.Parent.Juice)
 local Icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Icons"))
@@ -110,11 +113,21 @@ local function setLane(h)
 	HudLayout.setToast(h > 0, h * HudLayout.scale())
 end
 
-local function paused()
-	return HudLayout.menuOpen()
+local function urgent(kindName)
+	return KINDS[kindName].rank == 1
 end
 
-local schedule -- (declarada abajo)
+-- ¿Hay otra cosa que leer delante? (Bujía hablando o la tarjeta grande de un hallazgo)
+local function waiting()
+	return player:GetAttribute("BujiaHabla") == true or player:GetAttribute("DescubrimientoHUD") == true
+end
+
+local function paused(kindName)
+	return HudLayout.menuOpen() or (waiting() and not (kindName and urgent(kindName)))
+end
+
+local schedule -- (declaradas abajo)
+local nextInQueue
 
 local function sortQueue()
 	local now = os.clock()
@@ -151,12 +164,18 @@ local function hide(item, thenNext)
 	end
 	setLane(0)
 	if thenNext then
-		sortQueue()
-		if #queue > 0 then
-			local q = table.remove(queue, 1)
-			Toasts.show(q.text, q.count)
-		end
+		nextInQueue()
 	end
+end
+
+-- Saca el siguiente de la cola, si no hay ninguno a la vista y puede salir ya.
+nextInQueue = function()
+	sortQueue()
+	if shown or #queue == 0 or paused(queue[1].kind) then
+		return
+	end
+	local q = table.remove(queue, 1)
+	Toasts.show(q.text, q.count)
 end
 
 schedule = function(item, seconds)
@@ -164,11 +183,11 @@ schedule = function(item, seconds)
 	local token = item.token
 	item.left = seconds or lifeOf(item.text)
 	item.since = os.clock()
-	if paused() then
+	if paused(item.kind) then
 		return -- el tiempo corre al cerrar el menú (resume)
 	end
 	task.delay(item.left, function()
-		if item.token == token and shown == item and not paused() then
+		if item.token == token and shown == item and not paused(item.kind) then
 			hide(item, true)
 		end
 	end)
@@ -183,7 +202,7 @@ local function setText(item, text)
 	item.label.Size = UDim2.fromOffset(textWidth, h - PAD * 2)
 	item.badge.Visible = item.count > 1
 	item.badge.Text = "x" .. item.count
-	setLane(h)
+	setLane(if holder.Visible then h else 0) -- escondido no le quita el sitio a la tarjeta
 end
 
 local function build(text, kindName)
@@ -195,6 +214,7 @@ local function build(text, kindName)
 	})
 	Ui.make("UICorner", frame, { CornerRadius = UDim.new(0, 10) })
 	Ui.make("UIStroke", frame, { Thickness = 3, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	Filigrana.panel(frame, 2, 0.353) -- el mismo marco que la tarjeta del objetivo
 	-- Icono del tipo (38 px) sobre una baldosa de su color.
 	local tile = Ui.make("Frame", frame, {
 		Name = "Tipo", Size = UDim2.fromOffset(TILE, TILE), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, PAD, 0.5, 0),
@@ -242,7 +262,7 @@ function Toasts.show(text, count)
 		schedule(shown)
 		return
 	end
-	if shown then
+	if shown or paused(kindName) then
 		-- Igual que uno que ya espera: se actualiza en la cola.
 		for _, q in queue do
 			if q.key == key then
@@ -253,7 +273,7 @@ function Toasts.show(text, count)
 		end
 		local entry = { text = text, key = key, kind = kindName, at = os.clock(), count = count }
 		-- Un problema interrumpe una felicitación (que vuelve a la cola).
-		if kind.rank == 1 and KINDS[shown.kind].rank == 3 then
+		if shown and kind.rank == 1 and (KINDS[shown.kind].rank == 3 or not holder.Visible) then
 			table.insert(queue, { text = shown.text, key = shown.key, kind = shown.kind, at = os.clock(), count = shown.count })
 			table.insert(queue, entry)
 			hide(shown, true)
@@ -276,6 +296,7 @@ function Toasts.show(text, count)
 	local frame, label, badge = build(text, kindName)
 	local item = { frame = frame, label = label, badge = badge, kind = kindName, count = count, token = 0 }
 	shown = item
+	holder.Visible = true
 	setText(item, text)
 	if not Juice.reduced() then
 		TweenService:Create(frame, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { Position = UDim2.fromScale(1, 0) }):Play()
@@ -290,9 +311,12 @@ local function onLayout()
 	if not holder then
 		return
 	end
-	local now = paused()
+	local now = paused(shown and shown.kind)
 	holder.Visible = not now
 	if now == wasPaused then
+		if not shown and not now then
+			nextInQueue()
+		end
 		return
 	end
 	wasPaused = now
@@ -300,9 +324,16 @@ local function onLayout()
 		if now then
 			shown.token += 1
 			shown.left = math.max(shown.left - (os.clock() - shown.since), 1.5)
+			setLane(0)
 		else
+			setText(shown, shown.text)
 			schedule(shown, shown.left)
 		end
+	elseif not now then
+		for _, q in queue do
+			q.at = math.max(q.at, os.clock() - STALE / 2) -- ha esperado por turno, no por viejo
+		end
+		nextInQueue()
 	end
 end
 
@@ -316,6 +347,8 @@ function Toasts.start()
 		BackgroundTransparency = 1, ClipsDescendants = false,
 	})
 	HudLayout.Changed:Connect(onLayout)
+	player:GetAttributeChangedSignal("BujiaHabla"):Connect(onLayout)
+	player:GetAttributeChangedSignal("DescubrimientoHUD"):Connect(onLayout)
 	-- Al aparecer el aviso se apartan los eventos y el carril sube, y al girar la pantalla cambia
 	-- el ancho: se vuelve a medir el aviso activo. Una vez por fotograma y sin reentrar.
 	local pending = false

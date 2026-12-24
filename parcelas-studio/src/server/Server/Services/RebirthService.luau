@@ -1,8 +1,8 @@
 -- Renacer (fórmulas en Config/Rebirth). El servidor comprueba, reinicia y guarda; el cliente
 -- (RenacerController) solo enseña la pantalla de «ahora / después» y pide.
 --   * Renacer: al terminar cada región (plantas 4, 8 y 12; Config/Rebirth.GOALS). Reinicia monedas, taladro
---     y sus mejoras, plantas abiertas, encargos y mochila. Conserva la Caja Fuerte (PLAN §9; se
---     puede cambiar en Config/CajaFuerte.KEEP_ON_REBIRTH), robots, mina, nivel, Robodéx, vales, tuercas, álbum, tesoros, premios del Bloque de la Suerte, la Estirpe,
+--     y sus mejoras, plantas abiertas, encargos y mochila. Conserva las mochilas de los robots,
+--     robots, mina, nivel, Robodéx, vales, tuercas, álbum, tesoros, premios del Bloque de la Suerte, la Estirpe,
 --     pases y compras. Da +50 % al vender, puntos del Taller y «Ya conoces la planta».
 --   * Mejorar: gasta 1 punto en una mejora del Taller del Renacer.
 -- La comprobación y el reinicio van seguidos, sin ceder el turno, y se guarda en el acto
@@ -14,7 +14,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rebirth = require(Shared.Config.Rebirth)
-local CajaFuerte = require(Shared.Config.CajaFuerte)
 
 local DataService = require(script.Parent.DataService)
 
@@ -42,10 +41,6 @@ function RebirthService.reset(data)
 	data.boardLevels = {}
 	-- La misión sin fin de Chispa apunta a una zona: se empieza otra, sin perder las hechas.
 	data.chispa = { done = type(data.chispa) == "table" and tonumber(data.chispa.done) or 0 }
-	if not CajaFuerte.KEEP_ON_REBIRTH then
-		local v = CajaFuerte.state(data)
-		v.ores, v.count = {}, 0
-	end
 	return n
 end
 

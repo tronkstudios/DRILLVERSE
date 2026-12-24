@@ -164,7 +164,7 @@ local function refresh()
 	if #info.relics == 0 then
 		local empty = Ui.text(relicList, { Size = UDim2.new(1, -12, 0, 40), TextScaled = false, TextSize = 16, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = RGB(200, 194, 220) })
 		empty.Name = "SinRobots"
-		empty.Text = "No tienes robots que llevarte. Consigue uno en las cápsulas o en las misiones."
+		empty.Text = "No tienes robots que llevarte. Consigue uno en las geodas o en las misiones."
 	end
 	local rank = {}
 	for i, key in Miners.RARITY_ORDER do
@@ -401,6 +401,7 @@ function LegacyController.start()
 		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
 	})
 	Ui.scaled(panel)
+	require(script.Parent.Controles).window(panel,LegacyController.close)
 	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })
 	title = Ui.text(header, { Size = UDim2.new(1, -270, 1, -12), Position = UDim2.fromOffset(14, 6), TextColor3 = GOLD })
 	local _, passTab = Ui.button(header, { Size = UDim2.fromOffset(92, 34), Position = UDim2.new(1, -246, 0, 7), BackgroundColor3 = COLORS.green }, nil, function()

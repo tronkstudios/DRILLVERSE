@@ -1,11 +1,11 @@
 -- Decorado de Navidad del campamento (el hub, el único sitio decorado por ahora): el gran abeto en
 -- medio (tronco grande, luces, bolas, guirnaldas, estrella y regalos al pie), guirnaldas y coronas en
--- las tres casas, arco de luces en la Caja Fuerte, luces bajo los carteles de las entradas y escarcha
+-- las tres casas, luces bajo los carteles de las entradas y escarcha
 -- en lo alto; y los gorros y regalos de las rocas. Josemi (19-12, 14:12): «un árbol gigante en medio
 -- [...] y no metas muchos elementos», así que nada de bastones, muñecos ni regalos sueltos.
 -- Solo crea piezas; quien enciende y apaga es el script Navidad (build al encender, Destroy al
 -- apagar). Casi todo es de adorno: sin colisión, sin sombra y fuera de los raycasts. Lo que se
--- pisa (el pedestal y el propio abeto, que se puede escalar) sí choca y da sombra.
+-- pisa (el pedestal y el tronco) conserva su colisión.
 -- Mientras está puesto, el Roble Abuelo se guarda en ServerStorage y vuelve al quitar el decorado.
 -- Nieve (josemi: «quiero nieve, pero no tanto blanco»): el prado sigue verde (SNOW_BY_ZONE, que pone
 -- el mapa); aquí solo escarcha encima de vallas, farolas, poste y troncos, puntas del abeto y cumbreras.
@@ -23,16 +23,8 @@ local Models = require(Shared.Models)
 local C, A, V, RGB = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local RAD = math.rad
 local WHITE = Color3.new(1, 1, 1)
-local BARK = { RGB(92, 62, 42), RGB(76, 50, 34), RGB(108, 74, 50) }
--- Hojas del abeto: sombra azulada, base, claro y punta amarillenta.
-local LEAF = { RGB(24, 74, 62), RGB(32, 96, 66), RGB(42, 116, 72), RGB(58, 138, 78), RGB(90, 162, 84) }
 local FIR = { RGB(34, 96, 64), RGB(48, 120, 72) }
-local TINSEL = RGB(255, 204, 80)
 local SNOW_LIGHT = RGB(242, 247, 252)
-local STONE = { RGB(150, 146, 138), RGB(134, 131, 124), RGB(164, 159, 150) }
-local BAUBLES = { Config.RED, RGB(255, 192, 56), RGB(64, 124, 226), RGB(226, 232, 242), RGB(150, 84, 206) }
-local GIFTS = { Config.RED, RGB(64, 124, 226), Config.GREEN, RGB(242, 238, 228), RGB(150, 84, 206), RGB(255, 160, 48) }
-local RIBBONS = { Config.GOLD, WHITE, Config.RED, Config.GOLD, Config.GOLD, WHITE }
 
 local Decorado = {}
 
@@ -127,343 +119,8 @@ local function gift(parent, cf, w, h, d, color, ribbon, solid)
 	end
 end
 
--- Disco escalonado de celdas (filas a lo largo de X). Para el pedestal.
-local function disc(parent, center, r, y0, height, colors, props, cell)
-	cell = cell or 2
-	local n = math.floor(r / cell)
-	for k = -n, n do
-		local z = k * cell
-		local imax = math.floor(math.sqrt(math.max(0, r * r - z * z)) / cell)
-		box(parent, (2 * imax + 1) * cell, height, cell, center * C(0, y0 + height / 2, z), colors[k % #colors + 1], props)
-	end
-end
-
------------------------------------------------------------------- EL GRAN ABETO
--- Pisos en sierra: cuántas capas de 2 studs tiene cada piso, de abajo arriba.
-local TIERS = { 4, 4, 4, 3, 3, 3, 2 }
-local CELL = 2
-local R0 = 17 -- radio de la capa de abajo
-local ENVELOPE = 0.7 -- lo que se estrecha el árbol por capa
-local INSIDE = 1.6 -- lo que se estrecha cada piso por capa (la sierra)
-
-local function cellKey(i, k)
-	return (i + 40) * 128 + (k + 40)
-end
-
-local function cellsOf(r)
-	local set = {}
-	local n = math.floor((r + 0.3) / CELL)
-	for i = -n, n do
-		for k = -n, n do
-			local x, z = i * CELL, k * CELL
-			if x * x + z * z <= (r + 0.3) * (r + 0.3) then
-				set[cellKey(i, k)] = true
-			end
-		end
-	end
-	return set, n
-end
-
--- Abeto de unos 60 studs con pedestal, regalos, bolas, luces, espumillón y estrella.
--- at = centro en el suelo. Devuelve el modelo.
-local function granAbeto(parent, at)
-	local model = Instance.new("Model")
-	model.Name = "GranAbeto"
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- se ve desde todo el bosque
-	local base = C(at)
-	-- Pedestal de piedra en dos escalones: se pisa (sitio para la foto).
-	disc(model, base, 20, 0, 1, { STONE[2] }, SOLID)
-	disc(model, base, 17.5, 1, 1, { STONE[3] }, SOLID)
-	-- Tronco grande y a la vista (josemi: «un tronco grande»): 6 x 6, con surcos de corteza, raíces
-	-- que se abren sobre el pedestal y una tira de luces alrededor.
-	box(model, 6, 11, 6, base * C(0, 2 + 5.5, 0), BARK[1], SOLID)
-	for k = 0, 3 do
-		local face = base * A(0, k * math.pi / 2, 0)
-		box(model, 1.1, 6.4, 0.4, face * C(-1.5, 2 + 3.4, -3.1), BARK[2]) -- surcos
-		box(model, 0.9, 5.2, 0.4, face * C(1.6, 2 + 2.9, -3.1), BARK[3])
-		box(model, 2.6, 1.6, 2.2, face * C(0.5, 2 + 0.8, -3.6), BARK[2], SOLID) -- raíz
-		box(model, 1.6, 0.9, 1.6, face * C(1.3, 2 + 0.45, -5.1), BARK[3], SOLID)
-	end
-	for k = 0, 11 do -- tira de luces en espiral, a media altura del tronco
-		local a = k * math.pi / 6
-		bulb(model, (base * C(math.cos(a) * 3.25, 2 + 3.2 + k * 0.22, math.sin(a) * 3.25)).Position, k + 2, 0.6)
-	end
-	-- Copa: capas de 2 studs hechas de celdas de 2 x 2. Lo de dentro va en filas de un color;
-	-- lo que se ve (por arriba o de lado) va celda a celda con su tono.
-	local layers = {}
-	local j = 0
-	for t, count in TIERS do
-		local start = R0 - ENVELOPE * j
-		for k = 0, count - 1 do
-			table.insert(layers, { r = start - INSIDE * k, tier = t, first = k == 0 })
-			j += 1
-		end
-	end
-	local F0 = 8 -- altura de la primera capa sobre el suelo (deja ver 6 studs de tronco)
-	local sets, sizes = {}, {}
-	for idx, layer in layers do
-		sets[idx], sizes[idx] = cellsOf(layer.r)
-	end
-	local foliage = Instance.new("Model")
-	foliage.Name = "Copa"
-	foliage.Parent = model
-	local sides, tips, snowy = {}, {}, {}
-	for idx, layer in layers do
-		local set, n = sets[idx], sizes[idx]
-		local above = sets[idx + 1] or {}
-		local below = sets[idx - 1]
-		local yc = F0 + (idx - 1) * 2 + 1
-		for k = -n, n do
-			local run, runColor, runFrom = 0, nil, 0
-			local function flush()
-				if run > 0 then
-					local x = (runFrom + (run - 1) / 2) * CELL
-					box(foliage, run * CELL, 2, CELL, base * C(x, yc, k * CELL), runColor, SOLID)
-				end
-				run, runColor = 0, nil
-			end
-			for i = -n, n + 1 do
-				local color = nil
-				if set[cellKey(i, k)] then
-					local side = not (set[cellKey(i + 1, k)] and set[cellKey(i - 1, k)] and set[cellKey(i, k + 1)] and set[cellKey(i, k - 1)])
-					local top = not above[cellKey(i, k)]
-					local x, z = i * CELL, k * CELL
-					local d = math.sqrt(x * x + z * z)
-					if side or top then
-						local h = hash(i, k, idx)
-						local tone
-						if top then
-							tone = if layer.first then (h > 0.72 and 5 or 4) else (h > 0.75 and 4 or 3)
-						else -- de lado y tapada por arriba: a la sombra del piso de encima
-							tone = h > 0.7 and 2 or 1
-						end
-						color = LEAF[tone]
-						if side then
-							-- hacia fuera: el lado libre que más mira al exterior
-							local best, out = -2, nil
-							for _, dir in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
-								if not set[cellKey(i + dir[1], k + dir[2])] then
-									local dot = if d > 0 then (dir[1] * x + dir[2] * z) / d else 0
-									if dot > best then
-										best, out = dot, dir
-									end
-								end
-							end
-							local entry = { i = i, k = k, idx = idx, x = x, z = z, y = yc, out = out, angle = math.atan2(z, x) }
-							table.insert(sides, entry)
-							if layer.first then
-								entry.hangs = not (below and below[cellKey(i, k)])
-								table.insert(tips, entry)
-								if top and hash(k, i, idx * 3) < 0.26 then
-									table.insert(snowy, entry)
-								end
-							end
-						end
-					elseif idx == 1 then -- la capa de abajo se ve desde debajo: relleno en filas
-						color = LEAF[1]
-					end
-				end
-				if color ~= runColor then
-					flush()
-					if color then
-						runColor, runFrom = color, i
-					end
-				end
-				if color then
-					run += 1
-				end
-			end
-			flush()
-		end
-		if idx > 1 then -- relleno de dentro: no se ve; tres bloques en vez de una fila por celda
-			local ri = math.max(0, layer.r - CELL * 1.5)
-			if ri > 1 then
-				box(foliage, ri * 1.84, 2, ri * 0.78, base * C(0, yc, 0), LEAF[1], SOLID)
-				box(foliage, ri * 0.78, 2, ri * 1.84, base * C(0, yc, 0), LEAF[1], SOLID)
-				box(foliage, ri * 1.41, 2, ri * 1.41, base * C(0, yc, 0), LEAF[1], SOLID)
-			end
-		end
-	end
-	local topY = F0 + #layers * 2
-	-- Nieve en algunas puntas (poca: se ve verde).
-	for _, e in snowy do
-		box(model, 1.7, 0.36, 1.7, base * C(e.x + e.out[1] * 0.1, e.y + 1.18, e.z + e.out[2] * 0.1), SNOW_LIGHT)
-	end
-	-- Bolas colgando de las puntas de cada piso.
-	local used = {}
-	local count = 0
-	local anchors = {}
-	for t = 1, #TIERS - 1 do
-		anchors[t] = {}
-		local list = {}
-		local radius = 0
-		for _, e in tips do
-			if layers[e.idx].tier == t then
-				table.insert(list, e)
-				radius = layers[e.idx].r
-			end
-		end
-		local want = math.max(2, math.round(radius * 0.55))
-		local offset = t * 2.39996
-		for m = 0, want - 1 do
-			local target = offset + m * 2 * math.pi / want
-			local best, bestDiff = nil, math.huge
-			for _, e in list do
-				if not used[e] then
-					local diff = math.abs((e.angle - target + math.pi) % (2 * math.pi) - math.pi)
-					if diff < bestDiff then
-						best, bestDiff = e, diff
-					end
-				end
-			end
-			if best then
-				used[best] = true
-				count += 1
-				local size = 1.15 + hash(count, t, 7) * 0.5
-				local color = BAUBLES[count % #BAUBLES + 1]
-				local props = { Reflectance = 0.15 }
-				local ax, az, ay
-				if best.hangs then -- cuelga bajo la punta
-					local bottom = best.y - 1
-					ax, az, ay = best.x + best.out[1] * 0.45, best.z + best.out[2] * 0.45, bottom - 0.05
-					local p = base * C(ax, 0, az)
-					box(model, 0.5, 0.34, 0.5, p * C(0, bottom - 0.17, 0), RGB(214, 172, 66))
-					box(model, size, size, size, p * C(0, bottom - 0.34 - size / 2, 0), color, props)
-				else -- pegada al lado
-					ax, az = best.x + best.out[1] * (CELL / 2 + size * 0.22), best.z + best.out[2] * (CELL / 2 + size * 0.22)
-					ay = best.y - 0.2 + size / 2
-					local p = base * C(ax, best.y - 0.2, az)
-					box(model, size, size, size, p, color, props)
-					box(model, 0.45, 0.3, 0.45, p * C(0, size / 2 + 0.12, 0), RGB(214, 172, 66))
-				end
-				table.insert(anchors[t], { a = math.atan2(az, ax), r = math.sqrt(ax * ax + az * az), y = ay })
-			end
-		end
-	end
-	-- Cuentas doradas que cuelgan de bola a bola por fuera de cada piso (los cinco de abajo).
-	for t = 1, math.min(5, #TIERS - 1) do
-		local list = anchors[t]
-		table.sort(list, function(a, b)
-			return a.a < b.a
-		end)
-		for m = 1, #list do
-			local a, b = list[m], list[m % #list + 1]
-			local span = (b.a - a.a) % (2 * math.pi)
-			if #list == 1 then
-				break
-			end
-			local sag = 0.7 + span * a.r * 0.06
-			local last
-			for u = 0, 4 do
-				local f = u / 4
-				local angle = a.a + span * f
-				local radius = a.r + (b.r - a.r) * f + 0.35 + math.sin(f * math.pi) * 0.3
-				local p = V(math.cos(angle) * radius, a.y + (b.y - a.y) * f - math.sin(f * math.pi) * sag, math.sin(angle) * radius)
-				if last then
-					local q1, q2 = (base * C(last)).Position, (base * C(p)).Position
-					box(model, 0.34, 0.34, (q2 - q1).Magnitude + 0.2, CFrame.lookAt((q1 + q2) / 2, q2), TINSEL, { Reflectance = 0.2 })
-				end
-				last = p
-			end
-		end
-	end
-	-- Luces repartidas por los lados (separadas al menos 3 studs).
-	local lights = {}
-	local order = {}
-	for _, e in sides do
-		if not used[e] then
-			table.insert(order, { e = e, h = hash(e.i * 3, e.k * 5, e.idx) })
-		end
-	end
-	table.sort(order, function(a, b)
-		return a.h < b.h
-	end)
-	local n = 0
-	for _, item in order do
-		local e = item.e
-		local p = V(e.x + e.out[1] * (CELL / 2 + 0.1), e.y + (item.h - 0.5) * 0.8, e.z + e.out[2] * (CELL / 2 + 0.1))
-		local ok = true
-		for _, q in lights do
-			if (q - p).Magnitude < 3.3 then
-				ok = false
-				break
-			end
-		end
-		if ok then
-			table.insert(lights, p)
-			n += 1
-			bulb(model, (base * C(p)).Position, n, 0.7)
-		end
-	end
-	-- Estrella de píxeles en dos planos cruzados, con luz.
-	local STAR = {
-		".....#.....",
-		"....###....",
-		"....###....",
-		"###########",
-		".#########.",
-		"..#######..",
-		"...#####...",
-		"..###.###..",
-		"..##...##..",
-		".##.....##.",
-		".#.......#.",
-	}
-	local px = 0.75
-	local starBase = topY - 1.5
-	local starModel = Instance.new("Model")
-	starModel.Name = "Estrella"
-	local core
-	for plane = 0, 2 do
-		local turn = base * A(0, plane * math.pi / 3, 0)
-		for row, text in STAR do
-			local y = starBase + (#STAR - row + 0.5) * px
-			local i = 1
-			while i <= #text do
-				if string.sub(text, i, i) == "#" then
-					local j2 = i
-					while j2 + 1 <= #text and string.sub(text, j2 + 1, j2 + 1) == "#" do
-						j2 += 1
-					end
-					local x = ((i + j2) / 2 - 6) * px
-					local part = box(starModel, (j2 - i + 1) * px, px, px * (1 - plane * 0.03), turn * C(x, y, 0), Config.GOLD, { Material = Enum.Material.Neon })
-					if row == 5 and plane == 0 then
-						core = part
-					end
-					i = j2 + 1
-				else
-					i += 1
-				end
-			end
-		end
-	end
-	box(starModel, 0.8, 3.5, 0.8, base * C(0, topY + 0.75, 0), RGB(214, 172, 66)) -- vástago
-	starModel.Parent = model
-	if core then
-		local glow = Instance.new("PointLight")
-		glow.Color, glow.Range, glow.Brightness, glow.Shadows = Config.GOLD, 40, 1.4, false
-		glow.Parent = core
-	end
-	-- Regalos sobre el escalón de fuera, en grupos de tres (uno grande mirando a la aparición).
-	local g = 0
-	for _, group in { { 90, 1.15 }, { 212, 1 }, { 332, 1 } } do
-		for m, spot in { { -6, 18.9 }, { 0, 18.7 }, { 6.5, 18.95 } } do
-			g += 1
-			local a = RAD(group[1] + spot[1])
-			local s = group[2] * (m == 2 and 1.18 or 0.86 + hash(g, 3, 1) * 0.2)
-			local w, h, d = 2.1 * s, (1.5 + hash(g, 5, 2) * 0.7) * s, 1.9 * s
-			local cf = base * C(math.cos(a) * spot[2], 1, math.sin(a) * spot[2]) * A(0, -a + RAD(90 + (hash(g, 1, 9) - 0.5) * 14), 0)
-			gift(model, cf, w, h, d, GIFTS[g % #GIFTS + 1], RIBBONS[g % #RIBBONS + 1], true)
-		end
-	end
-	-- Y un montón al pie, delante (lo primero que se ve al llegar).
-	local front = base * C(0, 0, 22.4) * A(0, RAD(8), 0)
-	gift(model, front * C(-1.4, 0, 0), 2.8, 2.4, 2.6, Config.RED, Config.GOLD, true)
-	gift(model, front * C(1.6, 0, 0.3) * A(0, RAD(-14), 0), 2.2, 1.7, 2.2, RGB(64, 124, 226), WHITE, true)
-	gift(model, front * C(-1.3, 2.4, 0.1) * A(0, RAD(22), 0), 1.6, 1.4, 1.6, RGB(242, 238, 228), Config.RED, true)
-	model.Parent = parent
-	return model, topY
-end
+local Fiesta = require(Shared.EstrellaInvierno)
+local granAbeto = Fiesta.tree
 
 ------------------------------------------------------------------ PUNTOS DE VENTA Y TIENDAS
 -- Casas de MapProps (house): medidas y dónde está el mostrador respecto al centro de la base.
@@ -535,31 +192,7 @@ local function lightsUnder(folder, part, sag)
 	model.Parent = folder
 end
 
--- Caja Fuerte: arco de abeto con luces alrededor de la puerta redonda y lazo arriba.
-local function vaultDoor(folder, door)
-	local model = Instance.new("Model")
-	model.Name = "Navidad_CajaFuerte"
-	local cf = door.CFrame * C(0, -5.6, 5.4) -- base del edificio (frente a -Z)
-	local center = cf * C(0, 5.6, -5.95)
-	local r = 5.3
-	local last = (center * C(r, -4.2, 0)).Position
-	local points = { last, (center * C(r, 0, 0)).Position }
-	for k = 1, 9 do
-		local a = math.pi * k / 10
-		table.insert(points, (center * C(math.cos(a) * r, math.sin(a) * r, 0)).Position)
-	end
-	table.insert(points, (center * C(-r, 0, 0)).Position)
-	table.insert(points, (center * C(-r, -4.2, 0)).Position)
-	for i = 2, #points do
-		local a, b = points[i - 1], points[i]
-		box(model, 0.85, 0.85, (b - a).Magnitude + 0.5, CFrame.lookAt((a + b) / 2, b), FIR[i % 2 + 1])
-		bulb(model, b + (b - (center.Position)).Unit * 0.1 + (center.LookVector * 0.45), i, 0.55)
-	end
-	bow(model, center * C(0, r + 0.2, -0.5), 1.6)
-	model.Parent = folder
-end
-
--- Solo el campamento (el hub): sus tres casas, la Caja Fuerte, las entradas y el puesto de la Mochila.
+-- Solo el campamento (el hub): sus tres casas, las entradas y el puesto de la Mochila.
 -- Los demás mapas, sin decorar por ahora (josemi, 19-12).
 local LIT = { CartelEntrada = 0.5, ToldoMochila = 0.35 }
 local function shops(folder)
@@ -579,8 +212,6 @@ local function shops(folder)
 				if spec and part.Name == "Counter" then
 					ok, err = pcall(house, folder, shop, part, spec)
 				end
-			elseif part.Name == "PuertaCaja" then
-				ok, err = pcall(vaultDoor, folder, part)
 			elseif LIT[part.Name] then
 				ok, err = pcall(lightsUnder, folder, part, LIT[part.Name])
 			end
@@ -671,7 +302,7 @@ local function stash(folder, camp, center, radius)
 		if child:IsA("Model") and not child:FindFirstChildWhichIsA("ProximityPrompt", true) then
 			local cf = child:GetBoundingBox()
 			local flat = V(cf.X - center.X, 0, cf.Z - center.Z).Magnitude
-			if child.Name == "RobleAbuelo" or flat < radius then
+			if child.Name == "RobleAbuelo" or (camp.Name ~= "Plaza" and flat < radius and child.Name ~= "Caminos") then
 				table.insert(moved, child)
 				child.Parent = store
 			end
@@ -727,12 +358,14 @@ local function bosque(folder)
 			stash(folder, camp, center, 21.5)
 		end
 		tree.GranAbeto.Parent = model
+		if camp.Name=="Plaza" then
+			try("guirnaldas de la plaza",function() Fiesta.street(model, center) end)
+		end
 	else
 		warn("[Navidad] gran abeto:", err)
 	end
 	tree:Destroy()
-	-- Josemi (19-12, 14:12): en el hub, casi solo el gran abeto. Fuera bastones, muñeco, cartel,
-	-- montones de nieve y regalos sueltos; las regiones, sin decorar por ahora.
+	-- Las luces se quedan en la plaza, fuera de la zona de paso.
 	-- Escarcha encima de vallas, farolas, el poste de flechas y los troncos.
 	if camp then
 		try("escarcha", function()
@@ -759,15 +392,16 @@ end
 
 ------------------------------------------------------------------ GORROS
 -- Gorro de bloques unido a una pieza. at = centro de la base respecto a esa pieza.
+local Talla=require(game.ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Talla"))
 function Decorado.hat(model, to, at, width)
 	local hat = Instance.new("Model")
 	hat.Name = "GorroNavidad"
 	local base = to.CFrame * at
-	for _, p in {
-		{ 1.12, 0.26, 1.12, 0, 0.13, Config.SNOW }, { 0.96, 0.34, 0.96, 0, 0.42, Config.RED }, { 0.68, 0.32, 0.68, 0.06, 0.74, Config.RED },
-		{ 0.42, 0.3, 0.42, 0.2, 1.02, Config.RED }, { 0.32, 0.32, 0.32, 0.42, 1.14, WHITE },
+	for _,p in {
+		{"Suave",1.10,.223,1.10,0,.073,Config.SNOW,0},{"Domo",1.016,.512,.983,.042,.326,Config.RED,-9},
+		{"Cono",.525,.57,.53,.213,.594,Config.RED,-36},{"Domo",.295,.301,.296,.467,.777,WHITE,0},
 	} do
-		local part = box(hat, p[1] * width, p[2] * width, p[3] * width, base * C(p[4] * width, p[5] * width, 0), p[6])
+		local part=Talla.shape(hat,"Gorro",p[1],Vector3.new(p[2],p[3],p[4])*width,base*C(p[5]*width,p[6]*width,0)*CFrame.Angles(0,0,math.rad(p[8])),p[7])
 		part.Massless = true
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0, weld.Part1 = to, part
@@ -786,7 +420,23 @@ function Decorado.robotHat(model)
 	end
 	local mount = model:FindFirstChild("HatMount") -- los robots de RobotModels dicen dónde va
 	if mount then
-		Decorado.hat(model, mount, C(), mount:GetAttribute("HatWidth") or 1.5)
+		local width=mount:GetAttribute("HatWidth") or 1.5
+		if model:GetAttribute("Diseno") then
+			-- El gorrito se apoya en una esquina del casco. Se ven las antenas,
+			-- la gema central, la luz de mina y el nombre de cada modelo.
+			local head=model:FindFirstChild("Head")
+			local seat=head or mount
+			local roof=0
+			for _,p in model:GetChildren() do
+				if p:IsA("BasePart") and p.Transparency<.5 and p.Size.X>=width*.67 and p.Size.Z>=width*.39 then
+					local cf=seat.CFrame:ToObjectSpace(p.CFrame)
+					roof=math.max(roof,cf.Y+.47*p.Size.Y)
+				end
+			end
+			Decorado.hat(model,seat,C(-.224*width,roof-.045,.092*width)*CFrame.Angles(-.11,0,.165),width*.476)
+			return
+		end
+		Decorado.hat(model, mount, C(), width)
 		return
 	end
 	local best, top = root, root.Size.Y / 2

@@ -81,8 +81,10 @@ local function newRig(): Rig
 	s.LightEmission = 0.9
 	s.Brightness = 2.5
 	s.Drag = 2
-	s.Rotation = NumberRange.new(0, 360)
-	s.RotSpeed = NumberRange.new(-300, 300)
+	s.Orientation=Enum.ParticleOrientation.VelocityParallel
+	s.Squash=NumberSequence.new(-.62,-.18)
+	s.Rotation=NumberRange.new(-8,8)
+	s.RotSpeed=NumberRange.new(-50,50)
 	s.Parent = at
 	local d = Instance.new("ParticleEmitter")
 	d.Rate = 0
@@ -118,7 +120,9 @@ local function burst(position: Vector3, direction: Vector3?, profile, color: Col
 	s.Speed = NumberRange.new(profile.sparkSpeed * 0.4 * power, profile.sparkSpeed * power)
 	s.SpreadAngle = Vector2.new(spread, spread)
 	s.Acceleration = Vector3.new(0, profile.sparkAccel, 0)
-	s:Emit(RockFeel.count(profile.sparks * amount * (1 + hot * 0.6)))
+	if not RockFeel.reducedFlashes() then
+		s:Emit(RockFeel.count(profile.sparks * amount * (1 + hot * 0.6)))
+	end
 	if profile.dust > 0 then
 		local size = profile.dustSize * (0.7 + 0.5 * power)
 		d.Color = ColorSequence.new(profile.dustColor:Lerp(color, 0.15))
@@ -137,6 +141,8 @@ local function flash(position: Vector3, color: Color3, size: number, time: numbe
 	local cube = cubes[nextCube]
 	if not cube or not cube.part.Parent then
 		local part = fxPart()
+		part.Name="BrilloMineral"
+		part.Shape=Enum.PartType.Ball
 		local lamp = Instance.new("PointLight")
 		lamp.Enabled = false
 		lamp.Parent = part
@@ -145,7 +151,7 @@ local function flash(position: Vector3, color: Color3, size: number, time: numbe
 	end
 	cube.part.Size = Vector3.one * size * 0.3
 	cube.part.Color = color:Lerp(WHITE, 0.6)
-	cube.part.Transparency = 0.2
+	cube.part.Transparency = if light then 0.48 else 0.28
 	cube.part.CFrame = CFrame.new(position) * CFrame.Angles(random:NextNumber(0, 6.28), random:NextNumber(0, 6.28), 0)
 	tween(cube.part, time, { Size = Vector3.one * size, Transparency = 1 })
 	cube.light.Enabled = light
@@ -157,32 +163,75 @@ local function flash(position: Vector3, color: Color3, size: number, time: numbe
 	end
 end
 
-local ring: Part? = nil
-local beam: Part? = nil
-local function shockwave(position: Vector3, color: Color3, size: number, column: boolean)
-	local r = ring
-	if not r or not r.Parent then
-		r = fxPart()
-		ring = r
+-- Ondas en el suelo. Dos anillos reutilizables para que una roca lejana no
+-- corte a mitad la rotura propia. Cada segmento se abre, adelgaza y cae.
+local waves = {}
+local function shockwave(position: Vector3, color: Color3, size: number, mine: boolean)
+	if RockFeel.reducedMotion() or not mine and (cameraDistance(position)>42 or RockFeel.tier()==1) then return end
+	local slot=if mine then 1 else 2
+	local wave=waves[slot]
+	if not wave then
+		wave={parts={},beams={},age=0,live=false}
+		waves[slot]=wave
 	end
-	local wave = r :: Part
-	wave.Size = Vector3.new(2, 0.25, 2)
-	wave.Color = color:Lerp(WHITE, 0.4)
-	wave.Transparency = 0.35
-	wave.CFrame = CFrame.new(position)
-	tween(wave, 0.4, { Size = Vector3.new(size, 0.05, size), Transparency = 1 })
-	if column then
-		local b = beam
-		if not b or not b.Parent then
-			b = fxPart()
-			beam = b
+	if wave.live and not mine and wave.age<.14 then return end
+	local tier=RockFeel.tier()
+	local sides=if not mine then 9 else 8+3*tier
+	local columns=if not mine or RockFeel.reducedFlashes() then 0 else tier+2
+	local function deploy(pool,n,name)
+		for i=1,n do
+			local p=pool[i]
+			if not p or not p.Parent then
+				p=fxPart() p.Name=name pool[i]=p
+			end
+			p.Color=if i%3==0 then color:Lerp(WHITE,.51) else color:Lerp(HOT,RockFeel.heat()*.34)
+			p.Material=if RockFeel.reducedFlashes() then Enum.Material.SmoothPlastic else Enum.Material.Neon
+			p.Transparency=1
 		end
-		local light = b :: Part
-		light.Size = Vector3.new(1.6, 1, 1.6)
-		light.Color = color:Lerp(WHITE, 0.5)
-		light.Transparency = 0.35
-		light.CFrame = CFrame.new(position)
-		tween(light, 0.35, { Size = Vector3.new(0.1, 22, 0.1), Transparency = 1, CFrame = CFrame.new(position + Vector3.new(0, 10, 0)) })
+		for i=n+1,#pool do pool[i].Transparency=1 end
+	end
+	deploy(wave.parts,sides,"Onda")
+	deploy(wave.beams,columns,"Veta")
+	wave.live,wave.age,wave.at=true,0,position
+	wave.sides,wave.columns=sides,columns
+	wave.phase,wave.radius=random:NextNumber(0,6),size*.43
+	wave.life=if mine then .43 else .34
+	wave.dim=if RockFeel.reducedFlashes() then .58 else .16
+end
+
+local function advanceWaves(dt)
+	for _,wave in waves do
+		if not wave.live then continue end
+		wave.age+=dt
+		local t=math.clamp(wave.age/wave.life,0,1)
+		local out=1-(1-t)^3
+		local radius=.65+(wave.radius-.65)*out
+		local angle=math.pi*2/wave.sides
+		local width=radius*math.tan(angle/2)*1.97*(1-.64*t*t)
+		local transparency=wave.dim+(1-wave.dim)*t^1.36
+		local origin=CFrame.new(wave.at)
+		if RockFeel.reducedMotion() then t=1 transparency=1 end
+		for i=1,wave.sides do
+			local p=wave.parts[i]
+			p.Transparency=transparency
+			if t<1 then
+				p.Size=Vector3.new(width,.04+.18*(1-t),.045+.32*(1-out))
+				p.CFrame=origin*CFrame.Angles(0,i*angle+wave.phase+t*.2,0)*CFrame.new(0,.1*math.sin(math.pi*t),radius)
+			end
+		end
+		for i=1,wave.columns do
+			local p=wave.beams[i]
+			p.Transparency=transparency
+			if t<1 then
+				local k=math.clamp((t-(i%3)*.035)*1.15,0,1)
+				local length=(1+math.sin(k*math.pi)*4.5)*(1-.18*(i%3))
+				local w=.08+.2*(1-k)^2
+				p.Size=Vector3.new(w,length,w)
+				p.CFrame=origin*CFrame.Angles(0,i*math.pi*2/wave.columns+wave.phase,0)
+					*CFrame.new(0,length*.5+3*k^2,.46+1.6*out)*CFrame.Angles(.1+.14*k,0,.03)
+			end
+		end
+		wave.live=t<1
 	end
 end
 
@@ -410,12 +459,37 @@ local function updateGems(dt: number)
 end
 
 ------------------------------------------------------------------ GOLPE, ETAPA Y ROTURA
+-- El núcleo de un taladro nuevo se enciende: una luz de su color que se apaga despacio y, si no
+-- pides menos destellos, un fogonazo pequeño en la base de la broca.
+local core: PointLight? = nil
+function Effects.ignite(handle: BasePart, offset: Vector3, color: Color3)
+	local lamp = core
+	if not lamp or not lamp.Parent then
+		lamp = Instance.new("PointLight")
+		core = lamp
+	end
+	local light = lamp :: PointLight
+	light.Name = "Nucleo"
+	light.Color = color
+	light.Range = 14
+	light.Brightness = if RockFeel.reducedFlashes() then 1 else 3
+	light.Parent = handle
+	TweenService:Create(light, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { Brightness = 0 }):Play()
+	if RockFeel.tryFlash() then
+		local at = (handle.CFrame * CFrame.new(offset)).Position
+		flash(at, color, 2.4, 0.3, false)
+		burst(at, nil, RockFeel.profile("metal"), color, 1, 0.7, 180)
+	end
+end
+
 -- Golpe sobre una roca. direction = hacia dónde salen las chispas (normalmente hacia el jugador).
-function Effects.impact(position: Vector3, stone: Color3, ore: Color3, material: string, direction: Vector3?, floor: number?)
+-- strength = 1 en un golpe corriente; sube cuanto más pedazo de roca se lleva (hasta 2).
+function Effects.impact(position: Vector3, stone: Color3, ore: Color3, material: string, direction: Vector3?, floor: number?, strength: number?)
+	local force = strength or 1
 	local profile = RockFeel.profile(material)
-	burst(position, direction, profile, ore, 1, 1 + RockFeel.heat() * 0.3, 55)
-	flash(position, ore, 1.5, 0.12, false)
-	Effects.chips(position, stone, ore, material, CONFIG.chipsPerHit, 11, { direction = direction, floor = floor, size = 0.34 })
+	burst(position, direction, profile, ore, force, 0.7 + force * 0.3 + RockFeel.heat() * 0.3, 55)
+	if RockFeel.tryFlash() then flash(position, ore, 1.1 + force * 0.4, 0.12, false) end
+	Effects.chips(position, stone, ore, material, CONFIG.chipsPerHit * force, 8 + 3 * force, { direction = direction, floor = floor, size = 0.24 + 0.1 * force })
 	Effects.flashTarget(ore, 0.72)
 end
 
@@ -447,7 +521,7 @@ function Effects.rockBreak(position: Vector3, stone: Color3, ore: Color3, materi
 	local profile = RockFeel.profile(material)
 	burst(position, Vector3.yAxis, profile, ore, 3 * amount, 1.6, 180)
 	Effects.chips(position, stone, ore, material, CONFIG.chipsOnBreak * amount, 22, { floor = floor, size = 0.7 })
-	shockwave(Vector3.new(position.X, floor + 0.15, position.Z), ore, CONFIG.ringSize * (0.7 + 0.3 * amount), collector ~= nil and not RockFeel.reducedFlashes())
+	shockwave(Vector3.new(position.X, floor + 0.15, position.Z), ore, CONFIG.ringSize * (0.7 + 0.3 * amount), collector ~= nil)
 	if collector then
 		if RockFeel.tryFlash() then
 			flash(position, ore, 6, 0.26, true)
@@ -468,6 +542,14 @@ local highlight: Highlight? = nil
 
 -- Contorno de la roca que estás minando. Pasa nil para quitarlo.
 function Effects.setTarget(rock: Instance?)
+	-- Encender el contorno o cambiarlo de roca cuesta un fotograma largo (unos 45 ms medidos en Studio):
+	-- en calidad baja se pica sin contorno.
+	if RockFeel.tier() == 1 then
+		rock = nil
+		if not highlight then
+			return
+		end
+	end
 	if not highlight then
 		local h = Instance.new("Highlight")
 		h.Name = "DrillTarget"
@@ -506,6 +588,7 @@ function Effects.start()
 	RunService.RenderStepped:Connect(function(dt)
 		debug.profilebegin("MineFx")
 		dt = math.min(dt, 0.1)
+		advanceWaves(dt)
 		updateChips(dt)
 		updateGems(dt)
 		debug.profileend()

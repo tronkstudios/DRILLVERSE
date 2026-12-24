@@ -1,4 +1,4 @@
--- Modelos de TODOS los robots (los 5 de siempre también). Bloques rectos, como el resto del juego.
+-- Modelos de TODOS los robots (los 5 de siempre también). Articulaciones, carcasas y brocas integradas.
 --   RobotModels.build(m, root, id): construye el robot alrededor de root (en el origen, mirando a -Z).
 --   RobotModels.HEIGHT[id]: altura del centro sobre el suelo.
 --   RobotModels.SPECS[id].kind: cuerpo ("flyer" = vuela y taladra desde arriba).
@@ -23,10 +23,17 @@ local STEEL, WHITE, GOLD, CARBON = Parts.STEEL, Parts.WHITE, Parts.GOLD, Parts.C
 local AURA_RATE = { 0, 0, 0, 4, 8, 12 }
 local function tierKit(o, k)
 	local tier, front, back, height = o.tier, k.bf, k.bb, k.by
+	if o.kind~="flyer" and o.kind~="mole" and o.kind~="wheeler" and o.kind~="crawler" then
+		local size=if k.big then .672 else .357
+		local cf=CFrame.new(0,height-.08,front-.124)
+		Parts.piece(cf,size*1.38,size*1.33,.184,if tier>=4 then GOLD else CARBON,nil,"Sello")
+		Parts.piece(cf*CFrame.new(0,0,-.076),size,size,.162,o.eye,nil,"Diamante")
+		Parts.piece(cf*CFrame.new(0,0,-.155),size*.44,size*.41,.05,Parts.light(o.eye,.2),"N","Diamante")
+	end
 	if tier >= 2 and o.kind ~= "flyer" and o.kind ~= "wheeler" then -- tornillería a la vista
 		for _, s in { -1, 1 } do
 			for _, y in { -0.34, 0.36 } do
-				B(0.18, 0.18, 0.12, s * (k.bx - 0.3), height + y, front - 0.06, STEEL, "M", 0, 0, 45)
+				Parts.piece(CFrame.new(s*(k.bx-.3),height+y,front-.06),.16,.172,.12,STEEL,"M","Sello")
 			end
 		end
 	end
@@ -172,6 +179,7 @@ local SPECS = {
 	Estrella = { kind = "flyer", rotors = 0, body = RGB(255, 226, 110), accent = RGB(255, 120, 200), eye = RGB(255, 255, 255), tool = "drill", extra = "star" },
 }
 
+local Mascotas=require(script.Parent.Mascotas)
 local RobotModels = {}
 RobotModels.SPECS = SPECS
 RobotModels.HEIGHT = {}
@@ -186,17 +194,24 @@ for id, spec in SPECS do
 	spec.eye = saturation < 0.08 and RGB(70, 215, 255) or Color3.fromHSV(hue, math.max(saturation, 0.72), 1)
 end
 
+for id,spec in Mascotas.designs do
+	RobotModels.HEIGHT[id]=spec[2]
+end
 function RobotModels.has(id)
-	return SPECS[id] ~= nil
+	return SPECS[id] ~= nil or Mascotas.designs[id]~=nil
 end
 
 function RobotModels.build(m, root, id)
 	local o = SPECS[id]
 	Parts.begin(m)
-	-- La raíz es invisible: la mueve el servidor. Todo lo que se ve cuelga de "Base".
+	-- La raíz del chasis es invisible: la mueve el servidor. Todo lo que se ve cuelga de "Base".
 	root.Size = Vector3.new(1.2, 1.2, 1.2)
 	root.Transparency = 1
 	root.CastShadow = false
+	if Mascotas.designs[id] then
+		Mascotas.build(m,id,o and o.tier)
+		return
+	end
 	local ornament = o.extra and EXTRA[o.extra]
 	J("Base", 0, 0, 0, function()
 		local k = KINDS[o.kind](o)
@@ -241,9 +256,9 @@ function RobotModels.build(m, root, id)
 				dress()
 			end
 			tierKit(o, k)
-			J("ArmR", k.drop and 0 or k.sx, k.drop or k.sy - 0.3, 0, k.armR)
+			J("ArmR", k.drop and 0 or k.sx, k.drop or k.sy - 0.3, 0, function() k.armR(k.reach) end)
 			if k.armL then
-				J("ArmL", -k.sx, k.sy - 0.3, 0, k.armL)
+				J("ArmL", -k.sx, k.sy - 0.3, 0, function() k.armL(k.reach) end)
 			end
 		end)
 		m:SetAttribute("Alcance", k.reach)

@@ -65,6 +65,7 @@ end
 
 function Inventory.create(gui: Instance, callbacks: { request: (string, any?) -> () })
 	local window = UiKit.window(gui, "Inventory", "INVENTARIO", "bag", COLORS.orange, SIZE, {})
+	local adapt
 	local state: any = nil
 	local quest: any = nil
 	local tab = 1
@@ -119,9 +120,9 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local function show(detail, key: string, name: string, color: Color3, tag1: string, tag2: string, text: string, build: () -> Model, facing: number?)
 		detail.box.Visible = true
 		detail.name.Text = name
-		detail.tag1.Text = string.upper(tag1)
+		detail.tag1.Text = UiKit.upper(tag1)
 		detail.tag1.BackgroundColor3 = color
-		detail.tag2.Text = string.upper(tag2)
+		detail.tag2.Text = UiKit.upper(tag2)
 		detail.tag2.Visible = tag2 ~= ""
 		detail.text.Text = text
 		detail.stage.BackgroundColor3 = UiKit.tint(color, 0.75)
@@ -142,7 +143,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local function cardFor(tabPage, key: string, build: () -> Model, facing: number?, onClick: () -> (), order: number, signature: string)
 		local item = tabPage.cards[key]
 		if not item then
-			item = { card = UiKit.card(tabPage.grid, {}, onClick) }
+			item = { card = UiKit.card(tabPage.grid, {}, function() onClick() if tabPage.inspect then tabPage.inspect() end end) }
 			UiKit.viewport(item.card.holder, build(), { Size = UDim2.fromScale(1, 1) }, facing)
 			tabPage.cards[key] = item
 		end
@@ -217,7 +218,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			callbacks.request("Drill")
 		end
 	end)
-	UiKit.label(drillPage.frame, {
+	UiKit.label(drillPage.frame, { Name="Orden",
 		Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 26), Position = UDim2.fromOffset(4, 4), Text = "Tus taladros, del mejor al peor",
 		TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left,
 	}, true)
@@ -320,7 +321,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			callbacks.request("SetFollower", { id = sel.id, follow = sel.kind ~= "follow" })
 		end
 	end)
-	UiKit.chips(robotPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Todos", "Te siguen", "En la mina", "Guardados" }, function(index)
+	UiKit.chips(robotPage.frame, { Name="Filtros", Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Todos", "Te siguen", "En la mina", "Guardados" }, function(index)
 		robotFilter = index
 		renders[2]()
 	end)
@@ -450,15 +451,17 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		TextColor3 = COLORS.soft, TextWrapped = true,
 	}, true)
 	-- Barra de capacidad en la cabecera y valor total abajo.
-	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(280, 34), Position = UDim2.new(0.5, -110, 0, 10), Visible = false }, COLORS.green)
+	-- (dentro de la placa: sin pisar sus filos)
+	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(280, 28), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, -110, 0.5, 0), Visible = false }, COLORS.green)
+	UiKit.new("UIStroke", { Thickness = 2, Color = Color3.fromRGB(74, 118, 190), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, capacityBar)
 	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 172, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
-	UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 44), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -44) }, "Tesoros", COLORS.purple, "gem", function()
+	local treasure=UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 44), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -44) }, "Tesoros", COLORS.purple, "gem", function()
 		window.close()
 		LuckPanel.open()
 	end)
 	UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 	local worth = UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -12), Position = UDim2.new(0.5, 0, 0, 6), TextColor3 = COIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right })
-	UiKit.chips(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
+	UiKit.chips(bagPage.frame, { Name="Filtros", Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
 		bagSort = index
 		renders[3]()
 	end)
@@ -467,7 +470,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		if not state then
 			return
 		end
-		local multiplier = state.multiplier or 1
+		local multiplier = (state.multiplier or 1) * (state.sellBonus or 1) -- lo que paga el puesto (GameService.trySell)
 		-- El servidor guarda una entrada por mineral y valor; aquí se juntan por mineral.
 		local byId: { [string]: any } = {}
 		local list, keys = {}, {}
@@ -573,10 +576,12 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		title.Text = TITLES[index]
 		selectRail(index)
 		renders[index]()
+		if adapt then adapt() end
 	end
 	selectRail, railDots = UiKit.rail(window.frame, {
 		{ "drill", "Taladros", COLORS.blue }, { "robot", "Robots", COLORS.purple }, { "bag", "Mochila", COLORS.orange },
 	}, setTab)
+	adapt=require(script.Parent.InventarioAdaptable)(gui,window,pages,railDots,footer,treasure.frame,setTab,capacityBar)
 
 	-- El objeto de la ficha gira despacio mientras la ventana está abierta. Solo se escucha
 	-- PreRender (sustituto de RenderStepped, ver documentación de RunService) con la ventana a la

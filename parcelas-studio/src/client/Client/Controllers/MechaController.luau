@@ -17,6 +17,7 @@ local MechaModels = require(Shared.Mecha.MechaModels)
 local NumberFormat = require(Shared.NumberFormat)
 local Icons = require(Shared.Icons)
 
+local Controls = require(script.Parent.Controles)
 local player = Players.LocalPlayer
 local Combat = Config.Combat
 local Ride = Config.Ride
@@ -41,6 +42,7 @@ local abilityReadyAt = 0
 local state = { mounted = false, unlocked = false, hp = 0, maxHp = 0, power = 0 }
 local currentPad = nil
 local holding = false
+local pilotInput, drive
 local pointer = Vector2.zero
 local lastDrill, lastAttack = 0, 0
 local shake = 0
@@ -471,6 +473,7 @@ local function refreshHud()
 		hpName.Text = "" .. string.upper(tostring(state.mechaName or "Mecha"))
 		hpPower.Text = "PODER " .. NumberFormat(state.power)
 	end
+	if drive then drive.layout() end
 end
 
 local returnMode = false -- el botón grande es "Volver a tierra" (en el espacio)
@@ -1029,7 +1032,7 @@ local function startFlight()
 end
 
 local function toggleFlight()
-	if state.mounted and state.canFly and not clash and not boarding then
+	if state.mounted and state.canFly and flyButton.Visible and not clash and not boarding then
 		actionRemote:FireServer("Fly")
 	end
 end
@@ -1061,9 +1064,12 @@ local function stepFlight(dt, now)
 	ahead = ahead.Magnitude > 0.05 and ahead.Unit or flat(root.CFrame.LookVector).Unit
 	local move = humanoid.MoveDirection
 	local forward, side = move:Dot(ahead), move:Dot(right)
-	local up = (UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA) or humanoid.Jump) and 1 or 0
-	local down = (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonB)) and 1 or 0
-	local boosting = forward > 0.3 and (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3))
+	local up = (drive.rise or UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA) or humanoid.Jump) and 1 or 0
+	local down = (drive.dive or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonB)) and 1 or 0
+	local boosting = forward > 0.3 and (drive.boost or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3))
+	if Controls.busy() or clash or boarding then
+		up,down,forward,side,boosting = 0,0,0,0,false
+	end
 	local mine = myMecha()
 	local scale = mine and mine:GetAttribute("Scale") or 1
 	local cruise = Ride.FLY_SPEED * math.max(0.85, math.sqrt(scale))
@@ -1310,7 +1316,7 @@ end
 
 local function stepInput(now)
 	hint.Visible = false
-	if not holding or clash or dashing or (state.fused and not state.gunner) then
+	if not holding or Controls.busy() or clash or dashing or (state.fused and not state.gunner) then
 		return -- en un mecha combinado el piloto solo mueve: ataca el artillero
 	end
 	local root = character()
@@ -1808,6 +1814,8 @@ function events.State(newState)
 	local wasMounted = state.mounted
 	local wasDriving = state.mounted and not state.gunner
 	state = newState
+	player:SetAttribute("ConMecha", state.mounted or nil)
+	if wasMounted ~= state.mounted then Controls.cancel() end
 	local driving = state.mounted and not state.gunner
 	if driving ~= wasDriving then
 		setPilotAnimations(not driving)
@@ -2563,6 +2571,14 @@ local function buildShop()
 		Name = "TiendaDeMechas", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0),
 		Size = UDim2.new(0.42, 0, 0.8, 0), BackgroundColor3 = SHOP.back, BorderSizePixel = 0, Visible = false, ZIndex = 20,
 	}, gui)
+	shopFrame:AddTag("PanelGrande")
+	local function fitShop()
+		local width=gui.AbsoluteSize.X
+		shopFrame.Size=UDim2.new(0,math.min(470, math.max(244,width-32)),0.82,0)
+		shopFrame.Position=UDim2.new(1,-16,0.54,0)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitShop)
+	fitShop()
 	new("UISizeConstraint", { MaxSize = Vector2.new(470, 620) }, shopFrame)
 	new("UIStroke", { Thickness = 4, Color = SHOP.stroke }, shopFrame)
 	Icons.new(shopFrame, "robot", { Position = UDim2.fromScale(0.02, 0.025), Size = UDim2.fromScale(0.05, 0.08) })
@@ -2705,6 +2721,9 @@ function MechaController.start()
 	actionRemote = remotes:WaitForChild("Action")
 	eventRemote = remotes:WaitForChild("Event")
 	buildGui()
+	drive = require(script.Parent.MechaInput).new(gui, {
+		actions = {abilityButton, flyButton, callButton, combineButton}, pad=padButton, clash=clashButton,
+	},function() return state.mounted,flight~=nil,clash~=nil end)
 
 	track("MechaTarget", "target")
 	track("MechaEnemy", "enemy")
@@ -2737,6 +2756,7 @@ function MechaController.start()
 	UserInputService.InputBegan:Connect(function(input, processed)
 		local kind, key = input.UserInputType, input.KeyCode
 		if clash then
+			if Controls.busy() then return end
 			-- Durante el quick time vale casi cualquier cosa: espacio, A del mando o tocar.
 			if key == Enum.KeyCode.Space or key == Enum.KeyCode.ButtonA or key == Enum.KeyCode.ButtonX
 				or ((kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) and not processed) then
@@ -2744,7 +2764,7 @@ function MechaController.start()
 			end
 			return
 		end
-		if processed then
+		if processed or Controls.busy() or boarding then
 			return
 		end
 		if key == Enum.KeyCode.F or key == Enum.KeyCode.ButtonY then
@@ -2753,28 +2773,34 @@ function MechaController.start()
 			useAbility()
 		elseif key == Enum.KeyCode.G or key == Enum.KeyCode.ButtonL1 then
 			toggleFlight()
-		elseif key == Enum.KeyCode.H then
+		elseif key == Enum.KeyCode.H or (key == Enum.KeyCode.ButtonL3 and not state.mounted)
+			or (key == Enum.KeyCode.ButtonX and state.mounted) then
 			callMecha()
 		elseif key == Enum.KeyCode.B or key == Enum.KeyCode.ButtonR1 then
 			combine()
-		elseif kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+		elseif not holding and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
+			pilotInput = input
 			holding = true
 			pointer = Vector2.new(input.Position.X, input.Position.Y)
-		elseif key == Enum.KeyCode.ButtonR2 then
+		elseif key == Enum.KeyCode.ButtonR2 and not holding then
+			pilotInput = input
 			holding = true
 			pointer = workspace.CurrentCamera.ViewportSize / 2
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if not pilotInput then return end
+		if pilotInput == input and input.UserInputType==Enum.UserInputType.Touch or
+			pilotInput.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement then
 			pointer = Vector2.new(input.Position.X, input.Position.Y)
 		end
 	end)
+	local function releasePilot()
+		holding,pilotInput = false,nil
+	end
+	Controls.onCancel(releasePilot)
 	UserInputService.InputEnded:Connect(function(input)
-		local kind = input.UserInputType
-		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch or input.KeyCode == Enum.KeyCode.ButtonR2 then
-			holding = false
-		end
+		if Controls.same(pilotInput,input) then releasePilot() end
 	end)
 
 	player.CharacterAdded:Connect(function()
@@ -2794,6 +2820,7 @@ function MechaController.start()
 		if padTimer > 0.2 then
 			padTimer = 0
 			findPad()
+			player:SetAttribute("CercaPeana",padButton.Visible or nil)
 			local space = root ~= nil and Config.inSpace(root.Position)
 			if space ~= skyShown or not space then
 				showSky(space) -- (también recoge sectores que lleguen tarde)

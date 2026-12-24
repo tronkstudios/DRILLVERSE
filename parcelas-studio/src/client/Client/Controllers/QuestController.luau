@@ -94,12 +94,14 @@ end
 ------------------------------------------------------------------ LISTA DE MISIONES
 local function newRow(index)
 	local row = { frame = Ui.frame(list, { Size = UDim2.new(1, -14, 0, 76), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
-	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 20), Position = UDim2.fromOffset(58, 4), TextColor3 = GOLD })
-	row.text = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 18), Position = UDim2.fromOffset(58, 25), TextWrapped = true })
-	local back = Ui.make("Frame", row.frame, { Size = UDim2.new(1, -146, 0, 9), Position = UDim2.fromOffset(58, 47), BackgroundColor3 = COLORS.panel, BorderSizePixel = 0 })
+	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 20), Position = UDim2.fromOffset(58, 3), TextColor3 = GOLD })
+	row.text = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 18), Position = UDim2.fromOffset(58, 23), TextWrapped = true })
+	local back = Ui.make("Frame", row.frame, { Size = UDim2.new(1, -160, 0, 9), Position = UDim2.fromOffset(58, 45), BackgroundColor3 = COLORS.panel, BorderSizePixel = 0 })
+	Ui.make("UICorner", back, { CornerRadius = UDim.new(1, 0) })
 	row.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
-	row.count = Ui.text(row.frame, { Size = UDim2.new(0, 80, 0, 15), Position = UDim2.new(1, -86, 0, 44), TextXAlignment = Enum.TextXAlignment.Right })
-	row.reward = Ui.text(row.frame, { Size = UDim2.new(1, -84, 0, 14), Position = UDim2.fromOffset(76, 59), TextColor3 = GOLD, TextStrokeTransparency = 1 })
+	Ui.make("UICorner", row.bar, { CornerRadius = UDim.new(1, 0) })
+	row.count = Ui.text(row.frame, { Size = UDim2.new(0, 86, 0, 18), Position = UDim2.new(1, -98, 0, 40), TextXAlignment = Enum.TextXAlignment.Right })
+	row.reward = Ui.text(row.frame, { Size = UDim2.new(1, -90, 0, 18), Position = UDim2.fromOffset(80, 55), TextColor3 = GOLD, TextStrokeTransparency = 1 })
 	rows[index] = row
 	return row
 end
@@ -120,7 +122,7 @@ local function paintRowIcons(row, face, prize)
 		end
 		row.prizeName = prize
 		if prize then
-			row.prize = Ui.icon(row.frame, prize, { Name = "Premio", Size = UDim2.fromOffset(17, 17), Position = UDim2.fromOffset(57, 57) })
+			row.prize = Ui.icon(row.frame, prize, { Name = "Premio", Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(58, 55) })
 		end
 	end
 end
@@ -440,8 +442,8 @@ function QuestController.start()
 
 	-- Nivel de jugador: abajo a la izquierda en PC; en móvil, dentro del menú (HudController).
 	-- Nivel = progresión: morado, con la barra de experiencia de cian a verde.
-	local levelBox = Ui.frame(gui, { Name = "Nivel", Size = UDim2.fromOffset(150, 46), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -14), BackgroundColor3 = RGB(110, 60, 200) })
-	Ui.header(levelBox)
+	local levelBox = Ui.frame(gui, { Name = "Nivel", Size = UDim2.fromOffset(183, 48), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -14), BackgroundColor3 = RGB(110, 60, 200) })
+	-- El nivel comparte borde y material con los contadores.
 	Ui.scaled(levelBox)
 	levelLabel = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 18), Position = UDim2.fromOffset(6, 3), TextColor3 = GOLD })
 	local levelBack = Ui.make("Frame", levelBox, { Size = UDim2.new(1, -12, 0, 8), Position = UDim2.fromOffset(6, 23), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0 })
@@ -450,6 +452,7 @@ function QuestController.start()
 	Ui.make("UICorner", levelBar, { CornerRadius = UDim.new(1, 0) })
 	Ui.make("UIGradient", levelBar, { Color = ColorSequence.new(RGB(52, 217, 255), RGB(120, 240, 110)) })
 	levelNote = Ui.text(levelBox, { Size = UDim2.new(1, -12, 0, 11), Position = UDim2.fromOffset(6, 33), TextStrokeTransparency = 1, TextColor3 = RGB(190, 185, 210) })
+	require(script.Parent.Cabina).level(levelBox,levelLabel,levelBack,levelNote)
 
 	panel = Ui.frame(gui, {
 		Size = UDim2.fromOffset(440, 420), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54),
@@ -466,12 +469,15 @@ function QuestController.start()
 		local show = not player:GetAttribute("VentanaCentro") and not HudLayout.folded
 		if small then
 			show = show and player:GetAttribute("MenuAbierto") == true
-			-- justo debajo de la bandeja del menú (HudController publica dónde acaba)
+			-- justo debajo de la bandeja del menú (HudController publica dónde acaba). La medalla sobresale
+			-- 20 px por arriba y 7 por la izquierda: bajo la bandeja (en vertical) deja ese hueco para que
+			-- la estrella no toque Robots; arriba del todo, al lado del Menú, se queda como estaba.
+			local below = player:GetAttribute("MenuAbajo") or 200
 			levelBox.AnchorPoint = Vector2.new(0, 0)
-			levelBox.Position = UDim2.fromOffset(player:GetAttribute("MenuX") or 84, (player:GetAttribute("MenuAbajo") or 200) + 8)
+			levelBox.Position = UDim2.fromOffset((player:GetAttribute("MenuX") or 84) + (if below > 0 then 7 else 0), below + (if below > 0 then 28 else 8))
 		else
 			levelBox.AnchorPoint = Vector2.new(0, 1)
-			levelBox.Position = UDim2.new(0, 14, 1, -14)
+			levelBox.Position = UDim2.new(0, 18, 1, -24)
 		end
 		levelBox.Visible = show
 	end
@@ -479,15 +485,13 @@ function QuestController.start()
 	player:GetAttributeChangedSignal("MenuAbierto"):Connect(placeLevel)
 	player:GetAttributeChangedSignal("MenuAbajo"):Connect(placeLevel)
 	placeLevel()
-	Ui.scaled(panel)
+	Ui.scaled(panel, true)
 	Ui.canvas(panel)
-	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.green, BorderSizePixel = 0 })
-	Ui.header(header)
-	Ui.text(header, { Size = UDim2.new(1, -70, 1, -14), Position = UDim2.fromOffset(14, 7), Text = "Misiones" })
-	local _, close = Ui.button(header, { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = COLORS.red }, nil, function()
+	local header = Ui.make("Frame", panel, { Name = "Cabecera", Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.green, BorderSizePixel = 0 })
+	Ui.header(header, "tasks", "Misiones")
+	Ui.close(panel, function()
 		panel.Visible = false
 	end)
-	close.Text = "X"
 	tuercasLabel = Ui.text(panel, { Size = UDim2.new(1, -24, 0, 22), Position = UDim2.fromOffset(12, 54) })
 	list = Ui.make("ScrollingFrame", panel, {
 		Size = UDim2.new(1, -16, 1, -92), Position = UDim2.fromOffset(10, 84), BackgroundTransparency = 1, BorderSizePixel = 0,

@@ -193,71 +193,83 @@ Tutorial.GUIA = {
 	saltar = { { "¡Vale! Estoy en el campamento.", "alegre", "talk" } },
 }
 
--- Modo parcelas (Config/Parcelas, josemi 19-12): Bujía enseña a picar y a vender, y que con lo que
--- ganas te mejoras y te haces un robot. Explica también cada mejora (mochila, botas, robot y
--- gachapón) para que nadie tenga que investigar. Mismas reglas: 2 a 6 palabras y un dibujo.
+-- Modo parcelas (Config/Parcelas): una acción, un destino y una frase de 2 a 5 palabras por momento
+-- (encargo de josemi, 24-12). Antes Bujía daba 11 frases y 9 focos seguidos nada más entrar.
+--   guía básica:  hola → llegada → primeraRoca → vende → taladro → taladroHecho → fin
+--   ayudas sueltas, una vez en la partida (GuiaService.VISTOS): mochila, robotCompra, robotPon,
+--   geoda y combate. La Caja Fuerte la explica CajaFuerteService con su propia guía.
 if require(script.Parent.Parcelas).ON then
 	local G = Tutorial.GUIA
-	G.hola = {
-		{ "¡Hola! Soy {Bujía}.", "alegre", "talk" },
-		{ "¡Mira tu pantalla!", "asombro", "tap" },
-		-- Paseo por la pantalla (josemi, 20-12): cada frase enciende un círculo que parpadea sobre esa
-		-- pieza del HUD. 4.º = clave de Spotlight; 5.º = rótulo junto al círculo.
-		{ "Estas son tus {monedas}.", "alegre", "coins", "coins", "Tus monedas" },
-		{ "Las piedras van a tu {mochila}.", "alegre", "bag", "bag", "Tu mochila" },
-		{ "Este {rayo} es tu potencia.", "asombro", "power", "power", "Tu potencia" },
-		{ "Con más potencia, ¡otra {parcela}!", "asombro", "zone", "power", "¡Abre parcelas!" },
-		{ "Aquí compras {taladros}.", "alegre", "drill", "drills", "Taladros" },
-		{ "Aquí {vendes} tus piedras.", "alegre", "sell", "viajeVender", "Vender" },
-		{ "Aquí hay {robots} que pican.", "asombro", "robot", "shopRobots", "Robots" },
-		{ "Aquí vas a tu {parcela}.", "alegre", "zone", "viajeMinas", "Parcelas" },
-		{ "Aquí vuelves a la {plaza}.", "alegre", "home", "hub", "La plaza" },
-		{ "¡Vamos a picar piedras!", "asombro", "drill" },
-		{ "Sigue la {flecha} amarilla.", "alegre", "arrow" },
+	G.hola = { { "¡Soy {Bujía}! Pulsa {Picar} en la piedra.", "alegre", "talk" } }
+	G.llegada = { { "¡{Pica} aquí!", "asombro", "drill" } }
+	G.primeraRoca = { { "¡A tu {mochila}!", "asombro", "bag" } }
+	G.llena = { { "¡Mochila llena! Toca {VENDER}.", "asombro", "sell" } }
+	G.vende = { { "¡{Vende} tus piedras!", "alegre", "sell" } }
+	G.taladro = { { "¡Mejora tu {taladro}!", "asombro", "up" } }
+	G.taladroHecho = { { "¡{Prueba} tu taladro!", "asombro", "drill" } }
+	G.fin = { { "¡Ya sabes jugar!", "asombro", "star" } }
+	-- Ayudas sueltas
+	G.mochila = { { "¡Más {sitio}!", "alegre", "bag" } }
+	G.robotCompra = { { "Elige tu {robot}.", "alegre", "robot" } }
+	G.robotPon = { { "¡Ponlo a {picar}!", "alegre", "robot" } }
+	G.geoda = { { "¡Taladra la {geoda}!", "asombro", "gem" } }
+	G.combate = {
+		{ "¿Quieres {luchar}?", "pensar", "sword" },
+		{ "Con {PLAZA} sales.", "alegre", "home" },
 	}
-	G.llegada = {
-		{ "Esta es tu {parcela}.", "asombro", "zone" },
-		{ "¡Pica las {rocas}! [[PICAR]].", "alegre", "drill" },
+	-- Atascado: primero late el destino; si sigue igual, esta frase.
+	G.viajar = { { "Pulsa {Picar} en la roca marcada.", "alegre", "drill" } }
+	G.picar = { { "[[PICAR]].", "alegre", "drill" } }
+	-- «Ver la guía» desde los ajustes con la partida avanzada: repaso corto con círculos, sin premios.
+	G.repaso = {
+		{ "[[PICAR]].", "alegre", "drill" },
+		{ "Todo va a tu {mochila}.", "alegre", "bag", "bag", "Tu mochila" },
+		{ "Aquí {vendes}.", "alegre", "sell", "viajeVender", "Vender" },
+		{ "Aquí {mejoras}.", "alegre", "up", "drills", "Taladros" },
+		{ "Aquí hay {robots}.", "alegre", "robot", "shopRobots", "Robots" },
 	}
-	G.robot = { -- paso 2: ya no hay robot de regalo; toca vender
-		{ "¡Qué bien picas!", "asombro", "star" },
-		{ "Ahora, a vender. Toca {VENDER}.", "alegre", "sell" },
-	}
-	G.taladro = {
-		{ "Con tus {monedas}...", "pensar", "coins" },
-		{ "...¡compra un {taladro} mejor!", "alegre", "drill" },
-		{ "Toca {TALADROS}.", "alegre", "drill" },
-	}
-	G.taladroHecho = { { "¡Ahora picas más fuerte!", "asombro", "up" } }
-	G.botas = {
-		{ "¡Mira! Hay {botas}.", "asombro", "speed" },
-		{ "Con botas corres más rápido.", "alegre", "speed" },
-		{ "Están en {TALADROS}, en Mejorar.", "alegre", "drill" },
-	}
-	G.robotCompra = {
-		{ "¿Y un {robot} que pique por ti?", "pensar", "robot" },
-		{ "Toca {ROBOTS} y compra uno.", "alegre", "robot" },
-	}
-	G.robotHecho = {
-		{ "¡Tu {robot} ya pica solo!", "asombro", "robot" },
-		{ "Lo que pica, lo vendes en {VENDER}.", "alegre", "sell" },
-	}
-	G.gachapon = {
-		{ "Esto es el {gachapón}.", "asombro", "capsule" },
-		{ "Con monedas te sale un {robot} sorpresa.", "alegre", "robot" },
-	}
-	G.parcelas = {
-		{ "Hay más {parcelas}, con otras piedras.", "asombro", "zone" },
-		{ "Se abren con un {taladro} mejor.", "alegre", "drill" },
-	}
-	G.fin = {
-		{ "¡Ya sabes jugar!", "asombro", "star" },
-		{ "Pica, vende y mejora.", "alegre", "up" },
-		{ "¡Ahora te toca a ti!", "alegre", "talk" },
-	}
-	G.volver = { { "¡A tu {parcela}! Toca {PARCELAS}.", "alegre", "zone" } }
-	G.viajar = { { "Sigue la {flecha} amarilla.", "alegre", "arrow" } }
 	G.saltar = { { "¡Vale! Estoy en la plaza.", "alegre", "talk" } }
+end
+
+------------------------------------------------------------------ UNA SOLA META (HUD)
+-- Cuentas puras que comparten HudController y GuideController, para que las dos digan lo mismo.
+
+-- Lo que pagaría el puesto ahora por la mochila: igual que GameService.trySell (valor x brillantes,
+-- por la mejora de venta y por el multiplicador de monedas). shiny = Formulas.SHINY_MULTIPLIER.
+function Tutorial.valorMochila(state, shiny)
+	local total = 0
+	for _, entry in if type(state.backpack) == "table" then state.backpack else {} do
+		local value, normal, bright = tonumber(entry.value) or 0, tonumber(entry.normal) or 0, tonumber(entry.shiny) or 0
+		total += value * (normal + bright * shiny)
+	end
+	if total <= 0 or total ~= total or total == math.huge then
+		return 0
+	end
+	return math.max(math.floor(total * (tonumber(state.sellBonus) or 1) * (tonumber(state.multiplier) or 1)), 1)
+end
+
+-- Cómo va un ahorro. que = "comprar" (ya llega), "vender" (llega si vendes, o la mochila está
+-- llena) o "picar". tengo = parte ya en monedas (0-1); con = contando también la mochila;
+-- faltan = monedas que quedan por picar.
+function Tutorial.ahorro(state, price, bag)
+	local coins = state.coins or 0
+	local full = (state.backpackCount or 0) >= (state.backpackCapacity or math.huge)
+	local que = if coins >= price then "comprar" elseif (bag > 0 and coins + bag >= price) or full then "vender" else "picar"
+	local top = math.max(price, 1)
+	return {
+		que = que, llega = coins + bag >= price, llena = full,
+		tengo = math.clamp(coins / top, 0, 1), con = math.clamp((coins + bag) / top, 0, 1),
+		faltan = math.max(price - coins - bag, 0),
+	}
+end
+
+-- La meta del HUD: el taladro siguiente. nil si ya no queda ninguno.
+function Tutorial.meta(state, shiny)
+	local price = state and state.nextDrillPrice
+	if type(price) ~= "number" then
+		return nil
+	end
+	return Tutorial.ahorro(state, price, Tutorial.valorMochila(state, shiny))
 end
 
 -- Rótulo del aro sobre cada botón (2 o 3 palabras).
@@ -265,13 +277,15 @@ Tutorial.GUIA_ROTULOS = {
 	bag = "Tu mochila",
 	viajeVender = "¡Toca aquí!",
 	drills = "¡Toca aquí!",
+	menu = "¡Toca aquí!", -- en pantallas bajas los botones están dentro de «Menú»
+	buy = "¡Compra!",
 	mochila = "¡Más sitio!",
 	botas = "¡Corre más!",
 	shopRobots = "¡Tu robot!",
 	viajeMinas = "¡A picar!",
 }
 
--- Segundos sin avanzar antes de que Bujía repita la orden (una vez por paso).
+-- Segundos sin avanzar antes de ayudar: la primera vez late el destino; la segunda, Bujía lo repite.
 Tutorial.GUIA_RECORDAR = 18
 
 return Tutorial

@@ -13,7 +13,6 @@
 --   at     = os.time() del último renacer (para la analítica y el panel)
 local Fields = require(script.Parent.Fields)
 local Plantas = require(script.Parent.Plantas)
-local CajaFuerte = require(script.Parent.CajaFuerte)
 
 local Rebirth = {}
 
@@ -85,7 +84,7 @@ function Rebirth.mult(data, id)
 	return 1 + (perk and perk.per * Rebirth.perkLevel(data, id) or 0)
 end
 
--- Lo que paga de más una venta (mochila y Caja Fuerte).
+-- Lo que paga de más una venta (mochila y robots).
 function Rebirth.sellBonus(data)
 	return 1 + Rebirth.SELL_PER * count(data) + Rebirth.perkById.Sell.per * Rebirth.perkLevel(data, "Sell")
 end
@@ -158,7 +157,7 @@ function Rebirth.preview(data)
 		sellAfter = Rebirth.sellBonus(after),
 		-- Lo que se pierde (en rojo) y lo que se queda (en verde).
 		lose = { "Monedas", "Taladro y sus mejoras", "Plantas abiertas", "Encargos de las plantas", "Lo que lleves en la mochila" },
-		keep = { "Robots y tu mina", if CajaFuerte.KEEP_ON_REBIRTH then "Tu Caja Fuerte y lo que guarda" else "Tu Caja Fuerte (vacía)", "Nivel de jugador", "Robodéx, vales y tuercas", "Álbum y tesoros", "Premios del Bloque de la Suerte", "La Estirpe y tus compras" },
+		keep = { "Robots y tu mina", "Las mochilas de tus robots", "Nivel de jugador", "Robodéx, vales y tuercas", "Álbum y tesoros", "Premios del Bloque de la Suerte", "La Estirpe y tus compras" },
 	}
 end
 

@@ -120,8 +120,11 @@ function LegacyService.reset(data, relic)
 	data.mythics = {}
 	data.album = {}
 	data.chests = {}
-	if type(data.silo) == "table" then -- la Caja Fuerte es dinero: se va con las monedas
-		data.silo.ores, data.silo.count = {}, 0
+	-- La Estirpe reinicia también los lotes pendientes de la generación anterior.
+	if type(data.silo) == "table" then
+		local v = data.silo
+		v.bags, v.rest = {}, 0
+		v.auto, v.ores, v.trip, v.count = nil, nil, nil, nil
 	end
 	-- Si lo guardado no cabe en la mina nueva, el resto va al almacén.
 	local room = Formulas.mineSlots(data)

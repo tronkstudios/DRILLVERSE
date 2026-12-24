@@ -1,5 +1,6 @@
 -- Interfaz de bloques hecha por código: monedas, mochila, botones laterales y
 -- paneles de Taladros, Robots y Mina. Los iconos son píxel art propio (Shared.Icons).
+local CollectionService = game:GetService("CollectionService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Mine = require(Shared.Config.Mine)
 local Products = require(Shared.Config.Products)
 local Parcelas = require(Shared.Config.Parcelas)
+local Tutorial = require(Shared.Config.Tutorial)
+local Formulas = require(Shared.Formulas)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local VERSION = require(Shared.Config.Version)
@@ -18,12 +21,12 @@ local RobuxShop = require(script.Parent.RobuxShop)
 local TravelController = require(script.Parent.TravelController)
 local Motion = require(script.Parent.Motion)
 local Inventory = require(script.Parent.Inventory)
-local FloatingNumbers = require(script.Parent.FloatingNumbers)
 local SoundController = require(script.Parent.SoundController)
 local Juice = require(script.Parent.Juice)
 local Toasts = require(script.Parent.Toasts)
 local Ui = require(script.Parent.Ui)
 local Theme = require(script.Parent.Theme)
+local Cabina = require(script.Parent.Cabina)
 local HudLayout = require(script.Parent.HudLayout)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -219,7 +222,7 @@ end
 
 local function buildTop(gui)
 	local band = make("Frame", gui, {
-		Name = "Recursos", Size = UDim2.fromOffset(392, 52), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
+		Name = "Recursos", Size = UDim2.fromOffset(474, 52), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
 		BackgroundColor3 = COLORS.panel, BorderSizePixel = 0,
 	})
 	make("UICorner", band, { CornerRadius = UDim.new(0, 14) })
@@ -238,9 +241,24 @@ local function buildTop(gui)
 	coinChip:SetAttribute("Tutorial", "coins")
 	ui.coinBox, ui.coins = coinChip, coins
 	-- Mochila: cifra y una barra fina que se llena; llena = rojo y la palabra LLENA.
-	local bagChip, bag = chip(band, 3, "bag", 132)
-	bag.Size = UDim2.new(1, -40, 0, 22)
+	-- A la derecha, lo que pagarían ahora por ella: «≈ 45» en dorado, como las monedas.
+	local bagChip, bag = chip(band, 3, "bag", 176)
 	bag.Position = UDim2.new(0, 38, 0.5, -5)
+	local worth = Theme.text(bagChip, "label", {
+		Name = "Vale", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, -5), Size = UDim2.fromOffset(62, 20),
+		TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = COLORS.gold, ZIndex = 2,
+	})
+	ui.bagWorth = worth
+	-- Reparte la ficha entre la cifra y el valor. Llena y en pantalla pequeña, «VENDER» usa todo el ancho.
+	function ui.fitBag()
+		local small = HudLayout.compact()
+		local width = if small then 34 else 39
+		local show = ui.worthFits == true and worth.Text ~= "" and not (small and bag.Text == "VENDER")
+		worth.Visible = show
+		worth.Size = UDim2.fromOffset(width, 20)
+		local reserved = (ui.bagLeft or 40) + (ui.bagRight or 4) + (if show then width+3 else 0)
+		bag.Size = UDim2.new(1, -reserved, 0, if small then 21 else 18)
+	end
 	local bagBack = make("Frame", bagChip, {
 		Name = "Barra", Size = UDim2.new(1, -40, 0, 6), Position = UDim2.new(0, 38, 1, -6), BackgroundColor3 = COLORS.ink, BorderSizePixel = 0, ZIndex = 2,
 	})
@@ -255,12 +273,13 @@ local function buildTop(gui)
 	})
 	bagTap.Activated:Connect(function()
 		if ui.travel then
+			GuiService.SelectedObject=nil
 			ui.travel.go("Sell")
 		end
 	end)
 	ui.bagTap = bagTap
 	-- Potencia
-	local powerChip, power = chip(band, 5, "power", 80)
+	local powerChip, power = chip(band, 5, "power", 108)
 	power.TextColor3 = RGB(205, 170, 255)
 	powerChip:SetAttribute("Tutorial", "power")
 	ui.powerChip, ui.power = powerChip, power
@@ -270,9 +289,10 @@ local function buildTop(gui)
 	for i, order in { 2, 4 } do
 		seps[i] = make("Frame", band, { Name = "Separador", LayoutOrder = order, Size = UDim2.fromOffset(2, 28), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.3, BorderSizePixel = 0 })
 	end
+	local dialSize
 	local function fit()
-		local small = HudLayout.compact()
 		local width = HudLayout.bandWidth()
+		local small = HudLayout.compact() or width < 453
 		powerChip.Visible = not small
 		seps[2].Visible = not small
 		band.Size = UDim2.fromOffset(width, small and 46 or 52)
@@ -280,44 +300,45 @@ local function buildTop(gui)
 		-- 22 de márgenes, 10 entre piezas y el separador de 2.
 		if small then
 			local room = width - 44
-			coinChip.Size = UDim2.fromOffset(math.floor(room * 0.46), 40)
-			bagChip.Size = UDim2.fromOffset(room - math.floor(room * 0.46), 40)
+			coinChip.Size = UDim2.fromOffset(math.floor(room * 0.42), 40)
+			bagChip.Size = UDim2.fromOffset(room - math.floor(room * 0.42), 40)
 		else
-			coinChip.Size = UDim2.fromOffset(112, 40)
-			bagChip.Size = UDim2.fromOffset(132, 40)
+			coinChip.Size = UDim2.fromOffset(128, 40)
+			bagChip.Size = UDim2.fromOffset(168, 40)
+			powerChip.Size = UDim2.fromOffset(112, 40)
 		end
+		-- El valor de la mochila, si cabe al lado de la cifra (en la banda más estrecha no: allí lo
+		-- dice la meta con «¡Vende ya!»).
+		dialSize(small)
+		ui.worthFits = bagChip.Size.X.Offset >= 156
+		bag.TextSize = if small then 16 else 19
+		ui.fitBag()
 	end
-	-- Meta siguiente, justo debajo de la banda: qué taladro toca y cuánto te falta. Es el dato
-	-- que más se consulta («¿cuánto me queda?») y antes había que abrir la tienda para verlo.
+	-- La meta, justo debajo de la banda: una sola, el taladro siguiente. Su dibujo, cuánto llevas y qué
+	-- hacer ahora («Faltan 35», «¡Vende y te llega!», «¡Cómpralo!»). La parte clara de la barra es lo
+	-- que pondría la mochila si la vendes. Durante la guía de Bujía manda su tarjeta y esta fila espera.
 	local goal = Theme.card(gui, {
 		Name = "Meta", Size = UDim2.fromOffset(300, 26), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Visible = false,
 	}, COLORS.panel, COLORS.ink, 13)
 	goal:SetAttribute("Tutorial", "meta")
 	goal:FindFirstChild("Borde").Thickness = 2
 	scaled(goal)
-	Icons.new(goal, "drill", { Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2 })
-	ui.goalName = Theme.text(goal, "caption", { Size = UDim2.new(0.5, -34, 1, 0), Position = UDim2.fromOffset(30, 0), ZIndex = 2 })
-	ui.goalText = Theme.text(goal, "caption", { Size = UDim2.new(0.25, -8, 1, 0), Position = UDim2.new(0.75, 0, 0, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.COLORS.coins, ZIndex = 2 })
-	local goalBack, setGoal = Theme.bar(goal, { Size = UDim2.new(0.25, -8, 0, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), ZIndex = 2 }, Theme.COLORS.coins)
+	ui.goalText = Theme.text(goal, "caption", { Size = UDim2.new(0.46, -10, 1, 0), Position = UDim2.fromScale(0.54, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.COLORS.coins, ZIndex = 2 })
+	local goalBack, setGoal = Theme.bar(goal, { Size = UDim2.new(0.54, -42, 0, 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 36, 0.5, 0), ZIndex = 2 }, Theme.COLORS.coins)
+	goalBack.Fill.ZIndex = 4
+	ui.goalBag = make("Frame", goalBack, { Name = "ConMochila", Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.COLORS.coins, BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 3 })
+	make("UICorner", ui.goalBag, { CornerRadius = UDim.new(1, 0) })
 	goalBack.Name = "Barra"
 	ui.goal, ui.setGoal = goal, setGoal
+	dialSize = Cabina.dials(ui,coinChip,bagChip,powerChip,seps)
 	-- La meta va centrada bajo la banda (no bajo el centro de la pantalla: la banda puede ir
 	-- desplazada para no pisar la tarjeta) y tan ancha como ella, para que el nombre quepa.
-	local goalBar = goal:FindFirstChild("Barra") or nil
 	local function placeGoal()
 		local width = if HudLayout.compact() then HudLayout.bandWidth() else 330
 		goal.Position = UDim2.fromOffset(band.AbsolutePosition.X + band.AbsoluteSize.X / 2, band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5)
 		goal.Size = UDim2.fromOffset(width, 26)
-		-- Estrecha (móvil pequeño): sin la barra, nombre y «Faltan …» se reparten el ancho.
-		local narrow = width < 280
-		if goalBar then
-			goalBar.Visible = not narrow
-		end
-		ui.goalName.Size = UDim2.new(if narrow then 0.58 else 0.5, -34, 1, 0)
-		ui.goalText.Position = UDim2.new(if narrow then 0.58 else 0.75, 0, 0, 0)
-		ui.goalText.Size = UDim2.new(if narrow then 0.42 else 0.25, -8, 1, 0)
+		ui.goalNarrow = width < 280 -- móvil pequeño: la pista va en su versión corta
 	end
-	ui.goalName.TextTruncate = Enum.TextTruncate.AtEnd
 	band:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGoal)
 	band:GetPropertyChangedSignal("AbsolutePosition"):Connect(placeGoal)
 	HudLayout.Changed:Connect(fit)
@@ -345,14 +366,56 @@ local function showGoal()
 	-- En pantallas muy bajas (568 x 320) la meta llegaría a la zona del joystick: se quita.
 	local band = ui.band
 	local low = band and band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5 + 26 * HudLayout.scale() > HudLayout.joystickTop()
-	ui.goal.Visible = price ~= nil and price ~= false and not HudLayout.windowOpen() and not aside and not low
+	HudLayout.metaFits = not low
+	-- Una sola meta: con la guía en marcha (GuiaNino) la dice la tarjeta de Bujía.
+	local guiding = player:GetAttribute("GuiaNino") == true
+	ui.goal.Visible = price ~= nil and price ~= false and not guiding and not HudLayout.windowOpen() and not aside and not low and (player:GetAttribute("CombatField") or 0)==0
+end
+
+-- Dibujo del taladro que toca (si no hay uno propio, el de siempre).
+local function goalIcon(id)
+	local name = string.format("drill%02d", id)
+	if ui.goalDrawn then
+		ui.goalDrawn:Destroy()
+	end
+	ui.goalDrawn = Icons.new(ui.goal, if Icons.has(name) then name else "drill", {
+		Name = "Taladro", Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), ZIndex = 2,
+	})
+end
+
+local CELL, CELL_GAP = 78, 9 -- celdas del carril de accesos (buildSide)
+
+-- Etiqueta sobre VENDER: «¡LLENA!» con la mochila llena, «¡TE LLEGA!» si vendiendo ya tienes para
+-- la meta. Sin nada que decir, no está.
+local function sellBadge(what)
+	local sellButton = ui.sideButtons and ui.sideButtons.Vender
+	if not sellButton then
+		return
+	end
+	local badge = sellButton:FindFirstChild("Llena")
+	if not badge then
+		badge = make("TextLabel", sellButton, {
+			Name = "Llena", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 2, 0, 5), Size = UDim2.fromOffset(58, 22),
+			BackgroundColor3 = COLORS.red, Font = Enum.Font.FredokaOne, TextScaled = true, Text = "", TextColor3 = WHITE, ZIndex = 20,
+		})
+		make("UICorner", badge, { CornerRadius = UDim.new(1, 0) })
+		make("UIStroke", badge, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		make("UIPadding", badge, { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) })
+	end
+	badge.Visible = what ~= nil
+	if what then
+		badge.Text = if what == "llena" then "¡LLENA!" else "¡TE LLEGA!"
+		-- Nunca más ancha que su botón (60 en pantallas pequeñas): el vecino la cortaba.
+		badge.Size = UDim2.fromOffset(math.min(if what == "llena" then 66 else 80, (if HudLayout.compact() then 60 else CELL) + 4), 22)
+		badge.BackgroundColor3 = if what == "llena" then COLORS.red else COLORS.gold
+		badge.TextColor3 = if what == "llena" then WHITE else COLORS.ink
+	end
 end
 
 -- Accesos a la izquierda (bóveda, "HUD Design": un carril de cuadrados iguales, 2 de ancho).
 -- PC: el carril centrado en la altura. Pantallas bajas: un botón «Menú» lejos del joystick que
 -- abre la misma rejilla en bandeja; elegir algo la cierra. Premios y la tienda de Robux entran
 -- aquí cuando aparecen (sus módulos deciden si se ven).
-local CELL, CELL_GAP = 76, 8
 local function buildSide(gui)
 	-- Viajes (encargo de Josemi, 19-12): TALADROS, VENDER y MINAS llevan al sitio de verdad y allí
 	-- se usa el mostrador; si ya estás al lado, abre la tienda o vende (TravelController /
@@ -360,9 +423,9 @@ local function buildSide(gui)
 	local buttons = {
 		{ name = "Taladros", icon = "drill", color = COLORS.orange, click = function() ui.travel.go("Drills") end },
 		{ name = "Vender", label = "Vender", icon = "sell", color = COLORS.green, tutorial = "viajeVender", click = function() ui.travel.go("Sell") end },
-		{ name = "Minas", label = "Minas", icon = "zone", color = RGB(150, 104, 62), tutorial = "viajeMinas", click = function() togglePanel("Minas") end },
+		{ name = "Minas", label = "Minas", icon = "mine", color = RGB(150, 104, 62), tutorial = "viajeMinas", click = function() togglePanel("Minas") end },
 		{ name = "Robots", icon = "robot", color = COLORS.blue, click = function() togglePanel("Miners") end },
-		{ name = "Mochila", icon = "bag", color = COLORS.red, click = function()
+		{ name = "Mochila", icon = "inventory", color = COLORS.red, click = function()
 			ui.inventoryTab = 3
 			togglePanel("Inventory")
 		end },
@@ -384,16 +447,36 @@ local function buildSide(gui)
 	})
 	ui.side = side
 	-- Botón «Menú» para pantallas bajas.
-	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60), AnchorPoint = Vector2.new(0, 0), Position = UDim2.fromOffset(14, 8), BackgroundColor3 = COLORS.blue, Visible = false }, "menu", true, function()
+	local menu = button(gui, { Name = "Menu", Size = UDim2.fromOffset(60, 60) , AnchorPoint = Vector2.new(0, 0), Position = UDim2.fromOffset(14, 8), BackgroundColor3 = COLORS.blue, Visible = false }, "robot", true, function()
 		player:SetAttribute("MenuAbierto", not player:GetAttribute("MenuAbierto"))
 	end)
 	menu.label.Text = "Menú"
+	Cabina.key(menu.frame,menu.label,RGB(14,167,174))
+	menu.frame:SetAttribute("Tutorial", "menu") -- BujiaGuia lo señala si el botón que toca está dentro
 	scaled(menu.frame)
 	ui.menu = menu
 	local playerGui = player:WaitForChild("PlayerGui")
 	ui.menuDot = make("Frame", menu.frame, { Name = "Punto", Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = COLORS.red, Visible = false, ZIndex = 5 })
 	make("UICorner", ui.menuDot, { CornerRadius = UDim.new(1, 0) })
 	make("UIStroke", ui.menuDot, { Thickness = 2, Color = Color3.new(1, 1, 1) })
+
+	-- En PC, una ventana alta (la mochila, o una tienda si la pantalla es baja) llega hasta los diales y
+	-- sus cifras asomaban cortadas por detrás: mientras las tape, no se ven.
+	local function fitBand()
+		if HudLayout.compact() or not ui.band then
+			return
+		end
+		local clear = true
+		if HudLayout.windowOpen() then
+			local edge = ui.band.AbsolutePosition.Y + ui.band.AbsoluteSize.Y
+			for _, frame in CollectionService:GetTagged("PanelGrande") do
+				if frame:IsDescendantOf(playerGui) and frame.Visible and frame.AbsolutePosition.Y < edge - 2 then
+					clear = false
+				end
+			end
+		end
+		ui.band.Visible = clear
+	end
 
 	local function arrange()
 		local small = HudLayout.compact()
@@ -447,7 +530,10 @@ local function buildSide(gui)
 			ui.band.Visible = not (open and not profile.portrait and not window)
 		else
 			grid.FillDirectionMaxCells = 2
-			ui.band.Visible = true
+			fitBand()
+			if window then
+				task.delay(0.3, fitBand) -- otra vez cuando la ventana acaba de entrar
+			end
 			side.AnchorPoint = Vector2.new(0, 0.5)
 			side.Position = UDim2.new(0, 14, 0.5, 0)
 			-- Al taladrar sin parar el carril se aparta; vuelve al soltar.
@@ -464,9 +550,12 @@ local function buildSide(gui)
 	for i, def in buttons do
 		local b = button(side, { Name = def.name, Size = UDim2.fromOffset(CELL, CELL), BackgroundColor3 = def.color, LayoutOrder = i }, def.icon, true, function()
 			player:SetAttribute("MenuAbierto", nil) -- elegir algo cierra la bandeja
+			GuiService.SelectedObject=nil
 			def.click()
 		end)
 		b.label.Text = def.label or def.name
+		Cabina.key(b.frame,b.label,def.color)
+		b.frame.SelectionOrder=i
 		if def.tutorial then
 			b.frame:SetAttribute("Tutorial", def.tutorial) -- TutorialController los descubre a su tiempo
 		end
@@ -623,7 +712,7 @@ local function build()
 	end
 	-- Mando: la cruceta izquierda abre y cierra la tienda de taladros.
 	game:GetService("ContextActionService"):BindAction("DrillverseTiendaMando", function(_, inputState)
-		if inputState == Enum.UserInputState.Begin then
+		if inputState == Enum.UserInputState.Begin and not require(script.Parent.Controles).busy() then
 			togglePanel("Drills")
 			return Enum.ContextActionResult.Sink
 		end
@@ -635,11 +724,13 @@ local function build()
 			renderMine()
 		end
 	end)
-	player:GetAttributeChangedSignal("VentanaCentro"):Connect(function()
-		if ui.goal then
-			showGoal()
-		end
-	end)
+	for _, name in { "VentanaCentro", "GuiaNino" } do
+		player:GetAttributeChangedSignal(name):Connect(function()
+			if ui.goal then
+				showGoal()
+			end
+		end)
+	end
 	gui.Parent = player:WaitForChild("PlayerGui")
 	updateScale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -668,6 +759,8 @@ local function render()
 		end
 	end
 	-- En móvil el carril está plegado: el punto rojo del Menú avisa de que hay algo útil dentro.
+	local worth = Tutorial.valorMochila(state, Formulas.SHINY_MULTIPLIER)
+	local plan = Tutorial.meta(state, Formulas.SHINY_MULTIPLIER)
 	local canBuy = state.nextDrillPrice ~= nil and state.nextDrillPrice ~= false and state.coins >= state.nextDrillPrice
 	local bagFull = state.backpackCount >= state.backpackCapacity
 	if changed("canBuy", canBuy) then
@@ -678,44 +771,51 @@ local function render()
 	local full = ratio >= 1
 	-- Mochila llena: etiqueta «¡LLENA!» en el botón VENDER y punto en el Menú (móvil), y la cifra
 	-- de la banda se puede tocar para ir a vender. Sin flechas hasta el puesto: VENDER te lleva.
+	local call = if full then "llena" elseif plan and plan.que == "vender" then "llega" else nil
 	if changed("bagFull", full) then
-		ui.menuDot.Visible = canBuy or full
 		ui.bagTap.Visible = full
-		local sellButton = ui.sideButtons and ui.sideButtons.Vender
-		if sellButton then
-			local badge = sellButton:FindFirstChild("Llena")
-			if not badge then
-				badge = make("TextLabel", sellButton, {
-					Name = "Llena", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(58, 24),
-					BackgroundColor3 = COLORS.red, Font = Enum.Font.FredokaOne, TextScaled = true, Text = "¡LLENA!", TextColor3 = WHITE, ZIndex = 20,
-				})
-				make("UICorner", badge, { CornerRadius = UDim.new(1, 0) })
-				make("UIStroke", badge, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-			end
-			badge.Visible = full
-		end
 	end
+	if changed("sellCall", call or "") then
+		sellBadge(call)
+	end
+	ui.menuDot.Visible = canBuy or call ~= nil
 	if changed("bag", state.backpackCount * 100000 + state.backpackCapacity) then
 		ui.bag.Text = if full then "VENDER" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
+		ui.fitBag()
 		ui.bag.TextColor3 = if full then RGB(255, 150, 160) else WHITE
 		TweenService:Create(ui.bagFill, TweenInfo.new(0.2), { Size = UDim2.fromScale(math.min(ratio, 1), 1) }):Play()
-		ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif ratio >= 0.8 then COLORS.gold else COLORS.blue
-		FloatingNumbers.backpack(state.backpackCount)
+		ui.bagFill.BackgroundColor3 = if full then COLORS.red elseif ratio >= 0.8 then COLORS.gold else RGB(62,238,218)
+		ui.indicarCarga(ratio)
+	end
+	if changed("bagWorth", worth) then
+		ui.bagWorth.Text = if worth > 0 then "≈" .. NumberFormat(worth, true) else ""
+		ui.fitBag()
 	end
 	-- Potencia: cifra corta en la banda; con multiplicador, «x1.5» al lado.
 	if shown.power ~= state.power or shown.multiplier ~= state.multiplier then
 		shown.power, shown.multiplier = state.power, state.multiplier
 		ui.power.Text = NumberFormat(state.power, true) .. (if state.multiplier > 1.001 then string.format(" x%.1f", state.multiplier) else "")
 	end
-	-- Meta siguiente: nombre del taladro, barra y lo que falta.
-	local price = state.nextDrillPrice
+	-- La meta: dibujo del taladro siguiente, barra (monedas + mochila) y una sola pista.
 	showGoal()
-	if price and (shown.goalPrice ~= price or shown.goalCoins ~= state.coins or shown.goalName ~= state.nextDrillName) then
-		shown.goalPrice, shown.goalCoins, shown.goalName = price, state.coins, state.nextDrillName
-		ui.goalName.Text = tostring(state.nextDrillName)
-		ui.setGoal(math.clamp(state.coins / math.max(price, 1), 0, 1), if canBuy then Theme.COLORS.ok else Theme.COLORS.coins, true)
-		ui.goalText.Text = if canBuy then "¡Cómpralo!" else "Faltan " .. NumberFormat(price - state.coins)
-		ui.goalText.TextColor3 = if canBuy then Theme.COLORS.ok else Theme.COLORS.coins
+	if plan then
+		if changed("goalDrill", state.drill + 1) then
+			goalIcon(state.drill + 1)
+		end
+		local hint = if plan.que == "comprar" then "¡Cómpralo!"
+			elseif plan.que == "picar" then "Faltan " .. NumberFormat(plan.faltan, true)
+			elseif not plan.llega then "¡Vende ya!" -- llena, pero aún no alcanza
+			elseif ui.goalNarrow then "¡Vende ya!"
+			else "¡Vende y te llega!"
+		if changed("goalHint", hint) then
+			ui.goalText.Text = hint
+			ui.goalText.TextColor3 = if plan.que == "comprar" then Theme.COLORS.ok else Theme.COLORS.coins
+		end
+		if changed("goalRatio", plan.tengo) or changed("goalWith", plan.con) then
+			shown.goalWith = plan.con
+			ui.setGoal(plan.tengo, if plan.que == "comprar" then Theme.COLORS.ok else Theme.COLORS.coins, true)
+			ui.goalBag.Size = UDim2.fromScale(plan.con, 1)
+		end
 	end
 
 	-- Cada ventana decide si se repinta: cerradas, solo guardan el estado (ver cada módulo).
@@ -733,6 +833,14 @@ local function render()
 end
 
 -- Estado de misiones y robots (remote QuestState): lo reenvía SquadController.
+-- Acceso de la tarjeta de inicio. Pasa por el mismo viaje y los mismos
+-- controles de servidor que el botón grande del HUD.
+function HudController.goFromGuide(place)
+	if not ui.travel or (place ~= "Sell" and place ~= "Drills") then return end
+	GuiService.SelectedObject=nil
+	ui.travel.go(place)
+end
+
 function HudController.renderQuest(questState)
 	if ui.robotShop then
 		ui.robotShop.renderQuest(questState)

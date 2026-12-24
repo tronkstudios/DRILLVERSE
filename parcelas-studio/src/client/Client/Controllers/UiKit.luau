@@ -3,6 +3,7 @@
 -- cuadrícula con el objeto en 3D y el color de su rareza, y fichas de detalle.
 -- Lo usan RobotShop y los menús nuevos; así todos se ven y se manejan igual.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -15,6 +16,7 @@ local Motion = require(script.Parent.Motion)
 local RGB = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
 
+local Filigrana=require(script.Parent.Filigrana)
 local UiKit = {}
 
 UiKit.COLORS = {
@@ -154,8 +156,9 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 	}, button)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, shine)
 	local label
+	local picture = nil
 	if icon then
-		Icons.new(button, icon, { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(0, 8, 0.5, -1), AnchorPoint = Vector2.new(0, 0.5), ZIndex = 2 })
+		picture = Icons.new(button, icon, { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(0, 8, 0.5, -1), AnchorPoint = Vector2.new(0, 0.5), ZIndex = 2 })
 		label = UiKit.label(button, { Size = UDim2.new(1, -52, 1, -14), Position = UDim2.fromOffset(44, 7), ZIndex = 2 })
 	else
 		label = UiKit.label(button, { Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), ZIndex = 2 })
@@ -175,6 +178,9 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 		SoundController.play("click")
 		onClick()
 	end)
+	Filigrana.accion(button,if button.Size.Y.Offset>0 and button.Size.Y.Offset<42 then .36 else .48)
+	-- Dibujo y texto, centrados juntos entre los remates (antes el dibujo se quedaba en el borde).
+	Filigrana.conjunto(button, picture, label)
 	button.Parent = parent
 	return {
 		frame = button,
@@ -192,6 +198,46 @@ function UiKit.button(parent: Instance?, props: { [string]: any }, text: string,
 			UiKit.shake(button)
 		end,
 	}
+end
+
+-- Botones vecinos con la misma letra: la mayor (hasta `max`) con la que caben todos. Con `total` reparte
+-- además ese ancho según lo que ocupa cada texto y devuelve lo que le toca a cada uno.
+function UiKit.even(buttons: { Button }, max: number, total: number?, gap: number?): { number }
+	local wide, sum, sides = {}, 0, 0
+	for i, button in buttons do
+		wide[i] = TextService:GetTextSize(button.label.Text, 100, FONT, Vector2.new(9999, 400)).X / 100
+		sum += wide[i]
+		sides -= button.label.Size.X.Offset -- lo que se llevan los remates
+	end
+	local size, free = max, 0
+	if total then
+		free = total - (gap or 0) * (#buttons - 1) - sides - 3 * #buttons
+		size = free / sum
+	else
+		for i, button in buttons do
+			size = math.min(size, (button.frame.Size.X.Offset + button.label.Size.X.Offset) / wide[i])
+		end
+	end
+	size = math.clamp(math.floor(size), 11, max)
+	local spare = math.max(0, free - size * sum) / #buttons
+	local widths = {}
+	for i, button in buttons do
+		local limit = button.label:FindFirstChildOfClass("UITextSizeConstraint")
+		if limit then
+			limit.MaxTextSize = size
+		end
+		widths[i] = math.floor(wide[i] * size - button.label.Size.X.Offset + 3 + spare)
+	end
+	return widths
+end
+
+-- Mayúsculas con acentos y eñe: string.upper solo conoce las letras inglesas y dejaba «COMúN».
+local ACCENTS = { ["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ü"] = "Ü", ["ñ"] = "Ñ" }
+function UiKit.upper(text: string): string
+	for low, high in ACCENTS do
+		text = string.gsub(text, low, high)
+	end
+	return string.upper(text)
 end
 
 -- Etiqueta pequeña de color (rareza, función, "TE SIGUE"...).
@@ -383,8 +429,9 @@ export type Window = {
 	ownCompact: boolean, -- true si la ventana trae su propia versión compacta (RobotShop)
 }
 
--- Ventana con cabecera de color, icono grande, X roja y pestañas. Cada pestaña tiene su página.
-function UiKit.window(gui: Instance, name: string, title: string, icon: string, color: Color3, size: Vector2, tabs: { string }): Window
+-- Ventana con la cabecera de la cabina (dibujo en la medalla), X roja y pestañas. Cada pestaña tiene
+-- su página. La pestaña elegida va en azul en todas las ventanas; `color` queda para lo que pinte cada una.
+function UiKit.window(gui: Instance, name: string, title: string, icon: string | Model, color: Color3, size: Vector2, tabs: { string }): Window
 	local frame = UiKit.box(gui, {
 		Name = name, Size = UDim2.fromOffset(size.X, size.Y), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.54),
 		Visible = false, Active = true,
@@ -392,11 +439,19 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 	-- Lienzo de la ventana: algo más claro arriba (bóveda, Ink and Candy).
 	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(175, 182, 200)) }, frame)
 	-- Cabe entera en la pantalla real (móvil en horizontal incluido), no solo por regla de tres.
+	Filigrana.panel(frame,11,.69)
 	local pop = UiKit.scaled(frame, size)
 	frame:SetAttribute("AnimaSola", true) -- entra con su propio rebote (open): PanelNav no la anima
-	local header = UiKit.box(frame, { Size = UDim2.new(1, 0, 0, 54) }, color, 18)
-	Icons.new(header, icon, { Size = UDim2.fromOffset(62, 62), Position = UDim2.fromOffset(6, -12), ZIndex = 3 })
-	UiKit.label(header, { Size = UDim2.new(0.5, -80, 1, -16), Position = UDim2.fromOffset(76, 8), Text = title, TextXAlignment = Enum.TextXAlignment.Left })
+	local header = UiKit.box(frame, { Name = "Cabecera", Size = UDim2.new(1, 0, 0, 54) }, color, 18)
+	local iconProps = { Size = UDim2.fromOffset(38, 38), Position = UDim2.fromOffset(12, 8), ZIndex = 3 }
+	local picture
+	if typeof(icon) == "Instance" then -- un modelo 3D en vez de un dibujo (el Prisma de la Suerte)
+		picture = UiKit.viewport(header, icon, iconProps)
+	else
+		picture = Icons.new(header, icon, iconProps)
+	end
+	local heading = UiKit.label(header, { Name = "Titulo", Size = UDim2.new(0.5, -72, 0, 30), Position = UDim2.fromOffset(60, 12), Text = title, TextXAlignment = Enum.TextXAlignment.Left })
+	Filigrana.cabecera(header, picture, heading, 0.4)
 
 	local window: Window
 	local filled = false -- true con la versión compacta puesta (setFill)
@@ -406,7 +461,7 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 		window.tab = index
 		for i, page in pages do
 			page.Visible = i == index and not filled
-			buttons[i].setColor(if i == index then color else COLORS.row)
+			buttons[i].setColor(if i == index then COLORS.blue else COLORS.row)
 			buttons[i].setTextColor(if i == index then WHITE else COLORS.soft)
 		end
 		if window.onTab then
@@ -415,23 +470,37 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 	end
 	-- Cerrar: sale más rápida que entra y sin rebote (Motion.exit); abrir anula una salida en curso.
 	local function close()
+		pop:SetAttribute("Entrada",(pop:GetAttribute("Entrada") or 0)+1)
 		Motion.exit(frame)
 	end
 	local function open(index: number?)
 		Motion.cancel(frame)
 		frame.Visible = true
-		-- Aparece con un pequeño rebote.
-		pop:SetAttribute("Pop", 0.86)
-		pop.Scale = (pop:GetAttribute("Base") or 1) * 0.86
-		TweenService:Create(pop, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = pop:GetAttribute("Base") or 1 }):Play()
-		pop:SetAttribute("Pop", 1)
 		setTab(index or window.tab)
+		-- Visible activa el diseño compacto. Un tween con el Base de antes lo
+		-- encogía de nuevo al terminar. Animar un factor y consultar el Base actual.
+		if Motion.reduced() then return end
+		local phase=Instance.new("NumberValue")
+		phase.Value=.91
+		local enter=TweenService:Create(phase,TweenInfo.new(.20,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Value=1})
+		local serial=(pop:GetAttribute("Entrada") or 0)+1
+		pop:SetAttribute("Entrada",serial)
+		local function paint()
+			if not frame.Visible or pop:GetAttribute("Entrada")~=serial then return end
+			pop.Scale=(pop:GetAttribute("Base") or 1)*phase.Value
+		end
+		phase.Changed:Connect(paint)
+		enter.Completed:Once(function() paint() phase:Destroy() end)
+		paint()
+		enter:Play()
 	end
 	-- La X va en la esquina, sobresaliendo de la ventana como en los simuladores clásicos, y mide
 	-- 54 x 54 (antes 40 x 40): unos 42 píxeles en un móvil en horizontal, fácil de acertar.
 	-- Sobresale 8, menos que el margen que deja UiKit.scaled, así que nunca se sale de la pantalla.
 	local closeButton = UiKit.button(frame, { Size = UDim2.fromOffset(54, 54), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 8, 0, -8), ZIndex = 5 }, "X", COLORS.red, nil, close)
 	closeButton.frame.Name = "Cerrar"
+	closeButton.label.TextScaled = false
+	closeButton.label.TextSize = 24
 
 	local width = (size.X - 28 - (#tabs - 1) * 8) / #tabs
 	for i, text in tabs do
@@ -448,11 +517,18 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 		table.insert(chrome, buttons[i].frame)
 		table.insert(chrome, pages[i])
 	end
+	-- Algo por debajo del centro, para dejar ver los diales. Si así se saldría por abajo (pantallas
+	-- bajas), sube lo justo para que se vea entera.
+	local function rest(): UDim2
+		local space = Ui.available(gui)
+		local half = size.Y * Ui.fitScale(gui, size.X, size.Y) / 2 + 15
+		return UDim2.new(0.5, 0, 0, math.round(math.min(space.Y * 0.54, math.max(space.Y / 2, space.Y - half))))
+	end
 	local function setFill(on: boolean)
 		filled = on
 		pop:SetAttribute("Lleno", if on then true else nil)
 		frame.Size = if on then UDim2.new(1, -12, 1, -12) else UDim2.fromOffset(size.X, size.Y)
-		frame.Position = if on then UDim2.fromScale(0.5, 0.5) else UDim2.fromScale(0.5, 0.54)
+		frame.Position = if on then UDim2.fromScale(0.5, 0.5) else rest()
 		for _, piece in chrome do
 			piece.Visible = not on
 		end
@@ -532,16 +608,21 @@ function UiKit.window(gui: Instance, name: string, title: string, icon: string, 
 			pop:SetAttribute("Fija", scale)
 			frame.Parent = holder
 			frame.AnchorPoint = Vector2.zero
-			frame.Position = UDim2.fromOffset(-minX * scale + 8, -minY * scale + 16)
+			local padX=math.max(8,math.floor((holder.AbsoluteSize.X-(size.X-minX)*scale)/2))
+			frame.Position=UDim2.fromOffset(-minX*scale+padX,-minY*scale+16)
+			if not scrolled then holder.CanvasPosition=Vector2.zero end
 			holder.CanvasSize = UDim2.fromOffset((size.X - minX) * scale + 24, (size.Y - minY) * scale + 32)
 			scrolled = true
 		elseif scrolled then
 			pop:SetAttribute("Fija", nil)
 			frame.Parent = gui
 			frame.AnchorPoint = Vector2.new(0.5, 0.5)
-			frame.Position = UDim2.fromScale(0.5, 0.54)
 			scrolled = false
 		end
+		if not scrolled then
+			frame.Position = rest()
+		end
+		closeButton.frame.Visible=not scrolled
 		syncHolder()
 		updateScale()
 	end
@@ -568,8 +649,7 @@ function UiKit.rail(window: Frame, items: { { any } }, onPick: (number) -> ()): 
 	local function select(index: number)
 		for i, tab in tabs do
 			local on = i == index
-			tab.frame.BackgroundColor3 = if on then items[i][3] else COLORS.row
-			tab.stroke.Color = if on then WHITE else COLORS.ink
+			tab.frame.BackgroundColor3 = if on then COLORS.blue else COLORS.row
 			tab.frame.Position = UDim2.fromOffset(if on then -88 else -80, 64 + (i - 1) * 86)
 			tab.label.TextColor3 = if on then WHITE else COLORS.soft
 		end
@@ -579,12 +659,13 @@ function UiKit.rail(window: Frame, items: { { any } }, onPick: (number) -> ()): 
 			Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(84, 78), BackgroundColor3 = COLORS.row, BorderSizePixel = 0,
 		}, window)
 		new("UICorner", { CornerRadius = UDim.new(0, 16) }, frame)
-		local stroke = new("UIStroke", { Thickness = 3, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, frame)
+		new("UIStroke", { Thickness = 3, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, frame)
 		new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, RGB(200, 200, 212)) }, frame)
-		Icons.new(frame, item[1], { Size = UDim2.fromOffset(50, 50), Position = UDim2.new(0.5, 0, 0, 2), AnchorPoint = Vector2.new(0.5, 0) })
-		local label = UiKit.label(frame, { Size = UDim2.new(1, -8, 0, 20), Position = UDim2.new(0, 4, 1, -25), Text = item[2] })
+		Icons.new(frame, item[1], { Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0.5, 0, 0, 7), AnchorPoint = Vector2.new(0.5, 0), ZIndex = 2 })
+		local label = UiKit.label(frame, { Size = UDim2.new(1, -20, 0, 18), Position = UDim2.new(0, 10, 1, -27), Text = item[2], ZIndex = 2 })
 		dots[i] = UiKit.dot(frame, { Position = UDim2.new(1, 6, 0, -6), AnchorPoint = Vector2.new(1, 0), Visible = false, ZIndex = 4 }, "!")
-		tabs[i] = { frame = frame, stroke = stroke, label = label }
+		tabs[i] = { frame = frame, label = label }
+		Filigrana.accion(frame, 0.5)
 		frame.Activated:Connect(function()
 			SoundController.play("click")
 			onPick(i)
@@ -594,7 +675,8 @@ function UiKit.rail(window: Frame, items: { { any } }, onPick: (number) -> ()): 
 	return select, dots
 end
 
--- Fila de filtros redondos. Devuelve select(i).
+-- Fila de filtros con el mismo esmalte: azul el elegido, índigo los demás. El ancho natural de cada uno
+-- queda en su atributo Ancho (InventarioAdaptable los reparte en pantallas pequeñas). Devuelve select(i).
 function UiKit.chips(parent: Instance?, props: { [string]: any }, names: { string }, onPick: (number) -> ()): (number) -> ()
 	local row = new("Frame", { BackgroundTransparency = 1 })
 	for key, value in props do
@@ -604,19 +686,25 @@ function UiKit.chips(parent: Instance?, props: { [string]: any }, names: { strin
 	local chips = {}
 	local function select(index: number)
 		for i, chip in chips do
-			chip.BackgroundColor3 = if i == index then COLORS.orange else COLORS.row
-			chip.TextColor3 = if i == index then WHITE else COLORS.soft
+			chip.frame.BackgroundColor3 = if i == index then COLORS.blue else COLORS.row
+			chip.label.TextColor3 = if i == index then WHITE else COLORS.soft
 		end
 	end
 	for i, name in names do
+		local wide = TextService:GetTextSize(name, 15, FONT, Vector2.new(2000, 60)).X + 34
 		local chip = new("TextButton", {
-			Text = name, Font = FONT, TextSize = 15, AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i,
-			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0),
+			Text = "", AutoButtonColor = false, BackgroundColor3 = COLORS.row, BorderSizePixel = 0, LayoutOrder = i, Size = UDim2.new(0, wide, 1, 0),
 		}, row)
-		new("UICorner", { CornerRadius = UDim.new(1, 0) }, chip)
+		chip:SetAttribute("Ancho", wide)
+		new("UICorner", { CornerRadius = UDim.new(0, 12) }, chip)
 		new("UIStroke", { Thickness = 2.5, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, chip)
-		new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, chip)
-		chips[i] = chip
+		local label = UiKit.label(chip, { Name = "Texto", Size = UDim2.new(1, -20, 1, -12), Position = UDim2.fromOffset(10, 6), Text = name, ZIndex = 2 })
+		local limit = label:FindFirstChildOfClass("UITextSizeConstraint")
+		if limit then
+			limit.MaxTextSize = 15
+		end
+		Filigrana.accion(chip, 0.36)
+		chips[i] = { frame = chip, label = label }
 		chip.Activated:Connect(function()
 			SoundController.play("click")
 			select(i)

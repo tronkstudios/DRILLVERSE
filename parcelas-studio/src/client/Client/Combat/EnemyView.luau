@@ -200,6 +200,9 @@ local function attach(model: Instance)
 	end
 	local view = {
 		model = model,
+		secondary = model:FindFirstChild("AdornoJoint",true),
+		stateStart = os.clock(),
+		windup = .65,
 		root = root,
 		motor = arm:FindFirstChild("Spin"),
 		body = joint("BodyJoint"),
@@ -256,6 +259,7 @@ local function attach(model: Instance)
 	local function onState()
 		local state = model:GetAttribute("State")
 		view.state = state
+		view.stateStart=os.clock()
 		local ground = model:GetPivot().Position
 		if state == "Rising" then
 			local accent = model:GetAttribute("Accent")
@@ -274,6 +278,11 @@ local function attach(model: Instance)
 			local attack = model:GetAttribute("Attack") or "Thrust"
 			local def = Combat.Attacks[attack]
 			view.attack = attack
+			view.windup=math.max(.15,model:GetAttribute("WindupTime") or (def and def.windup) or .65)
+			local pos=player.Character and player.Character:GetPivot().Position
+			if pos and (pos-ground).Magnitude<23 then
+				VFX.sound("Warn",root.Position,if def and def.unblockable then 1.27 else .94,if def and def.unblockable then .94 else .69)
+			end
 			highlight.FillTransparency = 1
 			highlight.OutlineTransparency = 0.2
 			highlight.FillColor = (def and def.unblockable) and Color3.fromRGB(255, 150, 30) or Color3.fromRGB(255, 60, 60)
@@ -598,6 +607,31 @@ local function animate(view, frame: number, now: number)
 	roll += wave * gait.roll * math.min(walk, 1) + math.clamp(view.sideways / (size * 3), -1, 1) * 0.12
 	local bob = (math.abs(math.cos(view.phase)) - 0.5) * gait.bob * size * math.min(walk, 1)
 
+	-- Preparación, tensión final y salida. La alerta visual dura lo mismo que la ventana del servidor.
+	local age=math.max(0,now-view.stateStart)
+	if state=="Windup" then
+		local t=math.clamp(age/view.windup,0,1)
+		local draw=.61+.39*(1-(1-t)^2)
+		local brace=math.sin(math.pi*t)
+		armPitch*=draw
+		fistPitch*=draw
+		twist=twist*draw+brace*.078
+		armZ=armZ*draw+size*.044*brace
+		crouch+=.055*brace
+		roll+=.064*brace
+		jawGoal*=draw
+		jitter*=t*t*.7
+	elseif state=="Strike" then
+		local springback=math.sin(math.min(1,age/.23)*math.pi)
+		armZ-=springback*size*.049
+		roll-=springback*.11
+	elseif state=="Recover" then
+		local rebound=math.sin(age*15)*math.exp(-age*4)
+		armPitch+=.34*rebound
+		lean+=.112*rebound
+	end
+	local reduced=player:GetAttribute("ReducedMotion") or game:GetService("GuiService").ReducedMotionEnabled
+	if reduced then jitter=0 end
 	-- Muelles: el golpe sale seco y rebota; lo demás, con calma.
 	local stiff, damp = 140, 15
 	if state == "Strike" then
@@ -636,6 +670,13 @@ local function animate(view, frame: number, now: number)
 		local c0 = body.C0
 		body.Transform = c0:Inverse() * whole * c0 * bodyMove
 		onBody = whole * c0 * bodyMove * c0:Inverse()
+	end
+	local extra=view.secondary
+	if extra and extra.Parent then
+		local flutter=math.sin(now*(if view.kind=="Swarm" then 9 else 4.8)+view.seed)
+		local drag=math.clamp(lean*.53+speed*.013,-.27,.46)
+		local angle=if reduced then 0 else drag+flutter*(.076+math.min(.068,speed*.004))
+		extra.Transform=CFrame.Angles(angle,0,-roll*.44)
 	end
 	local jaw = view.jaw
 	if jaw then
@@ -756,7 +797,8 @@ function EnemyView.start(remotes)
 			local motor = view.motor
 			if motor and motor:IsA("Motor6D") then
 				local fast = state == "Windup" or state == "Strike" or state == "Clash"
-				view.angle += dt * (fast and 42 or 12)
+				local rev=if state=="Windup" then 15+34*math.min(1,(now-view.stateStart)/view.windup)^2 elseif fast then 52 else 10
+				view.angle += dt * rev
 				motor.Transform = CFrame.Angles(0, 0, view.angle)
 			end
 

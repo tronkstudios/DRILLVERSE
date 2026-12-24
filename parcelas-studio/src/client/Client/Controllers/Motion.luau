@@ -37,6 +37,18 @@ function Motion.reduced(): boolean
 	return ok and value == true
 end
 
+-- Acercarse a un valor sin depender de los FPS: rate = rapidez (10 ≈ llega en un cuarto de segundo).
+function Motion.approach(value: number, goal: number, rate: number, dt: number): number
+	return value + (goal - value) * (1 - math.exp(-rate * dt))
+end
+
+-- Curva de 0 a 1 que se pasa un poco y vuelve (la misma forma que Back Out), para lo que no es un Tween.
+function Motion.outBack(u: number): number
+	local c = 1.9
+	u = math.clamp(u, 0, 1) - 1
+	return 1 + (c + 1) * u * u * u + c * u * u
+end
+
 function Motion.tween(object: Instance, time: number, goals: { [string]: any }, style: Enum.EasingStyle?, direction: Enum.EasingDirection?)
 	local tween = TweenService:Create(object, TweenInfo.new(time, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goals)
 	tween:Play()
@@ -153,14 +165,25 @@ function Motion.press(button: GuiButton, scale: UIScale?)
 end
 
 -- Destacar un cambio: crece un poco y vuelve. Con movimiento reducido, nada.
+-- Mientras dura se recuerda la escala de reposo: si se repite a mitad (monedas seguidas), la
+-- segunda parte de ahí y no de la escala ya hinchada, que dejaba el marco cada vez más grande.
+local popping: { [UIScale]: { rest: number, tween: Tween } } = setmetatable({}, { __mode = "k" }) :: any
 function Motion.pop(frame: GuiObject, amount: number?)
 	if Motion.reduced() then
 		return
 	end
 	local scale = scaleOf(frame)
-	local rest = restOf(scale)
+	local busy = popping[scale]
+	local rest = if busy then busy.rest else restOf(scale)
 	scale.Scale = rest * (1 + (amount or 0.12))
-	Motion.tween(scale, Motion.POP, { Scale = rest }, Enum.EasingStyle.Back)
+	local tween = Motion.tween(scale, Motion.POP, { Scale = rest }, Enum.EasingStyle.Back)
+	popping[scale] = { rest = rest, tween = tween }
+	tween.Completed:Connect(function()
+		local now = popping[scale]
+		if now and now.tween == tween then
+			popping[scale] = nil
+		end
+	end)
 end
 
 -- Tiempo de un vuelo según la distancia en píxeles de pantalla (raíz, con suelo y techo).

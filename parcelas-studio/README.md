@@ -1,14 +1,48 @@
-# DRILLVERSE — versión Parcelas recuperada
+# Drillverse · Parcelas
 
-**Versión jugable recomendada:** [DRILLVERSE-Parcelas.rbxl](DRILLVERSE-Parcelas.rbxl).
-Guardada en Studio el 22/12/2026 a las 13:41:42 (hora local), recuperada del USB y comprobada en Play en PC el 23/12. Contiene la plaza, Bujía, las cápsulas, la Caja Fuerte, las 12 parcelas y sus recursos integrados. Sigue siendo un archivo local de desarrollo; no se ha publicado en Roblox.
+**[Descargar el lugar jugable](DRILLVERSE-Parcelas.rbxl)** · [Sonido local de Studio](recursos/sonidos/README.md) · [Bitácora de pruebas](../docs/BITACORA.md)
 
-## Cómo abrirlo en otro PC
+## Jugar desde esta rama
 
-1. Instala [Roblox Studio](https://create.roblox.com/) y [Git](https://git-scm.com/downloads).
-2. Clona el repositorio si no lo tienes: `git clone https://github.com/tronkstudios/DRILLVERSE.git`. Si ya tienes cambios, consérvalos en tu rama antes de actualizar. Usa `git status` y `git pull --ff-only origin main` cuando tu rama main esté limpia.
-3. Abre **parcelas-studio/DRILLVERSE-Parcelas.rbxl** desde Studio. Pulsa Play. Para editar, detén Play y guarda con Ctrl+S. El mapa está integrado en ese archivo.
-4. Si necesitas modificar código con IA, abre la carpeta del repositorio en Claude Code o Codex. Abajo están Rojo y MCP.
+1. Descarga el archivo binario enlazado arriba, o clona esta rama con `git clone --branch codex/arte-economia-2412 https://github.com/tronkstudios/DRILLVERSE.git`.
+2. Abre una copia de `parcelas-studio/DRILLVERSE-Parcelas.rbxl` en [Roblox Studio](https://create.roblox.com/) y pulsa **Play**. La plaza y los modelos ya están en el archivo. Para oír las 32 pistas de desarrollo sigue la [guía del banco de sonido](recursos/sonidos/README.md).
+3. Elige **Picar** o apunta a una piedra del comienzo. Sigue la guía de Bujía hasta vender la primera carga. Con las monedas del encargo y la venta puedes comprar el primer taladro de mano.
+4. En los puestos de la plaza, abre una geoda con un vale o monedas del juego. Comprueba los porcentajes antes de elegir **Taladrar**. Hay un vale gratuito cada 20 horas y otro por cada 15 minutos de juego.
+5. Los ayudantes de la mina cargan sus mochilas, van al puesto y regresan. Las ventas se abonan al entregar la carga. El primer robot especial disponible puede trabajar en la mina mientras sigues controlando tu avatar.
+
+## Controles principales
+
+| Acción | PC | Xbox | PlayStation | Móvil |
+| --- | --- | --- | --- | --- |
+| Picar | Clic o botón Picar | RT | R2 | Tocar piedra o Picar |
+| Usar un puesto | E | X | □ | Tocar la interacción |
+| Elegir y volver | Clic y cierre | A y B | × y ○ | Tocar y cerrar |
+| Recorrer botones | Ratón | Cruceta, LB y RB | Cruceta, L1 y R1 | Tocar y deslizar |
+| Atacar | F | X | □ | Golpe |
+| Defenderse | Mantener C | LT | L2 | Mantener Guardia |
+| Esquivar | Q | B | ○ | Esquiva |
+| Especial | R | Y | △ | Sismo |
+
+El combate usa los controles de la fila correspondiente cuando el personaje está en una zona de lucha. Cerca de una interacción, el puesto tiene prioridad.
+
+## Geodas y recompensas
+
+En una tirada normal con un robot especial disponible, hay un 32 % de turbo, un 30 % de minerales extra, un 37 % de minirrobot y un 1 % de robot especial. Sin candidato especial, el minirrobot pasa al 38 %. Las garantías de rareza alteran ese reparto. El panel calcula los porcentajes para la región y el progreso de cada jugador.
+
+## Verificar la entrega
+
+Desde la raíz del repositorio, con el ejecutable de Luau en el PATH y Python 3.14 o Python 3.10–3.13 con `zstandard` instalado, ejecuta las comprobaciones de Parcelas.
+
+```sh
+python parcelas-studio/tests/verificar.py
+python parcelas-studio/tests/probar.py
+rojo build parcelas-studio/default.project.json -o parcelas-solo-scripts.rbxl
+```
+
+- El verificador compara el nombre, ubicación, clase y contenido de los scripts del archivo completo con los de `src/`. Acepta las diferencias de fin de línea entre sistemas.
+- Las pruebas locales cubren geodas, ayudantes, mochilas, ventas, precios y avisos. Se ejecutan sin conectarse a una partida.
+- El archivo de salida de Rojo sirve para comprobar que compila. Para jugar se necesita el lugar completo del primer enlace.
+- El servidor de prueba local de Studio con `PlaceId == 0` mantiene los datos de esa sesión aislados. No se ha realizado una prueba de compras, persistencia de producción o carga con varios jugadores. Las pruebas de móvil y consola se han hecho con los simuladores de Studio.
 
 ## Rojo y MCP
 
@@ -18,19 +52,13 @@ Guardada en Studio el 22/12/2026 a las 13:41:42 (hora local), recuperada del USB
 - El proyecto Rojo solo administra scripts. Conserva los demás objetos del archivo original. Los builds de este proyecto contienen solo scripts: **no los abras para jugar**. No conectes el proyecto raíz `default.project.json` ni `world.project.json` a Parcelas.
 - En Studio, Assistant → Settings → MCP Servers → Enable Studio as MCP server. Usa Quick Connect para tu cliente. La configuración de Claude Code en `.mcp.json` corresponde a Windows y usa el servidor oficial local; en otros sistemas sigue la [documentación de Roblox](https://create.roblox.com/docs/studio/mcp). No compartas tokens ni ajustes de cuenta. Pide a la IA identificar el archivo correcto antes de editarlo.
 
-## Qué contiene
+## Archivos de esta versión
 
-- `src/`: 209 scripts Luau activos extraídos del archivo exacto, con rutas de Studio y configuración Rojo. El archivo completo contiene además 33 scripts de respaldo o fuera de los servicios mapeados; se conservan dentro del .rbxl.
-- `recursos/modelos-extraidos/`: 26 modelos de la exportación para editar por separado.
-- `recursos/arte-original/`: imágenes originales adicionales del respaldo. Los materiales idénticos ya presentes continúan en [assets](../assets/), incluidos los iconos y sonidos. Los archivos con diferencias relevantes se conservan como variantes sin sobrescribir los del compañero.
-- `referencia-fuentes/` y `referencia-qa/`: fuentes y herramientas históricas del respaldo. Pueden diferir de Studio; no son el código activo y no se ejecutan automáticamente. Sus rutas y pruebas pueden necesitar adaptación.
-- `../.agents/skills/` y `../.claude/skills/`: 12 guías de IA con licencias y referencias. [Guía rápida](../docs/skills/Guia-DRILLVERSE.txt).
+- El lugar completo incluye 292 scripts activos que corresponden a `src/` y 33 scripts de respaldo anteriores.
+- La huella SHA-256 del lugar jugable es `5938544820797afaac36ceb9eb7073fb18ce684f69f26e1be026132903250d96`.
+- [Acabados del mapa](../maps/AcabadosParcelas.luau) contiene la receta de Studio para la decoración y los materiales. El archivo jugable ya los incluye. Para comparar, usa una copia detenida en Edit y selecciona la acción de revisión al inicio del script.
+- Las carpetas de referencia y los modelos extraídos del respaldo corresponden a la recuperación original. El código de juego vigente se encuentra en `src/`.
 
-## Comprobaciones
+Los puestos conservan sus posiciones. Los rótulos de la plaza incorporan esmalte y medallones de oficio, la losa de llegada lleva una espiral dorada y los adornos navideños se guardan por separado.
 
-- Identidad SHA-256 del archivo: 67042485886349342bccf26ac370be0350e54906aeb6d749a592d302437b5c8e
-- Código: revisión de correspondencia de los 209 scripts con sus fuentes serializadas del .rbxl, compilación de Luau y Rojo correctas. Sin coincidencias de patrones usuales de credenciales en el análisis del place (incluidas las secciones descomprimidas) y los archivos de texto nuevos.
-- Play en PC: plaza, HUD, Bujía y ruta a la parcela observados el 23/12. Las pruebas completas de economía, multijugador, móvil, guardado real, compras y sincronización en Studio siguen pendientes.
-- El ZIP completo, archivos privados, cachés, copias antiguas y biblioteca de terceros no se publican. El mapa y los modelos del .rbxl preservan su estado original.
-
-Pruebas de los proyectos antiguos (sin modificar su código): los dos builds de raíz correctos; suite Python 10 correctas, 2 fallos previos (niveles y precios), 2 omitidas por falta de Pillow. No son pruebas del lugar Parcelas.
+Las cabeceras, los diales y los botones del taller, los robots y el inventario comparten el acabado de esmalte. La guía recoloca sus avisos cuando hay otros controles cerca. En móvil aparecen **Abrir taller** y **Vender ahora** al llegar desde el menú.

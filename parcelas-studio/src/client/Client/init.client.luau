@@ -20,6 +20,7 @@ local NpcAnimator = require(Controllers:WaitForChild("NpcAnimator"))
 local GachaController = require(Controllers:WaitForChild("GachaController"))
 local LegacyController = require(Controllers:WaitForChild("LegacyController"))
 
+local SaltoController = require(Controllers:WaitForChild("SaltoController"))
 DrillController.start()
 require(Controllers:WaitForChild("FirstView")).start() -- primera cámara hacia la primera roca, solo una vez
 require(Controllers:WaitForChild("RockLabels")).start() -- barras de vida de las rocas, pintadas aquí
@@ -42,9 +43,9 @@ local RevealController = require(Controllers:WaitForChild("RevealController"))
 RevealController.start() -- tarjeta de premios sorpresa y minerales nuevos
 local LuckPanel = require(Controllers:WaitForChild("LuckPanel"))
 LuckPanel.start() -- panel de Tesoros con las probabilidades (se abre desde la Mochila)
--- Renacer, Caja Fuerte y Bloque de la Suerte (docs/minas-interiores, docs/regiones). Esperan a sus
+-- Renacer, ventas de robots y Bloque de la Suerte (docs/minas-interiores, docs/regiones). Esperan a sus
 -- remotos en su propio hilo: si el servidor aún no los tiene, el resto del arranque no se para.
-for _, name in { "RenacerController", "RenacerFx", "CajaController", "SuerteController" } do
+for _, name in { "RenacerController", "RenacerFx", "VentaRobotsController", "SuerteController", "LanternController", "GeodaPuesto" } do
 	task.spawn(function()
 		local ok, err = pcall(function()
 			require(Controllers:WaitForChild(name)).start()
@@ -66,6 +67,7 @@ local HotbarController = require(Controllers:WaitForChild("HotbarController"))
 HotbarController.start() -- barra de abajo con los objetos en 3D
 NpcAnimator.start()
 GachaController.start()
+task.spawn(require, Controllers:WaitForChild("GeodaEscena")) -- la geoda y sus sonidos, listos antes del primer premio
 LegacyController.start()
 local PlantSway = require(Controllers:WaitForChild("PlantSway"))
 PlantSway.start() -- hojas y hierba que se mecen cerca de la cámara
@@ -83,6 +85,7 @@ BosqueController.start() -- candado en las bocas de mina cerradas del Bosque Ped
 task.spawn(require(Controllers:WaitForChild("CartelController")).start) -- carteles con ilustración (el mapa del bosque)
 HudController.start(function(state)
 	DrillController.setHitsPerSecond(state.hitsPerSecond)
+	SaltoController.render(state) -- broca nueva, roca de prueba y golpes de antes y de ahora
 	BarrierController.setZones(state.zones)
 	BosqueController.setZones(state.zones)
 	SquadController.render(state)

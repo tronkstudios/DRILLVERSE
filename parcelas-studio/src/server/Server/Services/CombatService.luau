@@ -1488,7 +1488,7 @@ function CombatService.useAbility(player: Player, abilityName: string, origin: V
 	return true
 end
 
-local function onAbility(player: Player)
+local function onAbility(player: Player, hint: Instance?)
 	local ps = stateOf(player)
 	local tool = equippedDrill(player)
 	local now = os.clock()
@@ -1497,12 +1497,6 @@ local function onAbility(player: Player)
 	end
 	local style = CombatFormulas.drillStyle(tool:GetAttribute("DrillId"))
 	local abilityName = style.ability
-	-- Pilotando un Brainbot, R lanza su especial (el atributo lo pone BrainbotService en el servidor).
-	local character = player.Character
-	local override = character and character:GetAttribute("BrainbotAbility")
-	if type(override) == "string" and Combat.Abilities[override] then
-		abilityName = override
-	end
 	local def = Combat.Abilities[abilityName]
 	if not def or now - (ps.lastAbility or -math.huge) < def.cooldown * 0.95 then
 		return
@@ -1514,7 +1508,15 @@ local function onAbility(player: Player)
 	if def.shieldTime then
 		ps.invulnUntil = math.max(ps.invulnUntil, now + def.shieldTime)
 	end
-	CombatService.useAbility(player, abilityName)
+	-- El cliente puede señalar a un rival. El servidor conserva posición, alcance, dirección y daño.
+	local enemy=typeof(hint)=="Instance" and enemies[hint] or nil
+	local root=rootOf(player)
+	local aim=nil
+	if root and enemy and enemy.state~="Dying" and enemy.state~="Rising" and enemy.state~="Clash" then
+		local delta=flat(enemy.pos-root.Position)
+		if delta.Magnitude>0.1 and delta.Magnitude<=((def.length or def.range or def.radius or 0)+enemy.size*.5) then aim=delta.Unit end
+	end
+	CombatService.useAbility(player, abilityName,nil,aim)
 end
 
 -- Esquiva: un paso rápido con un instante de invulnerabilidad.

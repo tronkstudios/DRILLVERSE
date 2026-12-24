@@ -192,7 +192,14 @@ function Enganche.offline(data, away)
 		return 0, 0
 	end
 	local seconds = math.min(away, Enganche.OFFLINE.MAX_SECONDS)
-	return math.floor(Enganche.mineRate(data) * Enganche.OFFLINE.SHARE * seconds), seconds
+	-- El ayudante de la geoda solo produce en la partida abierta. La capacidad
+	-- de la caja sí cuenta toda la producción real. El perfil original queda intacto.
+	local base=data
+	if data.brainbots then
+		base=table.clone(data)
+		base.brainbots=nil
+	end
+	return math.floor(Enganche.mineRate(base) * Enganche.OFFLINE.SHARE * seconds), seconds
 end
 
 ------------------------------------------------------------------ MEGAVETA

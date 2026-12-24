@@ -3,7 +3,7 @@
 --     ("-12", "-24", "-36"...). Amarillo y grande si es tuyo, naranja si el golpe ha sido fuerte;
 --     gris y pequeño si es de otro jugador o de un robot; azul si es a la capa de hielo.
 --   · Daño a jugadores: "-8" en rojo encima de cualquier personaje que pierde vida.
---   · Lo que consigues: "+12 Oro" a tu lado; va sumando mientras sigues con el mismo mineral.
+--   · Lo que consigues lo enseña DropsController («+3 Piedra» de la roca a la mochila), una sola vez.
 --   · Ritmo: "¡Ritmo x6!" al encadenar rocas sin parar (solo espectáculo, no cambia premios).
 -- No hace falta tocar el servidor: el daño sale de los cambios de vida que ya se replican.
 -- Los carteles salen de una reserva con tope y los mueve un solo bucle.
@@ -12,7 +12,6 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local RockFeel = require(script.Parent.RockFeel)
-local Looks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("MineralLooks"))
 
 local random = Random.new()
 
@@ -21,10 +20,7 @@ local FloatingNumbers = {}
 local MAX_DISTANCE = 90 -- studs: más lejos no se enseñan números
 local OTHERS_DISTANCE = 45 -- los de los demás, solo de cerca
 local CHAIN_TIME = 0.75 -- s sin golpes para empezar un número nuevo
-local GAIN_HOLD = 2.4 -- s que se queda el contador de mineral sin ganar más
-local GAIN_DELAY = 0.6 -- s que tardan las gemas en llegar a ti
 local INK = Color3.fromRGB(10, 16, 26)
-local WHITE = Color3.new(1, 1, 1)
 local YELLOW = Color3.fromRGB(255, 220, 70)
 local ORANGE = Color3.fromRGB(255, 138, 31)
 local GREY = Color3.fromRGB(205, 205, 215)
@@ -32,10 +28,8 @@ local ICE = Color3.fromRGB(150, 226, 255)
 local RED = Color3.fromRGB(255, 80, 80)
 local GREEN = Color3.fromRGB(110, 235, 120)
 
-local player = Players.LocalPlayer
 local myRock: Instance? = nil -- última roca que has golpeado tú
 local myHitTime = -10
-local lastBackpack: number? = nil
 local finishers: { [Instance]: () -> () } = {} -- último golpe de cada roca
 
 -- 1234 -> "1.2K", 2500000 -> "2.5M"
@@ -65,8 +59,6 @@ type Tag = {
 }
 local tags: { Tag } = {}
 local orders = 0
-local icon: ViewportFrame? = nil -- mineral en 3D del contador (ver showIcon)
-local iconName = ""
 
 local function newTag(): Tag
 	local anchor = Instance.new("Attachment")
@@ -135,9 +127,6 @@ local function take(position: Vector3, text: string, color: Color3, height: numb
 	tag.label.TextTransparency = 0
 	tag.stroke.Transparency = 0
 	tag.scale.Scale = if RockFeel.reducedMotion() then 1 else 0.5
-	if icon and icon.Parent == tag.gui then
-		icon.Parent = nil -- el cartel se reutiliza para otra cosa
-	end
 	tag.gui.Enabled = true
 	return tag
 end
@@ -175,88 +164,12 @@ local function update(dt: number)
 		local fade = math.clamp((part - 0.65) / 0.35, 0, 1)
 		tag.label.TextTransparency = fade
 		tag.stroke.Transparency = fade
-		if icon and icon.Parent == tag.gui then
-			icon.ImageTransparency = fade
-		end
 	end
 end
 
 -- Enseña un texto que sube y se desvanece. size = alto del texto en studs.
 function FloatingNumbers.show(position: Vector3, text: string, color: Color3, size: number?, life: number?)
 	take(position + Vector3.new(random:NextNumber(-0.8, 0.8), 0, random:NextNumber(-0.8, 0.8)), text, color, size or 1.4, life or 0.9)
-end
-
------------------------------------------------------------------- LO QUE CONSIGUES
--- Un solo contador a tu lado: "+4 Oro" -> "+9 Oro" mientras sigues con el mismo mineral.
-local gainTag: Tag? = nil
-local gainOrder, gainTotal, gainName = 0, 0, ""
-local pending: { name: string, color: Color3, at: number }? = nil
-local recentGain, recentGainTime = 0, -10
-
--- Icono 3D del mineral encima del contador (uno solo; cambia de modelo con el mineral).
-local function showIcon(tag: Tag, name: string)
-	local frame = icon
-	if not frame then
-		frame = Instance.new("ViewportFrame")
-		frame.Name = "Mineral"
-		frame.BackgroundTransparency = 1
-		frame.AnchorPoint = Vector2.new(0.5, 1)
-		frame.Position = UDim2.fromScale(0.5, 0.18)
-		frame.Size = UDim2.fromScale(1.5, 1.5)
-		frame.SizeConstraint = Enum.SizeConstraint.RelativeYY
-		frame.Ambient = Color3.fromRGB(170, 170, 185)
-		frame.LightColor = Color3.fromRGB(255, 250, 240)
-		frame.LightDirection = Vector3.new(0.6, -1.3, -0.9)
-		local camera = Instance.new("Camera")
-		camera.FieldOfView = 30
-		camera.CFrame = CFrame.lookAt(Vector3.new(0, 1.1, 4.2), Vector3.zero)
-		camera.Parent = frame
-		frame.CurrentCamera = camera
-		icon = frame
-	end
-	local view = frame :: ViewportFrame
-	if iconName ~= name then
-		iconName = name
-		for _, child in view:GetChildren() do
-			if child:IsA("BasePart") then
-				child:Destroy()
-			end
-		end
-		local def = Looks.def(name)
-		if def then
-			Looks.put(view, def, CFrame.Angles(math.rad(8), math.rad(28), 0), 1.8)
-		end
-	end
-	view.Visible = true
-	view.ImageTransparency = 0
-	view.Parent = tag.gui
-end
-
-local function addGain(name: string, color: Color3, amount: number)
-	task.delay(GAIN_DELAY, function()
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-		if not root or not root:IsA("BasePart") then
-			return
-		end
-		local bright = color:Lerp(WHITE, 0.35)
-		local tag = gainTag
-		if tag and tag.live and tag.order == gainOrder and gainName == name then
-			gainTotal += amount
-			bump(tag, string.format("+%s %s", short(gainTotal), name), bright, 0.45)
-			return
-		end
-		if tag and tag.live and tag.order == gainOrder then
-			tag.keep = false -- mineral distinto: el anterior se va
-			tag.age = math.max(tag.age, tag.life * 0.65)
-		end
-		gainTotal, gainName = amount, name
-		local new = take(root.Position, string.format("+%s %s", short(amount), name), bright, 1.5, GAIN_HOLD, true)
-		new.gui.Adornee = root
-		new.gui.StudsOffset = Vector3.new(0, 4.4, 0)
-		gainTag, gainOrder = new, new.order
-		showIcon(new, name)
-	end)
 end
 
 -- DrillController avisa de cada golpe tuyo: así se sabe qué números de daño son tuyos.
@@ -273,33 +186,9 @@ function FloatingNumbers.finish()
 	end
 end
 
--- Has roto una roca. La cantidad sale de cuánto ha subido la mochila (FloatingNumbers.backpack):
--- si no sube (mochila llena), no se enseña nada.
-function FloatingNumbers.gain(_position: Vector3, name: string, color: Color3)
-	if os.clock() - recentGainTime < 0.5 and recentGain > 0 then
-		addGain(name, color, recentGain)
-		recentGain = 0
-		return
-	end
-	pending = { name = name, color = color, at = os.clock() }
-end
-
--- HudController avisa de cuántas cosas llevas en la mochila cada vez que llega el estado.
-function FloatingNumbers.backpack(count: number)
-	local before = lastBackpack
-	lastBackpack = count
-	if not before or count <= before then
-		return
-	end
-	local waiting = pending
-	pending = nil
-	if waiting and os.clock() - waiting.at < 2 then
-		addGain(waiting.name, waiting.color, count - before)
-	else
-		recentGain = count - before
-		recentGainTime = os.clock()
-	end
-end
+-- DrillController avisa de cada roca rota. Lo ganado ya lo enseña DropsController con la cantidad del
+-- servidor; se deja la función para no tocar a quien la llama.
+function FloatingNumbers.gain(_position: Vector3, _name: string, _color: Color3) end
 
 -- Texto verde suelto, por ejemplo "+250 monedas" al vender.
 function FloatingNumbers.reward(position: Vector3, text: string)

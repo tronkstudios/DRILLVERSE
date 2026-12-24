@@ -1,10 +1,6 @@
--- Cápsulas de robotillos (gacha).
--- Cada región tiene su máquina. Una tirada cuesta monedas (o un vale de cápsula) y da
--- un robotillo de esa cápsula: primero se sortea la rareza y luego uno de esa rareza.
---
--- SOLO JUGANDO: ni los vales ni la suerte se venden, así que las cápsulas no son azar de pago.
--- La máquina enseña igualmente todas las rarezas con su % exacto antes de tirar.
--- No vender nunca monedas por Robux: las tiradas con monedas pasarían a ser de pago.
+-- Geodas de las tres regiones. Se conservan las claves internas de los datos anteriores.
+local Miners = require(script.Parent.Miners)
+
 local Gacha = {}
 
 -- % de cada rareza con suerte x1. Suman 100.
@@ -22,12 +18,12 @@ Gacha.PITY = { E = 50, L = 400 }
 -- Las probabilidades (ODDS, PITY) NO se han tocado.
 Gacha.PRICE = 0.35
 Gacha.PRICE_BASE = 150
-Gacha.MULTI = { 1, 10 } -- tiradas de golpe
+Gacha.MULTI = { 1 } -- tiradas de golpe
 
 Gacha.CAPSULES = {
-	{ id = 1, name = "Cápsula Superficie", firstZone = 1, lastZone = 4, color = Color3.fromRGB(110, 200, 90) },
-	{ id = 2, name = "Cápsula Subsuelo", firstZone = 5, lastZone = 8, color = Color3.fromRGB(170, 110, 255) },
-	{ id = 3, name = "Cápsula Alturas", firstZone = 9, lastZone = 12, color = Color3.fromRGB(90, 190, 255) },
+	{ id = 1, name = "Geoda · Superficie", firstZone = 1, lastZone = 4, color = Color3.fromRGB(110, 200, 90) },
+	{ id = 2, name = "Geoda · Subsuelo", firstZone = 5, lastZone = 8, color = Color3.fromRGB(170, 110, 255) },
+	{ id = 3, name = "Geoda · Alturas", firstZone = 9, lastZone = 12, color = Color3.fromRGB(90, 190, 255) },
 }
 
 -- Suerte: se multiplican entre sí. La máquina enseña el desglose.
@@ -38,7 +34,7 @@ Gacha.LUCK_CAP = 8 -- por si se juntan todas
 
 Gacha.XP_PER_ROLL = 4
 Gacha.DAILY_HOURS = 20 -- cápsula gratis cada 20 horas
-Gacha.PLAYTIME_MINUTES = 30 -- y un vale por cada 30 minutos jugados
+Gacha.PLAYTIME_MINUTES = 15 -- y un vale por cada 15 minutos jugados
 
 -- Robodéx: cada DEX_STEP entradas nuevas hay premio.
 Gacha.DEX_STEP = 10
@@ -79,8 +75,114 @@ function Gacha.odds(luck)
 	return odds
 end
 
+------------------------------------------------------------------ LA TIRADA, EN UNA SOLA CUENTA
+-- Estas tres funciones son la ÚNICA definición de lo que puede salir: con ellas sortea el servidor
+-- (GachaService.roll), con ellas enseña los % la máquina antes de pagar y con ellas se dibuja la
+-- apertura. sinceE / sinceL = tiradas seguidas sin épico / sin legendario ANTES de esta.
+
+-- % de cada rareza en la próxima tirada, garantías incluidas. Segundo valor: garantía que actúa.
+-- La garantía sube a lo prometido todo lo que saldría por debajo; lo mejor conserva su %.
+function Gacha.finalOdds(luck, sinceE, sinceL)
+	local odds, forced = Gacha.odds(luck), nil
+	if (sinceL or 0) + 1 >= Gacha.PITY.L then
+		forced = "L"
+	elseif (sinceE or 0) + 1 >= Gacha.PITY.E then
+		forced = "E"
+	end
+	if forced then
+		local below = 0
+		for _, key in Gacha.ORDER do
+			if key == forced then
+				break
+			end
+			below += odds[key]
+			odds[key] = 0
+		end
+		odds[forced] += below
+	end
+	return odds, forced
+end
+
+-- % de cada mutación (la suerte también las sube): normal, Dorado y Arcoíris suman 100.
+function Gacha.mutationOdds(luck)
+	luck = math.clamp(luck or 1, 1, Gacha.LUCK_CAP)
+	local rainbow = math.min(Miners.MUTATIONS.A.chance * luck, 1)
+	local gold = math.min(Miners.MUTATIONS.G.chance * luck, 1 - rainbow)
+	return { [""] = (1 - rainbow - gold) * 100, G = gold * 100, A = rainbow * 100 }
+end
+
+-- Todo lo que puede salir en la próxima tirada: { id (con mutación), base, rarity, mutation, chance }.
+-- Suma 100. Solo entra lo que de verdad puede tocar. Segundo valor: garantía que actúa.
+function Gacha.outcomes(capsuleId, luck, sinceE, sinceL)
+	local odds, forced = Gacha.finalOdds(luck, sinceE, sinceL)
+	local mutations = Gacha.mutationOdds(luck)
+	local list = {}
+	for _, rarity in Gacha.ORDER do
+		local pool = Miners.capsulePool[capsuleId][rarity]
+		if pool and odds[rarity] > 0 then
+			for _, id in pool do
+				for _, mutation in { "", "G", "A" } do
+					local chance = odds[rarity] / #pool * mutations[mutation] / 100
+					if chance > 0 then
+						table.insert(list, {
+							id = if mutation == "" then id else Miners.withMutation(id, mutation), base = id, rarity = rarity,
+							mutation = if mutation == "" then nil else mutation, chance = chance,
+						})
+					end
+				end
+			end
+		end
+	end
+	return list, forced
+end
+
+-- Elige uno de la lista con un número de 0 a 100.
+function Gacha.pick(list, roll)
+	for _, item in list do
+		roll -= item.chance
+		if roll < 0 then
+			return item
+		end
+	end
+	return list[#list]
+end
+
+-- % en texto. Nunca pone 0 a algo que puede salir: usa los decimales que haga falta.
+function Gacha.percent(value)
+	if value <= 0 then
+		return "0 %"
+	end
+	local decimals = 3
+	if value < 0.01 then
+		decimals = math.min(math.ceil(-math.log10(value)) + 1, 9)
+	end
+	local text = string.format("%." .. decimals .. "f", value)
+	text = text:gsub("0+$", ""):gsub("%.$", "")
+	return (text:gsub("%.", ",")) .. " %"
+end
+
 function Gacha.capsule(id)
 	return Gacha.CAPSULES[id]
+end
+
+-- Los dos bonos suman 62 %. El 1 % de combate pasa al minero si no hay candidato.
+-- Las garantías originales prevalecen frente a cualquier otro resultado.
+local Brainbots = require(script.Parent.Brainbots)
+function Gacha.geode(data, region)
+	local _, forced = Gacha.finalOdds(1, data.gacha.sinceE, data.gacha.sinceL)
+	local pool = {}
+	local cap = Gacha.CAPSULES[region]
+	if not forced then
+		local owned = data.brainbots and data.brainbots.owned or {}
+		for _, bot in Brainbots.List do
+			if bot.zone >= cap.firstZone and bot.zone <= math.min(data.zones or 1, cap.lastZone) and not owned[bot.id] then
+				table.insert(pool, bot.id)
+			end
+		end
+	end
+	local battle = #pool > 0 and 1 or 0
+	return { speed = forced and 0 or 32, ores = forced and 0 or 30, combat = battle,
+		miner = forced and 100 or 38 - battle, pool = pool }
 end
 
 return Gacha

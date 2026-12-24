@@ -2,7 +2,6 @@
 -- de recarga y su efecto. El daño lo decide el servidor.
 --   Tecla R, botón Y del mando o el botón de la pantalla.
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -18,7 +17,7 @@ local Abilities = {}
 
 local remotes
 local lastUse = -math.huge
-local ui = {}
+local pendingAt,noticeUntil=nil,-math.huge
 local WHITE = Color3.new(1, 1, 1)
 
 -- Estilo del taladro que lleva un personaje (o el de por defecto).
@@ -27,11 +26,6 @@ function Abilities.styleOf(character: Model?)
 		for _, item in character:GetChildren() do
 			if item:IsA("Tool") and item:GetAttribute("DrillId") then
 				local style = CombatFormulas.drillStyle(item:GetAttribute("DrillId"))
-				-- Pilotando un Brainbot, R es su especial (el atributo lo pone el servidor).
-				local override = character:GetAttribute("BrainbotAbility")
-				if type(override) == "string" and Combat.Abilities[override] then
-					return setmetatable({ ability = override }, { __index = style }), true
-				end
 				return style, true
 			end
 		end
@@ -523,355 +517,72 @@ local function onAbilityFx(who: Player, abilityName: string, origin: Vector3, di
 	end
 	local style = Abilities.styleOf(who.Character)
 	Poses.play(who.Character, POSE[abilityName] or POSE[def.fx] or "Point")
-	VFX.sound("Clash", origin)
+	VFX.sound(if abilityName=="Quake" or abilityName=="Giga" then "Slam" else "Clash", origin)
 	effect(who, def, origin, dir, type(points) == "table" and points or {}, style.energy)
 end
 
 ------------------------------------------------------------------ USO
-function Abilities.use()
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local style, hasDrill = Abilities.styleOf(character)
-	local def = Combat.Abilities[style.ability]
-	local now = os.clock()
-	if not def or not hasDrill or not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
-		return
-	end
-	if now - lastUse < def.cooldown or Clash.isLocalActive() or Clash.cameraBusy or player:GetAttribute("CombatDisabled") then
-		if ui.scale then
-			-- Aún recargando: el botón da un respingo.
-			ui.scale.Scale = 0.94
-			VFX.tween(ui.scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
-		end
-		return
-	end
-	lastUse = now
-	ui.ready = false
-	remotes.Ability:FireServer()
-	VFX.slam(upper(def.name), style.energy, 0.7, 0.36)
-	if ui.scale then
-		ui.scale.Scale = 0.82
-		VFX.tween(ui.scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
-	end
-	-- Las habilidades de embestida mueven al jugador (tras recogerse, si toca).
-	if def.dash then
-		local dir = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-		local time = 0.3
-		local windup = IMPACT[style.ability] or IMPACT[def.fx] or 0
-		task.delay(windup, function()
-			if not root.Parent then
-				return
-			end
-			animate(time, function()
-				root.AssemblyLinearVelocity = dir * (def.dash / time) + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
-			end, function()
-				root.AssemblyLinearVelocity = dir * 8
-			end)
-		end)
-	end
+-- Los efectos, el desplazamiento y la recarga arrancan con la confirmación del servidor.
+function Abilities.status()
+ local style,held=Abilities.styleOf(player.Character)
+ if not held then
+  local bag=player:FindFirstChildOfClass("Backpack")
+  if bag then style=Abilities.styleOf(bag) end
+ end
+ local def=Combat.Abilities[style.ability]
+ local now=os.clock()
+ if pendingAt and now-pendingAt>1.2 then pendingAt=nil noticeUntil=now+1.4 end
+ return def,math.max(0,lastUse+(def and def.cooldown or 0)-now),pendingAt~=nil,now<noticeUntil
 end
 
------------------------------------------------------------------- ICONOS
--- Dibujos hechos con bloques (como el resto del juego), sobre un lienzo de
--- 0 a 1. "l" = barra de (x1, y1) a (x2, y2) con grosor t; "d" = rombo en
--- (x, y) de lado s; "r" = rectángulo (x, y, ancho, alto, giro). c = "e" pinta
--- con el color de energía (más claro); si no, blanco.
-local ICONS = {
-	-- Taladro clavado hacia abajo, grietas y esquirlas que saltan.
-	Quake = {
-		{ "r", 0.5, 0.06, 0.34, 0.1, 0 },
-		{ "r", 0.5, 0.2, 0.3, 0.18, 0 },
-		{ "r", 0.5, 0.36, 0.2, 0.14, 0 },
-		{ "r", 0.5, 0.48, 0.12, 0.1, 0 },
-		{ "d", 0.5, 0.58, 0.1 },
-		{ "l", 0.04, 0.72, 0.96, 0.72, 0.08 },
-		{ "l", 0.5, 0.72, 0.42, 0.96, 0.06, c = "e" },
-		{ "l", 0.3, 0.74, 0.16, 0.95, 0.05, c = "e" },
-		{ "l", 0.7, 0.74, 0.84, 0.95, 0.05, c = "e" },
-		{ "d", 0.2, 0.5, 0.11, c = "e" },
-		{ "d", 0.8, 0.5, 0.11, c = "e" },
-		{ "d", 0.1, 0.3, 0.07, c = "e" },
-		{ "d", 0.9, 0.3, 0.07, c = "e" },
-	},
-	-- Taladro lanzado hacia delante con líneas de velocidad.
-	Charge = {
-		{ "l", 0.04, 0.28, 0.26, 0.28, 0.07, c = "e" },
-		{ "l", 0.0, 0.5, 0.26, 0.5, 0.08, c = "e" },
-		{ "l", 0.04, 0.72, 0.26, 0.72, 0.07, c = "e" },
-		{ "r", 0.36, 0.5, 0.12, 0.42, 0 },
-		{ "r", 0.5, 0.5, 0.18, 0.34, 0 },
-		{ "r", 0.66, 0.5, 0.16, 0.24, 0 },
-		{ "r", 0.8, 0.5, 0.14, 0.14, 0 },
-		{ "d", 0.9, 0.5, 0.09 },
-	},
-	-- Rayo en zigzag que une dos objetivos.
-	Chain = {
-		{ "l", 0.66, 0.06, 0.36, 0.52, 0.13 },
-		{ "l", 0.36, 0.52, 0.64, 0.48, 0.13 },
-		{ "l", 0.64, 0.48, 0.34, 0.94, 0.13 },
-		{ "d", 0.14, 0.24, 0.14, c = "e" },
-		{ "d", 0.86, 0.76, 0.14, c = "e" },
-		{ "d", 0.18, 0.8, 0.08, c = "e" },
-		{ "d", 0.84, 0.2, 0.08, c = "e" },
-	},
-	-- Punta de taladro en el centro con estela que gira a su alrededor.
-	Whirl = {
-		{ "l", 0.50, 0.34, 0.74, 0.26, 0.1, c = "e" },
-		{ "l", 0.74, 0.26, 0.92, 0.54, 0.07, c = "e" },
-		{ "l", 0.64, 0.58, 0.59, 0.83, 0.1, c = "e" },
-		{ "l", 0.59, 0.83, 0.26, 0.84, 0.07, c = "e" },
-		{ "l", 0.36, 0.58, 0.17, 0.41, 0.1, c = "e" },
-		{ "l", 0.17, 0.41, 0.32, 0.12, 0.07, c = "e" },
-		{ "d", 0.5, 0.5, 0.2 },
-	},
-	-- Taladro pequeño que dispara un haz largo.
-	Laser = {
-		{ "l", 0.3, 0.5, 0.9, 0.5, 0.22, c = "e" },
-		{ "l", 0.3, 0.5, 0.9, 0.5, 0.07 },
-		{ "r", 0.1, 0.5, 0.12, 0.34, 0 },
-		{ "r", 0.22, 0.5, 0.14, 0.24, 0 },
-		{ "d", 0.9, 0.5, 0.16 },
-		{ "l", 0.9, 0.14, 0.9, 0.26, 0.05 },
-		{ "l", 0.9, 0.74, 0.9, 0.86, 0.05 },
-	},
-	-- Taladro enorme en diagonal que revienta lo que tiene delante.
-	Giga = {
-		{ "l", 0.1, 0.9, 0.26, 0.74, 0.13 },
-		{ "r", 0.36, 0.64, 0.32, 0.32, 45 },
-		{ "r", 0.52, 0.48, 0.24, 0.24, 45 },
-		{ "r", 0.65, 0.35, 0.16, 0.16, 45 },
-		{ "d", 0.75, 0.25, 0.1 },
-		{ "l", 0.76, 0.13, 0.77, 0.03, 0.06, c = "e" },
-		{ "l", 0.83, 0.17, 0.91, 0.09, 0.06, c = "e" },
-		{ "l", 0.87, 0.24, 0.97, 0.23, 0.06, c = "e" },
-	},
-}
-local STROKE = Color3.fromRGB(40, 26, 20)
-
-local function drawIcon(canvas: Frame, name: string, energy: Color3)
-	canvas:ClearAllChildren()
-	local def = Combat.Abilities[name]
-	local spec = ICONS[name] or (def and def.fx and ICONS[def.fx])
-	if not spec then
-		return
-	end
-	local light = energy:Lerp(WHITE, 0.55)
-	-- Dos pasadas: primero todos los bordes oscuros y luego los rellenos, así
-	-- las piezas que se tocan se ven como un solo dibujo.
-	for pass = 1, 2 do
-		for _, shape in spec do
-			local kind = shape[1]
-			local x, y, w, h, rotation
-			if kind == "l" then
-				local x1, y1, x2, y2, t = shape[2], shape[3], shape[4], shape[5], shape[6]
-				x, y = (x1 + x2) / 2, (y1 + y2) / 2
-				w, h = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) + t, t
-				rotation = math.deg(math.atan2(y2 - y1, x2 - x1))
-			elseif kind == "d" then
-				x, y, w, h, rotation = shape[2], shape[3], shape[4], shape[4], 45
-			else
-				x, y, w, h, rotation = shape[2], shape[3], shape[4], shape[5], shape[6]
-			end
-			local border = pass == 1 and 5 or 0
-			local block = Instance.new("Frame")
-			block.AnchorPoint = Vector2.new(0.5, 0.5)
-			block.Position = UDim2.fromScale(x, y)
-			block.Size = UDim2.new(w, border, h, border)
-			block.Rotation = rotation
-			block.BorderSizePixel = 0
-			block.BackgroundColor3 = pass == 1 and STROKE or shape.c == "e" and light or WHITE
-			block.ZIndex = 2 + pass
-			block.Parent = canvas
-		end
-	end
+function Abilities.use(target)
+ local character=player.Character
+ local human=character and character:FindFirstChildOfClass("Humanoid")
+ local _,held=Abilities.styleOf(character)
+ local def,left,pending=Abilities.status()
+ if not def or not held or not human or human.Health<=0 or not character:FindFirstChild("HumanoidRootPart")
+  or not remotes or left>0 or pending or Clash.isLocalActive() or Clash.cameraBusy or character:GetAttribute("OnRails")
+  or player:GetAttribute("CombatDisabled") then return false end
+ pendingAt=os.clock()
+ noticeUntil=-math.huge
+ remotes.Ability:FireServer(target)
+ return true
 end
 
------------------------------------------------------------------- BOTÓN
-local function buildUi()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "AbilityHud"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 5
-
-	local button = Instance.new("TextButton")
-	button.AnchorPoint = Vector2.new(1, 1)
-	-- En táctil deja libre el botón de saltar; en ordenador va abajo a la
-	-- derecha, apartado de la columna de botones del borde (Misiones, etc.).
-	local right, bottom = -205, -200
-	if not UserInputService.TouchEnabled then
-		right, bottom = -124, -40
-	end
-	local size = 92
-	-- Móvil pequeño: junto al botón de saltar (que ahí mide 70). Más arriba se metía debajo de la
-	-- tarjeta de la guía y tapaba el contador (visto en Play a 667x375, 19-12).
-	local camera = workspace.CurrentCamera
-	local view = camera and camera.ViewportSize
-	if UserInputService.TouchEnabled and view and math.min(view.X, view.Y) <= 500 then
-		right, bottom, size = -102, -30, 62
-	end
-	button.Position = UDim2.new(1, right, 1, bottom)
-	button.Size = UDim2.fromOffset(size, size)
-	button.Text = ""
-	button.AutoButtonColor = false
-	button.ClipsDescendants = true
-	button.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 18)
-	corner.Parent = button
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.Color = Color3.fromRGB(60, 40, 30)
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = button
-	local scale = Instance.new("UIScale")
-	scale.Parent = button
-	-- Degradado: más claro arriba, como un bloque iluminado.
-	local gradient = Instance.new("UIGradient")
-	gradient.Rotation = 90
-	gradient.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
-	gradient.Parent = button
-
-	local canvas = Instance.new("Frame")
-	canvas.AnchorPoint = Vector2.new(0.5, 0.5)
-	canvas.Position = UDim2.fromScale(0.5, 0.5)
-	canvas.Size = UDim2.fromScale(0.66, 0.66)
-	canvas.BackgroundTransparency = 1
-	canvas.Parent = button
-
-	-- Sombra de recarga que baja como una persiana y número de segundos.
-	local shade = Instance.new("Frame")
-	shade.BackgroundColor3 = Color3.new(0, 0, 0)
-	shade.BackgroundTransparency = 0.4
-	shade.BorderSizePixel = 0
-	shade.Size = UDim2.fromScale(1, 0)
-	shade.ZIndex = 20
-	shade.Parent = button
-	local count = Instance.new("TextLabel")
-	count.AnchorPoint = Vector2.new(0.5, 0.5)
-	count.Position = UDim2.fromScale(0.5, 0.5)
-	count.Size = UDim2.fromScale(0.7, 0.55)
-	count.BackgroundTransparency = 1
-	count.Font = Enum.Font.FredokaOne
-	count.TextScaled = true
-	count.TextColor3 = WHITE
-	count.TextStrokeTransparency = 0
-	count.ZIndex = 21
-	count.Parent = button
-
-	-- Brillo que cruza el botón cuando vuelve a estar listo.
-	local shine = Instance.new("Frame")
-	shine.AnchorPoint = Vector2.new(0.5, 0.5)
-	shine.Size = UDim2.new(0.25, 0, 1.8, 0)
-	shine.Position = UDim2.fromScale(-0.4, 0.5)
-	shine.Rotation = 20
-	shine.BackgroundColor3 = WHITE
-	shine.BackgroundTransparency = 0.45
-	shine.BorderSizePixel = 0
-	shine.ZIndex = 22
-	shine.Parent = button
-
-	-- Tecla en la esquina (R en ordenador, Y en mando).
-	local key = Instance.new("TextLabel")
-	key.AnchorPoint = Vector2.new(1, 1)
-	key.Position = UDim2.new(1, right + 6, 1, bottom + 6)
-	key.Size = UDim2.fromOffset(28, 28)
-	key.BackgroundColor3 = Color3.fromRGB(40, 26, 20)
-	key.Font = Enum.Font.FredokaOne
-	key.TextScaled = true
-	key.TextColor3 = WHITE
-	key.ZIndex = 30
-	key.Parent = gui
-	local keyCorner = Instance.new("UICorner")
-	keyCorner.CornerRadius = UDim.new(0, 8)
-	keyCorner.Parent = key
-	local keyPad = Instance.new("UIPadding")
-	keyPad.PaddingTop = UDim.new(0, 3)
-	keyPad.PaddingBottom = UDim.new(0, 3)
-	keyPad.Parent = key
-
-	local name = Instance.new("TextLabel")
-	name.AnchorPoint = Vector2.new(0.5, 0)
-	name.Position = UDim2.new(1, right - size / 2, 1, bottom + 6)
-	name.Size = if size < 92 then UDim2.fromOffset(92, 16) else UDim2.fromOffset(130, 22)
-	name.BackgroundTransparency = 1
-	name.Font = Enum.Font.FredokaOne
-	name.TextScaled = true
-	name.TextColor3 = WHITE
-	name.TextStrokeTransparency = 0
-	name.Parent = gui
-
-	button.MouseButton1Down:Connect(Abilities.use)
-	ui.gui, ui.button, ui.shade, ui.name, ui.count, ui.canvas = gui, button, shade, name, count, canvas
-	ui.scale, ui.shine, ui.key, ui.ready = scale, shine, key, true
-	gui.Parent = player:WaitForChild("PlayerGui")
-end
-
--- Vuelve a estar lista: brillo que cruza, rebote y aro que se abre.
-local function becameReady(color: Color3)
-	ui.shine.Position = UDim2.fromScale(-0.4, 0.5)
-	VFX.tween(ui.shine, 0.45, { Position = UDim2.fromScale(1.4, 0.5) })
-	ui.scale.Scale = 1.18
-	VFX.tween(ui.scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-	local ring = Instance.new("Frame")
-	ring.AnchorPoint = Vector2.new(0.5, 0.5)
-	ring.Position = UDim2.fromScale(0.5, 0.5)
-	ring.Size = UDim2.fromScale(1, 1)
-	ring.BackgroundTransparency = 1
-	ring.ZIndex = 25
-	ring.Parent = ui.button
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 18)
-	corner.Parent = ring
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 6
-	stroke.Color = color:Lerp(WHITE, 0.5)
-	stroke.Parent = ring
-	VFX.tween(stroke, 0.4, { Thickness = 0, Transparency = 1 })
-	task.delay(0.45, ring.Destroy, ring)
-end
-
-local function updateUi()
-	local style, hasDrill = Abilities.styleOf(player.Character)
-	local def = Combat.Abilities[style.ability]
-	local inCombatArea = (player:GetAttribute("CombatField") or 0) ~= 0 or player:GetAttribute("OpenWorld") == true
-	ui.gui.Enabled = hasDrill and def ~= nil and inCombatArea and not Clash.cameraBusy and not player:GetAttribute("CombatDisabled")
-		and not player:GetAttribute("Cinematic") -- oculto durante las escenas
-	if not def then
-		return
-	end
-	-- El dibujo solo se rehace al cambiar de taladro.
-	local look = style.ability .. "|" .. tostring(style.energy)
-	if ui.look ~= look then
-		ui.look = look
-		drawIcon(ui.canvas, style.ability, style.energy)
-	end
-	local left = math.max(def.cooldown - (os.clock() - lastUse), 0)
-	ui.button.BackgroundColor3 = style.energy:Lerp(Color3.new(0, 0, 0), 0.2)
-	ui.count.Text = left > 0 and string.format("%d", math.ceil(left)) or ""
-	ui.shade.Size = UDim2.fromScale(1, left / def.cooldown)
-	ui.name.Text = def.name
-	local gamepad = string.find(UserInputService:GetLastInputType().Name, "Gamepad") ~= nil
-	ui.key.Visible = gamepad or not UserInputService.TouchEnabled
-	ui.key.Text = gamepad and "Y" or "R"
-	if left <= 0 and not ui.ready then
-		ui.ready = true
-		if ui.gui.Enabled then
-			becameReady(style.energy)
-		end
-	end
+local function accepted(abilityName,aim)
+ local def=Combat.Abilities[abilityName]
+ if not def then return end
+ lastUse=os.clock()
+ pendingAt=nil
+ noticeUntil=-math.huge
+ local character=player.Character
+ local root=character and character:FindFirstChild("HumanoidRootPart")
+ if not root then return end
+ local style=Abilities.styleOf(character)
+ VFX.slam(upper(def.name),style.energy,0.7,0.36)
+ if not def.dash then return end
+ local dir=Vector3.new(aim.X,0,aim.Z)
+ if dir.Magnitude<0.01 then return end
+ dir=dir.Unit
+ local time=.3
+ task.delay(IMPACT[abilityName] or IMPACT[def.fx] or 0,function()
+  if not root.Parent then return end
+  animate(time,function()
+   if root.Parent and not character:GetAttribute("OnRails") then
+    root.AssemblyLinearVelocity=dir*(def.dash/time)+Vector3.new(0,root.AssemblyLinearVelocity.Y,0)
+   end
+  end,function()
+   if root.Parent and not character:GetAttribute("OnRails") then root.AssemblyLinearVelocity=dir*8 end
+  end)
+ end)
 end
 
 function Abilities.start(combatRemotes)
-	remotes = combatRemotes
-	remotes.Ability.OnClientEvent:Connect(onAbilityFx)
-	buildUi()
-	task.spawn(function()
-		while true do
-			updateUi()
-			task.wait(0.1)
-		end
-	end)
+ remotes=combatRemotes
+ remotes.Ability.OnClientEvent:Connect(function(who,abilityName,origin,dir,points)
+  if who==player and typeof(dir)=="Vector3" then accepted(abilityName,dir) end
+  onAbilityFx(who,abilityName,origin,dir,points)
+ end)
+ player.CharacterRemoving:Connect(function() pendingAt=nil end)
 end
-
 return Abilities

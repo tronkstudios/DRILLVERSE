@@ -3,6 +3,7 @@
 -- ella; si no, taladra la roca que tengas delante al alcance del brazo.
 -- El cliente solo pide golpes; el servidor decide el daño.
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,6 +23,8 @@ local TURN_COS = math.cos(math.rad(60)) -- más de lado que esto, ni se gira ni 
 local FULL_ASK_GAP = 2.5 -- con la mochila llena se pregunta al servidor como mucho cada 2,5 s
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local Controls = require(script.Parent.Controles)
+local Target = require(script.Parent.Objetivo)
 local player = Players.LocalPlayer
 
 local DrillController = {}
@@ -31,14 +34,17 @@ local pointer = Vector2.zero
 local hitsPerSecond = 3
 local lastHit = 0
 local lastRockPosition = nil -- última roca que has golpeado tú (para saber si la rotura es tuya)
+local lastLucky = false -- era el Prisma de la Suerte: no suelta mineral
 local lastRockName = nil -- su mineral, para el "+1 Oro" al romperla
 local lastRockMaterial = nil -- y de qué estaba hecha (chispas, fragmentos y sonido)
 local bagFull = false -- mochila llena: las gemas no vuelan hacia ti, porque no te llevas nada
 local lastFullAsk = -math.huge
 local pressId = 0 -- cada pulsación nueva (para que el sonido de «no» salga al momento)
 local deniedPress = 0 -- última pulsación que ya ha sonado a «mochila llena»
+local mouseHeld = false -- pica con el botón del ratón (no con el dedo ni con el mando)
 local stall = DrillReach.tracker() -- el personaje va hacia la roca pero ya no se acerca
 local rockParts = setmetatable({}, { __mode = "k" }) -- [roca] = sus piezas (no cambian)
+local walkingByHand = false -- el jugador mueve el personaje con el mando, las teclas o el dedo
 local approaching = false -- el personaje está caminando solo hacia la roca pulsada
 local standPoint = Vector3.zero -- hasta dónde tiene que acercarse
 local warnedEffects = false
@@ -64,7 +70,9 @@ end
 -- está parado, cancelaría el paso. Si el jugador se mueve por su cuenta, manda él.
 local function approachStep()
 	local humanoid, root = humanoidAndRoot()
-	if not approaching or not humanoid or humanoid.MoveDirection.Magnitude > 0.1 then
+	-- Aquí el mando ya ha escrito su orden de este fotograma y el acercamiento todavía no.
+	walkingByHand = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.1
+	if not approaching or not humanoid or walkingByHand then
 		return
 	end
 	local way = (standPoint - root.Position) * Vector3.new(1, 0, 1)
@@ -139,6 +147,15 @@ local function rockInFront(root, reach)
 	return best, false, Vector3.new(best.Position.X, math.max(y, best.Position.Y - best.Size.Y / 2 + 0.6), best.Position.Z)
 end
 
+-- El ratón se lee en cada fotograma: la posición que trae la pulsación puede ser la de antes de
+-- moverlo (pulsar justo al llegar a la roca), y sin otro movimiento no se corregía nunca.
+local function followMouse()
+	if mouseHeld then
+		pointer = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+	end
+end
+
+local NEAR_MISS = 0.8 -- studs
 local function rockUnderPointer()
 	local camera = workspace.CurrentCamera
 	-- input.Position no cuenta la barra superior de Roblox: hay que usar ScreenPointToRay.
@@ -147,6 +164,10 @@ local function rockUnderPointer()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = CollectionService:GetTagged("Rock")
 	local result = workspace:Raycast(ray.Origin, ray.Direction * 250, params)
+	if not result then
+		-- Por muy poco: justo en el borde de una roca pequeña o con el dedo, que tapa lo que toca.
+		result = workspace:Spherecast(ray.Origin, NEAR_MISS, ray.Direction * 250, params)
+	end
 	local hit = result and result.Instance
 	local weak = hit ~= nil and hit.Name == "Weak" -- cubo brillante de la Cueva de Cristal
 	while hit and not hit:HasTag("Rock") do
@@ -158,27 +179,31 @@ local function rockUnderPointer()
 	return hit, weak, result and result.Position
 end
 
--- Al andar cambia la cámara aunque el dedo siga quieto. Durante la primera
--- cantera conserva el blanco elegido al pulsar. Arrastrar permite cambiar de roca.
+-- Mientras el personaje camina solo hacia la roca, la cámara va con él y el cursor, quieto, deja de
+-- estar encima: antes eso soltaba el blanco a medio camino y el taladro giraba en vacío a 8 o 10
+-- studs. Ahora la roca pulsada se conserva hasta que se rompe, se aleja, el jugador anda por su
+-- cuenta o arrastra el cursor hasta otra roca.
+local DRAG = 20 -- px que hay que mover el cursor para elegir otra roca sin soltar
 local selectedRock, selectedPoint, pressedAt
 local function releaseRock()
 	selectedRock, selectedPoint, pressedAt = nil, nil, nil
 end
 
 local function aimedRock(root)
-	if selectedRock then
-		if not selectedRock:IsDescendantOf(workspace) or not selectedRock:HasTag("Rock")
-			or not root or (root.Position - selectedRock.Position).Magnitude > APPROACH_RANGE
-			or (pointer - pressedAt).Magnitude > 20 or not player:GetAttribute("GuiaNino") then
-			releaseRock()
-		else
-			return selectedRock, false, selectedPoint
-		end
+	if selectedRock and (not selectedRock:IsDescendantOf(workspace) or not selectedRock:HasTag("Rock")
+		or not root or (root.Position - selectedRock.Position).Magnitude > APPROACH_RANGE
+		or walkingByHand) then
+		releaseRock()
 	end
 	local rock, weak, position = rockUnderPointer()
-	if root and rock and position and rock:GetAttribute("Starter") and player:GetAttribute("GuiaNino")
-		and (rock.Position - root.Position).Magnitude <= APPROACH_RANGE then
-		selectedRock, selectedPoint, pressedAt = rock, position, pointer
+	if selectedRock and rock ~= selectedRock and (not rock or (pointer - pressedAt).Magnitude <= DRAG) then
+		return selectedRock, false, selectedPoint
+	end
+	if root and rock and position and (rock.Position - root.Position).Magnitude <= APPROACH_RANGE then
+		if rock ~= selectedRock then
+			pressedAt = pointer
+		end
+		selectedRock, selectedPoint = rock, position
 	end
 	return rock, weak, position
 end
@@ -209,29 +234,98 @@ end
 
 -- Solo suelta o mueve el taladro el control que inició el golpe. El segundo dedo
 -- puede mover el joystick, saltar o tocar el HUD sin cambiar el objetivo.
+-- Solo las piedras de bienvenida admiten una pulsación corta. Mantienen
+-- el mismo alcance, ritmo, daños y validaciones del servidor que las demás.
+local welcome,deadline
+local function clearWelcome()
+	welcome,deadline=nil,nil
+	player:SetAttribute("PicarUna",nil)
+end
+local function firstTarget(root)
+	if not root then return end
+	local marker=player.PlayerGui:FindFirstChild("GestoGuia")
+	local focus=marker and marker.Enabled and marker.Adornee
+	if focus and focus:GetAttribute("Bienvenida") and focus:HasTag("Rock") and (focus.Position-root.Position).Magnitude<=21 then return focus end
+	local zone=workspace:FindFirstChild("CanteraBienvenida")
+	local best,score=nil,18
+	for _,p in zone and zone:GetChildren() or {} do
+		if p:IsA("BasePart") and p:GetAttribute("Bienvenida") and p:HasTag("Rock") then
+			local v=(p.Position-root.Position)*Vector3.new(1,0,1)
+			local d=v.Magnitude
+			if d<score and (d<.01 or v.Unit:Dot(root.CFrame.LookVector)>.29) then best,score=p,d end
+		end
+	end
+	return best
+end
+function DrillController.picarUna(rock)
+	if not rock or not rock:IsA("BasePart") or not rock:GetAttribute("Bienvenida") or not rock:HasTag("Rock") or not Controls.foot() then return false end
+	local humanoid,root=humanoidAndRoot()
+	if not root or humanoid.Health<=0 or (rock.Position-root.Position).Magnitude>23 then return false end
+	if not equippedDrill() then
+		local bag=player:FindFirstChildOfClass("Backpack")
+		local best
+		for _,t in bag and bag:GetChildren() or {} do
+			if t:IsA("Tool") and t:GetAttribute("DrillId") and (not best or t:GetAttribute("DrillId")>best:GetAttribute("DrillId")) then best=t end
+		end
+		if not best then return false end
+		humanoid:EquipTool(best)
+	end
+	pressId+=1
+	welcome=rock
+	deadline=os.clock()+4.6
+	player:SetAttribute("PicarUna",true)
+	return true
+end
+local function validWelcome()
+	if not welcome then return false end
+	local humanoid,root=humanoidAndRoot()
+	if walkingByHand or not humanoid or humanoid.Health<=0 or humanoid.Jump or not root or os.clock()>deadline
+		or not welcome:IsDescendantOf(workspace) or not welcome:HasTag("Rock") or not Controls.foot()
+		or (root.Position-welcome.Position).Magnitude>24 or bagFull or not equippedDrill() then
+		clearWelcome()
+		stopApproach()
+		return false
+	end
+	return true
+end
+
 local function bindControls()
 	local types = Enum.UserInputType
-	local source, finger
+	local source, finger, short, started
 	local function reset()
-		source, finger, holding = nil, nil, false
+		clearWelcome()
+		short=nil
+		source, finger, holding, mouseHeld = nil, nil, false, false
 		releaseRock()
 		stopApproach()
 	end
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or holding then
+		if processed or holding or not Controls.foot() then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.ButtonR2 then
 			source = input.UserInputType
 			pointer = workspace.CurrentCamera.ViewportSize / 2
 		elseif input.UserInputType == types.MouseButton1 or input.UserInputType == types.Touch then
+			if Target.pointer(input) then return end
 			source = input.UserInputType
 			finger = if source == types.Touch then input else nil
 			pointer = Vector2.new(input.Position.X, input.Position.Y)
 		else
 			return
 		end
+		clearWelcome()
+		started=os.clock()
+		local _,root=humanoidAndRoot()
+		local candidate=if input.KeyCode==Enum.KeyCode.ButtonR2 then firstTarget(root) else rockUnderPointer()
+		if candidate and candidate:GetAttribute("Bienvenida") and root and (candidate.Position-root.Position).Magnitude<=23 then
+			short=candidate
+			selectedRock, selectedPoint, pressedAt = candidate, candidate.Position, pointer
+		else
+			short=nil
+		end
 		holding = true
+		mouseHeld = source == types.MouseButton1
 		pressId += 1
 	end)
 	UserInputService.InputChanged:Connect(function(input)
@@ -242,10 +336,13 @@ local function bindControls()
 	UserInputService.InputEnded:Connect(function(input)
 		if input == finger or (source == input.UserInputType and
 			(source == types.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2)) then
+			local tapped = short and os.clock()-started < .4 and not walkingByHand
+			local first=short
 			reset()
+			if tapped then DrillController.picarUna(first) end
 		end
 	end)
-	UserInputService.WindowFocusReleased:Connect(reset)
+	Controls.onCancel(reset)
 	player.CharacterRemoving:Connect(reset)
 end
 
@@ -272,7 +369,8 @@ function DrillController.start()
 		-- "Perforando" = se mantiene pulsado y el último golpe es reciente (giro de la broca y motor).
 		-- Con el taladro en la mano, pulsar siempre hace girar la broca, haya roca o no.
 		local tool = equippedDrill()
-		local drilling = holding and tool ~= nil
+		local assisting = validWelcome()
+		local drilling = (holding or assisting) and tool ~= nil and Controls.foot()
 		DrillAnimator.setDrilling(drilling, hitsPerSecond)
 		SoundController.setDrilling(drilling, hitsPerSecond)
 		if player:GetAttribute("Taladrando") ~= (drilling or nil) then
@@ -286,7 +384,13 @@ function DrillController.start()
 			return
 		end
 		local humanoid, root = humanoidAndRoot()
-		local rock, weak, position = aimedRock(root)
+		followMouse()
+		local rock,weak,position
+		if assisting then
+			rock,weak,position=welcome,false,welcome.Position
+		else
+			rock,weak,position=aimedRock(root)
+		end
 		-- Un toque explícito tiene prioridad. Solo se busca delante si no se pulsó una roca.
 		if root and not rock then
 			rock, weak, position = rockInFront(root, DrillAnimator.reach())
@@ -366,7 +470,8 @@ function DrillController.start()
 		end
 		lastHit = now
 		lastRockPosition = rock.Position
-		lastRockName = rock:GetAttribute("RockId")
+		lastLucky = rock:GetAttribute("Lucky") == true
+		lastRockName = if lastLucky then nil else rock:GetAttribute("RockId")
 		lastRockMaterial = RockFeel.materialOf(rock)
 		-- Primero el golpe: si algún efecto falla, el golpe ya ha llegado al servidor.
 		remotes.Drill:FireServer(rock, weak)
@@ -388,7 +493,7 @@ function DrillController.start()
 		if mine then
 			local count = RockFeel.broke()
 			FloatingNumbers.finish()
-			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull, if typeof(lastRockName) == "string" then lastRockName else nil, function(index, at)
+			DrillAnimator.rockBroken(position, color, true, lastRockMaterial, not bagFull and not lastLucky, if typeof(lastRockName) == "string" then lastRockName else nil, function(index, at)
 				if SoundController.collect then
 					SoundController.collect(index, count, at)
 				end

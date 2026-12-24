@@ -169,15 +169,13 @@ function SquadController.start()
 	panel:AddTag("PanelGrande")
 	panel:SetAttribute("Lateral", true)
 	panel:SetAttribute("AnimarEntrada", true)
-	Ui.scaled(panel)
+	Ui.scaled(panel, true)
 	Ui.canvas(panel)
-	local header = Ui.make("Frame", panel, { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.orange, BorderSizePixel = 0 })
-	Ui.header(header)
-	Ui.text(header, { Size = UDim2.new(1, -70, 1, -14), Position = UDim2.fromOffset(14, 7), Text = "Mis robots" })
-	local _, close = Ui.button(header, { Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = COLORS.red }, nil, function()
+	local header = Ui.make("Frame", panel, { Name = "Cabecera", Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COLORS.orange, BorderSizePixel = 0 })
+	Ui.header(header, "robot", "Mis robots")
+	Ui.close(panel, function()
 		panel.Visible = false
 	end)
-	close.Text = "X"
 	summary = Ui.text(panel, { Size = UDim2.new(1, -24, 0, 22), Position = UDim2.fromOffset(12, 54) })
 	list = Ui.make("ScrollingFrame", panel, {
 		Size = UDim2.new(1, -16, 1, -92), Position = UDim2.fromOffset(10, 84), BackgroundTransparency = 1, BorderSizePixel = 0,

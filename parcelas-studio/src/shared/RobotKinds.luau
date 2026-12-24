@@ -14,9 +14,9 @@ local SCREEN, RUBBER, IRON, STEEL, WHITE, GOLD, CARBON = Parts.SCREEN, Parts.RUB
 -- Pantalla oscura con ojos de neón en el plano z. Los ojos contentos (^ ^) van ocultos.
 local function face(o, y, z, w, h)
 	local style = o.face or "dots"
-	B(w, h - 0.16, 0.14, 0, y, z, SCREEN)
-	B(w - 0.16, h, 0.12, 0, y, z, SCREEN)
-	local front, gap = z - 0.1, w * 0.25
+	Parts.piece(C(0,y,z),w+.08,h+.07,.175,dark(o.body,.34),nil,"Visor")
+	Parts.piece(C(0,y,z-.047),w,h,.152,SCREEN,nil,"Visor")
+	local front, gap = z - 0.144, w * 0.25
 	local ew, eh = w * 0.2, h * 0.5
 	if style == "visor" then
 		B(w * 0.82, h * 0.3, 0.08, 0, y + h * 0.06, front, dark(o.eye, 0.45), nil, 0, 0, 0, "Eye")
@@ -44,50 +44,72 @@ local function face(o, y, z, w, h)
 				B(ew * 1.5, h * 0.12, 0.16, s * gap, y + lift + tall * 0.6, front - 0.02, o.brow or dark(o.body, 0.35))
 			end
 		end
-		if style == "dots" and o.mouth ~= false then -- sonrisa
-			B(w * 0.2, h * 0.08, 0.06, 0, y - h * 0.3, front, o.eye, "N")
-			for _, s in { -1, 1 } do
-				B(w * 0.06, h * 0.1, 0.06, s * w * 0.12, y - h * 0.24, front, o.eye, "N")
+		if style == "dots" and o.mouth ~= false then
+			Parts.piece(C(0,y-h*.224,front)*A(0,0,math.pi),w*.19,h*.176,.081,o.eye,"N","Sonrisa")
+			for _,s in {-1,1} do
+				Parts.piece(C(s*w*.368,y-.192*h,front)*A(0,0,RAD(-26)),w*.042,h*.119,.06,light(o.accent,.35),"N","Visor")
 			end
 		end
 	end
-	for _, s in { -1, 1 } do
-		for _, t in { -1, 1 } do
-			local bar = B(ew * 0.95, h * 0.13, 0.08, s * gap + t * ew * 0.36, y + h * 0.08, front, o.eye, "N", 0, 0, -t * 42, "EyeHappy")
-			bar.Transparency = 1
-		end
+	for _,s in {-1,1} do
+		local eye=Parts.piece(C(s*gap,y+h*.09,front),w*.25,h*.386,.076,o.eye,"N","Sonrisa")
+		eye.Name="EyeHappy"
+		eye.Transparency=1
 	end
 end
 
 ------------------------------------------------------------------ HERRAMIENTA
--- Todos pican con broca; o.tool cambia el adorno de la base. La broca mejora con la rareza.
-local function tool(o, cf, s)
+-- El puño sujeta un taladro de batería. El eje está encima del índice.
+-- La longitud se calcula desde la distancia de trabajo que ya usa el servidor.
+local function tool(o, cf, s, reach)
 	local tier, color = o.tier, o.accent
 	local steel = tier >= 6 and light(o.eye, 0.25) or tier == 5 and GOLD or tier == 4 and STEEL:Lerp(o.accent, 0.35) or STEEL
-	local function part(sx, sy, sz, x, y, z, c, mat)
-		Parts.piece(cf * C(x * s, y * s, z * s), sx * s, sy * s, sz * s, c, mat)
+	local hand = if cf.X < 0 then -1 else 1
+	local glow = if tier >= 4 then o.eye else Parts.CYAN
+	local function part(name, sx, sy, sz, x, y, z, c, mat, rotation, round)
+		local p = Parts.piece(cf * C(x * s, y * s, z * s) * (rotation or CFrame.identity), sx * s, sy * s, sz * s, c, mat, if round then "Cilindro" else "Bisel")
+		p.Name = name
+		return p
 	end
-	part(0.8, 0.58, 0.36, 0, 0, 0.14, color)
-	part(0.58, 0.8, 0.34, 0, 0, 0.14, color)
-	part(0.62, 0.62, 0.14, 0, 0, -0.06, IRON, "M")
-	if o.tool == "claw" then
-		for _, side in { -1, 1 } do
-			part(0.16, 0.34, 0.75, side * 0.46, 0, -0.3, dark(color, 0.15))
-		end
-	elseif o.tool == "hammer" then
-		part(1.1, 0.5, 0.5, 0, 0.56, 0.12, IRON, "M")
-		part(1.2, 0.22, 0.56, 0, 0.56, 0.12, color)
+	local function drum(name, diameter, length, z, c, mat)
+		local p = part(name, length, diameter, diameter, 0, 0.48, z, c, mat, A(0, RAD(90), 0),true)
+	end
+	-- Mango, batería extraíble y dos dedos que rodean el gatillo.
+	part("Empuñadura", 0.3, 0.8, 0.31, 0, -0.02, 0.04, RUBBER, nil, A(RAD(-8),0,0))
+	part("Bateria", 0.56, 0.2, 0.58, 0, -0.4, 0.05, color)
+	part("Zapata", 0.52, 0.09, 0.54, 0, -0.54, 0.06, CARBON)
+	part("Guante", 0.615, 0.57, 0.46, 0, -0.015, 0.198, dark(o.body, 0.1))
+	part("Pulgar", 0.21, 0.392, 0.426, -hand*0.265, 0, -0.03, IRON, "M", A(RAD(22),0,0))
+	for i = 0, 2 do
+		part(if i == 0 then "Indice" else "Pinza", 0.478, 0.155, 0.35, hand * 0.088, 0.129 - i * 0.17, -0.17, IRON:Lerp(steel,.23), "M", A(0,0,RAD(-9*hand)))
+	end
+	-- Cuerpo, tapa de motor, aro eléctrico y mandril.
+	part("TaladroMano", 0.72, 0.55, 0.74, 0, 0.48, 0.096, color)
+	drum("Motor", 0.64, 0.79, 0.126, color)
+	drum("Escape", 0.53, 0.14, 0.56, CARBON, "M")
+	drum("Mandril", 0.63, 0.26, -0.328, CARBON, "M")
+	drum("Aro", 0.657, 0.086, -0.34, glow, "N")
+	for i = 0, 1 do
+		part("Rejilla", 0.729, 0.24, 0.075, 0, 0.48, 0.162+i*0.14, CARBON, nil, A(RAD(-18),0,0))
+	end
+	if o.tool == "hammer" then
+		part("Martillo", 0.91, 0.18, 0.36, 0, 0.81, -0.05, IRON, "M")
 	elseif o.tool == "laser" then
-		part(0.9, 0.9, 0.1, 0, 0, 0.02, o.eye, "N")
-		part(0.26, 0.26, 0.62, 0, 0.5, -0.05, o.eye, "N")
+		part("Mira", 0.14, 0.14, 0.55, 0, 0.81, -0.1, glow, "N")
 	elseif o.tool == "scoop" then
-		part(1, 0.14, 0.95, 0, -0.44, -0.28, IRON, "M")
-		part(1, 0.34, 0.14, 0, -0.34, -0.74, color)
+		part("Pala", 0.84, 0.1, 0.65, 0, 0.13, -0.49, IRON, "M")
+	elseif o.tool == "claw" then
+		for _, side in {-1,1} do
+			part("Garra", 0.11, 0.26, 0.67, side*0.43, 0.48, -0.3, dark(color,0.2))
+		end
 	end
-	Parts.bit(cf * C(0, 0, -0.1 * s), 1.3 * s, 0.66 * s, steel, tier >= 4 and o.eye or WHITE, tier >= 6 and "N" or nil)
+	local axis = cf * C(0, 0.48 * s, -0.43 * s)
+	local distance = reach - math.abs(axis.Position:Dot(axis.LookVector))
+	local joint = Parts.bit(axis, distance / (1 + 0.65 / 7), 0.69 * s, steel, glow, if tier >= 6 then "N" else "M")
+	joint:SetAttribute("Longitud", distance)
 end
 
-local KINDS = {}
+local KINDS = {tool=tool}
 
 -- Pequeño con orugas y cabezón.
 function KINDS.tracked(o)
@@ -115,10 +137,10 @@ function KINDS.tracked(o)
 				B(0.2, 0.52, 0.52, s * 1.03, 1.14, 0, o.accent)
 			end
 		end,
-		armR = function()
+		armR = function(reach)
 			B(0.42, 0.52, 0.52, 0.98, 0.05, 0, dark(o.body, 0.2))
 			B(0.28, 0.28, 0.75, 1.08, -0.02, -0.5, STEEL, "M")
-			tool(o, C(1.08, -0.02, -1), 0.9)
+			tool(o, C(1.08, -0.02, -1), 0.9, reach)
 		end,
 		armL = function()
 			B(0.42, 0.52, 0.52, -0.98, 0.05, 0, dark(o.body, 0.2))
@@ -159,11 +181,11 @@ function KINDS.walker(o)
 				B(0.2, 0.56, 0.56, s * 1.05, 1.52, 0, o.accent)
 			end
 		end,
-		armR = function()
+		armR = function(reach)
 			R(0.6, 0.6, 0.66, 1.2, 0.42, 0, o.accent)
 			B(0.32, 0.6, 0.32, 1.24, -0.05, 0, STEEL, "M")
 			B(0.52, 0.52, 0.86, 1.24, -0.32, -0.36, dark(o.body, 0.2))
-			tool(o, C(1.24, -0.32, -1.05), 1)
+			tool(o, C(1.24, -0.32, -1.05), 1, reach)
 		end,
 		armL = function()
 			R(0.6, 0.6, 0.66, -1.2, 0.42, 0, o.accent)
@@ -202,9 +224,9 @@ function KINDS.crawler(o)
 			R(1.6, 1, 0.85, 0, 0.35, -1.25, light(o.body, 0.12))
 			face(o, 0.34, -1.7, 1.26, 0.7)
 		end,
-		armR = function()
+		armR = function(reach)
 			B(0.34, 0.34, 0.75, 1.2, -0.2, -1.05, STEEL, "M")
-			tool(o, C(1.2, -0.2, -1.55), 0.82)
+			tool(o, C(1.2, -0.2, -1.55), 0.82, reach)
 		end,
 		armL = function()
 			B(0.34, 0.34, 0.7, -1.2, -0.2, -1.05, STEEL, "M")
@@ -253,8 +275,10 @@ function KINDS.flyer(o)
 			B(0.34, 0.34, 0.6, 0, 0.1, 1, dark(o.body, 0.25))
 			B(0.14, 0.7, 0.5, 0, 0.4, 1.32, o.accent, nil, -18)
 		end,
-		armR = function()
-			tool(o, C(0, -1.02, 0) * A(RAD(-90), 0, 0), 1)
+		armR = function(reach)
+			B(0.39, 0.53, 0.43, 0.52, -0.85, 0, o.accent)
+			B(0.45, 0.22, 0.26, 0.4, -1.04, 0, STEEL, "M")
+			tool(o, C(0, -1.15, 0) * A(RAD(-90), 0, 0), 1, reach)
 		end,
 	}
 end
@@ -291,11 +315,11 @@ function KINDS.big(o)
 				B(0.2, 0.5, 0.6, s * 0.93, 1.95, -0.2, o.accent)
 			end
 		end,
-		armR = function()
+		armR = function(reach)
 			R(1.26, 1.16, 1.4, 2.1, 0.85, 0, o.top)
 			B(0.54, 0.7, 0.54, 2.15, 0.1, 0, STEEL, "M")
 			R(1, 1, 1.3, 2.15, -0.45, -0.45, dark(o.body, 0.15))
-			tool(o, C(2.15, -0.45, -1.4), 1.6)
+			tool(o, C(2.15, -0.45, -1.4), 1.6, reach)
 		end,
 		armL = function()
 			R(1.26, 1.16, 1.4, -2.1, 0.85, 0, o.top)
@@ -362,10 +386,10 @@ function KINDS.wheeler(o)
 			face(o, 0.3, -1.86, 1.3, 0.8)
 			B(1.5, 0.22, 0.3, 0, -0.32, -1.86, IRON, "M") -- parachoques
 		end,
-		armR = function()
+		armR = function(reach)
 			B(0.6, 0.44, 0.5, 1.05, 0.02, -0.55, dark(o.body, 0.25))
 			B(0.28, 0.28, 1, 1.28, -0.02, -1.15, STEEL, "M")
-			tool(o, C(1.28, -0.02, -1.85), 0.95)
+			tool(o, C(1.28, -0.02, -1.85), 0.95, reach)
 		end,
 		armL = function()
 			B(0.6, 0.44, 0.5, -1.05, 0.02, -0.55, dark(o.body, 0.25))
@@ -386,9 +410,9 @@ function KINDS.mole(o)
 			end
 		end)
 	end
-	local function claw(s)
+	local function claw(s, reach)
 		R(0.72, 0.7, 0.75, s * 1.3, -0.1, -0.3, dark(o.body, 0.15))
-		tool(o, C(s * 1.35, -0.12, -0.95), 0.9)
+		tool(o, C(s * 1.35, -0.12, -0.95), 0.9, reach)
 	end
 	return {
 		pivot = -0.9, top = 1.2, hz = -0.1, hw = 1.05, bx = 1.15, by = 0.1, bf = -1, bb = 1.12, sx = 1.2, sy = 0.5, hat = 1.75, reach = 2.45,
@@ -408,8 +432,8 @@ function KINDS.mole(o)
 				B(0.34, 0.4, 0.2, s * 0.95, 1.1, 0.2, paw)
 			end
 		end,
-		armR = function() claw(1) end,
-		armL = function() claw(-1) end,
+		armR = function(reach) claw(1, reach) end,
+		armL = function(reach) claw(-1, reach) end,
 	}
 end
 

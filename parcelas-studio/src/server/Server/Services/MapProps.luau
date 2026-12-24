@@ -547,13 +547,60 @@ function Props.drillShop(parent, cf)
 	return m, counter
 end
 
+-- Banco de pruebas. Las piezas están fijas en el mostrador mientras el robot saluda.
+function Props.drillStand(parent, at, id)
+	local rack = Instance.new("Model")
+	rack.Name = "Banco_" .. id
+	local color = if id=="Topo" then RGB(255,184,63) else RGB(69,240,244)
+	local navy, edge = RGB(22,33,52), RGB(56,76,97)
+	local lamp = {Material=Enum.Material.Neon,CastShadow=false,CanQuery=false,CanTouch=false}
+	local finish = {Material=Enum.Material.Metal,CastShadow=false,CanQuery=false,CanTouch=false}
+	local function disc(w,h,y,tint,material)
+		local p=box(rack,h,w,w,at*C(0,y,0)*A(0,0,math.pi/2),tint,material)
+		p.Shape=Enum.PartType.Cylinder
+		return p
+	end
+	disc(3.43,0.12,0.06,navy,finish)
+	disc(3.37,0.055,0.143,color,lamp)
+	disc(3.28,0.07,0.205,edge,finish)
+	disc(2.83,0.035,0.23,navy,finish)
+	for j=-1,1,2 do
+		box(rack,0.26,0.42,0.44,at*C(j*1.53,0.19,-0.48),navy,finish)
+		box(rack,0.19,0.078,0.36,at*C(j*1.53,0.43,-0.48),color,lamp)
+		for i=0,2 do
+			box(rack,0.12,0.035,0.29,at*C(j*(0.6+i*0.22),0.254,-1.15)*A(0,j*0.36,0),color,lamp)
+		end
+	end
+	local plaque=box(rack,3.55,0.62,0.16,at*C(0,-0.2,-1.97),navy,finish)
+	Models.writeOn(plaque, if id=="Topo" then "Topo Mecánico" else "Minibot",color)
+	for _,g in plaque:GetChildren() do
+		if g:IsA("SurfaceGui") then g.MaxDistance=38 g.PixelsPerStud=80 end
+	end
+	for _,sign in {-1,1} do
+		box(rack,0.085,0.52,0.19,at*C(sign*1.86,-0.2,-1.97),color,lamp)
+	end
+	local arm=box(rack,0.36,4.52,0.25,at*C(0,2.26,1.58),navy,finish)
+	box(rack,3.35,0.22,0.4,arm.CFrame*C(0,2.15,0),edge,finish)
+	local strip=box(rack,2.96,0.09,0.32,arm.CFrame*C(0,1.999,-0.03),color,lamp)
+	local light=Instance.new("PointLight")
+	light.Color=color:Lerp(Color3.new(1,1,1),0.54)
+	light.Range=6
+	light.Brightness=1.55
+	light.Shadows=false
+	light.Parent=strip
+	rack.Parent=parent
+	return rack
+end
+
 function Props.robotShop(parent, cf)
 	local m = newModel(parent, "Robots")
 	local roofs = { RGB(92, 108, 118), RGB(82, 96, 106), RGB(104, 120, 130) }
 	local floor = house(m, cf, { w = 26, d = 18, h = 12, title = "ROBOTS", roof = roofs, paint = RGB(128, 98, 74) })
 	local counter = addCounter(m, floor * C(0, 0, -5), 17)
 	for i, id in { "Minibot", "Topo" } do
-		Models.minerDisplay(m, id, floor * C(-5 + (i - 1) * 4.6, 3.9, -5), 0.8)
+		local at = floor * C(-5 + (i - 1) * 4.6, 3.9, -5)
+		Props.drillStand(m, at, id)
+		Models.minerDisplay(m, id, at * C(0,0.25,0) * A(0,math.rad(if i==1 then 12 else -12),0), 0.8)
 	end
 	-- Engranajes y herramientas sobre la encimera.
 	for i = 0, 1 do
@@ -573,7 +620,7 @@ function Props.robotShop(parent, cf)
 		box(m, 6, 0.4, 1, bench * C(0, 2.2, -1.05 + i * 1.05), tone(WOOD, i), SOLID)
 	end
 	box(m, 1.2, 1.2, 1.2, bench * C(0, 3, 0), STONE[2])
-	Models.minerDisplay(m, "Dron", bench * C(0, 2.4, 0), 0.8)
+	Models.minerDisplay(m, "Dron", bench * C(0, 3.48, 0), 0.8)
 	Props.crate(m, cf * C(-11, 0, -13), 3, RGB(176, 128, 72))
 	Props.barrel(m, cf * C(-14.4, 0, -11.6))
 	Props.pot(m, cf * C(15, 0, -11), RGB(196, 170, 96))

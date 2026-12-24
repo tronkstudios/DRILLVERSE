@@ -14,13 +14,19 @@ local Decor = require(script.Parent.StarterQuarryDecor)
 local V = Vector3.new
 local StarterQuarry = {}
 
--- En modo parcelas (Config/Parcelas) no hace falta: se pica en la parcela 1, con su puesto al lado.
-StarterQuarry.ENABLED = not require(ReplicatedStorage:WaitForChild("Shared").Config.Parcelas).ON
+-- Seis piedras a ambos lados de la llegada. El centro lleva directamente a
+-- los puestos. Las dos primeras siempre son piedra de la primera zona.
+local plaza = require(ReplicatedStorage:WaitForChild("Shared").Config.Parcelas).ON
+StarterQuarry.ENABLED = true
 StarterQuarry.FIELD = 1
 StarterQuarry.RESPAWN = 3 -- segundos
 -- Dentro del recinto de StarterQuarryDecor (suelo de la plaza a Y = 2). La primera es la más cercana
 -- a la aparición y lleva el aro dorado; ninguna queda junto a farolas, bancos ni muros.
-StarterQuarry.SPOTS = { V(-34, 2, 40), V(-36, 2, 24), V(-46, 2, 20), V(-46, 2, 34), V(-54, 2, 44), V(-55, 2, 27) }
+StarterQuarry.SPOTS = if plaza then {
+	V(-5.4,2.1,76.8),V(5.4,2.1,76.8),
+	V(-10.6,2.04,81.72),V(10.6,2.04,81.72),
+	V(-12.2,2.04,88.6),V(12.2,2.04,88.6),
+} else { V(-34, 2, 40), V(-36, 2, 24), V(-46, 2, 20), V(-46, 2, 34), V(-54, 2, 44), V(-55, 2, 27) }
 -- Qué sale: sobre todo piedra y arcilla, a veces carbón y, muy de vez en cuando, cobre (sorpresa).
 StarterQuarry.POOL = { Piedra = 55, Arcilla = 27, ["Carbón"] = 12, Cobre = 6 }
 
@@ -69,8 +75,16 @@ local function spawnAt(index)
 	local field = Fields[StarterQuarry.FIELD]
 	local ok, err = pcall(function()
 		-- temp: MapService no la repone al romperse; la repone esta cantera en el mismo sitio.
-		local rock, place = MapService.spawnRock(field, StarterQuarry.SPOTS[index], folder, { def = pick(field), temp = true })
+		local rock, place = MapService.spawnRock(field, StarterQuarry.SPOTS[index], folder, {
+			def = if plaza then field.rocks[if index<=4 then 1 else 2] else pick(field),
+			temp = true,
+			scale = if plaza then .89 else nil,
+		})
 		rock:SetAttribute("Starter", true)
+		if plaza then
+			rock:SetAttribute("Bienvenida",index)
+			require(ReplicatedStorage.Shared.MineralLooks).seam(rock,rock:GetAttribute("RockId"))
+		end
 		slots[rock] = index
 		place()
 	end)
@@ -87,13 +101,13 @@ function StarterQuarry.start()
 	-- (BosqueBuilder.QUARRY) y no hay plaza que decorar.
 	local map = Workspace:FindFirstChild("Map")
 	local bosque = map and map:FindFirstChild("Bosque")
-	if bosque then
+	if bosque and not plaza then
 		StarterQuarry.SPOTS = require(script.Parent.BosqueBuilder).QUARRY
 	end
 	-- El recinto de cubos (suelo, muro, cartel, caminos a VENDER y TALADROS). Si fallara, la
 	-- cantera sigue funcionando sin decorado.
 	local ok, err = true, nil
-	if not bosque then
+	if not bosque and not plaza then
 		ok, err = pcall(Decor.build)
 	end
 	if not ok then
@@ -102,7 +116,7 @@ function StarterQuarry.start()
 	-- Farolas y carteles hacia las dos primeras zonas, y la aparición mirando a la primera roca.
 	local Senderos = require(script.Parent.MapSenderos)
 	ok, err = pcall(function()
-		if bosque then
+		if bosque or plaza then
 			return
 		end
 		Senderos.build()
@@ -112,7 +126,7 @@ function StarterQuarry.start()
 		warn("[StarterQuarry] senderos:", err)
 	end
 	-- VENDER en verde y TALADROS en naranja, con emblemas, banderines, nieve y vagonetas.
-	if not bosque then
+	if not bosque and not plaza then
 		ok, err = pcall(require(script.Parent.PuestosDecor).build)
 	end
 	if not ok then

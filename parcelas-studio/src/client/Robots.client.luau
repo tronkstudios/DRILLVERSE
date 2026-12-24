@@ -10,7 +10,18 @@ local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 local CollectionService = game:GetService("CollectionService")
 
+local Talla=require(game.ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Talla"))
 local player = Players.LocalPlayer
+local Bag = require(game.ReplicatedStorage.Shared:WaitForChild("MochilaMinero"))
+local sounds
+task.spawn(function()
+	local ps=player:WaitForChild("PlayerScripts")
+	local client=ps:WaitForChild("Client")
+	sounds=require(client:WaitForChild("Controllers"):WaitForChild("SoundController"))
+end)
+local function clearBag(rig)
+	if rig.bag then rig.bag.model:Destroy() rig.bag=nil end
+end
 local folder = workspace:WaitForChild("Miners")
 
 local NEAR, FAR = 60, 150
@@ -34,8 +45,70 @@ local function emitter(parent, props)
 	return e
 end
 
+-- En las parcelas los robots fijos tienen un banco de trabajo. El montón del
+-- decorado está al fondo. Cada herramienta necesita además su propia cara de
+-- mineral: un volador muerde hacia abajo, un topo ataca de frente con dos manos.
+-- Esta veta es local, no bloquea caminos ni rayos, no da recompensas por sí sola.
+local function clearBank(rig)
+	if rig.bank then rig.bank:Destroy() rig.bank=nil end
+end
+
+local function bankFor(rig)
+	local model=rig.model
+	local home=model:GetAttribute("Banco")
+	local height=model:GetAttribute("AlturaBanco")
+	if not home or not height or not next(rig.contacts) or not rig.root then return end
+	local bank=Instance.new("Model")
+	bank.Name="VetaDeTrabajo"
+	local tint=model:GetAttribute("Polvo") or Color3.fromRGB(130,226,240)
+	local base=Color3.fromRGB(65,65,91):Lerp(tint,.21)
+	local white=Color3.new(1,1,1)
+	local flyer=model:GetAttribute("Cuerpo")=="flyer"
+	local V=Vector3.new
+	local function part(name,size,cf,color,lit)
+		local isGem=name=="Cristal" or name=="Esquirla"
+		local p=Talla.make(if isGem then "Cristal" elseif name=="Canto" then "Diamante" else "Roca")
+		p.Name=name
+		p.Anchored=true
+		p.CanCollide,p.CanTouch,p.CanQuery,p.CastShadow=false,false,false,false
+		p.Color=color
+		p.Material=if lit then Enum.Material.Neon else Enum.Material.Slate
+		p.Size=size
+		Talla.fit(p,size,home*cf)
+		p.Parent=bank
+		return p
+	end
+	for joint,fx in rig.contacts do
+		local offset=fx.at
+		if not offset then continue end
+		local sign=if offset.X<0 then -1 else 1
+		local x=if flyer then offset.X else offset.X+sign*.14
+		local z=if flyer then offset.Z else offset.Z-.68
+		local tall=if flyer then math.max(.4,height+offset.Y-.08) else math.max(.85,height+offset.Y+.27-math.abs(offset.Z)*.115)
+		local foot=C(x,-height,z)
+		local target=foot*C(0,tall,0)
+		part("Ganga",V(1.59,tall,1.52),foot*C(0,tall*.50,0)*A(0,.14*sign,0),base,false)
+		part("Roca",V(1.04,tall*.76,1.13),foot*C(sign*.68,tall*.36,.16)*A(.14,1.12,-.21*sign),base:Lerp(white,.14),false)
+		part("Roca",V(1.24,tall*.55,.96),foot*C(-sign*.54,tall*.24,-.34)*A(-.22,.25,.19*sign),base:Lerp(white,.08),false)
+		local stratum=if flyer then target*C(0,-.045,0) else target*C(0,-.45,.64)*A(math.pi/2,0,0)
+		local ore=part("Frente",V(.96,.24,.89),stratum*A(0,.63,0),tint,false)
+		ore.Material=Enum.Material.SmoothPlastic
+		local gem=target*C(sign*.58,-.08,-.32)*A(-.27,.1,-sign*.38)
+		part("Cristal",V(.43,.88,.47),gem,tint,false)
+		part("Canto",V(.37,.16,.41),gem*C(0,.45,0),tint:Lerp(white,.66),true)
+		local sliver=target*C(-sign*.44,-.17,-.37)*A(.11,.75,sign*.40)
+		part("Esquirla",V(.34,.75,.32),sliver,tint:Lerp(white,.37),false)
+		fx.ore=ore
+		fx.goal=ore.Position+(if flyer then Vector3.yAxis else -home.LookVector)*.12
+		fx.tint=tint
+	end
+	bank.Parent=workspace
+	rig.bank=bank
+end
+
 -- Busca articulaciones, ojos y adornos. Se repite si llegan o se van piezas (streaming, gorro).
 local function collect(rig)
+	clearBank(rig)
 	rig.dirty = nil
 	local model = rig.model
 	rig.root = model:FindFirstChild("Root")
@@ -74,28 +147,46 @@ local function collect(rig)
 	end
 	rig.aurasOn = nil
 	rig.faceNow = nil
-	if not rig.dust and rig.bits[1] and not rig.expo then
-		local big = model:GetAttribute("Cuerpo") == "big"
-		local tip = Instance.new("Attachment")
-		tip.Name = "Punta"
-		tip.Position = Vector3.new(0, 0, big and -1.9 or -1.15)
-		tip.Parent = rig.bits[1].part
-		rig.dust = emitter(tip, {
-			Texture = "rbxasset://textures/particles/smoke_main.dds", Size = NumberSequence.new(0.5, 1.7), Transparency = NumberSequence.new(0.35, 1),
-			Lifetime = NumberRange.new(0.35, 0.65), Speed = NumberRange.new(3, 6), SpreadAngle = Vector2.new(180, 180), Drag = 4, LightInfluence = 1,
-		})
-		rig.sparks = emitter(tip, {
-			Color = ColorSequence.new(Color3.fromRGB(255, 240, 180), Color3.fromRGB(255, 138, 31)), LightEmission = 1, LightInfluence = 0,
-			Size = NumberSequence.new(0.28, 0), Lifetime = NumberRange.new(0.2, 0.45), Speed = NumberRange.new(9, 16), SpreadAngle = Vector2.new(70, 70),
-			Acceleration = Vector3.new(0, -40, 0), EmissionDirection = Enum.NormalId.Back,
-		})
-		rig.coins = emitter(tip, {
-			Color = ColorSequence.new(Color3.fromRGB(255, 214, 70)), LightEmission = 0.7, LightInfluence = 0,
-			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 0) }),
-			Lifetime = NumberRange.new(0.7, 1.1), Speed = NumberRange.new(9, 14), SpreadAngle = Vector2.new(35, 35), Acceleration = Vector3.new(0, -22, 0),
-			EmissionDirection = Enum.NormalId.Top, RotSpeed = NumberRange.new(-200, 200),
-		})
+	-- El adorno giratorio de Viviente es una broca de cabeza, no un punto de impacto.
+	local contacts = {}
+	if not rig.expo then
+		for _,bit in rig.bits do
+			local joint = bit.part
+			local distance = joint:GetAttribute("Longitud")
+			if not distance then continue end
+			local fx = rig.contacts and rig.contacts[joint]
+			if not fx or not fx.tip.Parent then
+				local tip = Instance.new("Attachment")
+				tip.Name = "Punta"
+				tip.Position = Vector3.new(0, 0, -distance * model:GetScale())
+				tip.Parent = joint
+				fx = {tip = tip}
+				fx.dust = emitter(tip, {
+					Texture = "rbxasset://textures/particles/smoke_main.dds", Size = NumberSequence.new(0.5, 1.7), Transparency = NumberSequence.new(0.35, 1),
+					Lifetime = NumberRange.new(0.35, 0.65), Speed = NumberRange.new(3, 6), SpreadAngle = Vector2.new(180, 180), Drag = 4, LightInfluence = 1,
+				})
+				fx.sparks = emitter(tip, {
+					Orientation = Enum.ParticleOrientation.VelocityParallel, Squash = NumberSequence.new(-0.67, -0.38),
+					Color = ColorSequence.new(Color3.fromRGB(255, 240, 180), Color3.fromRGB(255, 138, 31)), LightEmission = 1, LightInfluence = 0,
+					Size = NumberSequence.new(0.19, 0), Lifetime = NumberRange.new(0.2, 0.45), Speed = NumberRange.new(9, 16), SpreadAngle = Vector2.new(70, 70),
+					Acceleration = Vector3.new(0, -40, 0), EmissionDirection = Enum.NormalId.Back,
+				})
+				fx.coins = emitter(tip, {
+					Color = ColorSequence.new(Color3.fromRGB(255, 214, 70)), LightEmission = 0.7, LightInfluence = 0,
+					Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 0) }),
+					Lifetime = NumberRange.new(0.7, 1.1), Speed = NumberRange.new(9, 14), SpreadAngle = Vector2.new(35, 35), Acceleration = Vector3.new(0, -22, 0),
+					EmissionDirection = Enum.NormalId.Top, RotSpeed = NumberRange.new(-200, 200),
+				})
+			end
+			if not fx.at and rig.root then
+				fx.at=rig.root.CFrame:PointToObjectSpace(fx.tip.WorldPosition)
+			end
+			fx.arm=bit.weld.Part0 and rig.one[bit.weld.Part0.Name]
+			fx.localTip=bit.base:PointToWorldSpace(fx.tip.Position)
+			contacts[joint] = fx
+		end
 	end
+	rig.contacts = contacts
 end
 
 local function setFace(rig, mode)
@@ -135,6 +226,8 @@ end
 local function drop(model)
 	local rig = rigs[model]
 	if rig then
+		clearBank(rig)
+		clearBag(rig)
 		for _, link in rig.links do
 			link:Disconnect()
 		end
@@ -153,6 +246,8 @@ local function rest(rig) -- lejos: todo vuelve a su sitio una vez y deja de gast
 		return
 	end
 	rig.resting = true
+	clearBag(rig)
+	clearBank(rig)
 	for _, item in rig.one do
 		item.weld.C0 = item.base
 	end
@@ -190,6 +285,22 @@ local function animate(rig, dt, now, distance, calm, flashes)
 
 	-- Qué está haciendo.
 	local state = model:GetAttribute("Estado")
+	if not rig.expo and one.Body and distance < 95 and model:GetAttribute("Reparto") then
+		local body=one.Body.part
+		if rig.bag and (rig.bag.body~=body or not rig.bag.model.Parent) then clearBag(rig) end
+		if not rig.bag then rig.bag=Bag.mount(model,body,one.Body.base) end
+		local rising=Bag.refresh(rig.bag,model:GetAttribute("Carga") or 0,model:GetAttribute("Capacidad") or 12,
+			model:GetAttribute("Mena"),model:GetAttribute("Venta"),calm,now)
+		if rising and sounds and distance<NEAR and model:GetAttribute("OwnerId")==player.UserId then
+			if sounds.hasSample("robotGuarda") then sounds.play("robotGuarda",root.Position)
+			else sounds.play("pickup",root.Position,1.3,.28) end
+		end
+	elseif rig.bag and distance>=115 then
+		clearBag(rig)
+	end
+	if not rig.expo and distance<NEAR and not rig.bank and state=="pica" and model:GetAttribute("Banco") then
+		bankFor(rig)
+	end
 	local moving = math.clamp((rig.speed - 1.5) / 5, 0, 1)
 	local working = (state == "pica" or state == "lucha") and rig.speed < 5
 	rig.move = approach(rig.move, moving, 9, dt)
@@ -200,20 +311,26 @@ local function animate(rig, dt, now, distance, calm, flashes)
 	if hits ~= rig.hits then
 		rig.hits = hits
 		rig.hit = 1
-		if distance < NEAR and rig.dust then
+		if distance < NEAR then
 			local color = model:GetAttribute("Polvo") or Color3.new(0.7, 0.7, 0.72)
-			rig.dust.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.25))
-			rig.dust:Emit(slow and 2 or 4)
-			if not flashes then
-				rig.sparks:Emit(slow and 3 or 7)
+			local budget = if slow or calm or kind=="mole" then 2 else 4
+			for _,fx in rig.contacts do
+				if fx.ore and fx.ore.Parent and not calm and not flashes then
+					local surface=fx.ore
+					surface.Color=fx.tint:Lerp(Color3.new(1,1,1),.43)
+					task.delay(.14,function() if surface.Parent then surface.Color=fx.tint end end)
+				end
+				fx.dust.Color = ColorSequence.new(color:Lerp(Color3.new(1,1,1), 0.25))
+				fx.dust:Emit(budget)
+				if not flashes and not calm then fx.sparks:Emit(budget+2) end
 			end
 		end
 	end
 	if broken ~= rig.broken then
 		rig.broken = broken
 		rig.cheer = CHEER
-		if distance < NEAR and rig.coins then
-			rig.coins:Emit(slow and 4 or 8)
+		if distance < NEAR and not flashes then
+			for _,fx in rig.contacts do fx.coins:Emit((slow or calm) and 2 or 5) end
 		end
 	elseif rig.expo and now > rig.nextCheer then -- en el escaparate saludan de vez en cuando
 		rig.nextCheer = now + 6 + math.random() * 8
@@ -221,9 +338,13 @@ local function animate(rig, dt, now, distance, calm, flashes)
 	end
 	rig.hit *= exp(-8 * dt)
 	rig.cheer = math.max(0, rig.cheer - dt)
-	local hit = rig.hit
+	local hit = rig.hit * (calm and 0.15 or 1)
+	-- La muñeca recoge el golpe y vuelve a tensarse después del contacto.
+	local kick = hit * (1 - hit) * 4
+	local compression = if calm then 0 else math.sin(pi * math.min(1,rig.cheer / 0.21))
 	local p = rig.cheer > 0 and 1 - rig.cheer / CHEER or 0
 	local joy = rig.cheer > 0 and sin(pi * p) or 0
+	joy *= if calm then 0.18 else 1
 	local watch = state == "mira" and 1 or 0
 
 	-- Cara: parpadea, y sonríe con los ojos al celebrar.
@@ -253,19 +374,55 @@ local function animate(rig, dt, now, distance, calm, flashes)
 		y += sin(t * 31) * 0.015 * (calm and 0 or move)
 	end
 	local turn = not calm and p > 0 and (1 - (1 - p) ^ 2) * pi * 2 or 0
-	one.Base.weld.C0 = root.CFrame:Inverse() * smooth * C(0, joy * (calm and 0.15 or rig.expo and 0.5 or 1.3), 0) * A(0, turn, 0) * one.Base.base
+	one.Base.weld.C0 = root.CFrame:Inverse() * smooth * C(0, joy * (rig.expo and 0.5 or 1.12) - compression*0.12, 0) * A(0, turn, 0) * one.Base.base
 	set(one.Body, C(sin(t * 61) * shake, y + cos(t * 53) * shake, flyer and 0 or -hit * 0.22 - drill * 0.05) * A(lean, 0, roll))
-	set(one.Head, A(-drill * 0.06 + joy * 0.3 + sin(t * 1.4) * 0.03, rig.look, sin(t * 0.8) * 0.04 + watch * sin(t * 6) * 0.12))
+	set(one.Head, A(-drill * 0.11 + joy * 0.3 + kick * 0.09 - compression*0.13 + sin(t * 1.4) * 0.03, rig.look, sin(t * 0.8) * 0.04 + watch * sin(t * 6) * 0.12))
 
+	if one.AlaR then
+		local wave=if calm then 0 else sin(t*(if move>.2 then 26 else 19))
+		for _,s in {-1,1} do
+			local wing=if s>0 then one.AlaR else one.AlaL
+			set(wing,A(0,s*(.13+.296*wave),s*(.169*wave+.19*joy)))
+		end
+	end
+	if one.Panuelo then
+		local flutter=if calm then 0 else .19*sin(6*t)+.18*move
+		set(one.Panuelo,A(0,.03+flutter,.067+flutter*.54+.2*joy))
+	end
 	-- Brazos: el de la broca empuja como un pistón; los dos suben al celebrar.
-	local pump = drill * (0.1 + 0.1 * sin(t * 17)) + hit * 0.3
+	local drive = if calm then 0 else drill * sin(t*14)
+	local pump = drill * 0.09 + drive * 0.08 + hit*0.26 - kick*0.16
+	local brace = drill * 0.12 + kick * 0.08
 	if flyer then
-		set(one.ArmR, C(0, -pump, 0))
+		set(one.ArmR, C(0, -pump, 0) * A(0,0,kick * 0.13))
 	else
 		local swing = sin(stride) * 0.4 * move * (walks and 1 or 0.25)
 		local up = math.max(joy * 1.5, watch * (0.5 + 0.4 * sin(t * 6)))
-		set(one.ArmR, C(0, 0, -pump) * A(sin(t * 2.1 + 0.6) * 0.05 + swing + up * 0.7, 0, 0))
-		set(one.ArmL, C(0, 0, kind == "mole" and -drill * (0.1 + 0.1 * cos(t * 17)) or 0) * A(sin(t * 2.1) * 0.06 - swing + up + drill * 0.25, 0, 0))
+		set(one.ArmR, C(0, 0, -pump) * A(sin(t * 2.1 + 0.6) * 0.05 + swing + up * 0.7 - brace, -drill * 0.16, -brace))
+		if kind == "mole" then
+			set(one.ArmL, C(0,0,-pump+drive*0.16) * A(-swing+up*0.7-brace,drill*0.16,brace))
+		else
+			set(one.ArmL, C(0,0,drill*0.1) * A(sin(t*2.1)*0.06-swing+up+drill*0.25-kick*0.12,0,-drill*0.16))
+		end
+	end
+
+	-- Apuntar desde el hombro a la superficie real de la veta, conservando el
+	-- pequeño avance longitudinal que da el pistón al taladrar.
+	if drill>.01 and rig.bank and one.Body and not rig.expo and state=="pica" then
+		local body=root.CFrame*one.Base.weld.C0*one.Body.weld.C0
+		for _,fx in rig.contacts do
+			local arm=fx.arm
+			if arm and fx.goal and fx.localTip and arm.weld.Part0==one.Body.part then
+				local rel=arm.weld.C0
+				local target=(body*rel):PointToObjectSpace(fx.goal)
+				local tip=fx.localTip
+				local cross=tip:Cross(target)
+				if cross.Magnitude>.001 and target.Magnitude>.05 and tip.Magnitude>.05 then
+					local angle=math.atan2(cross.Magnitude,tip:Dot(target))
+					arm.weld.C0=rel*CFrame.fromAxisAngle(cross.Unit,math.min(angle,.39)*drill)
+				end
+			end
+		end
 	end
 
 	-- Patas y ruedas.
@@ -279,7 +436,7 @@ local function animate(rig, dt, now, distance, calm, flashes)
 			end
 		end
 	end
-	rig.spin = (rig.spin + dt * (2 + move * 5 + drill * 24)) % (pi * 2000)
+	rig.spin = (rig.spin + dt * ((calm and 0.5 or 1) + move * 3 + drill * (calm and 5 or 26) + hit*14)) % (pi * 2000)
 	rig.roll = (rig.roll + step:Dot(smooth.LookVector)) % (pi * 2000)
 	for _, item in rig.wheels do
 		set(item, A(-rig.roll / item.radius, 0, 0))

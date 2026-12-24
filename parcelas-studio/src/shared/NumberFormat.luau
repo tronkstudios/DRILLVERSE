@@ -1,4 +1,4 @@
--- 1234567 -> "1.23M". Con decimals = true, los números pequeños enseñan un decimal (1.1).
+-- 1234567 -> "1.23M". Con decimals = true, los números pequeños enseñan hasta dos decimales (1.05).
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
 
 return function(n: number, decimals: boolean?): string
@@ -6,8 +6,8 @@ return function(n: number, decimals: boolean?): string
 		return "0"
 	end
 	if math.abs(n) < 1000 then
-		if decimals and math.abs(n) < 100 and n % 1 > 0.04 then
-			return (string.format("%.1f", n):gsub("%.0$", ""))
+		if decimals and math.abs(n) < 100 and n % 1 > .0001 then
+			return (string.format("%.2f",n):gsub("0+$",""):gsub("%.$",""))
 		end
 		return tostring(math.floor(n))
 	end

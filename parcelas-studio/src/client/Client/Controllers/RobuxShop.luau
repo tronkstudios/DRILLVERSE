@@ -1,5 +1,7 @@
--- Tienda de Robux (ola 1). Tres tarjetas, todas para siempre y sin azar:
---   Broca Neón (aspecto) · hueco de robot (hasta 4) · pack de inicio (Tractorón + Broca Pionera).
+-- Tienda de Robux: MAQUETA del primer acabado, la Broca Neón (para siempre, solo aspecto). Los demás
+-- productos están retenidos en Config/Products.HELD; sus tarjetas siguen aquí por si vuelven.
+-- A la derecha, el banco de pruebas: el taladro que llevas pica una roca de demostración, con el
+-- aspecto o sin él, de día o de noche. Es un dibujo de esta ventana: no compra, no equipa ni guarda.
 -- Nunca se abre sola: solo con su botón. El precio es el que da Roblox a cada jugador. Si un
 -- producto no tiene ID no se puede comprar; en Studio sale como "PRÓXIMAMENTE".
 --
@@ -13,9 +15,11 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Products = require(Shared.Config.Products)
 local Skins = require(Shared.Config.Skins)
+local Fields = require(Shared.Config.Fields)
 local Models = require(Shared.Models)
 local Icons = require(Shared.Icons)
 local UiKit = require(script.Parent.UiKit)
+local Ui = require(script.Parent.Ui)
 
 local player = Players.LocalPlayer
 local COLORS = UiKit.COLORS
@@ -60,6 +64,85 @@ local function prompt(item)
 	end
 end
 
+-- Banco de pruebas. Devuelve show(taladro) y step(dt).
+local function bench(parent: Instance, skin)
+	local on, night, clock = true, false, 0
+	local view, plain, painted, bit, camera = nil, {}, {}, nil, nil
+	local parts, origin = {}, {}
+	local function look()
+		if view then
+			view.BackgroundColor3 = if night then Color3.fromRGB(14, 18, 38) else Color3.fromRGB(150, 205, 245)
+			view.Ambient = if night then Color3.fromRGB(58, 62, 96) else Color3.fromRGB(175, 175, 195)
+			view.LightColor = if night then Color3.fromRGB(96, 110, 170) else Color3.fromRGB(255, 250, 240)
+		end
+		for i, part in parts do
+			local from = if on then painted[i] else plain[i]
+			part.Color, part.Material, part.Reflectance = from[1], from[2], from[3]
+		end
+	end
+	local function stepBench(dt: number)
+		if not view or Ui.reducedMotion() then
+			return
+		end
+		clock += dt
+		local push = math.max(math.sin(clock * 9), 0) * 0.18
+		for i, part in parts do
+			local cf = origin[i]
+			if bit and (plain[i][1] ~= painted[i][1] or plain[i][2] ~= painted[i][2]) then -- solo gira la broca
+				cf = bit * CFrame.Angles(0, 0, clock * 14) * bit:ToObjectSpace(cf)
+			end
+			part.CFrame = cf + Vector3.new(0, 0, -push)
+		end
+	end
+	local function show(drill: number)
+		if view then
+			view:Destroy()
+		end
+		parts, origin, plain, painted, bit = {}, {}, {}, {}, nil
+		view = UiKit.new("ViewportFrame", { Size = UDim2.new(1, -20, 1, -118), Position = UDim2.fromOffset(10, 38), BorderSizePixel = 0 }, parent)
+		UiKit.new("UICorner", { CornerRadius = UDim.new(0, 12) }, view)
+		local model = Models.drillDisplay(nil, drill, CFrame.new(), 1)
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				table.insert(parts, d)
+				table.insert(origin, d.CFrame)
+				table.insert(plain, { d.Color, d.Material, d.Reflectance })
+				if d.Name == "Bit" then
+					bit = d.CFrame
+				end
+			end
+		end
+		Models.applySkin(model, skin)
+		local front = 0
+		for i, d in parts do
+			table.insert(painted, { d.Color, d.Material, d.Reflectance })
+			front = math.min(front, d.Position.Z - d.Size.Magnitude / 4)
+		end
+		model.Parent = view
+		local rock = Models.rock(Fields[1].rocks[1], 1, Vector3.new(0, -2, front - 1.6), 0.9)
+		rock.Parent = view
+		camera = UiKit.new("Camera", { FieldOfView = 34 }, view)
+		view.CurrentCamera = camera
+		local center = Vector3.new(0, 0, front / 2)
+		camera.CFrame = CFrame.lookAt(center + Vector3.new(12, 5, 3).Unit * (12 - front), center)
+		look()
+	end
+	UiKit.label(parent, { Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 8), Text = "Pruébalo: solo apariencia" })
+	local try, light
+	try = UiKit.button(parent, { Size = UDim2.new(0.5, -15, 0, 50), Position = UDim2.new(0, 10, 1, -60) }, "Quitar prueba", COLORS.blue, nil, function()
+		on = not on
+		try.setText(if on then "Quitar prueba" else "Probar aspecto")
+		look()
+	end)
+	light = UiKit.button(parent, { Size = UDim2.new(0.5, -15, 0, 50), Position = UDim2.new(0.5, 5, 1, -60) }, "Ver de noche", COLORS.purple, nil, function()
+		night = not night
+		light.setText(if night then "Ver de día" else "Ver de noche")
+		look()
+	end)
+	return show, stepBench
+end
+
 function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) -> () })
 	local window = UiKit.window(gui, "RobuxShop", "TIENDA", "gem", COLORS.robux, Vector2.new(820, 470), { "PARA SIEMPRE" })
 	local page = window.pages[1]
@@ -76,9 +159,12 @@ function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		return item.max ~= nil and state ~= nil and (state.bought[item.name] or 0) >= item.max
 	end
 
+	local columns = #Products.CATALOG + 1 -- la última es el banco de pruebas
+	local benchBox = UiKit.box(page, { Size = UDim2.new(1 / columns, -8, 1, -34), Position = UDim2.new((columns - 1) / columns, (columns - 1) * 4, 0, 0) }, COLORS.row, 14)
+	local benchShow, benchStep = bench(benchBox, Skins.byId.Neon)
 	for i, item in Products.CATALOG do
 		local text = CARDS[item.name]
-		local box = UiKit.box(page, { Size = UDim2.new(1 / 3, -8, 1, -34), Position = UDim2.new((i - 1) / 3, (i - 1) * 4, 0, 0) }, COLORS.row, 14)
+		local box = UiKit.box(page, { Size = UDim2.new(1 / columns, -8, 1, -34), Position = UDim2.new((i - 1) / columns, (i - 1) * 4, 0, 0) }, COLORS.row, 14)
 		local stage = UiKit.box(box, { Size = UDim2.new(1, -20, 0, 124), Position = UDim2.fromOffset(10, 10) }, UiKit.tint(text.color, 0.45), 12)
 		UiKit.tag(box, { Position = UDim2.fromOffset(16, 16), ZIndex = 4 }, text.tag, text.color, true)
 		UiKit.label(box, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 140), Text = text.title })
@@ -99,10 +185,14 @@ function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	end
 	UiKit.label(page, { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -22), Text = "Todo es opcional y sin azar. Roblox te enseña el precio final antes de confirmar.", TextColor3 = COLORS.soft }, true)
 
-	UiKit.label(items.MineSlot.stage, { Size = UDim2.new(0.5, 0, 0.5, 0), Position = UDim2.fromScale(0.46, 0.25), Text = "+1" })
-	Icons.new(items.MineSlot.stage, "robot", { Size = UDim2.fromOffset(86, 86), Position = UDim2.fromScale(0.32, 0.54), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2 })
-	local _, spinRobot = UiKit.viewport(items.Starter.stage, Models.miner(Products.STARTER.robot), { Size = UDim2.fromScale(0.5, 1), ZIndex = 2 }, math.pi)
-	spins.robot = spinRobot
+	if items.MineSlot then
+		UiKit.label(items.MineSlot.stage, { Size = UDim2.new(0.5, 0, 0.5, 0), Position = UDim2.fromScale(0.46, 0.25), Text = "+1" })
+		Icons.new(items.MineSlot.stage, "robot", { Size = UDim2.fromOffset(86, 86), Position = UDim2.fromScale(0.32, 0.54), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2 })
+	end
+	if items.Starter then
+		local _, spinRobot = UiKit.viewport(items.Starter.stage, Models.miner(Products.STARTER.robot), { Size = UDim2.fromScale(0.5, 1), ZIndex = 2 }, math.pi)
+		spins.robot = spinRobot
+	end
 
 	-- Vista previa fiel: el taladro que llevas ahora con cada aspecto.
 	local function previews()
@@ -110,8 +200,12 @@ function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			return
 		end
 		shownDrill = state.drill
+		benchShow(state.drill)
 		for name, area in { SkinNeon = { 0, 1 }, Starter = { 0.5, 0.5 } } do
 			local entry = items[name]
+			if not entry then
+				continue
+			end
 			if entry.view then
 				entry.view:Destroy()
 			end
@@ -156,6 +250,7 @@ function RobuxShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	RunService.RenderStepped:Connect(function(dt)
 		if window.frame.Visible then
 			angle += dt * SPIN_SPEED
+			benchStep(dt)
 			for _, spin in spins do
 				spin(angle)
 			end

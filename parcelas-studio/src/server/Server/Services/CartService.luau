@@ -1,10 +1,12 @@
--- Carretillas para ir más rápido. Hay un aparcamiento en la plaza y otro en la puerta de
--- cada zona, con dos carretillas. Al cogerla se suelda delante del personaje y corre más;
--- se deja saltando o sacando el taladro, y vuelve sola a su aparcamiento.
+-- Carretillas para ir más rápido. Al cogerla se suelda delante del personaje y corre más; se deja
+-- saltando o sacando el taladro, y vuelve sola a su aparcamiento.
+-- OJO: en Parcelas NO hay ninguna en el mapa (josemi, 19-12: Botas en vez de carretilla). Sigue
+-- lista por si vuelve y se prueba en Studio con la pista del final de este archivo.
 --   CartService.stand(padre, cf): monta un aparcamiento (lo usa MapBuilder).
 --   personaje: atributo "Riding" y ObjectValue "Cart" mientras la lleva (los usa CartController).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local Models = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Models)
 local Props = require(script.Parent.MapProps)
@@ -13,10 +15,11 @@ local box, dark, light = Models.box, Models.dark, Models.light
 local C, RGB = CFrame.new, Color3.fromRGB
 
 local SPEED = 2.6 -- cuántas veces más rápido que andando
+local TOP_SPEED = 73 -- y como mucho esto (28 x 2,6, la de siempre): con las Botas al máximo pasaba de 100
 local PARKED = 25 -- s que se queda donde la sueltas antes de volver sola a su aparcamiento
 
 local CartService = {}
-local riders = {} -- [personaje] = { cart, humanoid, speed, weld, pointer, connections }
+local riders = {} -- [personaje] = { cart, humanoid, speed (a pie), weld, pointer, connections }
 
 ------------------------------------------------------------------ MODELO
 -- Origen: el suelo entre las varas, donde va quien la lleva; la rueda queda hacia -Z.
@@ -98,9 +101,13 @@ local function drop(cart, character)
 			y = hit.Position.Y
 		end
 	end
-	local at = Vector3.new(origin.X, y or origin.Y, origin.Z)
-	cart:PivotTo(CFrame.lookAt(at, at + look) * cart:GetAttribute("Grip"))
 	base.Prompt.Enabled = true
+	if not y then -- soltada sobre el vacío: a su aparcamiento, no se queda flotando
+		cart:PivotTo(cart:GetAttribute("Parking"))
+		return
+	end
+	local at = Vector3.new(origin.X, y, origin.Z)
+	cart:PivotTo(CFrame.lookAt(at, at + look) * cart:GetAttribute("Grip"))
 	local id = (cart:GetAttribute("Drop") or 0) + 1
 	cart:SetAttribute("Drop", id)
 	task.delay(PARKED, function()
@@ -172,7 +179,18 @@ local function mount(player, cart)
 	ride.pointer = pointer
 	riders[character] = ride
 	character:SetAttribute("Riding", true)
-	humanoid.WalkSpeed = ride.speed * SPEED
+	local function pushing()
+		return math.max(math.min(ride.speed * SPEED, TOP_SPEED), ride.speed)
+	end
+	humanoid.WalkSpeed = pushing()
+	-- Si otra cosa cambia la velocidad a pie mientras la lleva (comprar Botas), se apunta: antes, al
+	-- bajarse, se perdía la mejora.
+	table.insert(ride.connections, humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		if riders[character] == ride and math.abs(humanoid.WalkSpeed - pushing()) > 0.01 then
+			ride.speed = humanoid.WalkSpeed
+			humanoid.WalkSpeed = pushing()
+		end
+	end))
 	table.insert(ride.connections, humanoid.Died:Connect(function()
 		CartService.leave(character)
 	end))
@@ -233,11 +251,72 @@ local function prepare(cart)
 	end)
 end
 
+------------------------------------------------------------------ PISTA DE PRUEBA (solo Studio)
+-- Con el juego en marcha, en la vista del SERVIDOR: workspace:SetAttribute("PistaCarretilla", true)
+-- Monta en el cielo, lejos del mapa, un aparcamiento con recta, cuestas de 12° y 25°, curvas,
+-- escalón y un hueco para caer, y lleva allí a los jugadores. false la quita. No toca el mapa.
+local TRACK_AT = Vector3.new(0, 900, 0)
+local TRACK = { { 70, 0 }, { 40, 12 }, { 24, 0 }, { 40, -12 }, { 30, 0 }, { 26, 25 }, { 24, 0 }, { 26, -25 }, { 40, 0 } } -- { largo, cuesta }
+
+local function buildTrack()
+	local model = Instance.new("Model")
+	model.Name = "PistaCarretilla"
+	local solid = { CanCollide = true }
+	local cursor = C(TRACK_AT)
+	box(model, 44, 1, 44, cursor * C(0, -0.5, 22), Props.STONE[1], solid)
+	for i, piece in TRACK do
+		local slope = cursor * CFrame.Angles(math.rad(piece[2]), 0, 0)
+		box(model, 24, 1, piece[1], slope * C(0, -0.5, -piece[1] / 2), Props.STONE[i % 3 + 1], solid)
+		cursor = C((slope * C(0, 0, -piece[1])).Position)
+	end
+	-- Plaza de curvas con postes para el eslalon, un escalón de 1 stud y el borde para caer.
+	box(model, 90, 1, 90, cursor * C(0, -0.5, -45), Props.STONE[2], solid)
+	for i = 0, 4 do
+		box(model, 1.5, 6, 1.5, cursor * C(if i % 2 == 0 then -8 else 8, 3, -14 - i * 15), Props.BEAM, solid)
+	end
+	box(model, 20, 1, 20, cursor * C(30, 0.5, -30), Props.STONE[3], solid)
+	model.Parent = workspace
+	for _, cart in CartService.stand(model, C(TRACK_AT + Vector3.new(14, 0, 24))):GetChildren() do
+		if CollectionService:HasTag(cart, "Cart") then
+			prepare(cart)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			player.Character:PivotTo(C(TRACK_AT + Vector3.new(0, 5, 10)))
+		end
+	end
+	return model
+end
+
+local function watchTrack()
+	local track
+	local function refresh()
+		local wanted = workspace:GetAttribute("PistaCarretilla") == true
+		if wanted and not track then
+			track = buildTrack()
+		elseif not wanted and track then
+			for character, ride in table.clone(riders) do
+				if ride.cart:IsDescendantOf(track) then
+					CartService.leave(character)
+				end
+			end
+			track:Destroy()
+			track = nil
+		end
+	end
+	workspace:GetAttributeChangedSignal("PistaCarretilla"):Connect(refresh)
+	refresh()
+end
+
 function CartService.start()
 	for _, cart in CollectionService:GetTagged("Cart") do
 		if cart:IsDescendantOf(workspace) then
 			prepare(cart)
 		end
+	end
+	if RunService:IsStudio() then
+		watchTrack()
 	end
 end
 

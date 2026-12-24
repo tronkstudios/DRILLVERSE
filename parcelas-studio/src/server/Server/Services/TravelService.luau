@@ -9,7 +9,6 @@
 --   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada. Las cuatro
 --     primeras y el Bosque Salvaje son mapas aparte (Config/Mapas): se llega a su pieza «Llegada».
 --   * Hub y Salvaje: las puertas de viaje (BosqueService).
---   * CAJA (kind "Caja"): delante de la puerta más cercana de tu Caja Fuerte; si ya estás al lado, se abre.
 -- El servidor decide todo: jugador vivo y a pie, destino que existe y que ya tiene abierto,
 -- y un viaje cada COOLDOWN segundos. No toca la economía ni el tutorial: sus pasos dependen de
 -- lo que el jugador hace (romper, vender, comprar), no de dónde está.
@@ -30,7 +29,7 @@ TravelService.NEAR = 22 -- a menos de esto del mostrador no hace falta viajar
 TravelService.STAND = 6 -- studs delante del borde del mostrador donde aparece el jugador
 TravelService.COVER = 0.35 -- segundos para que el cartel tape la pantalla antes de cambiar de mapa
 TravelService.HALF = 70 -- media anchura de una zona (MapBuilder.HALF)
-TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Caja = true, Hub = true, Salvaje = true }
+TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Hub = true, Salvaje = true }
 
 -- Bandas de las tres regiones a lo largo del mapa (las mismas que MapService.rescueCFrame).
 local REGION_Z = { -720, -1500 }
@@ -271,18 +270,6 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 			return false, "No hay ningún puesto de VENDER abierto cerca"
 		end
 		goal = TravelService.standNear(point, isFree, groundAt)
-	elseif kind == "Caja" then
-		-- CAJA: a tu Caja Fuerte (CajaFuerteService). Si ya estás al lado, se abre.
-		local CajaFuerteService = require(script.Parent.CajaFuerteService)
-		local part = CajaFuerteService.accessPart(player)
-		if not part then
-			return false, "Aún no tienes Caja Fuerte"
-		end
-		if CajaFuerteService.atDoor(player) then
-			CajaFuerteService.open(player)
-			return true, nil
-		end
-		goal = TravelService.standNear(part, isFree, groundAt)
 	elseif kind == "Hub" then
 		goal = mapArrival("hub")
 	elseif kind == "Salvaje" then
