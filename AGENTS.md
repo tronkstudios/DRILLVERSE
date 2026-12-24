@@ -1,5 +1,7 @@
 # DRILLVERSE · Flujo de trabajo
 
+> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+
 **Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`. En la primera respuesta de cada sesión de desarrollo explica en español cómo comprobar Git, Python, Rojo y el complemento de Studio, compilar y conectar la copia correcta. Aplica esto a cualquier colaborador. Ejecuta el diagnóstico si tienes acceso al equipo e indica solo los pasos pendientes. Si estás en la nube, distingue sus resultados de los del PC del colaborador. No bloquees las tareas independientes. Si aparece una exportación, conserva el original y consulta places/README.md.
 
 - Lee README.md y docs/BITACORA.md. Consulta CLAUDE.md para las reglas específicas del proyecto. Si falta un documento local, indica esa limitación.

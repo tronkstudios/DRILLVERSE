@@ -1,5 +1,7 @@
 # Cómo recuperar y comparar los lugares
 
+> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](../parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](../parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+
 El archivo de historico/ se conserva para poder consultar la versión anterior. Los resultados de builds/ se pueden regenerar. Ninguno sustituye la copia de Studio.
 
 1. Detén Play y guarda cada lugar desde Studio mediante Archivo → Guardar en archivo como. Conserva un respaldo privado de cada .rbxl y una exportación XML .rbxlx con fecha y versión. No uses builds/ como destino. Guarda una segunda copia fuera de la carpeta de Git.

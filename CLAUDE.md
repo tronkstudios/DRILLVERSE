@@ -1,9 +1,11 @@
 # DRILLVERSE · instrucciones para Claude
 
+> **Versión activa recuperada (24/12/2026):** abre [parcelas-studio/DRILLVERSE-Parcelas.rbxl](parcelas-studio/DRILLVERSE-Parcelas.rbxl). [Guía de Parcelas](parcelas-studio/README.md). El código activo está en `parcelas-studio/src/`; los proyectos Rojo de la raíz y `studio/src/` se conservan como versiones anteriores. Sigue la guía nueva antes de usar las instrucciones históricas de abajo. No conectes el proyecto antiguo a Parcelas.
+
 **Al retomar el proyecto, empieza por [la guía de entorno](docs/INICIO.md).** En Windows ejecuta `py tools/inicio.py` desde la raíz. En macOS usa `python3 tools/inicio.py`. En la primera respuesta de cada sesión de desarrollo explica en español cómo comprobar Git, Python, Rojo y el complemento de Studio, compilar y conectar la copia correcta. Aplica esto a cualquier colaborador. Ejecuta el diagnóstico si tienes acceso al equipo e indica solo los pasos pendientes. Si estás en la nube, distingue sus resultados de los del PC del colaborador. No bloquees las tareas independientes. Si aparece una exportación, conserva el original y consulta places/README.md.
 
 Juego de Roblox (Luau). Simulador de minería: picar, vender, mejorar, abrir zonas, robots, mechas.
-Contesta en español. Las rutas son relativas a `C:\Users\josem\Desktop\`. La bóveda está dentro de `DRILLVERSE/` desde el 17-12-2026.
+Contesta en español. Las rutas de trabajo actuales son relativas al repositorio. La documentación original conserva referencias al entorno anterior.
 
 ## Organización del repositorio
 

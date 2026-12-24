@@ -1,5 +1,9 @@
 # Bitácora técnica de DRILLVERSE
 
+## 24-12-2026 — Recuperación de Parcelas desde el USB
+
+Se conserva la versión completa del Studio del 22/12 con sus 209 scripts activos extraídos y 26 modelos auxiliares, arte adicional y guías de IA. Los recursos que coinciden con main y las versiones anteriores se conservan en su sitio. Validación: identidad SHA-256, comparación de los scripts con el lugar binario, compilación Luau y Rojo. Play del archivo original comprobado el 23/12 (plaza, Bujía, HUD y ruta a parcelas). Sin cambios sobre partidas ni publicación en Roblox. La suite anterior mantiene 2 fallos de balance y 2 pruebas omitidas por falta de Pillow. Los dos builds históricos compilan. Ver [guía](../parcelas-studio/README.md).
+
 ## 20 de diciembre de 2026 · Plaza del principio, guía de pantalla, detalle y PvE (archivos, sin Studio)
 
 Hilo del mapa, con las entregas de los hilos de detalle y de PvE. Informes en `docs/parcelas/`.

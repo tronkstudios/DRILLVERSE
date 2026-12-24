@@ -1,0 +1,191 @@
+{
+  "project": {
+    "url": "https://github.com/tronkstudios/DRILLVERSE",
+    "sha": "92aeb05055cb8a395f7b052a113d6c8a8c07140b",
+    "git": "depth 1",
+    "tree": "df53f9a923ee5b3e4bf9e33fb59a6ba13c4c1d63"
+  },
+  "tools": {
+    "rojo": {
+      "url": "https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1",
+      "assets": [
+        [
+          "rojo-7.7.1-windows-x86_64.zip",
+          "sha256:d4dfa3493a1613a43fc87312d6dac660d7c8bf38e6a99aa5dcd0d26154ba0b82"
+        ],
+        [
+          "Rojo.rbxm",
+          "sha256:50a8d83db87deab4d65fd6100eb74396de232355b1ae89c641035d02c49db6f4"
+        ]
+      ]
+    },
+    "luau": {
+      "url": "https://github.com/luau-lang/luau/releases/tag/0.751",
+      "asset": [
+        [
+          "luau-windows.zip",
+          "sha256:07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752"
+        ]
+      ]
+    },
+    "studio": "https://create.roblox.com/docs/studio/mcp"
+  },
+  "skills": [
+    {
+      "repo": "https://github.com/EL4CTEO/roblox-skills",
+      "rev": "1cf65e4ca987b65ba2705f8ce6901aa66fc44d42",
+      "license": "MIT",
+      "mode": "11 skills del proyecto y sus referencias, sin instaladores externos",
+      "files": [
+        [
+          "LICENSE",
+          "3f709c423026e30972b83813fc8a58a71495abf0"
+        ],
+        [
+          "skills/roblox-audio/SKILL.md",
+          "a2628a2afb05eee45e47a704303d974d77f97e1d"
+        ],
+        [
+          "skills/roblox-characters-animation/SKILL.md",
+          "b8e86872548fbb52c45789bf5cb69d54d249578a"
+        ],
+        [
+          "skills/roblox-characters-animation/references/character-controller-library.md",
+          "fee7ea828ace2b585641d8a8e90cf172a7896722"
+        ],
+        [
+          "skills/roblox-data-stores/SKILL.md",
+          "01aa6644c423399ad8e27df6c214b1631dd78547"
+        ],
+        [
+          "skills/roblox-data-stores/references/memory-and-messaging.md",
+          "eb1b725f32d4daff9f9844f87e19aef2db767e23"
+        ],
+        [
+          "skills/roblox-data-stores/references/raw-datastore.md",
+          "b5fafc1e1f068605c2fc5514cb834043a1063082"
+        ],
+        [
+          "skills/roblox-game-systems/SKILL.md",
+          "0ef6f3bb850a8477a9cc556c3087f46904bc3fa0"
+        ],
+        [
+          "skills/roblox-game-systems/references/combat.md",
+          "593e616908b17768c398a3a2392bd12a6eb84eff"
+        ],
+        [
+          "skills/roblox-game-systems/references/inventory-shop.md",
+          "07a082805fad9d107b29ac4f785a1d0e63db94d9"
+        ],
+        [
+          "skills/roblox-game-systems/references/progression.md",
+          "380e3086d2f5ac34f7206886850c640ca57d8923"
+        ],
+        [
+          "skills/roblox-game-systems/references/round-system.md",
+          "cad1ea5936df9df4c9cf5ce4cd1c31be8698f59c"
+        ],
+        [
+          "skills/roblox-luau/SKILL.md",
+          "5b2260d89d26b0d5913c486610866893e4fa6f1a"
+        ],
+        [
+          "skills/roblox-luau/references/stdlib-cheatsheet.md",
+          "6fc13267afa0f4e25623d9b51c9b09517adb6c24"
+        ],
+        [
+          "skills/roblox-luau/references/type-system.md",
+          "b9192e3ae777308d235ac861db2ea147cb3625df"
+        ],
+        [
+          "skills/roblox-performance/SKILL.md",
+          "dd089683539a10233c5a8f75c82bd59b216a3c96"
+        ],
+        [
+          "skills/roblox-performance/references/profiling.md",
+          "0ea1879a74c8f184bcaf274568e58115d46f8f3a"
+        ],
+        [
+          "skills/roblox-security/SKILL.md",
+          "a2fcaa5c98ef91df503743e6d11cd577b057b4ac"
+        ],
+        [
+          "skills/roblox-security/references/checklist.md",
+          "f4aaa1df9240eaf07349f4e3b91b9e1ea39e1ecb"
+        ],
+        [
+          "skills/roblox-studio-mcp/SKILL.md",
+          "71cf748e9432d7315cb4dd772e1ecbfa3070beea"
+        ],
+        [
+          "skills/roblox-studio-mcp/references/client-setup.md",
+          "eef97542a11c62261612692b9eda5e18adbfca14"
+        ],
+        [
+          "skills/roblox-testing/SKILL.md",
+          "fe2ff61a3f2a5917fb9d60b0f3576de0f812e7f8"
+        ],
+        [
+          "skills/roblox-testing/references/cloud-test-runner.md",
+          "529e09d61f052e4603ffd659569a157eae0e48c5"
+        ],
+        [
+          "skills/roblox-ui/SKILL.md",
+          "db22ca0514d90c9b1ea8e2bd0fb809a735f7d237"
+        ],
+        [
+          "skills/roblox-ui/references/styling-and-frameworks.md",
+          "b67f0dffb43779f63cd8d0e4360f24b042b98bfa"
+        ],
+        [
+          "skills/roblox-world-building/SKILL.md",
+          "6dc9a2d63c93f6b6d876b64e448257cfcd50a2a3"
+        ]
+      ]
+    },
+    {
+      "repo": "https://github.com/zriptic/roclicks-skills",
+      "rev": "a8b66c1bb9cad59cc7c188a0688e80a0637a9f55",
+      "license": "MIT",
+      "mode": "Guía local de efectos con cuatro referencias y las dos licencias originales. Sin plantillas, scripts ni carga automática de recursos.",
+      "files": [
+        [
+          "roblox-vfx/LICENSE",
+          "a4582e0fff9decb2f12460bcc05dcfc96d16e9f2"
+        ],
+        [
+          "roblox-vfx/LICENSE-ROQER-SKILLS.txt",
+          "1dc596ddef0c198efbe00e815bb49bb6fefb31be"
+        ],
+        [
+          "roblox-vfx/references/vfx-camera-world.md",
+          "25e2634ba98e2c32562a6fb391d39defe9f973df"
+        ],
+        [
+          "roblox-vfx/references/vfx-craft.md",
+          "b9f25e9133ee9bbd3248bfa7a7298595b8a17e8b"
+        ],
+        [
+          "roblox-vfx/references/vfx-design.md",
+          "abaa22722ef7974e894b73396d41b1080f3109fe"
+        ],
+        [
+          "roblox-vfx/references/vfx-motion.md",
+          "1c94a6f0ec8776bcbdab9a61f592548388967fe7"
+        ]
+      ]
+    }
+  ],
+  "docs": [
+    "https://developers.openai.com/codex/skills/",
+    "https://code.claude.com/docs/en/skills",
+    "https://code.claude.com/docs/en/mcp",
+    "https://rojo.space/docs/installation/",
+    "https://create.roblox.com/docs/studio/testing-modes",
+    "https://create.roblox.com/docs/input/mobile",
+    "https://create.roblox.com/docs/audio/assets",
+    "https://create.roblox.com/docs/effects/particle-emitters",
+    "https://create.roblox.com/docs/performance-optimization/microprofiler",
+    "https://create.roblox.com/docs/scripting/security/client-server-boundary"
+  ]
+}
