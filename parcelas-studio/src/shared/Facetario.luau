@@ -3,6 +3,7 @@
 -- El juego usa los sólidos del lugar si el dispositivo no admite mallas editables.
 local Assets=game:GetService("AssetService")
 local P=require(script.Parent.PerfilesMena)
+local Fijo=require(script.Parent.Fijo)
 local V=Vector3.new
 local sin,cos,pi=math.sin,math.cos,math.pi
 local white=Color3.new(1,1,1)
@@ -73,12 +74,6 @@ local function build(m,id,shape)
    local a=(i-1+twist)*2*pi/n
    local radius=.5*r[2]*(if hard then 1 else .955+.099*sin(i*7.51+j*.94+seed))
    local y=r[1]+r[4]*cos(i*9.721+seed)
-   if profile[1]=="opalo" then
-    local iridescent=if i%3==0 then Color3.fromRGB(105,174,255) elseif (i+j)%3==1 then Color3.fromRGB(255,157,200) else Color3.fromRGB(103,255,242)
-    cc=cc:Lerp(iridescent,.87)
-    ca=ca:Lerp(flash,.39)
-    if i%2==0 then cb=cb:Lerp(Color3.fromRGB(255,210,120),.62) end
-   end
    local shift=if hard then 0 else .058*y
    row[i]=V(radius*sin(a)+shift,y,radius*cos(a))
   end
@@ -96,6 +91,12 @@ local function build(m,id,shape)
    local shine=(if hard and j==#rings-3 then .65 elseif shape=="Laja" and j==3 then .33 else 0)
    local ca,cb=tint(rise,rise*k+shine),tint(rise,rise*(k+.086)+shine)
    local cc,cd=tint(peak,peak*(k+.08)+shine),tint(peak,peak*k+shine)
+   if profile[1]=="opalo" then
+    local iridescent=if i%3==0 then Color3.fromRGB(105,174,255) elseif (i+j)%3==1 then Color3.fromRGB(255,157,200) else Color3.fromRGB(103,255,242)
+    cc=cc:Lerp(iridescent,.87)
+    ca=ca:Lerp(flash,.39)
+    if i%2==0 then cb=cb:Lerp(Color3.fromRGB(255,210,120),.62) end
+   end
    if gem then
     if j==#rings-2 and i%3==1 then cc=flash:Lerp(white,.65) cd=flash:Lerp(white,.31) end
     if j==2 and i%3==0 then ca=flash:Lerp(lit,.42) end
@@ -196,12 +197,13 @@ end
 local function reap()
  local n,first,stamp=0,nil,math.huge
  for id,r in lib do
-  if type(r)=="table" then
+  if type(r)=="table" and r.mesh then
    n+=1
    if r.used<stamp and not next(r.refs) then first,stamp=id,r.used end
   end
  end
- if n>=12 and first then
+ -- Solo cuentan las que siguen editables (rec.mesh): las fijas no gastan de la reserva de Roblox.
+ if n>=6 and first then
   local rec=lib[first]
   lib[first]=nil
   rec.part:Destroy()
@@ -227,8 +229,13 @@ function Gemas.preparar(id)
   editable=Assets:CreateEditableMesh()
   assert(editable,"Presupuesto de geometría agotado")
   build(editable,id,style)
-  part=Assets:CreateMeshPartAsync(Content.fromObject(editable),{
+  local fijo=Fijo.contenido(editable)
+  part=Assets:CreateMeshPartAsync(fijo or Content.fromObject(editable),{
    CollisionFidelity=Enum.CollisionFidelity.Box,RenderFidelity=Enum.RenderFidelity.Precise})
+  if fijo then
+   editable:Destroy()
+   editable=nil
+  end
   part.Anchored=true
   part.CanCollide,part.CanQuery,part.CanTouch=false,false,false
   part.Color=white

@@ -17,13 +17,14 @@ local RunService = game:GetService("RunService")
 local Effects = require(script.Parent.Effects)
 local RockFeel = require(script.Parent.RockFeel)
 local RockWearController = require(script.Parent.RockWearController)
+local PicarEventos = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("PicarEventos"))
 
 local player = Players.LocalPlayer
 local random = Random.new()
 
 local DrillAnimator = {}
--- La roca que picas ha bajado de etapa: function(rock, stage, position). Para el sonido.
-DrillAnimator.onStage = nil :: ((BasePart, number, Vector3) -> ())?
+-- La roca que picas ha bajado de etapa: function(rock, stage, position, info). Para el sonido.
+DrillAnimator.onStage = nil :: ((BasePart, number, Vector3, any) -> ())?
 
 -- Taladros
 local SPIN_IDLE = 0 -- rad/s con el taladro en reposo
@@ -33,16 +34,28 @@ local RECOIL_DISTANCE = 0.4 -- studs que retrocede el taladro en cada golpe
 local RECOIL_RECOVERY = 13 -- cuanto más alto, antes vuelve a su sitio
 local HIT_BITE = 0.45 -- la broca se frena al morder la roca (0-1) y vuelve a coger velocidad
 local HEAT_SPIN = 0.7 -- giro extra de la broca con el ritmo al máximo
+-- Arranque: al pulsar, la broca sale ya lanzada y el brazo llega a la roca en unos 60 ms. Antes las chispas
+-- del primer golpe saltaban con el taladro todavía abajo y la broca casi parada.
+local START_TIME = 0.18
+local START_SPIN = 0.65 -- parte de la velocidad de picar con la que arranca
+local START_POSE = 36 -- rapidez de la postura en el arranque (POSE_IN después)
+local START_TURN, START_TURN_TIME = 22, 0.35 -- y del giro hacia la roca
+-- Entre golpe y golpe la broca se echa atrás y embiste justo antes del siguiente: cada golpe se ve venir y
+-- entra en la roca. Con muchos golpes por segundo se queda en un martilleo corto.
+local THRUST = 0.2 -- studs que se adelanta
+local THRUST_FROM = 0.55 -- parte del tiempo entre golpes en la que empieza a adelantarse
 -- Golpe seco: la broca y el cuerpo se paran un instante. Solo al romper una etapa o la roca, y
 -- con un tope por ventana para que picar rápido no se sienta a tirones.
 local STOP_STAGE = 0.05 -- segunda etapa; la primera no para, para no cortar el ritmo
 local STOP_CORE = 0.066
-local STOP_BREAK = 0.08
+local STOP_BREAK, STOP_PER_GRADE = 0.045, 0.012 -- romper: de 0,06 s la común a 0,11 la legendaria
+local STOP_FIRST = 0.03 -- el primer contacto con cada roca
+local STOP_COVER = 0.45 -- s que la parada del último golpe vale también para la rotura
 local STOP_WINDOW = 0.6
 local STOP_BUDGET = 0.14
 local STOP_SPEED = 0.06 -- velocidad de la animación durante la pausa
 local SHAKE_DECAY = 3.2 -- cuánto baja el temblor de cámara por segundo
-local SHAKE_OFFSET = 1.5 -- studs con el temblor al máximo
+local SHAKE_OFFSET = 1 -- studs con el temblor al máximo: se nota al romper, sin que la cámara salte
 local VIBRATION = 0.035 -- studs de temblor al perforar
 local DRILL_SPARK_RATE = 28 -- chispas por segundo en la punta mientras perforas
 local DRILL_LEAN = 0.2 -- rad que se inclina el cuerpo hacia delante al taladrar
@@ -77,6 +90,8 @@ local EFFORT_SHAKE = 0.045 -- rad de temblor del tronco, el brazo y la cabeza
 local EFFORT_CROUCH = 0.3 -- rad que se doblan las dos rodillas (piernas flexionadas)
 local EFFORT_PUSH = 0.16 -- rad del empujón hacia delante después de cada golpe
 local BREAK_KICK = 0.45 -- rad del tirón hacia atrás al romper la roca
+local OUTLINE_GAP = 0.05 -- s tras un golpe antes de tocar el contorno: nunca en el fotograma del impacto
+local LOAD_IN, LOAD_OUT = 22, 12 -- rapidez con la que el motor nota la roca y la suelta (sonido y efectos)
 
 -- Broca nueva recién comprada: flota delante, entra y encaja (DrillAnimator.install).
 local FIT_TIME, FIT_HOLD, FIT_IN = 0.95, 0.3, 0.62 -- total y fracciones: espera y encaje
@@ -120,6 +135,11 @@ local fitStart = -10
 local fitted = true -- la broca ya ha encajado (chispas y luz, una vez)
 local hitPower = 1 -- potencia real del taladro (la manda el servidor)
 local kick = 0 -- tirón hacia atrás al romper la roca (se apaga solo)
+local startedAt = -10 -- cuándo se empezó a pulsar
+local finishedAt = -10 -- último golpe que debería haber roto la roca
+local load = 0 -- 0 en vacío, 1 apretando contra la roca
+local marked: BasePart? = nil -- roca que tiene que llevar el contorno
+local outlined: Instance? = nil -- lo que lo lleva ahora mismo
 
 -- Mueve la herramienta respecto a la mano. Se hace sobre la soldadura "RightGrip" que crea
 -- Roblox al equipar (así no se vuelve a equipar en cada fotograma); si no está, sobre Tool.Grip.
@@ -420,13 +440,20 @@ function DrillAnimator.working(): BasePart?
 end
 
 function DrillAnimator.setDrilling(active: boolean, hps: number?)
+	if active and not drilling then
+		startedAt = os.clock()
+	end
 	drilling = active
 	hitsPerSecond = hps or hitsPerSecond
 	if active then
 		lastWork = os.clock()
-	else
-		Effects.setTarget(nil)
 	end
+end
+
+-- Roca que lleva el contorno: la que se pica o la que tocaría picar. nil = ninguna. Se enciende en update,
+-- en un fotograma sin golpe.
+function DrillAnimator.marcar(rock: BasePart?)
+	marked = rock
 end
 
 -- Hacia dónde apunta el brazo aunque todavía no se haya dado ningún golpe (por ejemplo,
@@ -440,7 +467,8 @@ end
 
 -- Llamar en cada golpe. onImpact se ejecuta en el instante del impacto visual
 -- (inmediato con taladro, un poco después con el pico): úsalo para el sonido.
-function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> ())?)
+-- info = ficha del golpe (PicarEventos.fichaGolpe): se anuncia aquí, en ese mismo instante.
+function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> ())?, info: any?)
 	local color = mineral(rock)
 	local point = position or rock.Position
 	local current = rig
@@ -461,18 +489,23 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 		if not rock.Parent then
 			return
 		end
-		-- Se nota en la mano qué parte de la roca se lleva cada golpe: 1/30 casi nada, 1/4 mucho.
-		local maxHp = rock:GetAttribute("MaxHP")
-		local bite = if typeof(maxHp) == "number" and maxHp > 0 then math.clamp(hitPower / maxHp, 0, 1) else 0.1
-		local strength = 0.7 + 1.3 * math.sqrt(bite)
-		addShake(0.03 + 0.08 * bite)
 		local root = rootPart()
 		local toPlayer = if root then (root.Position + Vector3.new(0, 2, 0) - point) else Vector3.yAxis
+		local hit = info or PicarEventos.fichaGolpe(rock, point, toPlayer, { mio = true, fuente = "mano", potencia = hitPower })
+		-- Se nota en la mano qué parte de la roca se lleva cada golpe: 1/30 casi nada, 1/4 mucho.
+		local strength = hit.fuerza
+		addShake(0.03 + 0.08 * hit.mordisco + (if hit.primero then 0.1 else 0))
 		if root then
-			RockWearController.jolt(rock, root.Position, profile.jolt * strength * (1 + RockFeel.heat() * 0.4))
+			RockWearController.jolt(rock, root.Position, profile.jolt * strength * (1 + RockFeel.heat() * 0.4) * (if hit.ultimo then 1.5 elseif hit.primero then 1.35 else 1))
 		end
-		Effects.setTarget(RockWearController.visual(rock))
-		Effects.impact(point, rock.Color, color, material, toPlayer, rock.Position.Y - rock.Size.Y / 2, strength)
+		RockFeel.tick(if hit.primero then 0.7 else 0.25 + 0.3 * hardness)
+		marked = rock
+		if outlined and outlined.Parent then
+			Effects.setTarget(outlined) -- el mismo: solo se calienta su color con el ritmo
+		end
+		if not PicarEventos.atendido("efectos", "impacto") then
+			Effects.impact(point, rock.Color, color, material, toPlayer, rock.Position.Y - rock.Size.Y / 2, strength, hit)
+		end
 		local now = rig
 		if now and now.sparks then
 			now.sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
@@ -480,6 +513,14 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 		end
 		if onImpact then
 			onImpact()
+		end
+		PicarEventos.impacto(hit)
+		if hit.ultimo then
+			-- El golpe que la rompe se queda clavado un instante: tapa lo que tarda el servidor en contestar.
+			finishedAt = os.clock()
+			hitStop(STOP_BREAK + STOP_PER_GRADE * hit.grado)
+		elseif hit.primero then
+			hitStop(STOP_FIRST)
 		end
 	end
 
@@ -495,23 +536,45 @@ function DrillAnimator.hit(rock: BasePart, position: Vector3?, onImpact: (() -> 
 	end
 end
 
+-- Un golpe que no es del taladro de la mano (el meca o un robot): chispas y, si es tuyo, temblor de cámara. La
+-- sacudida de la roca la pone RockWearController con el evento.
+function DrillAnimator.golpeAjeno(info: any)
+	local rock = info.roca
+	if not rock or not rock.Parent then
+		return
+	end
+	if info.mio then
+		addShake(0.03 + 0.08 * info.mordisco + (if info.primero then 0.1 else 0))
+	end
+	if not PicarEventos.atendido("efectos", "impacto") then
+		Effects.impact(info.posicion, info.piedra, info.color, info.material, info.normal, info.suelo, info.fuerza, info)
+	end
+end
+
 -- Llamar cuando se rompe una roca (de cualquier jugador o minero).
 -- mine = true si la has roto tú: las gemas vuelan hacia tu personaje.
 -- material = de qué era la roca (nil = se deduce del color). gems = soltar gemas hacia ti. onGem se llama con cada gema que llega.
-function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?, material: string?, gems: boolean?, rockId: string?, onGem: ((number, Vector3) -> ())?)
+-- info = ficha de la rotura (PicarEventos.fichaRotura): cuanto mejor la roca, más se nota.
+function DrillAnimator.rockBroken(position: Vector3, color: Color3, mine: boolean?, material: string?, gems: boolean?, rockId: string?, onGem: ((number, Vector3) -> ())?, info: any?)
 	local root = rootPart()
+	local grade = if info then info.grado else 1
 	if mine then
+		marked, outlined = nil, nil
 		Effects.setTarget(nil)
-		hitStop(STOP_BREAK)
+		if os.clock() - finishedAt > STOP_COVER then -- si el último golpe ya paró, no se para dos veces
+			hitStop(STOP_BREAK + STOP_PER_GRADE * grade)
+		end
 		RockFeel.haptic("break")
 	end
-	Effects.rockBreak(position, RockFeel.stoneOfColor(color), color, material or RockFeel.materialOfColor(color), if mine then root else nil, gems ~= false, rockId, onGem)
+	if not PicarEventos.atendido("efectos", "rotura") then
+		Effects.rockBreak(position, if info then info.piedra else RockFeel.stoneOfColor(color), color, material or RockFeel.materialOfColor(color), if mine then root else nil, gems ~= false, rockId, onGem, info)
+	end
 	if mine and lastImpact > os.clock() - 1.5 then
 		kick = 1 -- tirón hacia atrás y el esfuerzo se suelta
 		lastImpact = -10
 	end
 	if mine then
-		addShake(0.42 + RockFeel.heat() * 0.12)
+		addShake(0.34 + 0.05 * grade + RockFeel.heat() * 0.12)
 	elseif root and (root.Position - position).Magnitude < 30 then
 		addShake(0.12)
 	end
@@ -549,6 +612,10 @@ local function update(dt: number)
 	local targetSpin = if active then (SPIN_BASE + hitsPerSecond * SPIN_PER_HIT) * (1 + heat * HEAT_SPIN) else SPIN_IDLE
 	local fight=if tool then (tool:GetAttribute("GiroHasta") or 0)-now else 0
 	if fight>0 then targetSpin=math.max(targetSpin,math.min(1,fight*8)*(if RockFeel.reducedMotion() then 21 else 61)) end
+	local starting = active and now - startedAt < START_TIME
+	if starting then
+		spinSpeed = math.max(spinSpeed, targetSpin * START_SPIN)
+	end
 	spinSpeed += (targetSpin - spinSpeed) * math.min(dt * 9, 1)
 	angle += spinSpeed * dt
 	recoil *= math.exp(-dt * math.max(RECOIL_RECOVERY, hitsPerSecond * 3.5))
@@ -561,7 +628,7 @@ local function update(dt: number)
 
 	-- Postura de minar: entra rápido al empezar y se suelta poco después del último golpe.
 	local working = tool ~= nil and target ~= nil and (active or swingT < 1 or now - lastWork < POSE_HOLD)
-	pose += ((if working then 1 else 0) - pose) * math.min(dt * (if working then POSE_IN else POSE_OUT), 1)
+	pose += ((if working then 1 else 0) - pose) * math.min(dt * (if not working then POSE_OUT elseif starting then START_POSE else POSE_IN), 1)
 	if pose < 0.01 and not working then
 		pose = 0
 		target = nil
@@ -621,7 +688,10 @@ local function update(dt: number)
 				-- En vacío tiembla poco; contra la roca, según su dureza y el tamaño del taladro.
 				local size = math.clamp(current.length / 2.5, 0.7, 1.8)
 				local v = if active then VIBRATION * (0.5 + effort * (0.6 + hardness * 1.6) * size) else 0
-				offset = CFrame.new(random:NextNumber(-v, v), random:NextNumber(-v, v), recoil * recoilPower * RECOIL_DISTANCE)
+				local beat = (now - lastImpact) * hitsPerSecond -- 0 en el golpe, 1 en el siguiente
+				local k = if active and beat < 1.3 then math.clamp((beat - THRUST_FROM) / (1 - THRUST_FROM), 0, 1) else 0
+				local thrust = THRUST * k * k * math.min(4 / hitsPerSecond, 1)
+				offset = CFrame.new(random:NextNumber(-v, v), random:NextNumber(-v, v), recoil * recoilPower * RECOIL_DISTANCE - thrust)
 			else
 				-- Pico: la muñeca vuelca el pico hacia delante en el golpe y lo echa atrás al subir.
 				-- Gira alrededor de la mano (el pico se agarra por debajo de su centro).
@@ -648,11 +718,31 @@ local function update(dt: number)
 				b.humanoid.AutoRotate = false
 			end
 			local goal = CFrame.lookAt(b.root.Position, b.root.Position + flat)
-			b.root.CFrame = b.root.CFrame:Lerp(goal, math.min(dt * TURN_SPEED, 1))
+			b.root.CFrame = b.root.CFrame:Lerp(goal, math.min(dt * (if now - startedAt < START_TURN_TIME then START_TURN else TURN_SPEED), 1))
 		end
 	else
 		stopTurning()
 	end
+
+	-- Entre golpe y golpe: el contorno y el modelo de la etapa que viene. Los dos cuestan y en el fotograma
+	-- del impacto se notaba el tirón.
+	if now - lastImpact > OUTLINE_GAP then
+		local look = if marked and marked.Parent then RockWearController.visual(marked) else nil
+		if look ~= outlined then
+			outlined = look
+			Effects.setTarget(look)
+		elseif marked then
+			RockWearController.preparar(marked, active)
+		end
+	end
+
+	-- Estado del motor para Sonido y Efectos.
+	load += ((if active and now - lastImpact < 0.25 then 1 else 0) - load) * math.min(realDt * (if active then LOAD_IN else LOAD_OUT), 1)
+	local motor = PicarEventos.motor
+	local full = (SPIN_BASE + hitsPerSecond * SPIN_PER_HIT) * (1 + heat * HEAT_SPIN)
+	motor.activo, motor.carga, motor.golpes, motor.calor, motor.dureza = active, load, hitsPerSecond, heat, hardness
+	motor.giro = math.clamp(spinSpeed / full, 0, 1) * (if now < stopUntil then 0.3 else 1)
+	motor.taladro = tool and tool:GetAttribute("DrillId")
 
 	-- Pequeño temblor de cámara.
 	if b then
@@ -786,17 +876,16 @@ end
 
 function DrillAnimator.start()
 	Effects.start()
-	RockWearController.onStage = function(rock, stage, position)
-		local mine = rock == workRock and os.clock() - lastWork < 0.6
-		if mine then
-			if stage > 1 then
+	RockWearController.onStage = function(rock, stage, position, info)
+		local hand = rock == workRock and os.clock() - lastWork < 0.6
+		if hand or (info and info.mio) then
+			if hand and stage > 1 then
 				hitStop(if stage == 3 then STOP_CORE else STOP_STAGE)
 			end
 			addShake(0.16 + stage * 0.05)
 			RockFeel.haptic("stage")
-			Effects.setTarget(RockWearController.visual(rock))
 			if DrillAnimator.onStage then
-				DrillAnimator.onStage(rock, stage, position)
+				DrillAnimator.onStage(rock, stage, position, info)
 			end
 		end
 	end

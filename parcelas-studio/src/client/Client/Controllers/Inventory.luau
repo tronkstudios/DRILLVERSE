@@ -8,7 +8,7 @@
 --       descripción y valor. Abajo, lo que vale la mochila entera.
 -- Cada tarjeta brilla con el color de su rareza y lo nuevo lleva un punto rojo hasta que lo tocas.
 --
---   local inventory = Inventory.create(gui, { request = request })
+--   local inventory = Inventory.create(gui, { request = request })   -- request(action, arg, visto, hecho) del HUD
 --   inventory.render(state)            -- con cada estado del juego (remote State)
 --   inventory.renderQuest(questState)  -- con cada estado de misiones (remote QuestState)
 --   inventory.open(1, 2 o 3)           -- abre la ventana en esa pestaña
@@ -33,6 +33,8 @@ local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
 local UiKit = require(script.Parent.UiKit)
 local LuckPanel = require(script.Parent.LuckPanel)
+local CompraTaller = require(script.Parent.CompraTaller)
+local Toasts = require(script.Parent.Toasts)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = UiKit.COLORS
@@ -63,7 +65,7 @@ local function roleText(def): string
 	return text
 end
 
-function Inventory.create(gui: Instance, callbacks: { request: (string, any?) -> () })
+function Inventory.create(gui: Instance, callbacks: { request: (string, any?) -> (), ampliar: (() -> ())? })
 	local window = UiKit.window(gui, "Inventory", "INVENTARIO", "bag", COLORS.orange, SIZE, {})
 	local adapt
 	local state: any = nil
@@ -82,9 +84,25 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		return true
 	end
 
-	local function robots(action: string, id: string)
+	-- Un toque cada vez: hasta que contesta el servidor, los demás no mandan nada. Si no contesta en 3 s se puede
+	-- volver a intentar; con el precio visto, el servidor no cobra dos veces lo mismo.
+	local askedAt: number? = nil
+	local function robots(action: string, id: string, visto: { precio: number }?)
+		if askedAt and os.clock() - askedAt < 3 then
+			return
+		end
+		local mine = os.clock()
+		askedAt = mine
 		task.spawn(function()
-			remotes.Robots:InvokeServer(action, id)
+			local sent, ok, text = pcall(function()
+				return remotes.Robots:InvokeServer(action, id, visto)
+			end)
+			if askedAt == mine then
+				askedAt = nil
+			end
+			if sent and not ok and type(text) == "string" then
+				Toasts.show(text)
+			end
 		end)
 	end
 
@@ -213,9 +231,20 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local drillPower = UiKit.stat(drillPage.detail.box, { Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 256) }, "power", "Potencia")
 	local drillPrice = UiKit.stat(drillPage.detail.box, { Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 296) }, "coin", "Precio")
 	drillPrice.TextColor3 = COIN_TEXT
-	local drillButton = UiKit.button(drillPage.detail.box, { Size = UDim2.new(1, -24, 0, 48), Position = UDim2.new(0, 12, 1, -60) }, "", COLORS.green, nil, function()
-		if state and drillSelected == state.drill + 1 then
-			callbacks.request("Drill")
+	local drillButton
+	drillButton = UiKit.button(drillPage.detail.box, { Size = UDim2.new(1, -24, 0, 48), Position = UDim2.new(0, 12, 1, -60) }, "", COLORS.green, nil, function()
+		local drill = state and drillSelected == state.drill + 1 and Drills[drillSelected]
+		if drill and state.coins < drill.price then
+			drillButton.shake()
+			Toasts.show("Te faltan " .. NumberFormat(math.ceil(drill.price - state.coins)) .. " monedas")
+		elseif drill then
+			-- Un toque, un cobro, y la misma espera que en el taller (CompraTaller).
+			CompraTaller.pide(callbacks.request, "Drill", drill.id, { precio = drill.price }, drillButton.shake)
+		end
+	end)
+	CompraTaller.alCambiar(function() -- también si la compra se ha pedido desde el taller
+		if window.frame.Visible then
+			renders[1]()
 		end
 	end)
 	UiKit.label(drillPage.frame, { Name="Orden",
@@ -256,8 +285,9 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 		sweep(drillPage)
 		local drill = Drills[drillSelected :: number]
-		-- La ficha solo depende del taladro elegido, del que llevas y de si llegas al precio.
-		if not changed("drillDetail", string.format("%d|%d|%s", drill.id, owned, tostring(state.coins >= drill.price))) then
+		-- La ficha solo depende del taladro elegido, del que llevas, de si llegas al precio y de si se está comprando.
+		local waiting = CompraTaller.pidiendo("Drill", drill.id, { precio = drill.price })
+		if not changed("drillDetail", string.format("%d|%d|%s|%s", drill.id, owned, tostring(state.coins >= drill.price), tostring(waiting))) then
 			return
 		end
 		local rarity = drillRarity(drill.id)
@@ -272,6 +302,9 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			drillButton.setColor(COLORS.grey)
 		elseif drill.id < owned then
 			drillButton.setText("CONSEGUIDO")
+			drillButton.setColor(COLORS.grey)
+		elseif drill.id == owned + 1 and waiting then
+			drillButton.setText(CompraTaller.ESPERA)
 			drillButton.setColor(COLORS.grey)
 		elseif drill.id == owned + 1 then
 			drillButton.setText("COMPRAR  " .. NumberFormat(drill.price))
@@ -306,9 +339,24 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	})
 	local bigButton = UiKit.button(detail.box, { Size = UDim2.new(1, -24, 0, 46), Position = UDim2.new(0, 12, 1, -106) }, "", COLORS.orange, "nut", function()
 		local sel = robotSelected
-		if sel then
-			robots(if sel.kind == "stored" then "Deploy" else "Upgrade", sel.id)
+		if not sel then
+			return
 		end
+		if sel.kind == "stored" then
+			robots("Deploy", sel.id)
+			return
+		end
+		-- El precio que se paga es el que enseña este botón; al máximo o sin tuercas no se pide nada.
+		local info = quest and quest.robots[sel.id]
+		local cost = info and info.upgradeCost
+		if type(cost) ~= "number" then
+			return
+		end
+		if quest.tuercas < cost then
+			Toasts.show("Te faltan " .. NumberFormat(cost - quest.tuercas) .. " tuercas")
+			return
+		end
+		robots("Upgrade", sel.id, { precio = cost })
 	end)
 	local smallButton = UiKit.button(detail.box, { Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -52) }, "", COLORS.blue, nil, function()
 		local sel = robotSelected
@@ -331,9 +379,10 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 			return
 		end
 		local groups, keys = {}, {}
-		for _, def in Miners.list do
-			local info = quest.robots[def.id]
-			if info then
+		-- Los que tiene de verdad, no los de la tienda: así salen también los dorados (+G) y los arcoíris (+A).
+		for id, info in quest.robots do
+			local def = Miners.byId[id]
+			if def then
 				local counts = { follow = info.followers, mine = info.active - info.followers, stored = info.stored }
 				for kind, count in counts do
 					if count > 0 then
@@ -405,7 +454,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		local def, info = if sel then Miners.byId[sel.id] else nil, if sel then quest.robots[sel.id] else nil
 		-- La ficha: robot y situación elegidos, su nivel y potencia, y si llegan las tuercas.
 		local signature = if sel and info
-			then table.concat({ sel.id, sel.kind, info.level, info.power, tostring(info.upgradeCost), tostring(info.upgradeCost ~= nil and quest.tuercas >= info.upgradeCost) }, "|")
+			then table.concat({ sel.id, sel.kind, info.level, info.power, tostring(info.upgradeCost), tostring(type(info.upgradeCost) == "number" and quest.tuercas >= info.upgradeCost) }, "|")
 			else "-"
 		if not changed("robotDetail", signature) then
 			return
@@ -426,7 +475,7 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		if sel.kind == "stored" then
 			bigButton.setText("SACAR A LA MINA")
 			bigButton.setColor(COLORS.blue)
-			smallButton.setText("DESGUAZAR  +" .. rarity.scrap .. " tuercas")
+			smallButton.setText("DESGUAZAR  +" .. Formulas.minerScrap(def.id) .. " tuercas")
 			smallButton.setColor(COLORS.red)
 		else
 			bigButton.setText(if cost then "MEJORAR  " .. NumberFormat(cost) else "NIVEL MÁXIMO")
@@ -455,11 +504,26 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 	local capacity, capacityBar = UiKit.bar(window.header, { Size = UDim2.fromOffset(280, 28), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, -110, 0.5, 0), Visible = false }, COLORS.green)
 	UiKit.new("UIStroke", { Thickness = 2, Color = Color3.fromRGB(74, 118, 190), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, capacityBar)
 	local footer = UiKit.box(bagPage.frame, { Size = UDim2.new(1, -DETAIL_WIDTH - 172, 0, 42), Position = UDim2.new(0, 0, 1, -42) }, COLORS.well, 12, true)
-	local treasure=UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 44), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -44) }, "Tesoros", COLORS.purple, "gem", function()
+	local treasure=UiKit.button(bagPage.frame, { Size = UDim2.fromOffset(150, 44), Position = UDim2.new(1, -DETAIL_WIDTH - 162, 1, -44) }, "COLECCIÓN", COLORS.purple, "gem", function()
 		window.close()
 		LuckPanel.open()
 	end)
-	UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
+	treasure.frame:SetAttribute("Tutorial", "coleccion")
+	if LuckPanel.aviso then -- punto rojo de pieza nueva (lote de la colección)
+		LuckPanel.aviso(treasure.frame)
+	end
+	-- Más sitio, donde se busca: al lado de cuánto cabe (InventarioAdaptable la baja al pie en móvil).
+	local grow: UiKit.Button
+	grow = UiKit.button(window.header, { Name = "Ampliar", Size = UDim2.fromOffset(184, 44), Position = UDim2.new(0.5, 180, 0, 5), Visible = false }, "MÁS SITIO", COLORS.green, "upBag", function()
+		local cost = state and state.upgradeCosts and state.upgradeCosts.Backpack
+		if cost and state.coins >= cost and callbacks.ampliar then
+			window.close()
+			callbacks.ampliar()
+		else
+			grow.shake()
+		end
+	end)
+	UiKit.label(footer, { Name = "Rotulo", Size = UDim2.new(0.5, -14, 1, -16), Position = UDim2.fromOffset(14, 8), Text = "Tu mochila vale", TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
 	local worth = UiKit.label(footer, { Size = UDim2.new(0.5, -14, 1, -12), Position = UDim2.new(0.5, 0, 0, 6), TextColor3 = COIN_TEXT, TextXAlignment = Enum.TextXAlignment.Right })
 	UiKit.chips(bagPage.frame, { Name="Filtros", Size = UDim2.new(1, -DETAIL_WIDTH - 12, 0, 40), Position = UDim2.fromOffset(4, 0) }, { "Más valioso", "Más raro", "Por zona" }, function(index)
 		bagSort = index
@@ -547,6 +611,15 @@ function Inventory.create(gui: Instance, callbacks: { request: (string, any?) ->
 		local used, max = state.backpackCount or 0, math.max(state.backpackCapacity or 1, 1)
 		if changed("bagCapacity", used .. "/" .. max) then
 			capacity(used / max, string.format("%d / %d", used, max), if used >= max then COLORS.red elseif used / max >= FULL_WARNING then COLORS.orange else COLORS.green)
+		end
+		local cost = state.upgradeCosts and state.upgradeCosts.Backpack
+		if changed("bagGrow", tostring(cost) .. "|" .. (if cost then math.max(0, cost - state.coins) else 0)) then
+			grow.frame.Visible = cost and true or false
+			if cost then
+				local able = state.coins >= cost
+				grow.setText(if able then "MÁS SITIO " .. NumberFormat(cost, true) else "Faltan " .. NumberFormat(cost - state.coins, true))
+				grow.setColor(if able then COLORS.green else COLORS.grey)
+			end
 		end
 		local item = bagSelected and byId[bagSelected]
 		if not changed("bagDetail", if item then string.format("%s|%d|%s", item.id, item.count, tostring(item.total)) else "-") then

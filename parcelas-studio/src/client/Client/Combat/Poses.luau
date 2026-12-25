@@ -265,6 +265,21 @@ local FIELDS = { "x", "y", "z", "s", "h" }
 
 local rigs = {} -- [Model] = { joints = { [nombre] = { motor, base, written } }, active = { ... } }
 
+-- Los avatares R15 de ahora usan AnimationConstraint (sin C0 ni C1, con dos Attachment); los de antes, Motor6D.
+-- Devuelve los giros de los dos lados de la articulación, o nil si no es ninguna de las dos.
+local function turnsOf(joint: Instance?): (CFrame?, CFrame?)
+	if joint and joint:IsA("Motor6D") then
+		return joint.C0.Rotation, joint.C1.Rotation
+	elseif joint and joint:IsA("AnimationConstraint") and joint.Attachment0 and joint.Attachment1 then
+		return joint.Attachment0.CFrame.Rotation, joint.Attachment1.CFrame.Rotation
+	end
+	return nil, nil
+end
+-- nil si la articulación no está girada (lo normal en R15): así no se hacen cuentas de más.
+local function tilted(rotation: CFrame): CFrame?
+	return if rotation:FuzzyEq(CFrame.identity, 1e-4) then nil else rotation
+end
+
 local function rigOf(character: Model)
 	local rig = rigs[character]
 	if rig then
@@ -274,16 +289,17 @@ local function rigOf(character: Model)
 	for name, partName in JOINT_PARTS do
 		local part = character:FindFirstChild(partName)
 		local motor = part and part:FindFirstChild(name)
-		if motor and motor:IsA("Motor6D") then
-			joints[name] = { motor = motor, base = motor.Transform, written = nil, shown = { x = 0, y = 0, z = 0, s = 0, h = 0 } }
+		local r0, r1 = turnsOf(motor)
+		if r0 and r1 then
+			joints[name] = { motor = motor, r0 = tilted(r0), r1 = tilted(r1), base = motor.Transform, written = nil, shown = { x = 0, y = 0, z = 0, s = 0, h = 0 } }
 		end
 	end
 	if next(joints) == nil then
 		return nil -- cuerpo R6 u otro: sin animaciones propias (el resto del combate funciona igual)
 	end
-	rig = { joints = joints, active = {}, stance = 0, stanceGoal = 0, lookAt = nil :: Vector3? }
+	rig = { joints = joints, active = {}, stance = 0, stanceGoal = 0, lookAt = nil :: Vector3?, frozen = 0 }
 	rigs[character] = rig
-	character.Destroying:Connect(function()
+	rig.gone = character.Destroying:Connect(function()
 		rigs[character] = nil
 	end)
 	return rig
@@ -357,6 +373,15 @@ local function step(_, dt: number)
 			rigs[character] = nil
 			continue
 		end
+		-- Parón de golpe (Poses.pausa): las animaciones esperan donde están.
+		if now < rig.frozen then
+			for _, entry in rig.active do
+				entry.startedAt += dt
+				if entry.fadeAt then
+					entry.fadeAt += dt
+				end
+			end
+		end
 		-- Mezcla ponderada de todas las animaciones activas.
 		local pose = {}
 		local shake = 0
@@ -407,8 +432,9 @@ local function step(_, dt: number)
 		for name, joint in rig.joints do
 			local motor = joint.motor
 			local current = motor.Transform
-			-- Si Roblox ha animado la articulación este paso, esa es la nueva base.
-			if current ~= joint.written then
+			-- Si Roblox ha animado la articulación este paso, esa es la nueva base. Con un poco de margen: las
+			-- articulaciones nuevas no devuelven exactamente el número que se les dio.
+			if not joint.written or not current:FuzzyEq(joint.written, 1e-4) then
 				joint.base = current
 			end
 			local goal = pose[name]
@@ -430,7 +456,14 @@ local function step(_, dt: number)
 			if moving then
 				local jitter = shake > 0 and (math.random() - 0.5) * shake or 0
 				local rotation = CFrame.Angles(0, RAD(shown.y), 0) * CFrame.Angles(RAD(shown.x + jitter), 0, RAD(shown.z + jitter))
-				local result = CFrame.new(0, shown.h, 0) * rotation * joint.base * CFrame.new(0, shown.s, 0)
+				local before, after = CFrame.new(0, shown.h, 0) * rotation, CFrame.new(0, shown.s, 0)
+				if joint.r0 then
+					before = joint.r0:Inverse() * before * joint.r0
+				end
+				if joint.r1 then
+					after = joint.r1:Inverse() * after * joint.r1
+				end
+				local result = before * joint.base * after
 				motor.Transform = result
 				joint.written = result
 			elseif joint.written then
@@ -500,19 +533,57 @@ function Poses.holdFor(character: Model?, name: string, seconds: number)
 	task.delay(seconds, Poses.hold, character, name, false)
 end
 
-function Poses.start()
+-- Parón de golpe: el cuerpo se clava un instante en lo que estaba haciendo y sigue desde ahí.
+function Poses.pausa(character: Model?, seconds: number)
+	local rig = character and rigs[character]
+	if rig then
+		rig.frozen = math.max(rig.frozen, os.clock() + seconds)
+	end
+end
+
+local links = nil -- conexiones mientras está en marcha
+
+-- Devuelve true si lo ha arrancado esta llamada (false: ya estaba en marcha). Quien lo arranca puede pararlo.
+function Poses.start(): boolean
+	if links then
+		return false
+	end
+	local list = {}
+	links = list
 	-- Stepped va después de las animaciones de Roblox y antes de las físicas.
-	RunService.Stepped:Connect(step)
+	table.insert(list, RunService.Stepped:Connect(step))
 	-- La guardia de cada jugador se ve por su atributo "Blocking".
 	local function watch(other: Player)
-		other:GetAttributeChangedSignal("Blocking"):Connect(function()
+		table.insert(list, other:GetAttributeChangedSignal("Blocking"):Connect(function()
 			Poses.hold(other.Character, "Block", other:GetAttribute("Blocking") == true)
-		end)
+		end))
 	end
-	Players.PlayerAdded:Connect(watch)
+	table.insert(list, Players.PlayerAdded:Connect(watch))
 	for _, other in Players:GetPlayers() do
 		watch(other)
 	end
+	return true
+end
+
+-- Para y deja cada articulación como la tenía Roblox.
+function Poses.stop()
+	if not links then
+		return
+	end
+	for _, link in links do
+		link:Disconnect()
+	end
+	links = nil
+	for _, rig in rigs do
+		rig.gone:Disconnect()
+		for _, joint in rig.joints do
+			if joint.written then
+				joint.motor.Transform = joint.base
+				joint.written = nil
+			end
+		end
+	end
+	table.clear(rigs)
 end
 
 Poses.ANIMS = ANIMS

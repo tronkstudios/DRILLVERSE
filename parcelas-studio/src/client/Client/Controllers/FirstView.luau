@@ -4,7 +4,8 @@
 -- Solo una vez: al reaparecer la cámara sigue como la dejó el jugador.
 -- Tras un salto (botones TALADROS, VENDER y MINAS, rescate del agua) la cámara normal conserva su
 -- giro anterior y podía quedar delante del personaje, dentro del puesto. Al detectar el salto se
--- pone detrás de él, mirando hacia donde mira, con la misma distancia e inclinación.
+-- pone detrás de él, mirando hacia donde mira, con la misma inclinación y a la distancia de serie como mucho: los sitios de
+-- llegada están medidos con ella (mapa/9-llegadas). A los 20 de la primera vista quedaba al otro lado de la puerta.
 -- El sitio lo publica el servidor en la aparición (atributo "Mira", MapSenderos.orientSpawn).
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -84,11 +85,39 @@ local function place(character: Model)
 	camera.CFrame = CFrame.lookAt(head - look * BACK, head)
 end
 
+local ARRIVE = 12.5 -- la distancia de serie de Roblox: tras un viaje, nunca más lejos. Luego cada uno la aleja si quiere
 local JUMP = 40 -- studs en un solo fotograma: eso no es andar ni caer, es un viaje
+local SHORT = 12 -- con un viaje recién pedido basta con esto: el puesto de la misma parcela está a 25-60 studs
+local asked = 0 -- hasta cuándo se espera el salto de un viaje pedido con un botón
+
+-- Lo avisa quien pide el viaje (HudController). Sin esto, en un viaje de menos de JUMP studs la cámara
+-- conservaba su giro y el puesto, con su E de vender, podía quedar a la espalda (josemi, 25-12).
+function FirstView.viaje()
+	asked = os.clock() + 4
+end
+
+-- El zoom lo lleva el módulo de cámara: se le da un máximo un instante y se devuelve el de antes (como en place).
+local function closer(): boolean
+	local player = Players.LocalPlayer
+	local maxZoom, limit = player.CameraMaxZoomDistance, math.max(ARRIVE, player.CameraMinZoomDistance)
+	if maxZoom <= limit then
+		return false
+	end
+	player.CameraMaxZoomDistance = limit
+	task.wait()
+	if player.CameraMaxZoomDistance == limit then -- si entretanto lo ha cambiado otro (meca, práctica), manda él
+		player.CameraMaxZoomDistance = maxZoom
+	end
+	return true
+end
 
 local function behind(root: BasePart)
 	local camera = Workspace.CurrentCamera
 	if camera.CameraType ~= Enum.CameraType.Custom then
+		return
+	end
+	local far = (camera.CFrame.Position - camera.Focus.Position).Magnitude > ARRIVE
+	if far and closer() and (camera.CameraType ~= Enum.CameraType.Custom or not root.Parent) then
 		return
 	end
 	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
@@ -97,7 +126,7 @@ local function behind(root: BasePart)
 	end
 	local head = root.Position + Vector3.new(0, 1.5, 0)
 	local offset = camera.CFrame.Position - camera.Focus.Position
-	local distance = math.clamp(offset.Magnitude, 10, 30)
+	local distance = math.clamp(offset.Magnitude, 10, math.max(ARRIVE, Players.LocalPlayer.CameraMinZoomDistance))
 	local pitch = math.clamp(math.asin(math.clamp(offset.Unit.Y, -1, 1)), math.rad(10), math.rad(35))
 	local look = flat.Unit * math.cos(pitch) - Vector3.new(0, math.sin(pitch), 0)
 	-- Con la cámara táctil no basta con mover camera.CFrame: el módulo recupera su giro al fotograma
@@ -122,7 +151,8 @@ local function followJumps()
 			return
 		end
 		local pos = root.Position
-		if root == lastRoot and (pos - lastPos).Magnitude > JUMP and not character:GetAttribute("OnRails") then
+		if root == lastRoot and (pos - lastPos).Magnitude > (if os.clock() < asked then SHORT else JUMP) and not character:GetAttribute("OnRails") then
+			asked = 0
 			task.defer(behind, root)
 		end
 		lastRoot, lastPos = root, pos

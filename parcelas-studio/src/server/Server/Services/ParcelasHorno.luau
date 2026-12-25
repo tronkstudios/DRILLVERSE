@@ -19,6 +19,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Parcelas = require(Shared.Config.Parcelas)
 local Gacha = require(Shared.Config.Gacha)
+local Regiones = require(Shared.Config.Regiones)
 local Models = require(Shared.Models)
 
 local C, V, RGB = CFrame.new, Vector3.new, Color3.fromRGB
@@ -313,7 +314,7 @@ local function rewriteGate(model: Instance, field): boolean
 		if d:IsA("Model") and d.Name == "PlacaRequisito" then
 			local sign = d:FindFirstChild("Sign")
 			if sign then
-				Models.rewrite(sign, Parcelas.lockText(field.requiredPower))
+				Models.rewrite(sign, Regiones.cartel(field.id))
 				done = true
 			end
 		end

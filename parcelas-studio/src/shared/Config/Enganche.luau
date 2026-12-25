@@ -6,6 +6,7 @@
 -- contador es falso, faltar un día no quita nada y todo lo calcula el servidor con os.time().
 -- Las monedas son una parte del precio del siguiente taladro: así el premio sirve en cualquier zona.
 local Shared = script.Parent.Parent
+local Combate = require(Shared.Config.Combate)
 local Drills = require(Shared.Config.Drills)
 local Fields = require(Shared.Config.Fields)
 local Miners = require(Shared.Config.Miners)
@@ -111,10 +112,31 @@ Enganche.MISSIONS = {
 	{ kind = "mechanic", goals = { 1, 2, 4 },
 		scale = function(data) return Fields[math.clamp(data.zones, 1, #Fields)].missions[3].goal end,
 		text = function(goal, data) return Fields[math.clamp(data.zones, 1, #Fields)].missions[3].text .. " (" .. goal .. ")" end },
-	{ kind = "enemies", goals = { 3, 8, 15 }, eligible = function(data) return (data.enemiesBeaten or 0) > 0 end,
+	{ kind = "enemies", goals = { 3, 8, 15 }, eligible = function(data) return Combate.ON and (data.enemiesBeaten or 0) > 0 end, -- en pausa no se podría hacer
 		text = function(goal) return "Derrota " .. goal .. " enemigos" end },
 	{ kind = "megaveta", goals = { 1, 2, false }, text = function(goal) return goal == 1 and "Ayuda a romper una Megaveta" or "Ayuda a romper " .. goal .. " Megavetas" end },
 }
+
+local function goalOf(def, tier, data)
+	return math.max(math.floor(def.goals[tier] * (def.scale and def.scale(data) or 1)), 1)
+end
+
+-- Una misión sin acabar cuando empieza otra era (relevo de La Estirpe): sus monedas eran una parte del taladro de entonces
+-- (208 millones con el taladro 1; josemi, 25-12) y pasan a ser las de ahora, nunca más. La meta que va con tu zona o tu
+-- suerte baja si ahora sería menor, con la misma parte hecha: «Gana 400 millones vendiendo» ya no se podía acabar.
+function Enganche.missionNewEra(data, mission, tier)
+	local reward = mission.reward
+	if Enganche.MISSION_REWARDS[tier] and type(reward) == "table" and type(reward.coins) == "number" then
+		reward.coins = math.min(reward.coins, Enganche.resolve(data, Enganche.MISSION_REWARDS[tier]).coins)
+	end
+	for _, def in Enganche.MISSIONS do
+		if def.kind == mission.kind and def.scale and def.goals[tier] and (tonumber(mission.goal) or 0) > 0 then
+			local goal = math.min(goalOf(def, tier, data), mission.goal)
+			local progress = math.floor((tonumber(mission.progress) or 0) / mission.goal * goal + 1e-6)
+			mission.goal, mission.progress, mission.text = goal, math.min(progress, goal - 1), def.text(goal, data)
+		end
+	end
+end
 
 -- Reparte las 3 del día: una por dificultad y todas de tipo distinto. Con la misma semilla sale lo
 -- mismo. La meta y el premio quedan fijados al repartir.
@@ -130,7 +152,7 @@ function Enganche.deal(data, seed)
 	for tier = 1, 3 do
 		for i, def in pool do
 			if def.goals[tier] then
-				local goal = math.max(math.floor(def.goals[tier] * (def.scale and def.scale(data) or 1)), 1)
+				local goal = goalOf(def, tier, data)
 				table.insert(list, {
 					kind = def.kind, goal = goal, progress = 0, done = false, text = def.text(goal, data),
 					reward = Enganche.resolve(data, Enganche.MISSION_REWARDS[tier]),
@@ -210,9 +232,15 @@ Enganche.MEGAVETA = {
 	LIMIT = 150,      -- segundos para romperla
 	POSITION = Vector3.new(0, 2, -30), -- en la avenida de la plaza
 	SCALE = 3.5,
-	HITS = 120,       -- golpes de aguante por participante: todos los golpes valen 1
-	MIN_HITS = 10,    -- menos que esto no es participar
-	FULL_HITS = 70,   -- desde aquí se cobra entero
+	-- Se aporta tiempo picando, no fuerza ni cadencia (cuentas en server/Services/EventoCoop).
+	SOLO = 50,        -- segundos de pico que pide a una persona sola
+	GRUPO = 40,       -- lo mínimo que dura, haya la gente que haya: da tiempo a llegar
+	TOQUE = 1,        -- lo más que vale un golpe, en segundos: tocar una vez por segundo ya es picar
+	RAIZ = 6,         -- segundos que vale romper una raíz en tu mina
+	RAICES = 3,       -- raíces a la vez en una mina, como mucho (una por jugador)
+	RAIZ_ESPERA = 4,  -- segundos hasta que brota otra
+	MIN_SEGUNDOS = 4, -- menos que esto no es participar
+	PREMIO_ENTERO = 30, -- desde aquí se cobra entero
 	MIN_SHARE = 0.4,  -- lo mínimo para quien participa
 	FAILED_SHARE = 0.5, -- si se acaba el tiempo se cobra la mitad
 	COINS = 150,      -- x potencia de tu zona más alta
@@ -222,14 +250,5 @@ Enganche.MEGAVETA = {
 		color = Color3.fromRGB(52, 217, 255), stone = Color3.fromRGB(104, 124, 168),
 	},
 }
-
--- Parte del premio según los golpes dados; 0 si no ha participado de verdad.
-function Enganche.megaShare(hits, completed)
-	local M = Enganche.MEGAVETA
-	if hits < M.MIN_HITS then
-		return 0
-	end
-	return math.clamp(hits / M.FULL_HITS, M.MIN_SHARE, 1) * (completed and 1 or M.FAILED_SHARE)
-end
 
 return Enganche

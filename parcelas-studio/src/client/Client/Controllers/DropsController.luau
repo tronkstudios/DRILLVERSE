@@ -3,15 +3,14 @@
 --   * Mineral normal: UNA etiqueta «+3 Piedra» que sale de la roca y vuela a la mochila del HUD. Si
 --     rompes otra roca igual antes de que salga, se suma a la misma. Sin tarjetas.
 --   * Premio (tirada desde Drops.GIFT_TIER, brillante, tuercas o vale): tarjeta encima de la barra de
---     objetos, una por cosa distinta, con su regalo. El mineral normal de esa roca va en su etiqueta.
+--     objetos, una por cosa distinta. El mineral normal de esa roca va en su etiqueta.
 --   * Lo excepcional de verdad (mineral nuevo, álbum) sale además en la tarjeta grande de
 --     RevealController (con sus modelos 3D); aquí no se repite como aviso de texto.
 --   * Lo que no cabe no se enseña como ganado: de la mochila llena avisan el HUD y su aviso.
 -- Las etiquetas y las tarjetas son siempre las mismas instancias: romper rocas no crea interfaz.
 -- Cada premio se queda un mínimo (HOLD, HOLD_RARE); mientras tanto los siguientes esperan en una cola
 -- corta y, si se llena, se cae el menos raro. Con «reducir movimiento» no hay vuelo ni animación.
--- Regalo: sale cerrado a la izquierda de las tarjetas, se abre y entonces aparecen: no enseña nada que
--- no se haya ganado.
+-- Sin caja de regalo ni sorteo a la vista (josemi la quitó el 25-12): lo ganado se enseña directamente.
 -- Iconos: el dibujo del mineral (Icons.art) con una marca de brillante; tuercas y vale con los suyos.
 -- Si un mineral no tiene dibujo, vuelve el rombo de su color.
 local Players = game:GetService("Players")
@@ -23,6 +22,7 @@ local Drops = require(Shared.Config.Drops)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
 local Formulas = require(Shared.Formulas)
+local PicarEventos = require(Shared.PicarEventos)
 local Theme = require(script.Parent.Theme)
 local HudLayout = require(script.Parent.HudLayout)
 local Hotbar = require(script.Parent.HotbarController)
@@ -40,15 +40,14 @@ local LINGER = 1.65                  -- sin rocas nuevas, la franja se va a los 
 local STAGGER = 0.07                -- retraso entre tarjetas al entrar
 local MAX_QUEUE = 3
 local RARE_TIER = 4
-local OPEN, OPEN_RARE = 0.15, 0.35  -- lo que tarda el regalo en abrirse (normal / épico o mejor)
-local GIFT_TIER = Drops.GIFT_TIER or 3 -- desde qué rareza de tirada sale el regalo (3 = desde «Veta rica»)
+local GIFT_TIER = Drops.GIFT_TIER or 3 -- desde qué rareza de tirada hay tarjeta (3 = desde «Veta rica»)
 local BADGE = { shiny = "brillante" }
 local PILLS = 3                      -- etiquetas a la vez (minerales distintos)
 local PILL_HOLD, PILL_FLY = 0.45, 0.4 -- quieta sobre la roca / volando a la mochila
 local ART = { tuercas = "tuerca", ticket = "vale" }
 
 local gui, strip, row, cards = nil, nil, nil, {}
-local gift, giftScale, stripScale
+local stripScale
 local showing = false
 local function visibility()
 	strip.Visible = showing and not HudLayout.windowOpen() and not player:GetAttribute("DescubrimientoHUD")
@@ -171,24 +170,6 @@ local function show(info)
 	local still = Theme.reducedMotion()
 	showing = true
 	visibility()
-	-- Regalo: cerrado, se abre y después salen las tarjetas. Con «reducir movimiento», ya abierto.
-	local open = 0
-	local hasGift = true -- aquí solo llegan premios
-	gift.Visible = hasGift
-	giftScale.Scale = 1
-	if hasGift then
-		Icons.setArt(gift, if still then "regaloAbierto" else "regalo")
-		if not still then
-			open = bestTier(info) >= RARE_TIER and OPEN_RARE or OPEN
-			task.delay(open, function()
-				if token == mine then
-					Icons.setArt(gift, "regaloAbierto")
-					giftScale.Scale = 1.16
-					TweenService:Create(giftScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-				end
-			end)
-		end
-	end
 	for i, slot in cards do
 		local result = info.results[i]
 		slot.card.Visible = result ~= nil
@@ -197,17 +178,17 @@ local function show(info)
 			if still then
 				slot.scale.Scale = 1
 			else
-				slot.scale.Scale = if hasGift then 0.01 else 0.82 -- con regalo, la tarjeta no se ve hasta abrirlo
-				task.delay(open + (i - 1) * STAGGER, function()
+				slot.scale.Scale = if i == 1 then 0.82 else 0.01 -- la primera sale ya; las demás, detrás
+				task.delay((i - 1) * STAGGER, function()
 					if token == mine then
 						local big = (tonumber(result.tier) or 1) >= RARE_TIER
 						TweenService:Create(slot.scale, TweenInfo.new(big and 0.28 or 0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-					end -- si ya llegó otra roca, su show pone la escala: no destapar antes de su regalo
+					end -- si ya llegó otra roca, su show pone la escala
 				end)
 			end
 		end
 	end
-	task.wait(open + (bestTier(info) >= RARE_TIER and HOLD_RARE or HOLD))
+	task.wait(bestTier(info) >= RARE_TIER and HOLD_RARE or HOLD)
 	-- Sin nada más en cola, se queda un rato y se va sola.
 	task.delay(LINGER, function()
 		if token == mine and not busy then
@@ -341,10 +322,27 @@ local function gain(info, amount)
 	end)
 end
 
+-- Lo que ha dado la roca, para Sonido, Efectos y Tutorial (Shared/PicarEventos).
+local function announce(info)
+	local stored, shiny = 0, false
+	for _, result in info.results do
+		if result.kind == "ore" or result.kind == "shiny" then
+			stored += tonumber(result.stored) or tonumber(result.amount) or 1
+			shiny = shiny or result.kind == "shiny"
+		end
+	end
+	local best = math.clamp(bestTier(info), 1, 5)
+	PicarEventos.emitir("recompensa", PicarEventos.fichaMineral(info.ore, {
+		rareza = math.clamp(tonumber(info.rarity) or 1, 1, 5), nivel = info.nivel, posicion = info.position, grado = best,
+		tiradas = info.results, mejor = best, cantidad = stored, valor = info.value, brillante = shiny, llena = info.full == true,
+	}))
+end
+
 local function push(info)
 	if type(info) ~= "table" or type(info.results) ~= "table" or #info.results == 0 then
 		return
 	end
+	announce(info)
 	local plain, prizes = DropsController.juntar(info.results)
 	if plain > 0 then
 		gain(info, plain)
@@ -374,8 +372,7 @@ local function place()
 	local short = m.compact or m.prizeWidth < 590
 	local width = if short then 82 else CARD_W
 	local rowWidth = Drops.ROLLS * width + (Drops.ROLLS - 1) * GAP
-	-- Reserva sitio para el regalo y para la animación en el lateral izquierdo.
-	local gutter = CARD_H + GAP + 12
+	local gutter = 12 -- sitio para que la tarjeta crezca al entrar
 	local scale = math.min(if short then 0.81 else 1, m.prizeWidth / (rowWidth + gutter + 8))
 	stripScale.Scale = scale
 	strip.Size = UDim2.fromOffset(rowWidth, CARD_H)
@@ -395,15 +392,12 @@ function DropsController.start()
 		Name = "Tiradas", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(Drops.ROLLS * CARD_W + (Drops.ROLLS - 1) * GAP, CARD_H),
 		BackgroundTransparency = 1, Visible = false, Active = false,
 	}, gui)
-	-- Las tres tarjetas van en su fila, centradas; el regalo cuelga a la izquierda, fuera de la
-	-- fila, para que aparecer o no aparecer no mueva las tarjetas.
+	-- Las tres tarjetas van en su fila, centradas.
 	row = make("Frame", { Name = "Cartas", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, strip)
 	make("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder,
 	}, row)
-	gift = Icons.art(strip, { Name = "Regalo", Size = UDim2.fromOffset(CARD_H, CARD_H), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, -GAP, 0.5, 0), Visible = false })
-	giftScale = make("UIScale", {}, gift)
 	stripScale = make("UIScale", {}, strip)
 	for i = 1, Drops.ROLLS do
 		cards[i] = buildCard(i)
@@ -418,7 +412,19 @@ function DropsController.start()
 	player:GetAttributeChangedSignal("DescubrimientoHUD"):Connect(visibility)
 	player:GetAttributeChangedSignal("VentanaCentro"):Connect(visibility)
 	place()
-	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Drops").OnClientEvent:Connect(push)
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	remotes:WaitForChild("Drops").OnClientEvent:Connect(push)
+	-- Hallazgos: la tarjeta es de RevealController; aquí solo se cuenta que ha pasado y dónde.
+	remotes:WaitForChild("Reveal").OnClientEvent:Connect(function(info)
+		if type(info) == "table" then
+			local mine = PicarEventos.ultimaRotura
+			local grade = math.clamp(tonumber(info.rarity) or 3, 1, 6)
+			PicarEventos.emitir("hallazgo", PicarEventos.fichaMineral(info.ore, {
+				rareza = math.min(grade, 5), grado = grade, nivel = info.nivel or (mine and mine.nivel), tipo = info.kind, titulo = info.title, texto = info.text,
+				color = info.color, posicion = info.position or (mine and os.clock() - mine.at < 1 and mine.posicion) or nil,
+			}))
+		end
+	end)
 end
 
 return DropsController

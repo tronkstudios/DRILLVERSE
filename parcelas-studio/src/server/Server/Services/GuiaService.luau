@@ -14,7 +14,13 @@ local GuiaService = {}
 GuiaService.WAIT = 60 -- segundos que espera a que cargue la partida
 GuiaService.GAP = 1 -- segundos entre peticiones de un jugador
 
-GuiaService.VISTOS = { mochila = true, robotCompra = true, robotPon = true, geoda = true, combate = true }
+GuiaService.VISTOS = { mochila = true, robotCompra = true, robotPon = true, geoda = true, combate = true, luchar = true }
+-- Capítulos de la guía (Config/GuiaCapitulos). Son nuevos para todos: tampoco se dan por vistos en partidas avanzadas.
+local NUEVOS = { geoda = true, luchar = true }
+for _, clave in require(ReplicatedStorage:WaitForChild("Shared").Config.GuiaCapitulos).claves() do
+	GuiaService.VISTOS[clave] = true
+	NUEVOS[clave] = true
+end
 
 local ACTIONS = { saltada = "saltada", hecha = "hecha", volver = "nueva" }
 local DataService = nil
@@ -31,11 +37,12 @@ function GuiaService.estado(data)
 	end
 	if type(guia.vistos) ~= "table" then
 		guia.vistos = {}
-		-- Quien ya jugaba y va avanzado no necesita las ayudas sueltas, salvo la Geoda, nueva para todos.
+		-- Quien ya jugaba y va avanzado no necesita las ayudas sueltas, salvo las nuevas para todos (la
+		-- Geoda, la lección de combate y los capítulos).
 		local bujia = type(data.quests) == "table" and data.quests.Bujia
 		if (data.zones or 1) >= 3 or (type(bujia) == "table" and (bujia.step or 1) > 4) then
 			for key in GuiaService.VISTOS do
-				guia.vistos[key] = key ~= "geoda" or nil
+				guia.vistos[key] = not NUEVOS[key] or nil
 			end
 		end
 	end

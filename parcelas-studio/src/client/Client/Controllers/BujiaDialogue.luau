@@ -23,6 +23,7 @@ local NpcAnimator = require(script.Parent.NpcAnimator)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
 local Hotbar = require(script.Parent.HotbarController)
+local Controls = require(script.Parent.Controles)
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -48,13 +49,8 @@ local skipAllowed = false
 
 ------------------------------------------------------------------ TEXTO
 local function inputNames()
-	local preferred = UserInputService.PreferredInput
-	if preferred == Enum.PreferredInput.Touch then
-		return Tutorial.INPUT.Touch, "Touch"
-	elseif preferred == Enum.PreferredInput.Gamepad then
-		return Tutorial.INPUT.Gamepad, "Gamepad"
-	end
-	return Tutorial.INPUT.KeyboardAndMouse, "KeyboardAndMouse"
+	local name = Controls.device()
+	return Tutorial.INPUT[name], name
 end
 
 function BujiaDialogue.device()
@@ -68,6 +64,7 @@ function BujiaDialogue.format(text, plain)
 	text = text:gsub("%[%[(%u+)%]%]", function(key)
 		return names[key] or key
 	end)
+	text = Controls.real(text)
 	local out = text:gsub("{(.-)}", if plain then "%1" else '<font color="' .. GOLD .. '">%1</font>')
 	return out
 end

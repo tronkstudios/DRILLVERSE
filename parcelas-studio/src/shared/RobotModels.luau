@@ -23,35 +23,8 @@ local STEEL, WHITE, GOLD, CARBON = Parts.STEEL, Parts.WHITE, Parts.GOLD, Parts.C
 local AURA_RATE = { 0, 0, 0, 4, 8, 12 }
 local function tierKit(o, k)
 	local tier, front, back, height = o.tier, k.bf, k.bb, k.by
-	if o.kind~="flyer" and o.kind~="mole" and o.kind~="wheeler" and o.kind~="crawler" then
-		local size=if k.big then .672 else .357
-		local cf=CFrame.new(0,height-.08,front-.124)
-		Parts.piece(cf,size*1.38,size*1.33,.184,if tier>=4 then GOLD else CARBON,nil,"Sello")
-		Parts.piece(cf*CFrame.new(0,0,-.076),size,size,.162,o.eye,nil,"Diamante")
-		Parts.piece(cf*CFrame.new(0,0,-.155),size*.44,size*.41,.05,Parts.light(o.eye,.2),"N","Diamante")
-	end
-	if tier >= 2 and o.kind ~= "flyer" and o.kind ~= "wheeler" then -- tornillería a la vista
-		for _, s in { -1, 1 } do
-			for _, y in { -0.34, 0.36 } do
-				Parts.piece(CFrame.new(s*(k.bx-.3),height+y,front-.06),.16,.172,.12,STEEL,"M","Sello")
-			end
-		end
-	end
-	if tier >= 3 and not o.noPack then -- mochila con dos pistones y energía
-		R(k.bx * 1.1, 0.9, 0.46, 0, height + 0.1, back + 0.2, CARBON)
-		B(k.bx * 0.6, 0.16, 0.1, 0, height + 0.15, back + 0.46, o.eye, "N")
-		for _, s in { -1, 1 } do
-			B(0.24, 0.8, 0.24, s * k.bx * 0.42, height + 0.55, back + 0.22, STEEL, "M")
-			B(0.32, 0.18, 0.32, s * k.bx * 0.42, height + 0.98, back + 0.22, o.accent)
-		end
-	end
-	if tier >= 4 then -- hombreras con filo de energía y aura
-		local trim = tier >= 5 and GOLD or o.accent
-		local w = k.big and 1.5 or 0.86
-		for _, s in { -1, 1 } do
-			B(w, 0.2, w * 1.1, s * (k.sx + 0.08), k.sy + 0.12, 0, trim, tier >= 5 and "M" or nil, 0, 0, -s * 14)
-			B(w * 0.7, 0.1, w * 0.8, s * (k.sx + 0.1), k.sy + 0.26, 0, o.eye, "N", 0, 0, -s * 14)
-		end
+	-- La espalda queda libre: ahí va la mochila de verdad (MochilaMinero). Las hombreras crecen en RobotKinds.
+	if tier >= 4 then -- aura
 		local core = B(0.3, 0.3, 0.3, 0, height, 0, o.eye)
 		core.Transparency = 1
 		Parts.glow(core, o.eye, 7 + tier, tier >= 5 and 1.1 or 0.7)
@@ -197,6 +170,8 @@ end
 for id,spec in Mascotas.designs do
 	RobotModels.HEIGHT[id]=spec[2]
 end
+-- ¿Se puede guardar como molde? (Las chapas y la broca las talla el servidor al arrancar.)
+RobotModels.listo = Parts.listo
 function RobotModels.has(id)
 	return SPECS[id] ~= nil or Mascotas.designs[id]~=nil
 end
@@ -213,6 +188,8 @@ function RobotModels.build(m, root, id)
 		return
 	end
 	local ornament = o.extra and EXTRA[o.extra]
+	o.crest = not (ornament and ornament.where == "head") -- con sombrero o adorno no caben los cuernos
+	o.bare = o.extra == "belly" or o.extra == "gauge" -- llevan otra cosa en el pecho
 	J("Base", 0, 0, 0, function()
 		local k = KINDS[o.kind](o)
 		local function dress()

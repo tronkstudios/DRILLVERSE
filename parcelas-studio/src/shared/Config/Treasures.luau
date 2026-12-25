@@ -25,6 +25,11 @@
 local RGB = Color3.fromRGB
 local Treasures = {}
 
+-- RETIRADOS (25-12-2026, josemi: «el jugador quiere fuera esa recompensa y su aviso, conservando objetos y
+-- valor ganado»). Con ON = false ninguna roca trae tesoros: ni sorteo, ni tarjeta, ni aviso a los demás.
+-- La tabla se queda porque los que ya se ganaron se siguen viendo en la mochila y se venden por lo mismo.
+Treasures.ON = false
+
 Treasures.LIST = {
 	{ id = "Engranaje antiguo", rarity = 2, oneIn = 100, value = 20, shape = "slab", ore = "rings", color = RGB(205, 140, 70), stone = RGB(96, 100, 116),
 		text = "De una máquina que ya nadie recuerda." },
@@ -54,6 +59,9 @@ end
 -- Una roca. state = { rare, legend }: se actualiza aquí. Devuelve el tesoro o nil.
 -- Los tramos no se solapan: cada tesoro sale exactamente 1 de cada oneIn rocas (más el seguro).
 function Treasures.roll(rng, state)
+	if not Treasures.ON then
+		return nil -- los contadores del seguro tampoco se tocan
+	end
 	local found
 	local r, edge = rng:NextNumber(), 0
 	for i = #Treasures.LIST, 1, -1 do

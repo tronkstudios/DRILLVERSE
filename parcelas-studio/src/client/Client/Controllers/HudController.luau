@@ -24,6 +24,10 @@ local Inventory = require(script.Parent.Inventory)
 local SoundController = require(script.Parent.SoundController)
 local Juice = require(script.Parent.Juice)
 local Toasts = require(script.Parent.Toasts)
+local AvisoCentral = require(script.Parent.AvisoCentral)
+local AyudaPanel = require(script.Parent.AyudaPanel)
+local Ayuda = require(ReplicatedStorage.Shared.Config.Ayuda)
+local Spotlight = require(script.Parent.Spotlight)
 local Ui = require(script.Parent.Ui)
 local Theme = require(script.Parent.Theme)
 local Cabina = require(script.Parent.Cabina)
@@ -102,16 +106,29 @@ local function button(parent, props, icon, vertical, onClick)
 	return { frame = b, label = label }
 end
 
-local function request(action, arg)
+-- visto = { precio } es lo que enseñaba el botón (Shared.Compra); hecho(ok, texto, info), lo que contesta el servidor.
+local function request(action, arg, visto, hecho)
 	task.spawn(function()
-		if remotes.Request:InvokeServer(action, arg) then
+		local llego, ok, texto, info = pcall(function()
+			return remotes.Request:InvokeServer(action, arg, visto)
+		end)
+		if not llego then
+			return -- se cortó por el camino y no se sabe si se hizo: ni se repite ni se da por rechazado (CompraTaller suelta solo)
+		end
+		if ok then
 			SoundController.purchased(action) -- mejora, taladro o robot: cada uno con su sonido
+		end
+		if hecho then
+			hecho(ok, texto, info)
 		end
 	end)
 end
 
 local function toast(message)
 	if string.find(message, "Mochila llena", 1, true) then
+		if AvisoCentral.mochila() then
+			return -- ya lo dice el aviso del centro, con su sonido
+		end
 		SoundController.play("bag_full")
 	end
 	-- Cola de avisos arriba a la derecha (Toasts): ya no se pisan ni tapan la herramienta.
@@ -267,17 +284,31 @@ local function buildTop(gui)
 	make("UICorner", ui.bagFill, { CornerRadius = UDim.new(1, 0) })
 	bagChip:SetAttribute("Tutorial", "bag")
 	ui.bagBox, ui.bag = bagChip, bag
-	-- Con la mochila llena la cifra dice «VENDER»: tocarla también lleva al puesto (como el botón).
+	-- Tocar la mochila siempre sirve: llena, lleva a vender (la cifra dice «VENDER»); con monedas para más
+	-- sitio, a ampliarla (chapa verde «+»); si no, dice cuánto cuesta que quepan más.
 	local bagTap = make("TextButton", bagChip, {
-		Name = "TocarVender", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 3, Visible = false,
+		Name = "TocarVender", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 6, Selectable = false,
 	})
 	bagTap.Activated:Connect(function()
-		if ui.travel then
-			GuiService.SelectedObject=nil
+		if not ui.travel or not state then
+			return
+		end
+		GuiService.SelectedObject=nil
+		if state.backpackCount >= state.backpackCapacity then
 			ui.travel.go("Sell")
+		elseif ui.bagPlus.Visible then
+			HudController.ampliarMochila()
+		else
+			toast(Ayuda.dato("mochila", state))
 		end
 	end)
 	ui.bagTap = bagTap
+	local plus = make("Frame", bagChip, { Name = "Ampliar", AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = COLORS.green, BorderSizePixel = 0, ZIndex = 5, Visible = false })
+	make("UICorner", plus, { CornerRadius = UDim.new(1, 0) })
+	make("UIStroke", plus, { Thickness = 2, Color = COLORS.ink })
+	make("Frame", plus, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(12, 4), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5 })
+	make("Frame", plus, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4, 12), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5 })
+	ui.bagPlus = plus
 	-- Potencia
 	local powerChip, power = chip(band, 5, "power", 108)
 	power.TextColor3 = RGB(205, 170, 255)
@@ -310,6 +341,7 @@ local function buildTop(gui)
 		-- El valor de la mochila, si cabe al lado de la cifra (en la banda más estrecha no: allí lo
 		-- dice la meta con «¡Vende ya!»).
 		dialSize(small)
+		ui.bagPlus.Position = UDim2.new(0, (ui.bagLeft or 40) - 6, 0.5, 11) -- al pie del medallón
 		ui.worthFits = bagChip.Size.X.Offset >= 156
 		bag.TextSize = if small then 16 else 19
 		ui.fitBag()
@@ -345,6 +377,9 @@ local function buildTop(gui)
 	fit()
 	HudLayout.setBand(band)
 	placeGoal()
+	-- Dentro de una mina, bajo la meta: la capa, lo que queda de la fila y lo que falta para la zona siguiente.
+	ui.mina = require(script.Parent.MinaNivel)
+	ui.mina.ficha(gui, band, goal, scaled)
 	-- La versión, discreta abajo a la derecha; en compacto se quita (ahí está el botón de saltar).
 	local version = text(gui, { Name = "Version", Size = UDim2.fromOffset(90, 18), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -4), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.35 })
 	version.Text = "Drillverse " .. VERSION
@@ -367,8 +402,8 @@ local function showGoal()
 	local band = ui.band
 	local low = band and band.AbsolutePosition.Y + band.AbsoluteSize.Y + 5 + 26 * HudLayout.scale() > HudLayout.joystickTop()
 	HudLayout.metaFits = not low
-	-- Una sola meta: con la guía en marcha (GuiaNino) la dice la tarjeta de Bujía.
-	local guiding = player:GetAttribute("GuiaNino") == true
+	-- Una sola meta: con la guía en marcha (GuiaNino) o un capítulo (GuiaCapitulo) la dice la tarjeta de Bujía.
+	local guiding = player:GetAttribute("GuiaNino") == true or player:GetAttribute("GuiaCapitulo") ~= nil
 	ui.goal.Visible = price ~= nil and price ~= false and not guiding and not HudLayout.windowOpen() and not aside and not low and (player:GetAttribute("CombatField") or 0)==0
 end
 
@@ -385,16 +420,17 @@ end
 
 local CELL, CELL_GAP = 78, 9 -- celdas del carril de accesos (buildSide)
 
--- Etiqueta sobre VENDER: «¡LLENA!» con la mochila llena, «¡TE LLEGA!» si vendiendo ya tienes para
--- la meta. Sin nada que decir, no está.
-local function sellBadge(what)
-	local sellButton = ui.sideButtons and ui.sideButtons.Vender
-	if not sellButton then
+-- Etiqueta sobre un botón: en VENDER, «¡LLENA!» con la mochila llena y «¡TE LLEGA!» si vendiendo ya tienes
+-- para la meta; en ROBOTS, «¡MEJORA!» si hay un paso fácil que dar. Sin nada que decir (nil), no está.
+local BADGES = { llena = { "¡LLENA!", 66, COLORS.red, WHITE }, llega = { "¡TE LLEGA!", 80, COLORS.gold, COLORS.ink }, robots = { "¡MEJORA!", 74, COLORS.gold, COLORS.ink } }
+local function sideBadge(button, what)
+	button = ui.sideButtons and ui.sideButtons[button]
+	if not button then
 		return
 	end
-	local badge = sellButton:FindFirstChild("Llena")
+	local badge = button:FindFirstChild("Llena")
 	if not badge then
-		badge = make("TextLabel", sellButton, {
+		badge = make("TextLabel", button, {
 			Name = "Llena", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 2, 0, 5), Size = UDim2.fromOffset(58, 22),
 			BackgroundColor3 = COLORS.red, Font = Enum.Font.FredokaOne, TextScaled = true, Text = "", TextColor3 = WHITE, ZIndex = 20,
 		})
@@ -402,13 +438,13 @@ local function sellBadge(what)
 		make("UIStroke", badge, { Thickness = 2, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 		make("UIPadding", badge, { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) })
 	end
-	badge.Visible = what ~= nil
-	if what then
-		badge.Text = if what == "llena" then "¡LLENA!" else "¡TE LLEGA!"
+	local look = BADGES[what]
+	badge.Visible = look ~= nil
+	if look then
+		badge.Text = look[1]
 		-- Nunca más ancha que su botón (60 en pantallas pequeñas): el vecino la cortaba.
-		badge.Size = UDim2.fromOffset(math.min(if what == "llena" then 66 else 80, (if HudLayout.compact() then 60 else CELL) + 4), 22)
-		badge.BackgroundColor3 = if what == "llena" then COLORS.red else COLORS.gold
-		badge.TextColor3 = if what == "llena" then WHITE else COLORS.ink
+		badge.Size = UDim2.fromOffset(math.min(look[2], (if HudLayout.compact() then 60 else CELL) + 4), 22)
+		badge.BackgroundColor3, badge.TextColor3 = look[3], look[4]
 	end
 end
 
@@ -436,6 +472,10 @@ local function buildSide(gui)
 		buttons[3].label = "Parcelas"
 		buttons[6] = { name = "Hub", label = "Plaza", icon = "home", color = COLORS.green, tutorial = "hub", click = function() ui.travel.go("Hub") end }
 	end
+	-- El hangar de mecas, la gran meta (lote de mecas). Cuándo se ve lo decide ui.mecas.
+	table.insert(buttons, 5, { name = "Mecas", icon = "squad", color = RGB(139, 92, 214), tutorial = "mecas", click = function() HudController.abrirMecas() end })
+	-- «¿Cómo se juega?», siempre a mano (josemi, 25-12: «no se explican bien las mecánicas»).
+	table.insert(buttons, { name = "Ayuda", label = "Ayuda", icon = "info", color = COLORS.blue, tutorial = "ayuda", click = function() togglePanel("Ayuda") end })
 	if Products.shopVisible() then -- sin nada a la venta, la tienda ni aparece
 		table.insert(buttons, { name = "Tienda", icon = "gem", color = COLORS.robux, click = function() togglePanel("RobuxShop") end })
 	end
@@ -561,6 +601,21 @@ local function buildSide(gui)
 		end
 		ui.sideButtons[def.name] = b.frame
 	end
+	-- MECAS sale si su parte está en el juego (atributo MecaNivel) desde el segundo taladro, o si ya tienes uno.
+	-- Con las monedas del siguiente, «¡TE LLEGA!».
+	ui.sideButtons.Mecas.Visible = false
+	ui.mecas = function()
+		local nivel = player:GetAttribute("MecaNivel")
+		local on = nivel ~= nil and (nivel > 0 or (state ~= nil and (state.drill or 1) >= 2))
+		if ui.sideButtons.Mecas.Visible ~= on then
+			ui.sideButtons.Mecas.Visible = on
+			arrange()
+		end
+		sideBadge("Mecas", if on and (player:GetAttribute("MecaProgreso") or 0) >= 1 and player:GetAttribute("MecaObra") == nil then "llega" else nil)
+	end
+	for _, name in { "MecaNivel", "MecaProgreso", "MecaObra" } do
+		player:GetAttributeChangedSignal(name):Connect(ui.mecas)
+	end
 	arrange()
 
 	-- Piezas de otros módulos que entran en las zonas (se buscan por nombre; si no existen, nada).
@@ -627,7 +682,12 @@ end
 
 -- Tienda de robots (comprar y mis robots) con el estilo nuevo: ver RobotShop.lua.
 local function buildMinerPanel(gui)
-	ui.robotShop = RobotShop.create(gui, { request = request, buyProduct = buyProduct })
+	ui.robotShop = RobotShop.create(gui, { request = request, buyProduct = buyProduct, hint = function(easy)
+		sideBadge("Robots", if easy then "robots" else nil)
+	end, ir = function(sitio)
+		GuiService.SelectedObject = nil
+		ui.travel.go(sitio)
+	end })
 	ui.panels.Miners = ui.robotShop.frame
 	ui.openers.Miners = function()
 		ui.robotShop.open(1)
@@ -636,7 +696,7 @@ end
 
 -- Inventario (taladros, robots y mochila) con el estilo nuevo: ver Inventory.lua.
 local function buildInventory(gui)
-	ui.inventory = Inventory.create(gui, { request = request })
+	ui.inventory = Inventory.create(gui, { request = request, ampliar = function() HudController.ampliarMochila() end })
 	ui.panels.Inventory = ui.inventory.frame
 	ui.openers.Inventory = function()
 		ui.inventory.open(ui.inventoryTab or 3)
@@ -652,6 +712,44 @@ local function buildRobuxShop(gui)
 	end
 end
 
+-- Ventana «Cómo se juega»: cada tarjeta te lleva a hacerlo.
+local function buildAyuda(gui)
+	local go = {
+		picar = function() ui.travel.go("Mine") end,
+		mochila = function() HudController.ampliarMochila() end,
+		taladro = function() ui.travel.go("Drills") end,
+		robots = function() showPanel("Miners") end,
+		luchar = function()
+			player:SetAttribute("PracticarCombate", true) -- LeccionCombate empieza otra vez por el primer paso
+			ui.travel.go("Salvaje")
+		end,
+		mina = function() showPanel("Minas") end,
+		cueva = function() showPanel("Minas") end,
+		viajar = function() ui.travel.go("Hub") end,
+		geodas = function() ui.travel.go("Hub") end,
+	}
+	ui.ayuda = AyudaPanel.create(gui, {
+		ir = function(id)
+			GuiService.SelectedObject = nil
+			go[id]()
+		end,
+		-- La pestaña LECCIONES: repetir, saltar o empezar cada una (BujiaGuia, que también usa este módulo).
+		lecciones = function()
+			return require(script.Parent.BujiaGuia).capitulos()
+		end,
+		leccion = function(id, boton)
+			if not ui.ayuda.frame.Visible then -- SALTAR la deja abierta: con mando sigue en su botón
+				GuiService.SelectedObject = nil
+			end
+			require(script.Parent.BujiaGuia).capitulo(id, boton)
+		end,
+	})
+	ui.panels.Ayuda = ui.ayuda.frame
+	ui.openers.Ayuda = function()
+		ui.ayuda.open() -- por el principio, o por las lecciones si hay una en marcha
+	end
+end
+
 local function buildMinePanel(gui)
 	local list = panel(gui, "Mine", "Mejorar mina", "mine", COLORS.purple)
 	ui.mine = {}
@@ -663,7 +761,7 @@ local function buildMinePanel(gui)
 			name = name,
 			detail = detail,
 			button = rowButton(r, "coin", COLORS.green, function()
-				request("UpgradeMine", kind)
+				request("UpgradeMine", kind, { precio = state and state.mineCosts[kind] }) -- lo que enseña el botón
 			end),
 		}
 	end
@@ -702,9 +800,21 @@ local function build()
 	buildMinePanel(gui)
 	buildInventory(gui)
 	buildRobuxShop(gui)
+	buildAyuda(gui)
 	-- Viajes y ventana de minas (TravelController).
 	ui.travel = TravelController.create(gui, { toast = toast })
+	local go = ui.travel.go
+	ui.travel.go = function(...) -- al llegar, el puesto delante y sin nada que tape su E
+		AvisoCentral.cerrar()
+		require(script.Parent.FirstView).viaje()
+		return go(...)
+	end
 	ui.panels.Minas = ui.travel.minesFrame
+	AvisoCentral.start({
+		vender = function() ui.travel.go("Sell") end,
+		taladros = function() ui.travel.go("Drills") end,
+		ampliar = HudController.ampliarMochila,
+	})
 	ui.openers.Minas = ui.travel.openMines
 	-- Ventanas grandes: mientras hay una abierta, la tarjeta de la guía se aparta (centro despejado).
 	for _, panel in ui.panels do
@@ -724,7 +834,7 @@ local function build()
 			renderMine()
 		end
 	end)
-	for _, name in { "VentanaCentro", "GuiaNino" } do
+	for _, name in { "VentanaCentro", "GuiaNino", "GuiaCapitulo" } do
 		player:GetAttributeChangedSignal(name):Connect(function()
 			if ui.goal then
 				showGoal()
@@ -772,12 +882,18 @@ local function render()
 	-- Mochila llena: etiqueta «¡LLENA!» en el botón VENDER y punto en el Menú (móvil), y la cifra
 	-- de la banda se puede tocar para ir a vender. Sin flechas hasta el puesto: VENDER te lleva.
 	local call = if full then "llena" elseif plan and plan.que == "vender" then "llega" else nil
-	if changed("bagFull", full) then
-		ui.bagTap.Visible = full
+	local moreRoom = state.upgradeCosts.Backpack
+	local grow = not full and moreRoom ~= nil and moreRoom ~= false and state.coins >= moreRoom
+	if changed("bagGrow", grow) then
+		ui.bagPlus.Visible = grow
+		if grow then
+			Motion.pop(ui.bagPlus)
+		end
 	end
 	if changed("sellCall", call or "") then
-		sellBadge(call)
+		sideBadge("Vender", call)
 	end
+	ui.mecas()
 	ui.menuDot.Visible = canBuy or call ~= nil
 	if changed("bag", state.backpackCount * 100000 + state.backpackCapacity) then
 		ui.bag.Text = if full then "VENDER" else string.format("%d/%d", state.backpackCount, state.backpackCapacity)
@@ -818,12 +934,16 @@ local function render()
 		end
 	end
 
+	AvisoCentral.estado(state)
+
 	-- Cada ventana decide si se repinta: cerradas, solo guardan el estado (ver cada módulo).
 	ui.shop.render(state)
 	ui.robotShop.render(state)
 	ui.inventory.render(state)
 	ui.robuxShop.render(state)
 	ui.travel.render(state)
+	ui.ayuda.render(state)
+	ui.mina.estado(state)
 	if ui.sideButtons.Tienda then -- no estorba en los primeros minutos: sale con el segundo taladro
 		ui.sideButtons.Tienda.Visible = state.drill >= 2
 	end
@@ -836,9 +956,49 @@ end
 -- Acceso de la tarjeta de inicio. Pasa por el mismo viaje y los mismos
 -- controles de servidor que el botón grande del HUD.
 function HudController.goFromGuide(place)
-	if not ui.travel or (place ~= "Sell" and place ~= "Drills") then return end
+	if place == "Miners" or place == "Minas" then showPanel(place) return end -- desde la tarjeta de la guía
+	if place == "Mecas" then HudController.abrirMecas() return end
+	if not ui.travel or (place ~= "Sell" and place ~= "Drills" and place ~= "Mine") then return end
 	GuiService.SelectedObject=nil
 	ui.travel.go(place)
+end
+
+-- La ventana de los mecas (HangarController, lote de mecas).
+function HudController.abrirMecas()
+	local hangar = script.Parent:FindFirstChild("HangarController")
+	if hangar then
+		(require(hangar) :: any).abrir("hud")
+	end
+end
+
+-- Ampliar la mochila: viaje a la tienda de taladros, que se abre en «Mejoras» con un aro sobre la fila de
+-- la Mochila. La compra es la de siempre, en su mostrador.
+local endBagTrip = nil
+function HudController.ampliarMochila()
+	if endBagTrip then
+		endBagTrip()
+	end
+	local frame = ui.shop.frame
+	local before = frame:GetAttribute("AbrirEn")
+	frame:SetAttribute("AbrirEn", "Upgrade")
+	local link
+	local function done()
+		if link then
+			link:Disconnect()
+			link, endBagTrip = nil, nil
+			frame:SetAttribute("AbrirEn", before)
+		end
+	end
+	endBagTrip = done
+	link = frame:GetPropertyChangedSignal("Visible"):Connect(function()
+		if frame.Visible then
+			task.defer(done) -- primero la tienda lee la pestaña que se le pide
+			task.delay(0.3, Spotlight.show, "mochila", "¡Más sitio!", { seconds = 9, dim = false })
+		end
+	end)
+	task.delay(45, done) -- no ha llegado a abrirla: la tienda vuelve a su pestaña de siempre
+	GuiService.SelectedObject = nil
+	ui.travel.go("Drills")
 end
 
 function HudController.renderQuest(questState)

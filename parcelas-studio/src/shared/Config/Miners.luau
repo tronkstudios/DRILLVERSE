@@ -7,8 +7,8 @@
 --     1 legendario y 1 mítico.
 -- Su potencia sigue a tu zona más alta, así nunca se quedan viejos:
 --   potencia = potencia de tu zona más alta x rareza x función x mutación x (1 + 0,1 x nivel)
--- Los niveles no tienen tope. En la tienda de robots se suben con MONEDAS (RobotWork.upgradeCost);
--- en el inventario siguen pudiéndose subir con tuercas (Formulas.minerUpgradeCost).
+-- Hasta el nivel 10 (MAX_LEVEL). En la tienda de robots se suben con MONEDAS (RobotWork.upgradeCost); en el
+-- inventario siguen pudiéndose subir con tuercas (Formulas.minerUpgradeCost). Quien ya pasaba de 10 lo conserva.
 --
 -- zone   = zona de la que es el robot (paleta, tienda y especialidad)
 -- rarity = C común, PC poco común, R raro, E épico, L legendario, M mítico
@@ -22,28 +22,47 @@
 -- aparte con el id "Robot+G" o "Robot+A"; Miners.byId los entiende solo.
 local Miners = {}
 
-Miners.MAX_LEVEL = 10 -- sin tope
+Miners.MAX_LEVEL = 10 -- con monedas y con tuercas
 Miners.LEVEL_BONUS = 0.1     -- +10 % de potencia por nivel
+Miners.GRADE = 0.03          -- los de cada parcela ganan (y cuestan) un 3 % más que los de la anterior
 Miners.UPGRADE_BASE = 20     -- tuercas del nivel 1; el nivel n cuesta 20 x n^1,6
 Miners.UPGRADE_POWER = 1.6
-Miners.SHOP_POWER = 100 -- monedas por punto de potencia de tu parcela más alta
+-- 25-12-2026 (josemi: «el sistema de los robotitos habrá que verlo y mejorarlo»): el común tardaba de 20 a 40
+-- min en pagarse, el raro más de una hora y el épico de dos a tres; en la simulación de partidas enteras,
+-- quien solo compra lo que compensa no compraba ninguno. Ahora cada uno gana siempre lo suyo (RARITY.mine,
+-- RobotWork) y se paga en 11 a 20 min; en la primera parcela, en 4 a 8. Medido con pruebas/economia/recorrido.mjs:
+-- el jugador medio pasa de 8,5 a 7,6 h hasta el taladro 14 y sus robots, del 14 al 30 % de lo que gana.
+Miners.SHOP_POWER = 22 -- monedas por punto de potencia de tu parcela más alta
+Miners.SHOP_FIRST = 2 -- en la primera parcela, el doble (allí ganan RobotWork.PRIMERA veces más)
 Miners.SHOP_PRICE = 0.5      -- precio en tienda = precio del taladro de su zona x 0,5 + SHOP_BASE
 Miners.SHOP_BASE = 40        -- el Minibot (zona 1) sigue a 40: es la primera compra de robots
--- Mejorar con monedas en la tienda (RobotWork.upgradeCost): la mitad de lo que vale un robot de esa
--- rareza en tu zona más alta, y un 35 % más cada nivel. Como su potencia, sigue a tu zona más alta.
-Miners.UPGRADE_COINS = 0.3
+-- Mejorar con monedas en la tienda (RobotWork.upgradeCost): un 15 % de lo que vale un robot de esa
+-- rareza en tu zona más alta (y da siempre un 10 % más), y un 40 % más caro cada nivel.
+Miners.UPGRADE_COINS = 0.15
 Miners.UPGRADE_COINS_GROWTH = 1.4
 
 Miners.RARITY_ORDER = { "C", "PC", "R", "E", "L", "M" }
 -- price = cuántas veces el precio del común de su zona cuesta (tienda y mejoras con monedas).
+-- mine  = monedas por minuto que gana en la mina por cada punto de potencia de esa parcela (RobotWork).
 Miners.RARITY = {
-	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10, price = 1 },
-	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15, price = 2 },
-	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20, price = 4 },
-	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35, price = 12 },
-	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80, price = 30 },
-	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200, price = 80 },
+	C  = { name = "Común",      mult = 0.04,  color = Color3.fromRGB(190, 196, 206), order = 1, scrap = 10, price = 1, mine = 1.8 },
+	PC = { name = "Poco común", mult = 0.056, color = Color3.fromRGB(110, 210, 120), order = 2, scrap = 15, price = 1.4, mine = 2.1 },
+	R  = { name = "Raro",       mult = 0.08,  color = Color3.fromRGB(70, 160, 255),  order = 3, scrap = 20, price = 2, mine = 2.6 },
+	E  = { name = "Épico",      mult = 0.12,  color = Color3.fromRGB(190, 90, 255),  order = 4, scrap = 35, price = 3, mine = 3.3 },
+	L  = { name = "Legendario", mult = 0.20,  color = Color3.fromRGB(255, 180, 40),  order = 5, scrap = 80, price = 6, mine = 3.8 },
+	M  = { name = "Mítico",     mult = 0.40,  color = Color3.fromRGB(255, 70, 120),  order = 6, scrap = 200, price = 10, mine = 4.6 },
 }
+
+-- Precio de la tienda sin decimales raros: dos cifras y ceros (187 -> 190, 23.412 -> 23.000).
+function Miners.round(n: number): number
+	local unit = 10 ^ math.max(math.floor(math.log10(math.max(n, 1))) - 1, 0)
+	return math.max(math.floor(n / unit + 0.5) * unit, 1)
+end
+
+-- Cuánto mejor es un robot por ser de una parcela más avanzada (1 = la primera).
+function Miners.grade(def): number
+	return 1 + Miners.GRADE * ((def.zone or 1) - 1)
+end
 
 Miners.MUTATIONS = {
 	G = { name = "Dorado",   mult = 2, chance = 1 / 50,  color = Color3.fromRGB(255, 200, 50), scrap = 3 },

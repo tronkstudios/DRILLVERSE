@@ -22,6 +22,7 @@ local Juice = {}
 
 local GOLD = Color3.fromRGB(255, 208, 60)
 local ROLL_TIME = 0.6
+local DE_MUNDO = 0.7 -- s que tardan en llegarte las monedas del puesto (FxVenta): las del contador salen después
 local MAX_COINS = 14
 
 function Juice.reduced()
@@ -73,6 +74,22 @@ function Juice.coins(label, box, value)
 end
 
 ------------------------------------------------------------------ VENTA
+-- Las monedas que vuelan salen de una reserva: antes se creaban y se tiraban hasta catorce en cada venta.
+local libres: { GuiObject } = {}
+local function toma(gui: ScreenGui): GuiObject
+	while #libres > 0 do
+		local coin = table.remove(libres) :: GuiObject
+		if coin.Parent == gui then
+			coin.Size = UDim2.fromOffset(34, 34)
+			coin.Visible = true
+			return coin
+		end
+	end
+	local coin = Icons.new(gui, "coin", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 49 })
+	coin.Active = false
+	return coin
+end
+
 local rest = nil -- deja la ficha como la puso Cabina (el importe solo está de paso)
 function Juice.sold(box, amount, compact)
 	local gui = box and box:FindFirstAncestorOfClass("ScreenGui")
@@ -160,12 +177,13 @@ function Juice.sold(box, amount, compact)
 		end
 	end
 	local flight = Motion.flyTime((origin - target).Magnitude)
+	local espera = if script.Parent:FindFirstChild("FxVenta") then DE_MUNDO else 0
 	for i = 1, count do
-		task.delay((i - 1) * 0.035, function()
-			local coin = Icons.new(gui, "coin", { Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 49 })
-			if coin:IsA("GuiObject") then
-				coin.Active = false
+		task.delay(espera + (i - 1) * 0.035, function()
+			if not gui.Parent then
+				return
 			end
+			local coin = toma(gui)
 			local spread = Vector2.new(math.random(-70, 70), math.random(-50, 20))
 			coin.Position = UDim2.fromOffset(origin.X, origin.Y)
 			local out = TweenService:Create(coin, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(origin.X + spread.X, origin.Y + spread.Y) })
@@ -174,7 +192,8 @@ function Juice.sold(box, amount, compact)
 			local fly = TweenService:Create(coin, TweenInfo.new(flight + math.random() * 0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.fromOffset(target.X, target.Y), Size = UDim2.fromOffset(20, 20) })
 			fly:Play()
 			fly.Completed:Wait()
-			coin:Destroy()
+			coin.Visible = false
+			table.insert(libres, coin)
 			if i == count then
 				punch(box, 0.12) -- el contador recibe la última moneda
 			end

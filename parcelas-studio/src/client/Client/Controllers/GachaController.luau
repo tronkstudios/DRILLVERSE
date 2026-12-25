@@ -1,623 +1,746 @@
+-- Geodas: abre la ventana (GeodaPanel), compra (remoto Gacha) y enseña lo que sale (GeodaEscena).
+--
+-- Compra segura, del lado del jugador:
+--   * Una sola compra a la vez. Cada una lleva un número único (`op`): repetirla con el mismo número
+--     devuelve el mismo premio y no cobra otra vez.
+--   * Sin respuesta se repite sola con el MISMO número y los mismos datos. Si aun así no se sabe, se guarda
+--     (`dudosa`) y antes de comprar otra se pregunta al servidor qué pasó.
+--   * Si el almacén no contesta (`incierto`), lo pagado queda apartado: no se deja comprar otra y se vuelve a
+--     pedir la misma hasta que conste.
+--   * Nunca se paga un precio distinto del que se ve: si cambia, se pinta el nuevo y hace falta otra pulsación.
+--   * Un premio pagado que quedó sin ver sale solo al entrar en la partida o al abrir la ventana.
 local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local HttpService = game:GetService("HttpService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Gacha = require(Shared.Config.Gacha)
+local GeodaMecas = require(Shared.Config.GeodaMecas)
 local Miners = require(Shared.Config.Miners)
-local Formulas = require(Shared.Formulas)
-local Models = require(Shared.Models)
-local NumberFormat = require(Shared.NumberFormat)
-local SoundController = require(script.Parent.SoundController)
+local Controles = require(script.Parent.Controles)
+local GeodaPanel = require(script.Parent.GeodaPanel)
+local Motion = require(script.Parent.Motion)
+local Toasts = require(script.Parent.Toasts)
 local Ui = require(script.Parent.Ui)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local Controls = require(script.Parent.Controles)
 local player = Players.LocalPlayer
-local COLORS = Ui.COLORS
-local RGB = Color3.fromRGB
-local GOLD = RGB(255, 214, 90)
 
 local GachaController = {}
-local gachaRemote
-local gui, panel, title, grid, oddsList, walletLabel, messageLabel
-local sheet,guide
-local claiming=false
-local rollButtons, ticketToggle, dailyButton
-local resultLayer, banner
-local current = 1 -- geoda abierta
-local info = nil
-local useTickets = false
-local cards = {}
-local oddsMode = false -- la rejilla deja sitio a la lista de % por robot
-local dexMode = false -- la rejilla enseña el Robodéx entero en vez de la geoda
 
-local percent = Gacha.percent -- los mismos decimales en toda la pantalla: nada posible sale como 0 %
+local LIMITE = 12 -- segundos que se espera a cada llamada: el guardado más lento tarda unos 10
+local PAUSAS = { 0.5, 1, 2, 4 } -- entre un intento y el siguiente, siempre con el mismo número
+local AVISAR = 3 -- a partir de aquí la escena dice que se está guardando
+local SIN_RESPUESTA = "No hay respuesta. Si se pagó, tu premio te espera aquí"
+local GUARDANDO = "Tu geoda se está guardando. Tu premio aparecerá aquí"
+local INSISTIR = 5 -- segundos entre una pregunta y otra con la ventana abierta
 
-local function clock(seconds)
-	seconds = math.max(0, math.floor(seconds))
-	if seconds >= 3600 then
-		return string.format("%d h %02d min", seconds // 3600, seconds % 3600 // 60)
-	end
-	return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
-
------------------------------------------------------------------- MINIATURA 3D
-local function loadView(view,robotId)
-	local camera = Ui.make("Camera", view, { FieldOfView = 40 })
-	view.CurrentCamera = camera
-	local model = Models.miner(robotId)
-	model:PivotTo(CFrame.new())
-	model.Parent = view
-	local cf, size = model:GetBoundingBox()
-	local distance=math.max(size.X,size.Y,size.Z)*1.82
-	camera.CFrame=CFrame.lookAt(cf.Position+Vector3.new(distance*.49,distance*.25,-distance),cf.Position)
-	return model
-end
--- Solo los robots de las filas visibles mantienen cámara y malla.
-local queued=false
-local function queueCards()
-	if queued then return end
-	queued=true
-	task.defer(function()
-		queued=false
-		if not grid then return end
-		local first=grid.AbsolutePosition.Y
-		local last=first+grid.AbsoluteSize.Y
-		for id,card in cards do
-			local frame=card.frame
-			local y=frame.AbsolutePosition.Y
-			local show=panel.Visible and grid.Visible and y<last+12 and y+frame.AbsoluteSize.Y>first-12
-			if show and not card.view.CurrentCamera then
-				loadView(card.view,id)
-			elseif not show and card.view.CurrentCamera then
-				card.view.CurrentCamera=nil
-				for _,item in card.view:GetChildren() do
-					if item:IsA("Model") or item:IsA("Camera") then item:Destroy() end
-				end
-			end
-		end
-	end)
-end
-
-local function viewport(parent,robotId,props,deferLoad)
-	local view = Ui.make("ViewportFrame", parent, props)
-	view.BorderSizePixel = 0
-	view.Ambient = RGB(200, 200, 210)
-	view.LightColor = Color3.new(1, 1, 1)
-	view.LightDirection = Vector3.new(-1, -1, -1)
-	local model=if deferLoad then nil else loadView(view,robotId)
-	return view, model
-end
+local remoto
+local ventana, capa
+local estado = nil -- lo último que ha contado el servidor (INTERFAZ, apartado 2)
+local mochila = 0 -- piezas en la mochila: con algo dentro se puede vender
+local coleccion, elegida = 1, false -- la que se mira, y si la ha escogido el jugador
+local compra = nil -- compra en marcha
+local escena = nil -- { arte } de lo que se está enseñando
+local dudosa = nil -- compra de la que no se sabe si llegó a cobrarse
+local incierta = nil -- compra mandada a guardar sin que conste aún: ya está pagada o a punto
+local repetir = nil -- compra que no se pudo guardar: no se cobró, y la siguiente usa su mismo número
+local vistos = {} -- premios ya enseñados en esta sesión
+local libre = 0 -- tras cerrar la escena, un toque de antes no compra otra
+local entera = false -- ya ha visto una apertura completa: las siguientes van más ligeras
+local aviso, avisos = nil, 0
 
 ------------------------------------------------------------------ PINTAR
-local opening = nil -- apertura en marcha: { alive, skip }
-local lockedUntil = 0 -- tras cerrar, los botones de tirar esperan: un toque de antes no gasta otra vez
-local rolling = false -- hay una tirada esperando respuesta del servidor
-local function refresh()
-	if not info then
-		return
-	end
-	local capsule = Gacha.CAPSULES[current]
-	if dexMode then
-		local total = #Miners.list * 3
-		local nextAt = (info.dex // Gacha.DEX_STEP + 1) * Gacha.DEX_STEP
-		title.Text = string.format("Robodéx %d / %d · premio en %d", info.dex, total, nextAt - info.dex)
-		title.TextColor3 = GOLD
-	else
-		title.Text = "Geoda Mecánica"
-		title.TextColor3 = capsule.color
-	end
-	sheet.numbers(info)
-	local vouchers=if info.tickets==1 then "1 vale" else tostring(info.tickets).." vales"
-	local found=if info.dex==1 then "1 descubierto" else tostring(info.dex).." descubiertos"
-	walletLabel.Text = string.format("%s monedas   ·   %s   ·   %s",NumberFormat(info.coins),vouchers,found)
-	local price = info.prices[current]
-	local unlocked = info.unlocked[current]
-	for _, item in rollButtons do
-		local count = item.count
-		if not unlocked then
-			item.label.Text = "Cerrada"
-		elseif useTickets then
-			item.label.Text = "Taladrar  •  1 vale"
-		else
-			item.label.Text = "Taladrar  •  "..NumberFormat(price).." monedas"
-		end
-		local can = unlocked and ((useTickets and info.tickets >= count) or (not useTickets and info.coins >= price * count))
-		-- Estados del botón: abriendo / cerrada / no te llega (dice cuánto falta) / listo.
-		if rolling then
-			item.label.Text = "Abriendo…"
-		elseif unlocked and not can then
-			if useTickets then
-				item.label.Text = "Necesitas un vale"
-			else
-				item.label.Text = "Faltan "..NumberFormat(price-info.coins).." monedas"
-			end
-		end
-		item.button.BackgroundColor3 = (can and not rolling) and COLORS.green or COLORS.grey
-	end
-	ticketToggle.label.Text = useTickets and "Pagar con monedas" or "Pagar con vales"
-	ticketToggle.button.BackgroundColor3 = useTickets and COLORS.gold or COLORS.blue
-	guide.Text = if not unlocked then "Explora esta región para abrirla"
-		elseif useTickets and info.tickets>0 or not useTickets and info.coins>=price then "Pulsa Taladrar"
-		elseif info.tickets>0 then "Tienes un vale disponible"
-		elseif info.dailyIn<=0 then "Recoge tu vale gratis"
-		else "Un vale cada "..Gacha.PLAYTIME_MINUTES.." min"
-	dailyButton.label.Text = info.dailyIn <= 0 and "¡Vale diario gratis!" or ("Diario en " .. clock(info.dailyIn))
-	dailyButton.button.BackgroundColor3 = info.dailyIn <= 0 and COLORS.green or COLORS.grey
-	-- Los que ya tienes
-	local owned = info.dexOwned or {}
-	for id, card in cards do
-		local any=false
-		for suffix, mark in card.marks do
-			local has=owned[id..suffix]==true
-			any=any or has
-			mark.TextTransparency=if has then 0 else .7
-		end
-		card.owned.Visible=any
-		card.frame.LayoutOrder=card.order+(if any then 0 else 1000)
-		-- ImageColor3 también tiñe el fondo del propio ViewportFrame. El campo
-		-- claro es un hermano, para que se distinga el contorno del robot.
-		card.view.ImageColor3=if any then Color3.new(1,1,1) else RGB(20,31,56)
-		card.view.BackgroundTransparency=1
-		card.plate.BackgroundColor3=if any then card.tint:Lerp(COLORS.ink,.72) else card.tint:Lerp(RGB(205,229,248),.77)
-		card.name.Text=if any then card.realName else card.rarity
+local function guardando(): boolean
+	return incierta ~= nil or estado ~= nil and estado.guardando ~= nil
+end
+
+local function pintar()
+	if ventana then
+		ventana.pintar({ estado = estado, coleccion = coleccion, comprando = compra ~= nil, guardando = guardando(), mochila = mochila, aviso = aviso })
 	end
 end
 
--- Lista de % por robot y variante, para la próxima tirada.
-local function fillOdds()
-	sheet.page(current,dexMode,oddsMode)
-	queueCards()
-	if not oddsMode or not info then
-		return
-	end
-	for _, child in oddsList:GetChildren() do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
-	local rows, order = {}, {}
-	for _, item in Gacha.outcomes(current, info.luck, info.sinceE, info.sinceL) do
-		if not rows[item.base] then
-			rows[item.base] = { rarity = item.rarity }
-			table.insert(order, item.base)
-		end
-		rows[item.base][item.mutation or "N"] = item.chance * info.geodes[current].miner / 100
-	end
-	local function add(index, color, texts)
-		local row = Ui.make("Frame", oddsList, { Size = UDim2.new(1, -12, 0, 26), BackgroundColor3 = COLORS.row, BorderSizePixel = 0, LayoutOrder = index })
-		for i, text in texts do
-			Ui.text(row, {
-				Size = if i == 1 then UDim2.new(0.34, -8, 1, -4) else UDim2.new(0.22, -6, 1, -4), Position = if i == 1 then UDim2.fromOffset(8, 2) else UDim2.new(0.34 + (i - 2) * 0.22, 0, 0, 2),
-				Text = text, TextColor3 = color, TextXAlignment = if i == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right,
-			})
-		end
-	end
-	local geo=info.geodes[current]
-	add(-200,GOLD,{"Turbo","60 s","+50 %",percent(geo.speed)})
-	add(-199,GOLD,{"Minerales","60 s","+50 %",percent(geo.ores)})
-	add(-198,RGB(132,244,226),{"Minirrobot","Total","",percent(geo.miner)})
-	add(-197,RGB(251,170,215),{"Especial","Nuevo","",percent(geo.combat)})
-	add(-196,RGB(174,217,248),{"Suerte","×"..string.format("%.2f",info.luck),"",""})
-	add(-195,RGB(174,217,248),{"Garantía","Épico",info.pity.E.." más",""})
-	add(-194,RGB(174,217,248),{"Garantía","Legendario",info.pity.L.." más",""})
-	for i,key in Gacha.ORDER do
-		local rarity=Miners.RARITY[key]
-		add(i-190,rarity.color,{rarity.name,"Minirrobot","",percent(info.odds[key]*geo.miner/100)})
-	end
-	local pool = info.geodes[current].pool
-	for i,id in pool do
-		add(-i,GOLD,{require(Shared.Config.Brainbots).byId[id].name,"Especial","",percent(info.geodes[current].combat/#pool)})
-	end
-	add(0, GOLD, { "Robot", "Normal", "Dorado", "Arcoíris" })
-	for i = #order, 1, -1 do -- de lo más raro a lo más común
-		local id = order[i]
-		local row = rows[id]
-		local owned = info.dexOwned or {}
-		local known = owned[id] or owned[id .. "+G"] or owned[id .. "+A"]
-		add(#order - i + 1, Miners.RARITY[row.rarity].color, { if known then Miners.byId[id].name else "??? " .. Miners.RARITY[row.rarity].name, percent(row.N or 0), percent(row.G or 0), percent(row.A or 0) })
-	end
-end
-
-local pendingRoll
-local showOpening -- más abajo
-local function fetch()
-	local called,ok,result=pcall(gachaRemote.InvokeServer,gachaRemote,"Info")
-	if not called or not ok or type(result)~="table" then
-		if panel.Visible and not info then messageLabel.Text="No hay conexión. Vuelve a abrir la geoda." end
-		return
-	end
-	if not rolling and not claiming and (not info or result.serial>=info.serial) then
-		if not info then messageLabel.Text="" end
-		local changed = not info or info.luck~=result.luck or info.serial~=result.serial or info.sinceE~=result.sinceE or info.sinceL~=result.sinceL
-			or table.concat(result.geodes[current].pool,",")~=table.concat(info.geodes[current].pool,",")
-		info = result
-		refresh()
-		if changed then
-			fillOdds()
-		end
-		if info.pending and not opening and not rolling and panel.Visible then
-			pendingRoll=nil
-			showOpening(info.pending, nil) -- se cortó antes de verlo: ya es tuyo, aquí está
-		end
-	end
-end
-
-local function fillGrid()
-	for _, card in cards do
-		card.frame:Destroy()
-	end
-	table.clear(cards)
-	if not dexMode then return end
-	grid.CanvasPosition=Vector2.zero
-	local ids = {}
-	if dexMode then
-		for _, def in Miners.list do
-			table.insert(ids, def.id)
-		end
-		table.sort(ids, function(x, y)
-			local dx, dy = Miners.byId[x], Miners.byId[y]
-			local rx, ry = Miners.RARITY[dx.rarity].order, Miners.RARITY[dy.rarity].order
-			if rx ~= ry then
-				return rx > ry
-			end
-			return dx.order < dy.order
-		end)
-	else
-		for _, key in { "M", "L", "E", "R", "PC", "C" } do
-			for _, id in Miners.capsulePool[current][key] or {} do
-				table.insert(ids, id)
-			end
-		end
-	end
-	for order, id in ids do
-		local def = Miners.byId[id]
-		local rarity = Miners.RARITY[def.rarity]
-		local frame = Ui.frame(grid, { BackgroundColor3 = COLORS.row, LayoutOrder = order })
-		Ui.make("Frame", frame, { Size = UDim2.new(1, 0, 0, 5), BackgroundColor3 = rarity.color, BorderSizePixel = 0 })
-		local plate=Ui.make("Frame",frame,{Name="Fondo",Size=UDim2.new(1,-8,1,-44),Position=UDim2.fromOffset(4,8),BorderSizePixel=0})
-		Ui.make("UICorner",plate,{CornerRadius=UDim.new(0,8)})
-		Ui.make("UIGradient",plate,{Rotation=95,Color=ColorSequence.new(Color3.new(1,1,1),RGB(123,158,208))})
-		local view = viewport(frame, id, { Size = UDim2.new(1, -8, 1, -44), Position = UDim2.fromOffset(4, 8), BackgroundTransparency = 1, BackgroundColor3 = RGB(226, 232, 244) },true)
-		Ui.make("UICorner", view, { CornerRadius = UDim.new(0, 8) })
-		local name = Ui.text(frame, { Size = UDim2.new(1, -6, 0, 16), Position = UDim2.new(0, 3, 1, -36), Text = def.name, TextXAlignment = Enum.TextXAlignment.Center })
-		local card = { frame=frame, view=view, name=name, realName=def.name, plate=plate, tint=rarity.color, rarity=rarity.name, order=order }
-		card.owned = Ui.icon(frame, "check", { Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -25, 0, 7), Visible = false })
-		if dexMode then
-			-- Tres marcas: normal, dorado y arcoíris.
-			card.marks = {}
-			for i, item in { { "", Color3.new(1, 1, 1) }, { "+G", Miners.MUTATIONS.G.color }, { "+A", Miners.MUTATIONS.A.color } } do
-				card.marks[item[1]] = Ui.text(frame, { Size = UDim2.fromOffset(18, 16), Position = UDim2.new(0.5, -27 + (i - 1) * 18, 1, -18), Text = "★", TextColor3 = item[2], TextXAlignment = Enum.TextXAlignment.Center })
-			end
-		else
-			Ui.text(frame, { Size = UDim2.new(1, -6, 0, 13), Position = UDim2.new(0, 3, 1, -18), Text = rarity.name, TextColor3 = rarity.color, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 1 })
-		end
-		cards[id] = card
-	end
-	queueCards()
-end
-
------------------------------------------------------------------- APERTURA
-local function closeResults()
-	if opening then
-		opening.alive = false
-		opening = nil
-	end
-	resultLayer.Visible = false
-	panel:SetAttribute("Revelando",nil)
-	resultLayer:ClearAllChildren()
-	lockedUntil = os.clock() + 0.4
-	task.delay(0.45, refresh)
-end
-
-local function clearLayer(dim)
-	resultLayer:ClearAllChildren()
-	resultLayer.BackgroundTransparency = dim or 0.35
-	resultLayer.Visible = true
-	panel:SetAttribute("Revelando",true)
-	-- Tapa el panel entero: ningún toque llega a los botones de debajo.
-	return Ui.make("TextButton", resultLayer, { Name = "Saltar", Selectable=false, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Active = true, ZIndex = 1 })
-end
-
--- Espera s segundos o hasta que el jugador salte. false = ya no hay apertura.
-local function hold(run, seconds)
-	local stop = os.clock() + seconds
-	while run.alive and not run.skip and os.clock() < stop do
-		task.wait()
-	end
-	return run.alive
-end
-local function once(callback)
-	local used = false
-	return function()
-		if not used then
-			used = true
-			callback()
-		end
-	end
-end
-
--- Todos los de una tirada de diez (o lo que quedó sin ver al desconectarse).
-local function summary(run, results, heading)
-	local cover = clearLayer()
-	local count = #results
-	local columns = math.min(count, 5)
-	local w, h = 150, 206
-	local holder = Ui.make("Frame", resultLayer, {
-		Size = UDim2.fromOffset(columns * (w + 10), math.ceil(count / columns) * (h + 10)), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.46), BackgroundTransparency = 1, ZIndex = 2,
-	})
-	Ui.scaled(holder)
-	local news = 0
-	for _, result in results do
-		news += result.new and 1 or 0
-	end
-	Ui.text(resultLayer, { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 24), Text = heading .. (if news > 0 then string.format(" · %d nuevos", news) else ""), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = GOLD, ZIndex = 2 })
-	local _, close = Ui.button(resultLayer, { Size = UDim2.fromOffset(200, 50), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), BackgroundColor3 = COLORS.green, ZIndex = 3 }, nil, once(closeResults))
-	close.Text, close.ZIndex = "Cerrar", 4
-	run.skip = false
-	cover.Activated:Connect(function()
-		run.skip = true -- salen todas de golpe
-	end)
-	for i, result in results do
-		if not run.alive then
-			return
-		end
-		local def = Miners.byId[result.id]
-		if not def then
-			continue
-		end
-		local rarity = Miners.RARITY[def.rarity]
-		local mutation = def.mutation and Miners.MUTATIONS[def.mutation]
-		local col, row = (i - 1) % columns, (i - 1) // columns
-		local center = Enum.TextXAlignment.Center
-		local card = Ui.frame(holder, { Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(col * (w + 10), row * (h + 10)), BackgroundColor3 = COLORS.panel, ZIndex = 2 })
-		Ui.make("Frame", card, { Size = UDim2.new(1, 0, 0, 8), BackgroundColor3 = rarity.color, BorderSizePixel = 0, ZIndex = 2 })
-		viewport(card, result.id, { Size = UDim2.new(1, -10, 0, 108), Position = UDim2.fromOffset(5, 12), BackgroundColor3 = rarity.color:Lerp(COLORS.ink, 0.7), ZIndex = 2 })
-		Ui.text(card, { Size = UDim2.new(1, -8, 0, 20), Position = UDim2.fromOffset(4, 124), Text = def.name, TextXAlignment = center, ZIndex = 3 })
-		Ui.icon(card, "rarity" .. rarity.order, { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(6, 146), ZIndex = 3 })
-		Ui.text(card, { Size = UDim2.new(1, -32, 0, 16), Position = UDim2.fromOffset(26, 147), Text = rarity.name, TextColor3 = rarity.color, TextXAlignment = center, ZIndex = 3 })
-		Ui.text(card, { Size = UDim2.new(1, -8, 0, 16), Position = UDim2.fromOffset(4, 166), Text = if mutation then "★ " .. mutation.name .. " x" .. mutation.mult elseif result.new then "¡NUEVO!" else "Otro igual", TextColor3 = if mutation then mutation.color elseif result.new then GOLD else RGB(196, 210, 226), TextXAlignment = center, ZIndex = 3 })
-		Ui.text(card, { Size = UDim2.new(1, -8, 0, 14), Position = UDim2.fromOffset(4, 186), Text = Gacha.percent(result.chance or 0) .. (if result.forced then " · garantía" else ""), TextColor3 = RGB(196, 210, 226), TextXAlignment = center, TextStrokeTransparency = 1, ZIndex = 3 })
-		if not run.skip then
-			if not Ui.reducedMotion() then
-				local scale = Ui.make("UIScale", card, { Scale = 0.2 })
-				TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-			end
-			hold(run, if rarity.order >= 4 then 0.45 else 0.14) -- los tiempos de Audio.client
-		end
-	end
-end
-
--- Enseña una operación ya entregada. before = { luck, sinceE, sinceL } de antes de pagar (nil si
--- viene de otra sesión: entonces va directa al resumen).
-function showOpening(last, before)
-	closeResults()
-	local run = { alive = true, skip = false }
-	opening = run
-	local seen = once(function()
-		task.spawn(function()
-			for _ = 1, 3 do -- el servidor contesta false si está ocupado con otra petición
-				local ok, done = pcall(gachaRemote.InvokeServer, gachaRemote, "Seen", last.op)
-				if ok and done then
-					return
-				end
-				task.wait(0.5)
+local function decir(texto: string?, malo: boolean?, segundos: number?)
+	avisos += 1
+	local mio = avisos
+	aviso = if texto and texto ~= "" then { texto = texto, malo = malo == true } else nil
+	pintar()
+	if aviso then
+		task.delay(segundos or 6, function()
+			if avisos == mio then
+				aviso = nil
+				pintar()
 			end
 		end)
-	end)
-	local function play()
-		local results=last.results
-		if #results>1 or not results[1].kind then
-			summary(run,results,"Tus robots")
-			run.finished = true
-			seen()
-			return
-		end
-		local cover=clearLayer(.025)
-		cover.Selectable=false
-		require(script.Parent.GeodaEscena)(resultLayer,run,results[1],seen,closeResults,not before)
 	end
+end
+
+local function mejor(): number
+	for i = 3, 1, -1 do
+		if estado and estado.unlocked[i] then
+			return i
+		end
+	end
+	return 1
+end
+
+local function poner(nuevo)
+	if type(nuevo) ~= "table" or type(nuevo.geodes) ~= "table" then
+		return
+	end
+	if estado and (nuevo.serial or 0) < (estado.serial or 0) then
+		return -- una respuesta vieja que llega tarde no pisa a la buena
+	end
+	estado = nuevo
+	if incierta and nuevo.pending and nuevo.pending.op == incierta.op then
+		incierta = nil -- ya consta: es un premio pendiente como otro cualquiera
+	end
+	if not elegida then
+		coleccion = mejor()
+	end
+	pintar()
+end
+
+------------------------------------------------------------------ HABLAR CON EL SERVIDOR
+-- Llamada con límite de tiempo: InvokeServer puede no volver nunca. Lo que llegue después va a `tarde`.
+local function pedir(tarde, ...)
+	local args = table.pack(...)
+	local respuesta, vencida = nil, false
 	task.spawn(function()
-		local ok, err = pcall(play)
-		if not ok then -- un fallo del dibujo no deja la pantalla tapada: el robot ya está entregado
-			warn("[Geodas] apertura:", err)
-			if opening == run then
-				closeResults()
+		local r = table.pack(pcall(function()
+			return remoto:InvokeServer(table.unpack(args, 1, args.n))
+		end))
+		if vencida then
+			if tarde then
+				tarde(table.unpack(r, 1, r.n))
 			end
+		else
+			respuesta = r
 		end
 	end)
-end
-
-local function say(text)
-	messageLabel.Text = text or ""
-	task.delay(3, function()
-		if messageLabel.Text == text then
-			messageLabel.Text = ""
-		end
-	end)
-end
-
-pendingRoll = nil -- petición sin respuesta: se repite con el MISMO número y no cobra dos veces
-local function roll(count)
-	if rolling or claiming or opening or not info or os.clock() < lockedUntil or not panel.Visible then
+	local fin = os.clock() + LIMITE
+	while not respuesta and os.clock() < fin do
+		task.wait(0.05)
+	end
+	if not respuesta then
+		vencida = true
 		return false
 	end
-	rolling = true
-	refresh() -- botones en «Abriendo…» mientras contesta el servidor
-	if pendingRoll and (pendingRoll.arg.capsule~=current or pendingRoll.arg.tickets~=useTickets) then
-		pendingRoll=nil
-	end
-	local ask = pendingRoll or {
-		arg = { serial=info.serial, pool=table.concat(info.geodes[current].pool,","), luck=info.luck, op = HttpService:GenerateGUID(false), capsule = current, count = count, tickets = useTickets, price = info.prices[current] * count },
-		before = { luck = info.luck, sinceE = info.sinceE, sinceL = info.sinceL },
-	}
-	pendingRoll = ask
-	local called, ok, result, last
-	for _ = 1, 3 do
-		called, ok, result, last = pcall(gachaRemote.InvokeServer, gachaRemote, "Roll", ask.arg)
-		if called and (ok or type(result) == "string") then
-			break
-		end
-		task.wait(0.6)
-	end
-	rolling = false
-	if called and (ok or type(result) == "string") then
-		pendingRoll = nil
-	end
-	if called and ok and type(result) == "table" then
-		info = result
-		refresh()
-		fillOdds()
-		if type(last) == "table" then
-			showOpening(last, ask.before)
-		end
+	return table.unpack(respuesta, 1, respuesta.n)
+end
+
+local function preguntar(): boolean
+	local llamada, bien, _, info = pedir(nil, "Info")
+	if llamada and bien == true and type(info) == "table" then
+		poner(info.estado)
 		return true
 	end
-	refresh() -- no ha salido: los botones vuelven a su estado
-	say(called and type(result) == "string" and result or "Sin respuesta. Pulsa otra vez: no se cobra dos veces")
-	task.spawn(fetch) -- por si cambió el precio o el saldo
 	return false
 end
 
+-- El servidor contesta false si está con otra petición: se insiste un poco. Si no hay manera, el premio
+-- sigue siendo del jugador y se volverá a marcar la próxima vez que el servidor lo mencione.
+local function marcarVisto(op: string?)
+	if not op then
+		return
+	end
+	vistos[op] = true
+	if estado and estado.pending and estado.pending.op == op then
+		estado.pending = nil
+	end
+	task.spawn(function()
+		for intento = 1, 4 do
+			local llamada, bien = pedir(nil, "Seen", op)
+			if llamada and bien then
+				return
+			end
+			task.wait(0.5 * intento)
+		end
+	end)
+end
+
+------------------------------------------------------------------ ESCENA
+local mostrar -- más abajo
+
+local function nombrePremio(recibo): string?
+	local r = recibo and recibo.results and recibo.results[1]
+	if not r then
+		return nil
+	end
+	local meca = GeodaMecas.porId[r.id]
+	local robot = Miners.byId[r.id]
+	return meca and meca.nombre or robot and robot.name or nil
+end
+
+-- Si la escena falla, el premio ya está guardado: se dice cuál es y no se queda la pantalla tapada.
+local function sinEscena(recibo)
+	if recibo then
+		local nombre = nombrePremio(recibo)
+		local texto = if nombre then "¡Te ha tocado " .. nombre .. "! Ya es tuyo" else "Tu premio está guardado"
+		marcarVisto(recibo.op)
+		decir(texto)
+		if not ventana.visible() then
+			Toasts.show(texto)
+		end
+	end
+end
+
+local function recoger()
+	escena = nil
+	capa.Visible = false
+	ventana.frame:SetAttribute("Revelando", nil)
+	libre = os.clock() + 0.4
+end
+
+local function cortar()
+	local arte = escena and escena.arte
+	if escena then
+		recoger()
+	end
+	if arte then
+		pcall(arte.destruir)
+	end
+	capa:ClearAllChildren()
+end
+
+local function alHangar()
+	local modulo = script.Parent:FindFirstChild("HangarController")
+	if modulo then
+		GachaController.close()
+		for _ = 1, 15 do -- el hangar no se abre encima de otra ventana, y esta tarda un momento en irse
+			local ok, abierto = pcall(function()
+				return require(modulo).abrir("geoda", 2) -- MIS MECAS: ahí se equipa
+			end)
+			if ok and abierto then
+				return
+			elseif not ok then
+				warn("[Geodas] hangar:", abierto)
+				break
+			end
+			task.wait(0.1)
+		end
+	end
+	Toasts.show("Tu meca te espera en el hangar")
+end
+
+local function aTrabajar(id: string?)
+	if not id then
+		return
+	end
+	local llamada, ok, texto = pcall(function()
+		return remotes.RobotWork:InvokeServer("Relevo", id)
+	end)
+	if llamada and ok then
+		decir("¡Ya trabaja en tu mina!")
+	else
+		decir(if llamada and type(texto) == "string" and texto ~= "" then texto else "Está en tu almacén. Ponlo a trabajar en ROBOTS", true)
+	end
+end
+
+local function abrirEscena(col: number, recuperado: boolean)
+	local mia: any = {}
+	escena = mia
+	capa.Visible = true
+	ventana.frame:SetAttribute("Revelando", true)
+	local ok, arte = pcall(function()
+		return require(script.Parent.GeodaEscena).abrir(capa, {
+			coleccion = col,
+			corta = entera,
+			recuperado = recuperado,
+			alVer = function(recibo)
+				if escena == mia then
+					entera = true
+				end
+				marcarVisto(recibo and recibo.op or mia.recibo and mia.recibo.op)
+			end,
+			alCerrar = function(accion)
+				if escena ~= mia then
+					return
+				end
+				recoger()
+				pintar()
+				local premio = mia.recibo and mia.recibo.results and mia.recibo.results[1]
+				if accion == "trabajar" then
+					task.spawn(aTrabajar, premio and premio.id)
+				elseif accion == "hangar" then
+					task.spawn(alHangar)
+				end
+				task.spawn(preguntar)
+			end,
+		})
+	end)
+	if not ok or type(arte) ~= "table" then
+		warn("[Geodas] escena:", arte)
+		capa.Visible = false
+		return mia
+	end
+	mia.arte = arte
+	return mia
+end
+
+local function contar(mia, metodo: string, ...)
+	if escena ~= mia or not mia.arte then
+		return false
+	end
+	local ok, err = pcall(mia.arte[metodo], ...)
+	if not ok then
+		warn("[Geodas] escena:", err)
+	end
+	return ok
+end
+
+-- El premio llega a la escena; si no hay escena que valga, se dice con palabras.
+local function entregar(mia, recibo)
+	mia.recibo = recibo
+	if escena ~= mia then -- cerró la ventana, viajó…: queda pendiente y saldrá la próxima vez
+		if estado and not vistos[recibo.op] then
+			estado.pending = recibo
+		end
+		return
+	end
+	if not contar(mia, "resultado", recibo, estado) then
+		cortar()
+		sinEscena(recibo)
+	end
+end
+
+-- Premio ya pagado que quedó sin ver.
+function mostrar()
+	local recibo = estado and estado.pending
+	if not recibo or escena or compra then
+		return
+	end
+	if vistos[recibo.op] then
+		marcarVisto(recibo.op)
+		return
+	end
+	dudosa, repetir, incierta = nil, nil, nil
+	entregar(abrirEscena(recibo.capsule or coleccion, true), recibo)
+end
+
+------------------------------------------------------------------ COMPRAR
+-- Respuesta buena que llega cuando ya se había dejado de esperar: el premio no se pierde.
+local function llegoTarde(op: string)
+	return function(llamada, bien, _, info)
+		if not llamada or bien ~= true or type(info) ~= "table" or type(info.recibo) ~= "table" or vistos[op] then
+			return
+		end
+		if dudosa and dudosa.op == op then
+			dudosa = nil
+		end
+		if incierta and incierta.op == op then
+			incierta = nil
+		end
+		poner(info.estado)
+		if compra or escena then
+			return -- el intento que sigue en marcha recibe este mismo premio
+		end
+		if estado then
+			estado.pending = info.recibo
+		end
+		if ventana.visible() then
+			mostrar()
+		else
+			Toasts.show("El premio de tu geoda te espera en la ventana de geodas")
+		end
+	end
+end
+
+-- Pide la geoda hasta saber qué ha pasado: "bien", "no" (rechazo claro: no se ha cobrado) o "nada".
+local function tirar(arg)
+	for intento = 0, #PAUSAS do
+		if intento > 0 then
+			task.wait(PAUSAS[intento])
+		end
+		local llamada, bien, texto, info = pedir(llegoTarde(arg.op), "Roll", arg)
+		info = if type(info) == "table" then info else {}
+		if llamada and bien == true and type(info.recibo) == "table" then
+			return "bien", info
+		end
+		if llamada and bien == false and type(texto) == "string" and texto ~= "" and info.motivo ~= "ocupado" then
+			return "no", info, texto
+		end
+	end
+	return "nada", {}
+end
+
+-- Con una compra a medio guardar se vuelve a pedir LA MISMA; sin ella, solo se pregunta. El premio que
+-- aparezca se enseña si la ventana está abierta; si no, lo hará `vigilar` cuando la pantalla quede libre.
+local insistiendo = false
+local function insistir()
+	if insistiendo or compra or escena then
+		return
+	end
+	insistiendo = true
+	local arg = incierta
+	if arg then
+		local llamada, bien, texto, info = pedir(llegoTarde(arg.op), "Roll", arg)
+		info = if type(info) == "table" then info else {}
+		if llamada and bien == true and type(info.recibo) == "table" then
+			incierta = nil
+			poner(info.estado)
+			if estado and not vistos[arg.op] then
+				estado.pending = info.recibo
+			end
+		elseif llamada and bien == false and type(texto) == "string" and texto ~= "" then
+			if info.motivo ~= "incierto" and info.motivo ~= "ocupado" then -- al final no se cobró
+				incierta = nil
+				repetir = if info.motivo == "guardado" then arg else nil
+				decir(texto, true, 8)
+			end
+			poner(info.estado)
+		end
+	else
+		preguntar()
+	end
+	insistiendo = false
+	pintar()
+	if ventana.visible() then
+		mostrar()
+	end
+end
+
+local function mismosDatos(a, b): boolean
+	return a.capsule == b.capsule and a.tickets == b.tickets and a.precio == b.precio and a.firma == b.firma
+end
+
+local function proceso(mia, arg)
+	-- Antes de estrenar número: ¿qué pasó con la compra que se quedó sin respuesta?
+	if dudosa then
+		if not preguntar() then
+			compra = nil
+			decir("Sigue sin haber conexión. Prueba dentro de un momento", true)
+			return
+		end
+		local vieja = dudosa
+		dudosa = nil
+		if estado.pending or estado.guardando then
+			compra = nil
+			incierta = if estado.guardando then vieja else nil
+			pintar()
+			mostrar()
+			return
+		end
+		if vieja and mismosDatos(vieja, arg) then
+			arg.op = vieja.op
+		end
+		if arg.precio ~= estado.precio or arg.firma ~= estado.firmas[arg.capsule] then
+			compra = nil
+			decir("El precio o las probabilidades han cambiado. Mira y vuelve a pulsar", true)
+			return
+		end
+	end
+	if not ventana.visible() then -- cerró mientras se preguntaba: no se compra nada
+		compra = nil
+		return
+	end
+	local vista = abrirEscena(arg.capsule, false)
+	task.delay(AVISAR, function()
+		if compra == mia then
+			contar(vista, "espera", "Guardando tu geoda…")
+		end
+	end)
+	local fin, info, texto = tirar(arg)
+	repetir = nil
+	poner(info.estado)
+	compra = nil
+	if fin == "bien" then
+		if vistos[info.recibo.op] then -- ya se enseñó por otro lado
+			cortar()
+		else
+			entregar(vista, info.recibo)
+		end
+		pintar()
+		return
+	end
+	if fin == "nada" then
+		dudosa = arg
+		texto = SIN_RESPUESTA
+	elseif info.motivo == "incierto" then
+		incierta = arg
+		texto = GUARDANDO
+	elseif info.motivo == "guardado" or info.motivo == "error" then
+		repetir = arg
+	elseif info.motivo == "pendiente" and estado and estado.pending then
+		if escena == vista then
+			cortar()
+		end
+		mostrar()
+		return
+	end
+	if escena == vista and not contar(vista, "fallo", texto) then
+		cortar()
+	end
+	decir(texto, info.motivo ~= "incierto", if fin == "nada" then 12 else 8)
+end
+
+local function comprar(conVale: boolean)
+	if compra or escena or not estado or guardando() or not ventana.visible() or os.clock() < libre then
+		return
+	end
+	if estado.pending and not vistos[estado.pending.op] then
+		mostrar()
+		return
+	end
+	if not estado.unlocked[coleccion] or conVale and estado.tickets < 1 or not conVale and estado.coins < estado.precio then
+		return
+	end
+	local arg = {
+		op = HttpService:GenerateGUID(false), capsule = coleccion, count = 1, tickets = conVale,
+		precio = estado.precio, firma = estado.firmas[coleccion],
+	}
+	if repetir and mismosDatos(repetir, arg) then
+		arg.op = repetir.op
+	end
+	local mia = {}
+	compra = mia
+	decir(nil)
+	task.spawn(function()
+		local ok, err = pcall(proceso, mia, arg)
+		if not ok then
+			warn("[Geodas] compra:", err)
+			compra = nil
+			dudosa = dudosa or arg
+			cortar()
+			decir(SIN_RESPUESTA, true, 12)
+		end
+	end)
+end
+
 ------------------------------------------------------------------ ABRIR Y CERRAR
-function GachaController.open(capsuleId, dex)
-	current = capsuleId or current
-	dexMode = dex == true
-	panel.Visible = true
-	oddsMode = oddsMode and not dexMode
-	fillGrid()
-	fillOdds()
-	refresh()
-	task.spawn(fetch)
+-- Una ventana grande cada vez: abrir Geodas quita la que hubiera (Misiones, la mochila, una tienda). Con un premio o
+-- una caja abriéndose delante, no se abre nada: devuelve false.
+local function hacerSitio(): boolean
+	local otras = {}
+	for _, panel in CollectionService:GetTagged("PanelGrande") do
+		if panel ~= ventana.frame and Controles.visible(panel) then
+			if panel:GetAttribute("SinFondo") then
+				return false
+			end
+			table.insert(otras, panel)
+		end
+	end
+	for _, panel in otras do
+		if not Controles.close(panel) then
+			Motion.exit(panel)
+		end
+	end
+	player:SetAttribute("OpenPanel", nil) -- lo pone Misiones; con él puesto no se puede picar
+	return true
+end
+
+-- Sin número, la mejor colección abierta. dex = true: directo a la colección (mecas y Robodéx).
+function GachaController.open(capsuleId: number?, dex: boolean?)
+	if not hacerSitio() then
+		return
+	end
+	elegida = capsuleId ~= nil
+	coleccion = capsuleId or mejor()
+	ventana.abrir(if dex == true then "coleccion" else "geoda")
+	pintar()
+	task.spawn(insistir)
 end
 
 function GachaController.close()
-	closeResults()
-	panel.Visible = false
+	cortar()
+	ventana.cerrar()
+end
+
+local function arreglar()
+	local destino = if mochila > 0 then "Sell" else "Mine"
+	GachaController.close()
+	local ok, err = pcall(function()
+		require(script.Parent.HudController).goFromGuide(destino) -- el mismo viaje que los botones del HUD
+	end)
+	if not ok then
+		warn("[Geodas] viaje:", err)
+	end
+end
+
+------------------------------------------------------------------ PREMIO PENDIENTE AL ENTRAR
+local TAPAN = { "VentanaCentro", "OpenPanel", "PanelDeJuego", "MenuAbierto", "DialogoNpc", "Cinematic", "DescubrimientoHUD", "Viajando", "BujiaHabla", "EnCombate" }
+
+local function pantallaLibre(): boolean
+	local modulo = script.Parent:FindFirstChild("IntroController")
+	if modulo then
+		local ok, Intro = pcall(require, modulo)
+		if ok and type(Intro) == "table" and Intro.isRunning and Intro.isRunning() then
+			return false -- logos o menú principal
+		end
+	end
+	for _, nombre in TAPAN do
+		if player:GetAttribute(nombre) then
+			return false
+		end
+	end
+	return player.Character ~= nil
+end
+
+local function vigilar()
+	while not estado do
+		if not preguntar() then
+			task.wait(2)
+		end
+	end
+	local tranquilo, vueltas = 0, 0
+	while true do
+		task.wait(1)
+		vueltas += 1
+		if estado.guardando and vueltas % INSISTIR == 0 and not ventana.visible() then
+			insistir() -- entró en la partida con una geoda a medio guardar
+		end
+		local recibo = estado.pending
+		if recibo and not vistos[recibo.op] and not escena and not compra and pantallaLibre() then
+			tranquilo += 1
+			if tranquilo >= 3 then -- tres segundos seguidos sin nada delante
+				tranquilo = 0
+				mostrar()
+			end
+		else
+			tranquilo = 0
+		end
+	end
+end
+
+------------------------------------------------------------------ AVISO A TODO EL SERVIDOR
+local function cartel(gui)
+	-- Oculto de verdad mientras no hay aviso (escondido solo por posición asomaba por arriba).
+	local banner = Ui.frame(gui, { Name = "Aviso", Size = UDim2.fromOffset(560, 44), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60), BackgroundColor3 = Ui.COLORS.ink, Visible = false })
+	Ui.scaled(banner)
+	local texto = Ui.text(banner, { Size = UDim2.new(1, -16, 1, -10), Position = UDim2.fromOffset(8, 5), TextXAlignment = Enum.TextXAlignment.Center })
+	local turno = 0
+	remotes:WaitForChild("GachaAnnounce").OnClientEvent:Connect(function(nombre, id)
+		local robot, meca = Miners.byId[id], GeodaMecas.porId[id]
+		if not robot and not meca then
+			return
+		end
+		if nombre == player.DisplayName then -- el tuyo no se adelanta a tu propia apertura
+			task.wait(0.5)
+			while escena or compra do
+				task.wait(0.2)
+			end
+		end
+		if meca then
+			texto.Text = string.format("¡%s ha sacado el meca %s!", nombre, meca.nombre)
+			texto.TextColor3 = Color3.fromRGB(255, 214, 92)
+		else
+			local rareza = Miners.RARITY[robot.rarity]
+			texto.Text = string.format("¡%s ha sacado %s (%s)!", nombre, robot.name, rareza.name)
+			texto.TextColor3 = robot.mutation and Miners.MUTATIONS[robot.mutation].color or rareza.color
+		end
+		turno += 1
+		local mio = turno
+		banner.Visible = true
+		local quieto = Ui.reducedMotion()
+		TweenService:Create(banner, TweenInfo.new(if quieto then 0 else 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 70) }):Play()
+		task.delay(5, function()
+			if turno ~= mio then
+				return -- ha llegado otro aviso: se queda ese
+			end
+			local salida = TweenService:Create(banner, TweenInfo.new(if quieto then 0 else 0.3), { Position = UDim2.new(0.5, 0, 0, -60) })
+			salida:Play()
+			salida.Completed:Once(function()
+				if turno == mio then
+					banner.Visible = false
+				end
+			end)
+		end)
+	end)
 end
 
 ------------------------------------------------------------------ ARRANQUE
 function GachaController.start()
-	gachaRemote = remotes:WaitForChild("Gacha")
-	gui = Ui.make("ScreenGui", nil, { Name = "DrillverseCapsulas", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50 })
-
-	panel = Ui.frame(gui, {
-		Size = UDim2.fromOffset(880, 520), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundColor3 = COLORS.panel, Visible = false, Active = true,
-	})
-	local function back()
-		dexMode,oddsMode=false,false
-		GachaController.open(current)
-	end
-	Controls.window(panel,function()
-		if dexMode or oddsMode then back() else GachaController.close() end
-	end)
-	panel:SetAttribute("AnimarEntrada",true)
-	sheet = require(script.Parent.GeodaPanel).create(gui,panel,{
-		region=function(region)
-			if not rolling then oddsMode=false GachaController.open(region) end
-		end,
-		close=GachaController.close,
-		dex=function() if not rolling then GachaController.open(current,not dexMode) end end,
-		back=back,
-		odds=function()
-			if rolling then return end
-			oddsMode=true
-			oddsList.CanvasPosition=Vector2.zero
-			fillOdds()
-			refresh()
-		end,
-		roll=function() if not (oddsMode or dexMode) then roll(1) end end,
-		toggle=function()
-			if rolling then return end
-			useTickets=not useTickets
-			refresh()
-		end,
-		daily=function()
-			if rolling or claiming or opening then return end
-			claiming=true
-			local called,ok,result=pcall(gachaRemote.InvokeServer,gachaRemote,"Daily")
-			claiming=false
-			if called and ok and type(result)=="table" then
-				info=result
-				useTickets=true
-				refresh()
-			elseif called then say(type(result)=="string" and result or "El vale aún no está listo")
-			else say("No ha llegado respuesta. Comprueba el saldo.") end
-		end,
-	})
-	title,grid,oddsList,guide=sheet.title,sheet.grid,sheet.list,sheet.guide
-	walletLabel,messageLabel=sheet.wallet,sheet.message
-	rollButtons,ticketToggle,dailyButton={sheet.roll},sheet.toggle,sheet.daily
-	sheet.roll.count=1
-	sheet.page(current,false,false)
-	grid:GetPropertyChangedSignal("CanvasPosition"):Connect(queueCards)
-	grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCards)
-	grid.UIGridLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(queueCards)
-	panel:GetPropertyChangedSignal("Visible"):Connect(queueCards)
-
-	-- Capa de resultados y cartel de avisos
-	resultLayer = Ui.make("Frame", gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLORS.ink, BackgroundTransparency = 0.35, Visible = false, ZIndex = 10 })
-	Controls.modal(resultLayer,function()
-		if opening and not opening.finished then opening.skip = true else closeResults() end
-	end)
-	-- Oculto de verdad mientras no hay aviso (escondido solo por posición asomaba por arriba
-	-- como una barra negra vacía).
-	banner = Ui.frame(gui, { Size = UDim2.fromOffset(560, 44), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -60), BackgroundColor3 = COLORS.ink, Visible = false })
-	Ui.scaled(banner)
-	local bannerText = Ui.text(banner, { Size = UDim2.new(1, -16, 1, -10), Position = UDim2.fromOffset(8, 5), TextXAlignment = Enum.TextXAlignment.Center })
-
+	remoto = remotes:WaitForChild("Gacha")
+	local gui = Ui.make("ScreenGui", nil, { Name = "DrillverseCapsulas", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50 })
 	gui.Parent = player:WaitForChild("PlayerGui")
 
-	ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
-		if who ~= player then
-			return
-		end
-		local model = prompt:FindFirstAncestorWhichIsA("Model")
-		while model and not CollectionService:HasTag(model, "GachaMachine") do
-			model = model:FindFirstAncestorWhichIsA("Model")
-		end
-		if model then
-			GachaController.open(model:GetAttribute("CapsuleId"))
-		end
-	end)
-
-	remotes:WaitForChild("GachaAnnounce").OnClientEvent:Connect(function(name, robotId)
-		local def = Miners.byId[robotId]
-		if not def then
-			return
-		end
-		if name == player.DisplayName then -- el tuyo no se adelanta a tu propia apertura
-			task.wait(0.5)
-			while opening or rolling do
-				task.wait(0.2)
+	ventana = GeodaPanel.crear(gui, {
+		coleccion = function(i)
+			if not compra and not escena then
+				coleccion, elegida = i, true
+				pintar()
 			end
+		end,
+		taladrar = function()
+			comprar(false)
+		end,
+		vale = function()
+			comprar(true)
+		end,
+		arreglar = arreglar,
+		cerrar = GachaController.close,
+	})
+	capa = Ui.make("Frame", gui, { Name = "Apertura", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 10 })
+	-- Con la escena delante, B o ○ salta; no cierra la ventana de detrás.
+	Controles.modal(capa, function()
+		if escena and escena.arte then
+			contar(escena, "saltar")
+		else
+			cortar()
 		end
-		local rarity = Miners.RARITY[def.rarity]
-		bannerText.Text = string.format("¡%s ha sacado %s (%s)!", name, def.name, rarity.name)
-		bannerText.TextColor3 = def.mutation and Miners.MUTATIONS[def.mutation].color or rarity.color
-		banner.Visible = true
-		TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 70) }):Play()
-		task.delay(5, function()
-			local out = TweenService:Create(banner, TweenInfo.new(0.3), { Position = UDim2.new(0.5, 0, 0, -60) })
-			out:Play()
-			out.Completed:Once(function()
-				banner.Visible = banner.Position.Y.Offset > 0
-			end)
-		end)
+	end)
+	cartel(gui)
+
+	ProximityPromptService.PromptTriggered:Connect(function(prompt, quien)
+		if quien ~= player then
+			return
+		end
+		local puesto = prompt:FindFirstAncestorWhichIsA("Model")
+		while puesto and not CollectionService:HasTag(puesto, "GachaMachine") do
+			puesto = puesto:FindFirstAncestorWhichIsA("Model")
+		end
+		if puesto then
+			GachaController.open(puesto:GetAttribute("CapsuleId"))
+		end
 	end)
 
-	-- Los datos se refrescan solos mientras la pantalla está abierta.
+	-- Monedas, vales y mochila, al momento: vender o picar con la ventana abierta se nota.
+	remotes:WaitForChild("State").OnClientEvent:Connect(function(todo)
+		if type(todo) ~= "table" then
+			return
+		end
+		mochila = todo.backpackCount or mochila
+		if estado and not compra and not escena then
+			estado.coins = todo.coins or estado.coins
+		end
+		if ventana.visible() then
+			pintar()
+		end
+	end)
+	-- Otra zona abierta u otro mutador: precio nuevo.
+	player:GetAttributeChangedSignal("GeodaPrecio"):Connect(function()
+		if ventana.visible() and not compra and not escena then
+			task.spawn(preguntar)
+		end
+	end)
+	-- Sube cuando la compra ya consta: la que estaba a medio guardar tiene premio.
+	player:GetAttributeChangedSignal("GeodasAbiertas"):Connect(function()
+		if guardando() then
+			task.spawn(insistir)
+		end
+	end)
+	-- Y si se abre Misiones o Mis robots por encima, la que se quita es esta. Con una geoda en marcha, no.
+	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
+		if player:GetAttribute("OpenPanel") and ventana.visible() and not compra and not escena then
+			GachaController.close()
+		end
+	end)
+	-- De viaje no se queda nada en pantalla: lo que estuviera pagado sale después.
+	player:GetAttributeChangedSignal("Viajando"):Connect(function()
+		if player:GetAttribute("Viajando") and (escena or ventana.visible()) then
+			GachaController.close()
+		end
+	end)
+
+	task.spawn(vigilar)
 	task.spawn(function()
 		while true do
-			task.wait(5)
-			if panel.Visible and not rolling and not opening then
-				fetch()
+			task.wait(INSISTIR)
+			if ventana.visible() then
+				insistir()
 			end
 		end
 	end)

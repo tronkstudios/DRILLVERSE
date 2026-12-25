@@ -14,10 +14,12 @@ local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local NumberFormat = require(Shared.NumberFormat)
+local Talla = require(Shared.Talla)
 local Zonas = require(Shared.Zonas)
 
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
+local MinaNiveles = require(script.Parent.MinaNiveles)
 local MissionService = require(script.Parent.MissionService)
 
 local V, C, RGB = Vector3.new, CFrame.new, Color3.fromRGB
@@ -54,6 +56,11 @@ local function progress(player, data, field, amount)
 	MissionService.progress(player, data, field.id, "mechanic", nil, amount)
 end
 
+-- Centro de la zona a la altura del suelo que se pisa ahora: en las cuevas, el de la capa abierta.
+local function middleOf(field): Vector3
+	return V(field.center.X, MinaNiveles.suelo(field.id), field.center.Z)
+end
+
 -- Paisaje abierto: nada encima de ese suelo (ni montaña, ni lago, ni un puesto).
 -- Dentro de la mina (inside) el rayo sale de debajo del techo de su planta.
 local function openGround(p: Vector3, inside: boolean?): boolean
@@ -66,6 +73,9 @@ end
 
 -- Sitio libre entre las rocas (o nil).
 local function freeSpot(field, gap)
+	if MinaNiveles.pozo(field.id) then -- en las cuevas, uno de los sitios de la capa: ni paredes ni repisas
+		return MinaNiveles.sitio(field.id)
+	end
 	local rocks = rocksOf(field):GetChildren()
 	-- En las zonas abiertas, alrededor de alguien que esté dentro: en el centro no lo vería nadie.
 	local middle, planta = field.center, nil
@@ -98,6 +108,7 @@ end
 local function tempRock(field, position, life, opts)
 	opts.temp = true
 	local rock, place = MapService.spawnRock(field, position, rocksOf(field), opts)
+	rock:SetAttribute("Hasta", os.clock() + life) -- si el suelo de la mina se rompe, baja y dura lo que le quede
 	place()
 	Debris:AddItem(rock, life)
 	return rock
@@ -145,8 +156,8 @@ local function mark(field)
 		local at = C(rock:GetAttribute("SpawnPos") + V(0, rock:GetAttribute("Height") + 5, 0))
 		local arrow = Instance.new("Model")
 		arrow.Name = "Mark"
-		for i, w in { 1.2, 3.4, 2.2, 1 } do
-			box(arrow, w, i == 1 and 2 or 0.9, 1, at * C(0, i == 1 and 1.6 or 1.1 - i * 0.9, 0), RGB(255, 214, 60), NEON)
+		for _, o in { { 1.9, 1.5, 1.7 }, { 3, 2.6, -0.8 } } do -- dos conos de punta hacia abajo: ancho, alto y altura
+			Talla.shape(arrow, "Punta", "Broca", V(o[1], o[2], o[1]), at * C(0, o[3], 0) * CFrame.Angles(math.pi, 0, 0), RGB(255, 214, 60), Enum.Material.Neon)
 		end
 		arrow.WorldPivot = at
 		arrow:SetAttribute("Speed", 4)
@@ -218,7 +229,8 @@ M.tide = {
 			task.wait(45)
 			if #playersIn(field) > 0 then
 				tell(field, "¡Sube la marea! Rompe las perlas antes de que se las lleve")
-				local sea = field.area and field.area.tide or { center = field.center, size = 138 }
+				local pit = MinaNiveles.pozo(field.id)
+				local sea = field.area and field.area.tide or { center = middleOf(field), size = if pit then pit * 2 - 1 else 138 }
 				local water = box(MapService.fields[field.id], sea.size, 1, sea.size, C(sea.center + V(0, -1, 0)), RGB(60, 200, 240), {
 					Name = "Tide", Transparency = 0.45, CastShadow = false, CanQuery = false,
 				})
@@ -236,7 +248,13 @@ M.tide = {
 						pearl:SetAttribute("Pearl", true)
 					end
 				end
-				task.wait(20)
+				for _ = 1, 20 do
+					task.wait(1)
+					if pit then -- si el suelo se rompe, el agua baja con él
+						sea.center = middleOf(field)
+						water.Position = sea.center + V(0, 0.8, 0)
+					end
+				end
 				TweenService:Create(water, TweenInfo.new(3), { Position = sea.center + V(0, -1, 0) }):Play()
 				Debris:AddItem(water, 3.2)
 			end
@@ -257,11 +275,12 @@ M.explosive = {
 			rock:SetAttribute("Explosive", true)
 			local at = C(rock:GetAttribute("SpawnPos") + V(0, rock:GetAttribute("Height") + 1, 0))
 			for i = -1, 1 do
-				box(rock, 0.9, 2.6, 0.9, at * C(i, i == 0 and 0.2 or 0, 0), RGB(225, 50, 50))
+				-- Cartuchos redondos (el cilindro de Roblox va tumbado). Con nombre propio: el cliente los deja a la vista.
+				box(rock, 2.6, 0.95, 0.95, at * C(i, i == 0 and 0.2 or 0, 0) * CFrame.Angles(0, 0, math.pi / 2), RGB(225, 50, 50), { Name = "Dinamita", Shape = Enum.PartType.Cylinder })
 			end
-			box(rock, 3.4, 0.6, 1.3, at, RGB(50, 46, 60))
-			box(rock, 0.3, 1, 0.3, at * C(0, 1.9, 0), RGB(240, 230, 200))
-			box(rock, 0.6, 0.6, 0.6, at * C(0, 2.5, 0), RGB(255, 190, 40), NEON)
+			box(rock, 3.2, 0.5, 1.15, at, RGB(50, 46, 60), { Name = "Dinamita" })
+			box(rock, 1, 0.26, 0.26, at * C(0, 1.9, 0) * CFrame.Angles(0, 0, math.pi / 2), RGB(240, 230, 200), { Name = "Dinamita", Shape = Enum.PartType.Cylinder })
+			box(rock, 0.7, 0.7, 0.7, at * C(0, 2.5, 0), RGB(255, 190, 40), { Name = "Dinamita", Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, CastShadow = false })
 		end
 	end,
 	broken = function(ctx)
@@ -291,17 +310,18 @@ M.explosive = {
 local function placeWeak(rock, weak)
 	local turn = CFrame.Angles(0, math.rad(math.random(0, 3) * 90), 0)
 	local out = turn:VectorToWorldSpace(V(0, 0, rock:GetAttribute("Radius") * 0.8))
-	weak.Position = rock:GetAttribute("SpawnPos") + out + V(0, rock:GetAttribute("Height") * (0.3 + math.random() * 0.4), 0)
+	local at = rock:GetAttribute("SpawnPos") + out + V(0, rock:GetAttribute("Height") * (0.3 + math.random() * 0.4), 0)
+	weak.CFrame = CFrame.lookAt(at, at + out) -- la cara tallada, hacia fuera
 end
 
 M.weakpoint = {
 	dress = function(_, rock)
-		local weak = box(rock, 1.9, 1.9, 1.9, C(), RGB(255, 240, 110), { Name = "Weak", Material = Enum.Material.Neon, CastShadow = false })
+		local weak = box(rock, 2.3, 2.1, 1.6, C(), RGB(255, 240, 110), { Name = "Weak", Talla = "Diamante", Material = Enum.Material.Neon, CastShadow = false })
 		placeWeak(rock, weak)
 	end,
 }
 
--- El cliente avisa de que el golpe ha dado en el cubo brillante: triple de daño.
+-- El cliente avisa de que el golpe ha dado en la gema brillante: triple de daño.
 function MechanicsService.hitMultiplier(player, data, rock, weakHit)
 	local weak = weakHit == true and rock:FindFirstChild("Weak")
 	if not weak then
@@ -332,6 +352,13 @@ M.cart = {
 			end
 		end
 		local corners = { V(46, 0, 46), V(46, 0, -46), V(-46, 0, -46), V(-46, 0, 46) }
+		if MinaNiveles.pozo(field.id) then -- por dentro del pozo, sin pisar las repisas ni el hito de la esquina
+			local side = if field.entry == "W" then -1 else 1
+			corners = {}
+			for i, p in { { 40, 24 }, { 40, -24 }, { 24, -38 }, { -18, -26 }, { -40, -16 }, { -40, 24 }, { -24, 40 }, { 24, 40 } } do
+				corners[i] = V(p[1] * side, 0, p[2])
+			end
+		end
 		local leg, along = 1, 0
 		while true do
 			local dt = task.wait(1 / 20)
@@ -342,11 +369,11 @@ M.cart = {
 			end
 			model.Parent = MapService.fields[field.id]
 			along += 24 * dt
-			if along >= 92 then
-				along, leg = 0, leg % 4 + 1
+			if along >= (corners[leg % #corners + 1] - corners[leg]).Magnitude then
+				along, leg = 0, leg % #corners + 1
 			end
-			local from, to = corners[leg], corners[leg % 4 + 1]
-			local at = field.center + from:Lerp(to, along / 92)
+			local from, to = corners[leg], corners[leg % #corners + 1]
+			local at = middleOf(field) + from:Lerp(to, along / (to - from).Magnitude)
 			root.CFrame = CFrame.lookAt(at, at + (to - from))
 			for _, player in inside do
 				local who = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
@@ -369,7 +396,7 @@ M.frozen = {
 			rock:SetAttribute("Value", rock:GetAttribute("Value") * 1.5)
 			local r, h = rock:GetAttribute("Radius"), rock:GetAttribute("Height")
 			box(rock, r * 2.1, h + 0.8, r * 2.1, C(rock:GetAttribute("SpawnPos") + V(0, h / 2 + 0.4, 0)), RGB(150, 226, 255), {
-				Name = "IceShell", Transparency = 0.5, CastShadow = false,
+				Name = "IceShell", Talla = "Roca", Transparency = 0.5, CastShadow = false, -- témpano, no un cubo
 			})
 			MapService.updateRockLabel(rock)
 		end
@@ -433,7 +460,9 @@ M.sandstorm = {
 			if #playersIn(field) > 0 then
 				storms[field.id] = true
 				tell(field, "¡Tormenta de arena! Todo vale el doble durante 30 segundos")
-				local cloud = box(MapService.fields[field.id], 138, 1, 138, C(field.center + V(0, 26, 0)), RGB(236, 196, 120), { Name = "Storm", Transparency = 1, CanQuery = false, CastShadow = false })
+				local pit = MinaNiveles.pozo(field.id)
+				local wide = if pit then pit * 2 - 1 else 138
+				local cloud = box(MapService.fields[field.id], wide, 1, wide, C(middleOf(field) + V(0, 26, 0)), RGB(236, 196, 120), { Name = "Storm", Transparency = 1, CanQuery = false, CastShadow = false })
 				local sand = Instance.new("ParticleEmitter")
 				sand.Color = ColorSequence.new(RGB(240, 206, 136))
 				sand.Size = NumberSequence.new(7, 11)
@@ -444,7 +473,12 @@ M.sandstorm = {
 				sand.Acceleration = V(26, 0, 6)
 				sand.EmissionDirection = Enum.NormalId.Bottom
 				sand.Parent = cloud
-				task.wait(27)
+				for _ = 1, 27 do
+					task.wait(1)
+					if pit then
+						cloud.Position = middleOf(field) + V(0, 26, 0)
+					end
+				end
 				sand.Enabled = false
 				task.wait(3)
 				cloud:Destroy()

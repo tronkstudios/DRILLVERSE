@@ -12,6 +12,7 @@ local Fields = require(Shared.Config.Fields)
 local PveFormulas = require(Shared.PveFormulas)
 local RobotWork = require(Shared.RobotWork)
 local NumberFormat = require(Shared.NumberFormat)
+local Compra = require(Shared.Compra)
 
 local BrainbotService = {}
 
@@ -132,19 +133,23 @@ function actions.state(_player: Player, _data, _arg)
 	return true, nil
 end
 
-function actions.buy(player: Player, data, id)
+-- Un toque, un cobro, como en el taller de taladros: la petición lleva lo que enseñaba el botón.
+--   buy      visto = { precio }            upgrade      visto = { precio, nivel }   (el que tienes, no el siguiente)
+-- Si falta algo o ya está hecho (el segundo toque), ni cobra ni riñe: la respuesta lleva el estado de ahora.
+function actions.buy(player: Player, data, id, visto)
 	local def = type(id) == "string" and Brainbots.byId[id]
 	if not def then
 		return false, "Ese Brainbot no existe"
 	end
-	if data.brainbots.owned[id] then
-		return false, "Ya es tuyo"
+	if type(visto) ~= "table" or data.brainbots.owned[id] then
+		return false, nil
 	end
 	if (data.zones or 1) < def.zone then
 		return false, string.format("Abre %s para comprarlo", Fields[def.zone] and Fields[def.zone].name or ("la zona " .. def.zone))
 	end
-	if (data.coins or 0) < def.price then
-		return false, string.format("Te faltan %s monedas", NumberFormat(def.price - data.coins))
+	local wrong = Compra.revisar(visto, def.price, data.coins or 0)
+	if wrong then
+		return false, wrong
 	end
 	data.coins -= def.price
 	data.brainbots.owned[id] = { level = 0 }
@@ -155,19 +160,23 @@ function actions.buy(player: Player, data, id)
 	return true, if first then "¡"..def.name.." ya está extrayendo mineral!" else def.name.." está en el taller. Pulsa Trabajar para hacer el relevo."
 end
 
-function actions.upgrade(player: Player, data, id)
+function actions.upgrade(player: Player, data, id, visto)
 	local def = type(id) == "string" and Brainbots.byId[id]
 	local row = def and data.brainbots.owned[id]
 	if not row then
 		return false, "Primero tienes que tenerlo"
+	end
+	if type(visto) ~= "table" or visto.nivel ~= row.level then
+		return false, nil
 	end
 	local cost = PveFormulas.upgradeCost(def, row.level + 1)
 	if not cost then
 		return false, "Ya está al máximo"
 	end
 	local pve = data.pve
-	if data.coins < cost.coins then
-		return false, string.format("Te faltan %s monedas", NumberFormat(cost.coins - data.coins))
+	local wrong = Compra.revisar(visto, cost.coins, data.coins)
+	if wrong then
+		return false, wrong
 	end
 	if pve.scrap < cost.scrap then
 		return false, string.format("Te falta chatarra salvaje (%d/%d): sale de los bichos del Bosque", pve.scrap, cost.scrap)
@@ -212,7 +221,7 @@ function actions.work(player: Player, data, id)
 	return true,Brainbots.byId[id].name.." trabaja en "..Fields[math.clamp(tonumber(data.zones) or 1,1,#Fields)].name
 end
 
-local function onRequest(player: Player, action, arg)
+local function onRequest(player: Player, action, arg, visto)
 	if type(action) ~= "string" or not actions[action] then
 		return false, nil, nil
 	end
@@ -227,7 +236,7 @@ local function onRequest(player: Player, action, arg)
 		return false, "Cargando tu partida...", nil
 	end
 	PveFormulas.ensure(data)
-	local ok, result, message = pcall(actions[action], player, data, arg)
+	local ok, result, message = pcall(actions[action], player, data, arg, visto)
 	if not ok then
 		warn("[BrainbotService]", action, result)
 		return false, nil, BrainbotService.snapshot(player)

@@ -19,6 +19,11 @@ return function(gui,window,pages,dots,footer,treasure,setTab,bagBar)
 	remember(close)
 	remember(footer)
 	remember(treasure)
+	-- «MÁS SITIO»: en la cabecera junto a la barra; en móvil no hay cabecera y baja al pie de la mochila.
+	local grow=window.header:FindFirstChild("Ampliar")
+	local growHome=grow and grow.Parent
+	remember(grow)
+	local caption=footer:FindFirstChild("Rotulo")
 	local function balance(p)
 		if compact then
 			p.content.Size=if single or not p.detail.box.Visible then UDim2.fromScale(1,1) else at(1,-279,1,0)
@@ -143,11 +148,19 @@ return function(gui,window,pages,dots,footer,treasure,setTab,bagBar)
 				grid.CellSize=size(136,150)
 			end
 		end
+		if caption then caption.Text=if compact then "Vale" else "Tu mochila vale" end
+		if grow then grow.Parent=if compact then footer.Parent else growHome end
 		if compact then
-			footer.Size=at(1,-137,0,44)
+			-- Lo que vale, más sitio y tesoros, a partes iguales.
+			local third=math.floor(((if single then w-20 else w-20-279)-12)/3)
+			footer.Size=size(third,44)
 			footer.Position=at(0,0,1,-44)
-			treasure.Size=size(130,44)
-			treasure.Position=at(1,-130,1,-44)
+			if grow then
+				grow.Size=size(third,44)
+				grow.Position=at(0,third+6,1,-44)
+			end
+			treasure.Size=size(third,44)
+			treasure.Position=at(1,-third,1,-44)
 		end
 		back()
 		sync()

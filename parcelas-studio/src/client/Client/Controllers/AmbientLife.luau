@@ -4,37 +4,51 @@
 --   * Luciérnagas en el Subsuelo y de noche (con una luz pequeñita).
 --   * Hojas que caen de los robles que tienes cerca (los que PlantSway mece, Sway = 1.1).
 --   * El agua (piezas Water y Stream) brilla y se oscurece despacio, como si la moviera el aire.
+-- Bichos y hojas salen de una reserva y se esconden cuando no tocan. Con menos calidad hay menos; con
+-- «reducir movimiento» o dentro de una cueva (que tiene su propio aire, FxCuevas), ninguno.
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Talla = require(ReplicatedStorage:WaitForChild("Shared").Talla)
+local RockFeel = require(script.Parent.RockFeel)
 
 local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local RGB = Color3.fromRGB
 
-local BUGS = 9          -- mariposas o luciérnagas a la vez
-local BUG_RANGE = 46    -- se recolocan si quedan más lejos de la cámara
-local LEAVES = 10       -- hojas cayendo a la vez como mucho
-local LEAF_RANGE = 70   -- robles más lejos no sueltan hojas
-local LEAF_EVERY = 0.45 -- s entre hoja y hoja
+local BUGS = { 4, 7, 9 }     -- por calidad: mariposas o luciérnagas a la vez
+local BUG_RANGE = 46         -- se recolocan si quedan más lejos de la cámara
+local LEAVES = { 3, 7, 10 }  -- por calidad: hojas cayendo a la vez como mucho
+local LEAF_RANGE = 70        -- robles más lejos no sueltan hojas
+local LEAF_EVERY = 0.45      -- s entre hoja y hoja
 local WATER_RANGE = 140
+local AWAY = C(0, 2000, 0)
 
 local AmbientLife = {}
 local random = Random.new()
 local folder
-local bugs = {}
+local flocks = { [false] = {}, [true] = {} } -- [brillan] = bichos ya hechos
 local leaves = {}
+local spare = {}  -- hojas guardadas
 local oaks = {}   -- piezas de copa de roble
 local waters = {} -- { part, color, phase }
 local ground = RaycastParams.new()
 ground.FilterType = Enum.RaycastFilterType.Include
 
 local WINGS = { RGB(236, 196, 92), RGB(226, 232, 238), RGB(206, 130, 160), RGB(132, 170, 220) }
+-- El molde «Ala» es largo en Y y fino en Z: aquí se tumba, con la punta hacia fuera (ala) o hacia delante (hoja).
+local FLAT = A(math.pi / 2, 0, 0)
+local WING = A(0, math.pi / 2, 0) * FLAT
 
-local function newPart(size, color, material)
-	local part = Instance.new("Part")
+local function newPart(style, size, color, material)
+	local part = Talla.make(style)
+	if style == "Ala" and not Talla.has("Ala") then
+		part.Shape = Enum.PartType.Wedge
+	end
 	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
 	part.Size, part.Color, part.Material = size, color, material or Enum.Material.SmoothPlastic
-	part.TopSurface, part.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	part.CFrame = AWAY
 	part.Parent = folder
 	return part
 end
@@ -55,25 +69,26 @@ end
 local function makeBug(glow)
 	local bug = { glow = glow, t = random:NextNumber(0, 10), speed = random:NextNumber(0.5, 0.9) }
 	if glow then
-		bug.body = newPart(V(0.3, 0.3, 0.3), RGB(214, 236, 120), Enum.Material.Neon)
-		bug.body.Shape = Enum.PartType.Ball
+		bug.body = newPart("Bola", V(0.3, 0.3, 0.3), RGB(214, 236, 120), Enum.Material.Neon)
 		local light = Instance.new("PointLight")
-		light.Range, light.Brightness, light.Color = 6, 0.8, RGB(214, 236, 120)
+		light.Range, light.Brightness, light.Color = 6, 0, RGB(214, 236, 120)
 		light.Parent = bug.body
 		bug.light = light
 	else
 		local color = WINGS[random:NextInteger(1, #WINGS)]
-		bug.left = newPart(V(0.5, 0.05, 0.42), color)
-		bug.right = newPart(V(0.5, 0.05, 0.42), color)
+		bug.left = newPart("Ala", V(0.44, 0.62, 0.05), color)
+		bug.right = newPart("Ala", V(0.44, 0.62, 0.05), color)
 	end
 	return bug
 end
 
-local function destroyBug(bug)
-	for _, key in { "body", "left", "right" } do
-		if bug[key] then
-			bug[key]:Destroy()
-		end
+local function hideBug(bug)
+	bug.home = nil
+	if bug.glow then
+		bug.body.CFrame = AWAY
+		bug.light.Brightness = 0
+	else
+		bug.left.CFrame, bug.right.CFrame = AWAY, AWAY
 	end
 end
 
@@ -102,8 +117,8 @@ local function moveBug(bug, dt)
 		bug.light.Brightness = pulse * 0.9
 	else
 		local flap = math.sin(t * 38) * 0.9
-		bug.left.CFrame = face * C(-0.22, 0, 0) * A(0, 0, flap) * C(-0.22, 0, 0)
-		bug.right.CFrame = face * C(0.22, 0, 0) * A(0, 0, -flap) * C(0.22, 0, 0)
+		bug.left.CFrame = face * C(-0.05, 0, 0) * A(0, 0, flap) * C(-0.28, 0, 0) * WING
+		bug.right.CFrame = face * C(0.05, 0, 0) * A(0, 0, -flap) * C(0.28, 0, 0) * WING
 	end
 end
 
@@ -115,7 +130,7 @@ local function addOak(part)
 end
 
 local function dropLeaf(at)
-	if #leaves >= LEAVES or #oaks == 0 then
+	if #leaves >= LEAVES[RockFeel.tier()] or #oaks == 0 then
 		return
 	end
 	for _ = 1, 6 do -- unos pocos intentos para dar con un roble cercano
@@ -124,7 +139,8 @@ local function dropLeaf(at)
 			local size = source.Size
 			local from = source.CFrame * C(random:NextNumber(-0.45, 0.45) * size.X, -size.Y / 2 - 0.2, random:NextNumber(-0.45, 0.45) * size.Z)
 			local color = source.Color:Lerp(RGB(196, 160, 84), random:NextNumber(0.1, 0.6))
-			local leaf = newPart(V(0.5, 0.06, 0.36), color)
+			local leaf = table.remove(spare) or newPart("Ala", V(0.36, 0.56, 0.06), color)
+			leaf.Color, leaf.Transparency = color, 0
 			local hit = workspace:Raycast(from.Position, V(0, -60, 0), ground)
 			table.insert(leaves, {
 				part = leaf, from = from.Position, t = 0, spin = random:NextNumber(-3, 3),
@@ -133,6 +149,14 @@ local function dropLeaf(at)
 			return
 		end
 	end
+end
+
+local function dropAll()
+	for _, leaf in leaves do
+		leaf.part.CFrame = AWAY
+		table.insert(spare, leaf.part)
+	end
+	table.clear(leaves)
 end
 
 local function moveLeaves(dt)
@@ -148,9 +172,10 @@ local function moveLeaves(dt)
 		end
 		local sway = math.sin(t * 2.6 + leaf.drift)
 		local pos = leaf.from + V(math.cos(leaf.drift) * t * 1.2 + sway * 0.9, y - leaf.from.Y, math.sin(leaf.drift) * t * 1.2)
-		leaf.part.CFrame = C(pos) * A(sway * 0.6, t * leaf.spin, math.cos(t * 2.6 + leaf.drift) * 0.5)
+		leaf.part.CFrame = C(pos) * A(sway * 0.6, t * leaf.spin, math.cos(t * 2.6 + leaf.drift) * 0.5) * FLAT
 		if leaf.landed and t - leaf.landed > 2 then
-			leaf.part:Destroy()
+			leaf.part.CFrame = AWAY
+			table.insert(spare, leaf.part)
 			table.remove(leaves, i)
 		end
 	end
@@ -178,6 +203,15 @@ local function shimmer(at)
 end
 
 ------------------------------------------------------------------ BUCLE
+-- ¿Toca vida ahora? No con «reducir movimiento» ni dentro de una cueva.
+local function calm()
+	if RockFeel.reducedMotion() then
+		return true
+	end
+	local caves = script.Parent:FindFirstChild("FxCuevas")
+	return caves ~= nil and (require(caves) :: any).estado() > 0
+end
+
 function AmbientLife.start()
 	folder = Instance.new("Folder")
 	folder.Name = "VidaCliente"
@@ -194,7 +228,7 @@ function AmbientLife.start()
 	map.DescendantAdded:Connect(addWater)
 
 	local leafClock, waterClock, checkClock = 0, 0, 0
-	local glowing = nil
+	local bugs = {}
 	RunService.RenderStepped:Connect(function(dt)
 		local camera = workspace.CurrentCamera
 		if not camera then
@@ -205,21 +239,32 @@ function AmbientLife.start()
 		checkClock -= dt
 		if checkClock <= 0 then
 			checkClock = 1
-			local wantGlow = at.Y < -12 or night()
-			if wantGlow ~= glowing then
-				glowing = wantGlow
-				for _, bug in bugs do
-					destroyBug(bug)
+			local quiet = calm()
+			local glow = at.Y < -12 or night()
+			local flock = flocks[glow]
+			local wanted = if quiet then 0 else BUGS[RockFeel.tier()]
+			for _, bug in bugs do
+				if bug.glow ~= glow then
+					hideBug(bug)
 				end
-				table.clear(bugs)
-				for i = 1, BUGS do
-					bugs[i] = makeBug(glowing)
+			end
+			table.clear(bugs)
+			for i = 1, math.max(wanted, #flock) do
+				if i <= wanted then
+					flock[i] = flock[i] or makeBug(glow)
+					bugs[i] = flock[i]
+				elseif flock[i].home then
+					hideBug(flock[i])
 				end
 			end
 			for _, bug in bugs do
 				if not bug.home or (bug.home - at).Magnitude > BUG_RANGE then
 					placeBug(bug, at)
 				end
+			end
+			if quiet then
+				dropAll()
+				leafClock = 2
 			end
 		end
 		for _, bug in bugs do

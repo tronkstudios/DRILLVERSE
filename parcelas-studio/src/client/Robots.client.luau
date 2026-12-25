@@ -106,6 +106,10 @@ local function bankFor(rig)
 	rig.bank=bank
 end
 
+local function one(rig, name: string): BasePart?
+	return rig.one[name] and rig.one[name].part
+end
+
 -- Busca articulaciones, ojos y adornos. Se repite si llegan o se van piezas (streaming, gorro).
 local function collect(rig)
 	clearBank(rig)
@@ -187,6 +191,10 @@ local function collect(rig)
 		end
 	end
 	rig.contacts = contacts
+	rig.both = false -- un taladro en cada brazo
+	for _, bit in rig.bits do
+		rig.both = rig.both or one(rig, "ArmL") ~= nil and bit.weld.Part0 == one(rig, "ArmL")
+	end
 end
 
 local function setFace(rig, mode)
@@ -313,7 +321,7 @@ local function animate(rig, dt, now, distance, calm, flashes)
 		rig.hit = 1
 		if distance < NEAR then
 			local color = model:GetAttribute("Polvo") or Color3.new(0.7, 0.7, 0.72)
-			local budget = if slow or calm or kind=="mole" then 2 else 4
+			local budget = if slow or calm or rig.both then 2 else 4
 			for _,fx in rig.contacts do
 				if fx.ore and fx.ore.Parent and not calm and not flashes then
 					local surface=fx.ore
@@ -389,7 +397,7 @@ local function animate(rig, dt, now, distance, calm, flashes)
 		local flutter=if calm then 0 else .19*sin(6*t)+.18*move
 		set(one.Panuelo,A(0,.03+flutter,.067+flutter*.54+.2*joy))
 	end
-	-- Brazos: el de la broca empuja como un pistón; los dos suben al celebrar.
+	-- Brazos: los taladros empujan por turnos, uno aprieta mientras el otro coge aire; los dos suben al celebrar.
 	local drive = if calm then 0 else drill * sin(t*14)
 	local pump = drill * 0.09 + drive * 0.08 + hit*0.26 - kick*0.16
 	local brace = drill * 0.12 + kick * 0.08
@@ -399,7 +407,7 @@ local function animate(rig, dt, now, distance, calm, flashes)
 		local swing = sin(stride) * 0.4 * move * (walks and 1 or 0.25)
 		local up = math.max(joy * 1.5, watch * (0.5 + 0.4 * sin(t * 6)))
 		set(one.ArmR, C(0, 0, -pump) * A(sin(t * 2.1 + 0.6) * 0.05 + swing + up * 0.7 - brace, -drill * 0.16, -brace))
-		if kind == "mole" then
+		if rig.both then
 			set(one.ArmL, C(0,0,-pump+drive*0.16) * A(-swing+up*0.7-brace,drill*0.16,brace))
 		else
 			set(one.ArmL, C(0,0,drill*0.1) * A(sin(t*2.1)*0.06-swing+up+drill*0.25-kick*0.12,0,-drill*0.16))
@@ -444,7 +452,8 @@ local function animate(rig, dt, now, distance, calm, flashes)
 
 	-- Broca, hélices y adornos que giran.
 	for i, item in rig.bits do
-		set(item, A(0, 0, i % 2 == 0 and -rig.spin or rig.spin))
+		-- La rosca del brazo izquierdo va al revés y gira al revés: las dos muerden hacia dentro.
+		set(item, A(0, 0, (item.part:GetAttribute("Giro") or (i % 2 == 0 and -1 or 1)) * rig.spin))
 	end
 	for i, item in rig.props do
 		set(item, A(0, (i % 2 == 0 and -1 or 1) * (t * 24 % (pi * 2)), 0))

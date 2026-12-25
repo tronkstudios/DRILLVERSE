@@ -1,4 +1,4 @@
--- Al entrar en una zona enseña su nombre, su mecánica y tus encargos, y pinta los
+-- Al entrar en una zona enseña un momento su nombre, su mecánica y la meta que tienes más cerca, y pinta los
 -- tablones de encargos del mapa (etiqueta "MissionBoard") con el encargo exacto, su
 -- nivel, tu progreso y el premio. Los encargos se repiten: cada nivel pide más y paga más.
 -- Al abrir una parcela lo celebra una vez: luz por los faroles hasta su arco, su motivo, el cartel y su música.
@@ -27,7 +27,7 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local ZoneController = {}
 local panel, title, hint
-local lines = {}
+local meta -- la meta de la tarjeta: texto, barra, cuenta y premio
 local gameState = nil -- estado del juego (monedas, multiplicador...)
 local quest = nil  -- estado de misiones (niveles de los tablones)
 local current = nil
@@ -43,7 +43,7 @@ local function describe(field, index)
 	local goal = Formulas.boardGoal(field.id, index, level, gameState)
 	local text
 	if mission.kind == "break" then
-		text = string.format("Rompe %d rocas", goal)
+		text = string.format("Pica %d rocas", goal)
 	elseif mission.kind == "ore" then
 		text = string.format("Consigue %d de %s", goal, mission.ore)
 	else
@@ -61,27 +61,59 @@ local function describe(field, index)
 	}
 end
 
------------------------------------------------------------------- PANEL DE LA COLUMNA DERECHA
--- Va en la columna derecha del HUD (HudLayout), debajo de la tarjeta del objetivo: antes estaba
--- suelto arriba a la derecha y en la Pradera quedaba debajo de la tarjeta y de los copos.
--- En PC se ve siempre dentro de una zona (también en una ventana baja, como la de Play de Studio).
--- Con el dedo no se pone: en móvil la tarjeta ya enseña el encargo que toca (y al tocarla salen
--- todos) y la columna llegaría al botón de saltar. Se aparta con una ventana abierta, al
--- taladrar y con el menú, como el resto de lo secundario.
--- Con la guía de Bujía en marcha sale solo desde su paso 4 (cumplir los 3 encargos): antes, una sola
--- orden a la vez en pantalla (la tarjeta). El tablón del mapa sigue ahí para quien quiera mirarlo.
+------------------------------------------------------------------ TARJETA DE LLEGADA (COLUMNA DERECHA)
+-- Va en la columna derecha del HUD (HudLayout), debajo de la tarjeta del objetivo. Sale al entrar en una
+-- parcela y se quita sola: fija, con las tres metas, tapaba las etiquetas de las rocas de la derecha
+-- (josemi, 25-12) y daba otras tres órdenes a la vez. Las metas se cobran solas y avisan al cumplirse;
+-- lo que toca hacer lo dice la tarjeta del objetivo, y nadie más.
+-- Con el dedo no se pone: la columna llegaría al botón de saltar. Se va antes de tiempo si queda encima de
+-- la etiqueta de una roca y, como el resto de lo secundario, al taladrar o con una ventana o el menú abiertos.
+-- Con la guía de Bujía no sale: una sola orden a la vez hasta tener el primer robot (su paso 4).
+local SHOW_TIME = 6
 local GUIDE_STEP = 4
+local hideAt = 0
 local function guiding(): boolean
 	local bujia = quest and quest.npcs and quest.npcs.Bujia
-	return player:GetAttribute("GuiaBujia") == "nueva" and (bujia == nil or (bujia.step or 1) < GUIDE_STEP)
+	return player:GetAttribute("GuiaNino") == true
+		or player:GetAttribute("GuiaBujia") == "nueva" and (bujia == nil or (bujia.step or 1) <= GUIDE_STEP)
 end
 local function panelShown(field): boolean
-	return field ~= nil and not guiding() and not HudLayout.profile().touch and not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen()
+	return field ~= nil and os.clock() < hideAt and not guiding() and not HudLayout.profile().touch
+		and not HudLayout.windowOpen() and not HudLayout.folded and not HudLayout.menuOpen()
 end
 
--- Cuántas líneas de encargo caben antes del botón de saltar o de la habilidad (en ventanas
--- bajas de PC el «Golpe Sísmico» queda justo debajo): 3, 2, 1 o solo el nombre de la zona.
--- Así la lista nunca se monta encima de nada y tampoco desaparece.
+-- ¿Está encima de la etiqueta de alguna roca (RockLabels)? Solo se mira mientras la tarjeta se ve.
+local function coversLabel(): boolean
+	local camera = workspace.CurrentCamera
+	local from = panel.AbsolutePosition
+	local to = from + panel.AbsoluteSize
+	for _, rock in CollectionService:GetTagged("Rock") do
+		local label = rock:FindFirstChild("Health")
+		if label and label.Enabled and (rock.Position - camera.CFrame.Position).Magnitude <= label.MaxDistance then
+			local at, seen = camera:WorldToScreenPoint(rock.Position + camera.CFrame.UpVector * label.StudsOffset.Y)
+			local w, h = label.Size.X.Offset / 2, label.Size.Y.Offset / 2
+			if seen and at.X + w > from.X and at.X - w < to.X and at.Y + h > from.Y and at.Y - h < to.Y then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- La meta que tienes más cerca de las tres; empatadas (recién llegado), la primera.
+local function nearest(field)
+	local best
+	for i in field.missions do
+		local info = describe(field, i)
+		if not best or info.progress / info.goal > best.progress / best.goal then
+			best = info
+		end
+	end
+	return best
+end
+
+-- ¿Cabe la meta antes del botón de saltar o de la habilidad (en ventanas bajas de PC el «Golpe Sísmico»
+-- queda justo debajo)? Si no, solo el nombre y el truco de la parcela; y si tampoco caben, no se pone.
 local LINE, HEAD = 38, 56
 local function fitLines()
 	if not panel.Visible or not panel.Parent then
@@ -90,16 +122,17 @@ local function fitLines()
 	local scale = panel.Parent:FindFirstChildOfClass("UIScale")
 	local s = if scale then scale.Scale else 1
 	local room = (HudLayout.columnLimit() - HudLayout.toastSpace() - panel.AbsolutePosition.Y) / s
-	local count = math.clamp(math.floor((room - HEAD) / LINE), 0, #lines)
-	local height = HEAD + count * LINE
+	if room < HEAD then
+		panel.Visible = false
+		return
+	end
+	local fits = room >= HEAD + LINE
+	local height = if fits then HEAD + LINE else HEAD
 	if panel.Size.Y.Offset ~= height or panel.Size.X.Offset ~= HudLayout.cardWidth() then
 		panel.Size = UDim2.fromOffset(HudLayout.cardWidth(), height)
 	end
-	for i, line in lines do
-		local show = i <= count
-		if line.text.Visible ~= show then
-			line.text.Visible, line.back.Visible, line.count.Visible, line.reward.Visible = show, show, show, show
-		end
+	if meta.text.Visible ~= fits then
+		meta.text.Visible, meta.back.Visible, meta.count.Visible, meta.reward.Visible = fits, fits, fits, fits
 	end
 end
 
@@ -113,13 +146,11 @@ local function refreshPanel()
 	title.Text = field.name
 	hint.Text = field.hint
 	local open = (gameState and gameState.zones or 1) >= field.id
-	for i, line in lines do
-		local info = describe(field, i)
-		line.text.Text = string.format("%s  (nivel %d)", info.text, info.level)
-		line.bar.Size = UDim2.fromScale(open and info.progress / info.goal or 0, 1)
-		line.count.Text = string.format("%d / %d", info.progress, info.goal)
-		line.reward.Text = "Premio: " .. info.reward
-	end
+	local info = nearest(field)
+	meta.text.Text = info.text -- sin su nivel: en pantalla «nivel» es solo la profundidad de la mina
+	meta.bar.Size = UDim2.fromScale(open and info.progress / info.goal or 0, 1)
+	meta.count.Text = string.format("%d / %d", info.progress, info.goal)
+	meta.reward.Text = "Premio: " .. info.reward
 end
 
 ------------------------------------------------------------------ TABLONES DEL MAPA
@@ -371,26 +402,23 @@ end
 
 function ZoneController.start()
 	panel = Ui.frame(nil, {
-		Name = "Zona", Size = UDim2.fromOffset(HudLayout.cardWidth(), 170),
+		Name = "Zona", Size = UDim2.fromOffset(HudLayout.cardWidth(), HEAD + LINE),
 		BackgroundColor3 = Ui.COLORS.panel, BackgroundTransparency = 0.12, Visible = false,
 	})
 	HudLayout.adopt(panel, HudLayout.rightColumn(), 3)
 	HudLayout.Changed:Connect(refreshPanel)
-	player:GetAttributeChangedSignal("GuiaBujia"):Connect(refreshPanel)
+	for _, name in { "GuiaBujia", "GuiaNino" } do
+		player:GetAttributeChangedSignal(name):Connect(refreshPanel)
+	end
 	panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fitLines)
 	title = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), TextColor3 = GOLD })
 	hint = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 27), TextWrapped = true, TextStrokeTransparency = 1 })
-	for i = 1, 3 do
-		local y = 56 + (i - 1) * 38
-		local line = {}
-		line.text = Ui.text(panel, { Size = UDim2.new(1, -90, 0, 16), Position = UDim2.fromOffset(10, y) })
-		local back = Ui.make("Frame", panel, { Size = UDim2.new(1, -20, 0, 5), Position = UDim2.fromOffset(10, y + 17), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0 })
-		line.back = back
-		line.bar = Ui.make("Frame", back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
-		line.count = Ui.text(panel, { Size = UDim2.new(0, 70, 0, 15), Position = UDim2.new(1, -80, 0, y), TextXAlignment = Enum.TextXAlignment.Right })
-		line.reward = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 12), Position = UDim2.fromOffset(10, y + 23), TextColor3 = GOLD, TextStrokeTransparency = 1 })
-		lines[i] = line
-	end
+	meta = {}
+	meta.text = Ui.text(panel, { Size = UDim2.new(1, -90, 0, 16), Position = UDim2.fromOffset(10, HEAD) })
+	meta.back = Ui.make("Frame", panel, { Size = UDim2.new(1, -20, 0, 5), Position = UDim2.fromOffset(10, HEAD + 17), BackgroundColor3 = Ui.COLORS.row, BorderSizePixel = 0 })
+	meta.bar = Ui.make("Frame", meta.back, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
+	meta.count = Ui.text(panel, { Name = "Cuenta", Size = UDim2.new(0, 70, 0, 15), Position = UDim2.new(1, -80, 0, HEAD), TextXAlignment = Enum.TextXAlignment.Right })
+	meta.reward = Ui.text(panel, { Size = UDim2.new(1, -20, 0, 12), Position = UDim2.fromOffset(10, HEAD + 23), TextColor3 = GOLD, TextStrokeTransparency = 1 })
 	CollectionService:GetInstanceAddedSignal("MissionBoard"):Connect(refreshBoard)
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(state)
 		quest = state
@@ -407,6 +435,10 @@ function ZoneController.start()
 			if zone ~= current then
 				current = zone
 				ZonaAmbiente.set(zone)
+				hideAt = os.clock() + SHOW_TIME
+				refreshPanel()
+			elseif panel.Visible and (os.clock() >= hideAt or coversLabel()) then
+				hideAt = 0
 				refreshPanel()
 			else
 				fitLines() -- el botón de la habilidad puede aparecer después

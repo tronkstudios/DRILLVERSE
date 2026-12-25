@@ -1,6 +1,6 @@
 -- Lo que hace legible el combate contra enemigos: avisos en el suelo de los
--- ataques de área y de línea (rojo = se puede parar, naranja = hay que
--- apartarse), las brocas que disparan y la barra de vida de los jefes.
+-- ataques de área y de línea (rojo y liso = se puede parar, naranja y con dientes = hay que
+-- apartarse), las brocas que disparan y la barra de vida de los jefes. El dibujo está en AtaquesEnemigos.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,11 +8,12 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Combat = require(Shared.Config.Combat)
 local VFX = require(script.Parent.VFX)
+local AvisoAtaque = require(script.Parent.AvisoAtaque)
+local Ataques = require(script.Parent.AtaquesEnemigos)
 
 local player = Players.LocalPlayer
 local Telegraphs = {}
 
-local RED = Color3.fromRGB(255, 60, 60)
 local ORANGE = Color3.fromRGB(255, 150, 30)
 local GOLD = Color3.fromRGB(255, 205, 60)
 
@@ -28,23 +29,17 @@ local function onTelegraph(model, shape, duration, a, b, fixed, unblockable)
 	if typeof(model) ~= "Instance" or type(duration) ~= "number" or type(a) ~= "number" then
 		return
 	end
-	local color = unblockable and ORANGE or RED
 	local circle = shape == "circle"
-	local props = { Color = color, Transparency = 0.82, Material = Enum.Material.Neon }
-	local outer = VFX.part(props)
-	local inner = VFX.part({ Color = color, Transparency = 0.55, Material = Enum.Material.Neon })
-	if circle then
-		outer.Shape = Enum.PartType.Cylinder
-		inner.Shape = Enum.PartType.Cylinder
-		outer.Size = Vector3.new(0.2, a * 2, a * 2)
-	else
-		outer.Size = Vector3.new(b or 4, 0.2, a)
+	if circle and typeof(fixed) == "Vector3" and model:GetAttribute("Attack") ~= "Burrow" then
+		AvisoAtaque.zona(fixed, a, duration) -- segunda onda del pisotón doble: llega con el enemigo ya quieto
 	end
+	local place = typeof(fixed) == "Vector3" and fixed or nil
+	local burrow = model:GetAttribute("Attack") == "Burrow"
 	table.insert(marks, {
-		model = model, circle = circle, a = a, b = b or 4,
-		fixed = typeof(fixed) == "Vector3" and fixed or nil,
+		model = model, circle = circle, radius = a, wave = circle and place ~= nil and not burrow,
 		start = os.clock(), duration = math.max(duration, 0.05),
-		outer = outer, inner = inner, color = color,
+		-- El enemigo no se mueve mientras prepara un golpe de área: el círculo se queda donde sale.
+		draw = if circle then Ataques.circulo(place or model:GetPivot().Position, a, unblockable == true, burrow) else Ataques.carril(a, b or 4, (b or 4) < 3),
 	})
 end
 
@@ -55,33 +50,19 @@ local function updateMarks(now: number)
 		local model = mark.model
 		local gone = not model.Parent or model:GetAttribute("State") == "Dying" or model:GetAttribute("State") == "Stagger"
 		if alpha >= 1 or gone then
-			if not gone and mark.circle then
-				-- Estalla al terminar.
-				local center = mark.outer.Position
-				VFX.ring(CFrame.lookAt(center, center + Vector3.yAxis), mark.color, mark.a * 0.6, mark.a * 2.1, 0.3)
+			if not gone and mark.wave then
+				-- Segunda onda del pisotón doble: el enemigo ya descansa y nadie más la dibuja.
+				Ataques.onda(mark.draw.center, mark.radius, ORANGE, true)
+				VFX.sound("Slam", mark.draw.center)
 			end
-			mark.outer:Destroy()
-			mark.inner:Destroy()
+			mark.draw:quita()
 			table.remove(marks, i)
 			continue
 		end
 		local pivot = model:GetPivot()
-		local origin = mark.fixed or pivot.Position
-		local up = Vector3.new(0, 0.2, 0)
-		if mark.circle then
-			local turn = CFrame.Angles(0, 0, math.pi / 2)
-			mark.outer.CFrame = CFrame.new(origin + up) * turn
-			local radius = mark.a * math.clamp(alpha, 0.02, 1)
-			mark.inner.Size = Vector3.new(0.25, radius * 2, radius * 2)
-			mark.inner.CFrame = CFrame.new(origin + up * 1.2) * turn
-		else
-			local look = Vector3.new(pivot.LookVector.X, 0, pivot.LookVector.Z)
-			look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
-			mark.outer.CFrame = CFrame.lookAt(origin + up + look * mark.a / 2, origin + up + look * mark.a)
-			local length = mark.a * math.clamp(alpha, 0.02, 1)
-			mark.inner.Size = Vector3.new(mark.b, 0.25, length)
-			mark.inner.CFrame = CFrame.lookAt(origin + up * 1.2 + look * length / 2, origin + up * 1.2 + look * mark.a)
-		end
+		local look = Vector3.new(pivot.LookVector.X, 0, pivot.LookVector.Z)
+		look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
+		mark.draw:pinta(CFrame.lookAt(pivot.Position, pivot.Position + look), math.clamp(alpha, 0, 1), now)
 	end
 end
 
@@ -89,18 +70,9 @@ end
 local function onProjectile(action, id, position, dir, speed, life, reflected)
 	if action == "spawn" and typeof(position) == "Vector3" and typeof(dir) == "Vector3" then
 		local color = reflected and Combat.PLAYER_ENERGY or Combat.ENEMY_ENERGY
-		local part = VFX.part({
-			Size = Vector3.new(1.1, 1.1, 3.2), Color = color,
-			CFrame = CFrame.lookAt(position, position + dir),
-		})
-		VFX.trail(part, color, 1.1, 0.25)
-		local light = Instance.new("PointLight")
-		light.Color = color
-		light.Range = 10
-		light.Parent = part
-		shots[id] = { part = part, dir = dir, speed = speed, dieAt = os.clock() + (life or 2) + 0.5, spin = 0, color = color }
-		VFX.flash(position, color, reflected and 7 or 4, 0.2)
+		shots[id] = { draw = Ataques.broca(position, dir, color), dir = dir, speed = speed, dieAt = os.clock() + (life or 2) + 0.5, color = color }
 		if reflected then
+			VFX.flash(position, color, 7, 0.2)
 			VFX.star(position, Color3.new(1, 1, 1), 12, 0.25)
 			VFX.slam("¡DEVUELTA!", GOLD, 0.6, 0.42)
 		end
@@ -108,10 +80,8 @@ local function onProjectile(action, id, position, dir, speed, life, reflected)
 		local shot = shots[id]
 		if shot then
 			shots[id] = nil
-			local at = typeof(position) == "Vector3" and position or shot.part.Position
-			VFX.sparks(at, shot.color, 14, 30)
-			VFX.flash(at, shot.color, 4, 0.15)
-			shot.part:Destroy()
+			Ataques.impacto(typeof(position) == "Vector3" and position or shot.draw.at, shot.dir, shot.color)
+			shot.draw:quita()
 		end
 	end
 end
@@ -119,12 +89,10 @@ end
 local function updateShots(dt: number, now: number)
 	for id, shot in shots do
 		if now >= shot.dieAt then
-			shot.part:Destroy()
+			shot.draw:quita()
 			shots[id] = nil
 		else
-			shot.spin += dt * 30
-			local position = shot.part.Position + shot.dir * shot.speed * dt
-			shot.part.CFrame = CFrame.lookAt(position, position + shot.dir) * CFrame.Angles(0, 0, shot.spin)
+			shot.draw:mueve(shot.draw.at + shot.dir * shot.speed * dt, dt)
 		end
 	end
 end
@@ -283,6 +251,7 @@ function Telegraphs.start(remotes)
 		local now = os.clock()
 		updateMarks(now)
 		updateShots(dt, now)
+		Ataques.paso(dt, now)
 		slow += dt
 		if slow >= 0.2 then
 			slow = 0

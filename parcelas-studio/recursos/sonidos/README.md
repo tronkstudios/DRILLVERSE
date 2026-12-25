@@ -1,6 +1,14 @@
-# Sonido de Drillverse en Studio
+# Sonido de DRILLVERSE
 
-Esta carpeta contiene las 32 pistas de la copia de desarrollo. [AudioTaller](../../src/shared/AudioTaller.luau) las busca al iniciar el cliente de Studio. En servidores normales el juego utiliza las referencias de Roblox configuradas en sus módulos de audio.
+## Banco P25
+
+La carpeta [drillverse_2512](drillverse_2512) contiene 437 archivos OGG. Para oírlos en una instalación local de Studio, copia esa carpeta en `content/sounds/` de la versión de Studio que utilices. La ruta final de un efecto es `content/sounds/drillverse_2512/venta.ogg`. El efecto extra `denegado.mp3` va en `content/sounds/drillverse_tanda_2512/`. Conserva los archivos previos si el contenido difiere y reinicia Studio.
+
+El [catálogo](../../src/shared/Config/SonidosArchivos.luau) contiene identificadores públicos a cero. La carpeta local no se distribuye con el lugar. Para reproducir los sonidos propios en Roblox hay que [importar recursos autorizados y conceder permisos](https://create.roblox.com/docs/es-es/audio/assets), configurar sus identificadores y comprobar el resultado desde un cliente ajeno a la instalación local.
+
+## Banco del 24 de diciembre
+
+Los MP3 numerados contienen las 32 pistas de la copia de desarrollo. [AudioTaller](../../src/shared/AudioTaller.luau) las busca al iniciar el cliente de Studio. En servidores normales el juego utiliza las referencias de Roblox configuradas en sus módulos de audio.
 
 ## Escucharlas en la copia local de Windows
 

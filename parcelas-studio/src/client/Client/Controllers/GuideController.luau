@@ -34,6 +34,8 @@ local Tutorial = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local Formulas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Formulas"))
 local Parcelas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Parcelas"))
 local Zonas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Zonas"))
+local Fields = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Fields"))
+local Drills = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Drills"))
 local SoundController = require(script.Parent.SoundController)
 local NumberFormat = require(ReplicatedStorage:WaitForChild("Shared").NumberFormat)
 
@@ -62,9 +64,26 @@ local RING_PARTS = 10
 
 local GuideController = {}
 GuideController.extra = nil -- gancho de BujiaGuia: un paso propio en la tarjeta (ver objective)
+GuideController.encargo = nil -- gancho de EncargosController: el encargo elegido, cuando la guía ya no manda
+GuideController.guiando = nil -- gancho de BujiaGuia: ¿sigue Bujía enseñando? (acompaña al primer robot)
+GuideController.capitulo = nil -- gancho de GuiaCapitulos: el capítulo en marcha (viaje, cuevas, minas, mecas o repetir uno)
+local robotPrecio = nil -- último precio conocido del robot más barato (Tutorial.robotPrecio)
+local LEJOS = 130 -- studs: a más distancia (la plaza) no se ve a su robot y se ofrece ir
+local HUELLAS = 40 -- studs: a más distancia, además de la flecha, huellas hasta el robot
+local robotZona = nil -- parcela donde pican sus robots (RobotState): adónde ir si su modelo no ha cargado. false = en ninguna
+local siguiendo = nil -- robot al que sigue la flecha: { model, alto } (se mueve, así que va fotograma a fotograma)
 local state, quest = nil, nil -- State (monedas, mochila, taladro) y QuestState (misiones)
-local gui, card, title, detail, meta, bar, fill, routeButton
+local gui, card, title, detail, meta, bar, fill, barText, routeButton
+local BAR_H = 17 -- alto de la barra: cabe su cifra a 13 px
+local cuenta = false -- la segunda línea dice cuánto falta: se ve también en el móvil de pie
+-- Segunda línea de la tarjeta. En la tarjeta fina (móvil de pie) solo sale si lleva una cantidad; en pantallas
+-- muy bajas, ni eso: la cifra ya va dentro de la barra.
+local function lineaVisible()
+	return not HudLayout.folded and HudLayout.profile().height >= 310 and (cuenta or not HudLayout.stacked)
+end
 local shortcut = nil
+local ponDibujo = nil -- se define con la tarjeta
+local apretada = false -- sin sitio para el botón: la tarjeta entera hace de atajo (ver ajusta)
 local routeHidden = false -- en compacto, al taladrar sin parar (HudLayout.folded)
 local routeOn = true -- la ruta (flecha y rastro) se puede quitar sin abrir Misiones
 local celebrating = 0 -- turno del «¡Encargo completado!»: cancela restauraciones viejas
@@ -152,10 +171,13 @@ local function shops(key)
 end
 
 -- skipStarter = sin las rocas de la cantera de bienvenida de la plaza (para mandar a la Pradera).
+-- Las de una zona cerrada no cuentan: desde fuera de su puerta pueden ser las más cercanas (josemi, punto 16).
 local function rocks(skipStarter)
 	local found = {}
+	local open = state and tonumber(state.zones) or 1
 	for _, rock in CollectionService:GetTagged("Rock") do
-		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) and not rock:GetAttribute("OwnerId") and not (skipStarter and rock:GetAttribute("Starter")) then
+		if rock:IsA("BasePart") and rock:IsDescendantOf(workspace) and not rock:GetAttribute("OwnerId") and not (skipStarter and rock:GetAttribute("Starter"))
+			and (tonumber(rock:GetAttribute("FieldId")) or 0) <= open then
 			table.insert(found, rock)
 		end
 	end
@@ -165,9 +187,9 @@ end
 -- Cómo se hace cada cosa con el control que se está usando (se mira en cada refresco, así que
 -- cambia solo si el jugador pasa del ratón al mando o al dedo).
 local DEVICE = {
-	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Acércate y pulsa E", shop = "Acércate y pulsa E", travel = "Acércate y pulsa E" },
-	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Toca el botón del puesto", shop = "Toca el botón de la tienda", travel = "Acércate y toca Viajar" },
-	Gamepad = { pick = "", sell = "", shop = "", travel = "" },
+	KeyboardAndMouse = { pick = "Mantén el clic sobre la roca", sell = "Acércate y pulsa E", shop = "Acércate y pulsa E", travel = "Acércate y pulsa E", vende = "Pulsa E para vender" },
+	Touch = { pick = "Mantén el dedo sobre la roca", sell = "Acércate al puesto", shop = "Toca el botón de la tienda", travel = "Acércate y toca Viajar", vende = "Toca el botón del puesto" },
+	Gamepad = { pick = "", sell = "", shop = "", travel = "", vende = "" },
 }
 local function device()
 	local ok, name = pcall(function()
@@ -183,6 +205,7 @@ local function device()
 		local press = "Acércate y pulsa " .. Controls.label(Enum.KeyCode.ButtonX)
 		DEVICE.Gamepad.pick = "Mantén " .. Controls.label(Enum.KeyCode.ButtonR2) .. " ante la roca"
 		DEVICE.Gamepad.sell, DEVICE.Gamepad.shop, DEVICE.Gamepad.travel = press, press, press
+		DEVICE.Gamepad.vende = "Pulsa " .. Controls.label(Enum.KeyCode.ButtonX) .. " para vender"
 		return DEVICE.Gamepad
 	end
 	return DEVICE.KeyboardAndMouse
@@ -191,9 +214,24 @@ end
 -- La guía señala la roca más cercana y no cambia de una a otra mientras la suya siga ahí, salvo que
 -- otra quede claramente más a mano (si no, el anillo saltaba entre dos rocas al andar).
 local rockNow = nil
+-- La roca que se pica o, sin pulsar, la que se picaría: la decide DrillController (RocaElegida). La marca de la
+-- guía va siempre a esa: nunca se señala una y se pica otra.
+local function rocaElegida(root)
+	local value = player:FindFirstChild("RocaElegida")
+	local rock = value and value:IsA("ObjectValue") and value.Value
+	if rock and rock:IsA("BasePart") and rock:HasTag("Rock") and rock:IsDescendantOf(workspace) and root and (rock.Position - root.Position).Magnitude <= 40 then
+		return rock
+	end
+	return nil
+end
 local function rockTarget()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local chosen = rocaElegida(root)
+	if chosen then
+		rockNow = chosen
+		return chosen
+	end
 	local best
 	local zone = workspace:FindFirstChild("CanteraBienvenida")
 	if root and zone and Parcelas.ON then
@@ -222,12 +260,96 @@ local function rockTarget()
 	return best
 end
 
+-- Marca invisible para los sitios sin pieza propia: los tramos del camino y el rincón de los robots.
+local routeMark: BasePart? = nil
+local function marca(at: Vector3): BasePart
+	if not routeMark or not routeMark.Parent then
+		local part = Instance.new("Part")
+		part.Name = "CaminoParcela"
+		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
+		part.Transparency = 1
+		part.Size = Vector3.new(2, 1, 2)
+		-- En una carpeta: si cuelga de workspace, que cuenta como Model, el contorno del destino
+		-- (kidGuide) pintaría el mundo entero.
+		local folder = Instance.new("Folder")
+		folder.Name = "GuiaCamino"
+		part.Parent = folder
+		folder.Parent = workspace
+		routeMark = part
+	end
+	(routeMark :: BasePart).Position = at
+	return routeMark :: BasePart
+end
+
+-- Al fondo de la parcela, lejos de su puerta, donde pican los robots (PuntoRobots de cada cueva; MinerService.zoneSpot).
+local function rincon(zona: number): Vector3
+	local field = Fields[zona]
+	return field.center + Vector3.new(if field.entry == "W" then 61 else -61, 2, 28)
+end
+-- ¿Se le ponen huellas? De lejos sí; desde otra planta de la mina no, porque irían por dentro de la roca.
+local function conHuellas(root, at: Vector3): boolean
+	return (at - root.Position).Magnitude > HUELLAS and math.abs(at.Y - root.Position.Y) < 14
+end
+local function enParcela(): number?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root then Zonas.at(root.Position) else nil
+end
+
+-- Mi robot más cercano (MinerService pone OwnerId en cada modelo). nil si no hay o no está cargado.
+local function robotMio()
+	local folder = workspace:FindFirstChild("Miners")
+	local mine = {}
+	for _, model in if folder then folder:GetChildren() else {} do
+		if model:IsA("Model") and model:GetAttribute("OwnerId") == player.UserId then
+			table.insert(mine, model)
+		end
+	end
+	return nearest(mine)
+end
+
+-- ¿Va de acompañante? Contigo pica a tu lado: para que gane solo hay que ponerlo a trabajar en la mina.
+function GuideController.robotContigo()
+	local model = robotMio()
+	return model ~= nil and model:GetAttribute("Escort") == true
+end
+
+-- Robots guardados sin trabajar (QuestState).
+local function guardados()
+	local stored = 0
+	for _, robot in if quest and type(quest.robots) == "table" then quest.robots else {} do
+		stored += tonumber(robot.stored) or 0
+	end
+	return stored
+end
+
 -- Puesto de vender a mano (22 studs), o nil.
 local function sellSpot()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local point = nearest(shops("Sell"))
 	return if root and point and (point.Position - root.Position).Magnitude <= 22 then point else nil
+end
+-- Dónde ponerse para usar un mostrador: donde deja el viaje (TravelService.standNear), en su «Llegada» (medida en el
+-- mapa, con giro o sin él) o a 6 studs del borde de delante. Ahí van la marca del suelo y las huellas: rodeando el mueble
+-- quedaba debajo de la tarima y del toldo.
+local STAND = 6
+function GuideController.sitio(counter)
+	local at = counter:GetAttribute("Llegada")
+	if typeof(at) == "CFrame" then
+		return at.Position
+	elseif typeof(at) == "Vector3" then
+		return at
+	end
+	local look = counter.CFrame.LookVector * Vector3.new(1, 0, 1)
+	return if look.Magnitude > 0.01 then counter.Position + look.Unit * (counter.Size.Z / 2 + STAND) else counter.Position
+end
+-- ¿Ya responde su botón desde aquí?
+local function alcanza(counter)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local prompt = counter:FindFirstChildOfClass("ProximityPrompt")
+	return root ~= nil and prompt ~= nil and (counter.Position - root.Position).Magnitude <= prompt.MaxActivationDistance - 1
 end
 -- Para BujiaGuia: junto al puesto se señala el puesto y no el botón VENDER.
 function GuideController.puestoCerca()
@@ -243,6 +365,10 @@ local function objective()
 	end
 	local full = state.backpackCount >= state.backpackCapacity
 	local how = device()
+	-- «30 / 44»: lo que ya tiene (monedas y lo que vale la mochila) y lo que cuesta. Va dentro de la barra.
+	local function juntado(plan, price)
+		return if price then string.format("%s / %s", NumberFormat(math.floor(plan.con * price + 0.5)), NumberFormat(price)) else nil
+	end
 	-- Vender no se guía con flecha ni huellas hasta el puesto (encargo de Josemi, 19-12): el botón
 	-- VENDER del HUD te lleva. Ya junto al puesto, el anillo marca el puesto y la tarjeta dice cómo.
 	-- Devuelve título, detalle y destino.
@@ -251,12 +377,12 @@ local function objective()
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local near = sellSpot()
 		if near then
-			return "¡Vende aquí!", how.sell, near
+			return "¡Vende aquí!", if alcanza(near) then how.vende else how.sell, near
 		end
 		-- Dentro de la mina (puestos con Alcance) el botón vende sin llevarte a ningún sitio.
 		local point = nearest(shops("Sell"))
 		if root and point and (point.Position - root.Position).Magnitude <= (point:GetAttribute("Alcance") or 0) then
-			return "¡Vende tus piedras!", why or "Toca VENDER: aquí vendes sin moverte"
+			return "¡Vende tus piedras!", why or Controls.texto("[[TOCA]] VENDER. Aquí vendes sin moverte")
 		end
 		return "¡Vende tus piedras!", why or "Ve al puesto de Don Bellota"
 	end
@@ -267,15 +393,100 @@ local function objective()
 			return nil
 		elseif plan.que == "vender" then
 			local head, text, where = selling(if plan.llega then "Con tu mochila ya te llega" else "Mochila llena")
-			return key .. "v", head, text, plan.con, where, "Vender"
+			return key .. "v", head, text, plan.con, where, "Vender", juntado(plan, price)
 		end
-		return key .. "p", "¡Pica más rocas!", string.format("Te faltan %s monedas", NumberFormat(plan.faltan)), plan.con, rockTarget(), "Rocas"
+		return key .. "p", "¡Pica más rocas!", string.format("Te faltan %s monedas", NumberFormat(plan.faltan)), plan.con, rockTarget(), "Rocas", juntado(plan, price)
+	end
+	-- El primer robot (Tutorial.ayudante): ahorrar para él, comprarlo y verlo vender. La orden es siempre algo
+	-- que se puede hacer ahora mismo. nil = ya ha vendido, o no hay nada que decir.
+	local function primerRobot(key)
+		local plan = Tutorial.ayudante(state, Formulas.SHINY_MULTIPLIER, guardados(), robotPrecio, player:GetAttribute("RobotVendido"))
+		if plan.que == "picar" then
+			local text = if plan.faltan then string.format("Faltan %s monedas para tu robot", NumberFormat(plan.faltan)) else "Junta monedas para tu robot"
+			return key .. "p", "¡Pica más rocas!", text, plan.con, rockTarget(), "Rocas", juntado(plan, plan.precio)
+		elseif plan.que == "vender" then
+			local head, text, where = selling(if plan.llega then "¡Con esto te llega para tu robot!"
+				elseif plan.faltan then string.format("Mochila llena. Luego faltarán %s", NumberFormat(plan.faltan)) else "Mochila llena")
+			return key .. "v", head, text, plan.con, where, "Vender", juntado(plan, plan.precio)
+		elseif plan.que == "comprar" then
+			return key .. "c", "¡Compra tu robot!", Controls.texto("¡Ya te llega! [[TOCA]] ROBOTS"), 1, nil, "Tienda de robots", juntado(plan, plan.precio)
+		elseif plan.que == "pon" then
+			return key .. "t", "¡Pon a picar a tu robot!", Controls.texto("[[TOCA]] ROBOTS"), nil, nil, "Tienda de robots"
+		elseif plan.que == "mira" and GuideController.robotContigo() then
+			return key .. "t", "¡Pon a picar a tu robot!", Controls.texto("Va contigo. [[TOCA]] ROBOTS"), nil, nil, "Tienda de robots"
+		elseif plan.que == "mira" then
+			local model = robotMio()
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local at = model and model:GetPivot().Position
+			local away = if at and root then (at - root.Position).Magnitude else math.huge
+			local aqui = enParcela()
+			local suya = if at then Zonas.at(at) elseif robotZona == nil then aqui else robotZona
+			if not root or (away > LEJOS and (not aqui or aqui ~= suya)) then
+				local donde = if aqui and suya then "Está en " .. Fields[suya].name else "Está picando en tu parcela"
+				return key .. "r", "¡Mira a tu robot!", donde, nil, nil, "Parcela del robot"
+			end
+			-- En su misma parcela se va andando: el viaje contestaba «Ya estás en …» y no movía a nadie (josemi, punto 20).
+			if not model then -- aún no ha cargado
+				local sitio = rincon(aqui :: number)
+				local texto = if conHuellas(root, sitio) then "Sigue las huellas" else "Está picando en tu parcela"
+				return key .. "r", "¡Mira a tu robot!", texto, nil, marca(sitio), "Tu robot"
+			end
+			local fase = model:GetAttribute("Venta")
+			local carga, cabe = tonumber(model:GetAttribute("Carga")) or 0, tonumber(model:GetAttribute("Capacidad")) or 0
+			local text = if fase == "va" or fase == "carga" then "¡Va a vender lo que ha picado!"
+				elseif fase == "entrega" then "¡Está vendiendo!"
+				elseif conHuellas(root, at :: Vector3) then "Sigue las huellas"
+				else "Pica, carga y vende él solo"
+			return key .. "r", "¡Mira a tu robot!", text, if cabe > 0 then math.clamp(carga / cabe, 0, 1) else nil, model, "Tu robot",
+				if cabe > 0 then string.format("%d / %d", carga, cabe) else nil
+		end
+		return nil
+	end
+	-- Un capítulo de la guía, si hay uno en marcha: meta, lo que falta y la acción.
+	if GuideController.capitulo then
+		local ok, k, h, t, p, w, pl, c, accion, icono = pcall(GuideController.capitulo)
+		if ok and k then
+			if w == "Robot" then -- el primer ayudante: la misma regla que en la guía básica
+				local k2, h2, t2, p2, w2, pl2, c2 = primerRobot(k)
+				if k2 then
+					return k2, h2, t2, p2, w2, pl2, c2, if pl2 == "Vender" and not w2 then "Sell" elseif pl2 == "Tienda de robots" then "Miners" elseif pl2 == "Parcela del robot" then (if enParcela() then "Minas" else "Mine") else nil
+				end
+				w = nil
+			elseif w == "Vender" or (w == "Roca" and full) then
+				local head, text, where = selling(if w == "Roca" then "Mochila llena" else nil)
+				return k .. "v", head, text, p, where, "Vender", c, if where then nil else "Sell"
+			end
+			return k, h, t, p, if w == "Roca" then rockTarget() else w, pl, c, accion, icono
+		end
 	end
 	if info.status == "new" then
 		return "hablar", "Habla con la Jefa Bujía", "Está en el campamento: te dará tu primera misión", nil, bujia(), "Jefa Bujía"
 	elseif info.status == "ready" then
 		return "cobrar" .. info.step, "Habla con la Jefa Bujía", "¡Encargo cumplido! Te espera tu premio", 1, bujia(), "Jefa Bujía"
-	elseif info.status ~= "active" or info.step > LAST_STEP then
+	end
+	-- Modo parcelas: Bujía se queda desde que se ahorra para el primer robot hasta su primera venta.
+	if Parcelas.ON and info.status == "active" and info.step > LAST_STEP and GuideController.guiando and GuideController.guiando() then
+		local k, h, t, p, w, pl, c = primerRobot("paso" .. info.step)
+		if k then
+			return k, h, t, p, w, pl, c
+		end
+	end
+	-- Paso extra de la guía de Bujía (BujiaGuia.objetivo): «¡Prueba tu taladro!» y «¡Más sitio!». Devuelve el
+	-- destino como clave de tienda («Drills») o «Roca» = la roca más a mano. Si falla, la tarjeta sigue igual.
+	if GuideController.extra and not full and info.status == "active" then
+		local ok, k, h, t, p, w, pl = pcall(GuideController.extra, info, state, how)
+		if ok and k then
+			return k, h, t, p, if w == "Roca" then rockTarget() elseif type(w) == "string" then nearest(shops(w)) or nearest(shops("Drills")) else w, pl
+		end
+	end
+	if info.status ~= "active" or info.step > LAST_STEP then
+		-- Encargo que ha elegido el jugador (EncargosController). Devuelve lo mismo que `extra`.
+		if GuideController.encargo then
+			local ok, k, h, t, p, w, pl, c = pcall(GuideController.encargo, state, how)
+			if ok and k then
+				return k, h, t, p, if w == "Roca" then rockTarget() else w, pl, c
+			end
+		end
 		if Tutorial.meta(state, Formulas.SHINY_MULTIPLIER) and HudLayout.metaFits then
 			return nil -- la meta del HUD ya lo dice (vender, comprar o cuánto falta): una sola
 		end
@@ -285,34 +496,28 @@ local function objective()
 		end
 		-- Acabada la guía, el mismo bucle siempre a la vista: vender, mejorar, ir a picar.
 		if state.nextDrillPrice and state.coins >= state.nextDrillPrice then
-			return "mejora", "¡Taladro nuevo!", "Ya te llega. ¡Toca TALADROS!", 1, nearest(shops("Drills")), "Taller"
+			return "mejora", "¡Taladro nuevo!", Controls.texto("¡Ya te llega! [[TOCA]] TALADROS"), 1, nearest(shops("Drills")), "Taller"
 		end
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local here = root and Mapas.at(root.Position)
 		if here and here.id == "hub" then
-			return "viaja", "¡A picar!", if Parcelas.ON then "Sigue el camino o toca PARCELAS" else "Elige una entrada o toca MINAS", nil, nil, "Viaje"
+			return "viaja", "¡A picar!", Controls.texto(if Parcelas.ON then "[[TOCA]] PARCELAS o sigue el camino" else "[[TOCA]] MINAS o elige una entrada"), nil, nil, "Viaje"
 		end
 		return nil
 	end
 	local progress = info.goal and info.goal > 0 and math.clamp((info.progress or 0) / info.goal, 0, 1) or nil
 	local key = "paso" .. info.step
-	-- Paso extra de la guía de Bujía (BujiaGuia.objetivo): «¡Mochila más grande!» tras la primera
-	-- venta. Devuelve el destino como clave de tienda («Drills»). Si falla, la tarjeta sigue igual.
-	if GuideController.extra and not full then -- «Roca» = la roca más a mano
-		local ok, k, h, t, p, w, pl = pcall(GuideController.extra, info, state, how)
-		if ok and k then
-			return k, h, t, p, if w == "Roca" then rockTarget() elseif type(w) == "string" then nearest(shops(w)) or nearest(shops("Drills")) else w, pl
-		end
-	end
 	-- Una sola orden, corta y con verbo; el detalle dice cómo con el control real.
 	if info.step == 1 then
+		local goal = info.goal or 5
+		local done = info.progress or 0
+		local count = string.format("%d / %d", done, goal)
 		if full then
 			local head, text, where = selling()
-			return key .. "v", head, text, progress, where, "Vender"
+			return key .. "v", head, text, progress, where, "Vender", count
 		end
-		local done = info.progress or 0
-		return key, if done == 0 then "¡Pica aquí!" else string.format("¡Sigue picando! %d/5", done), how.pick, progress, rockTarget(), "Rocas"
+		return key, if done == 0 then "¡Pica aquí!" else string.format("¡Sigue picando! %d/%d", done, goal), how.pick, progress, rockTarget(), "Rocas", count
 	elseif info.step == 2 then
 		if state.backpackCount == 0 then
 			return key .. "p", "¡Pica aquí!", how.pick, progress, rockTarget(), "Rocas"
@@ -321,32 +526,23 @@ local function objective()
 		return key, head, text, progress, where, "Vender"
 	elseif info.step == 3 then
 		if type(state.nextDrillPrice) == "number" then
-			local k, h, t, p, w, pl = saving(key, state.nextDrillPrice)
+			local k, h, t, p, w, pl, c = saving(key, state.nextDrillPrice)
 			if k then
-				return k, h, t, p, w, pl
+				return k, h, t, p, w, pl, c
 			end
+		end
+		if full then -- ya le llega, pero primero se vende: lo mismo que dicen Bujía y el aviso de la mochila
+			local head, text, where = selling("Mochila llena")
+			return key .. "v", head, text, 1, where, "Vender"
 		end
 		return key, "¡Mejora tu taladro!", how.shop, 1, nearest(shops("Drills")), "Taller"
 	elseif info.step == 4 then
+		if Parcelas.ON then
+			return primerRobot(key) -- el paso 4 es hacerse el primer robot (Config/Quests)
+		end
 		if full then
 			local head, text, where = selling()
 			return key .. "v", head, text, progress, where, "Vender"
-		end
-		if Parcelas.ON then
-			-- Modo parcelas: el paso 4 es hacerse el primer robot (Config/Quests). Primero las monedas.
-			local price = nil
-			for _, miner in state.miners or {} do
-				if miner.forSale and type(miner.price) == "number" and (not price or miner.price < price) then
-					price = miner.price
-				end
-			end
-			if price then
-				local k, h, t, p, w, pl = saving(key, price)
-				if k then
-					return k, h, t, p, w, pl
-				end
-			end
-			return key, "¡Elige tu robot!", "Toca el botón ROBOTS", progress, nearest(shops("Miners")), "Tienda de robots"
 		end
 		return key, "¡Abre el Bosque de Setas!", "Pica y cumple los 3 encargos", progress, nearest(rocks(true)), "Rocas"
 	elseif info.step == 5 then
@@ -356,6 +552,7 @@ local function objective()
 end
 
 -- Sin paso de la guía: la tarjeta resume el encargo más útil (cobrar, en curso o nuevo). Sin ruta.
+-- Devuelve título, línea, progreso y cerca = true si es la primera puerta: esa se dice entera, no en pequeño.
 local SUMMARY_ORDER = { ready = 1, active = 2, new = 3 }
 local function summary()
 	if not quest or not quest.npcs then
@@ -367,7 +564,7 @@ local function summary()
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local here = root and Mapas.at(root.Position)
 	if plan and plan.que == "picar" and here and here.id == "hub" then
-		return "¡A picar!", if Parcelas.ON then "Sigue el camino o toca PARCELAS" else "Toca MINAS", nil
+		return "¡A picar!", Controls.texto(if Parcelas.ON then "[[TOCA]] PARCELAS o sigue el camino" else "[[TOCA]] MINAS"), nil
 	end
 	local best, bestNpc
 	for _, npc in Quests.NPCS do
@@ -380,10 +577,20 @@ local function summary()
 		end
 	end
 	if not best then
-		return "Misiones", "Toca para ver tus encargos", nil, nil
+		return "Misiones", "Mira tus encargos", nil, nil
 	end
 	local who = bestNpc.name or bestNpc.id
 	local step = best.total and string.format("%d/%d · %s", best.step, best.total, who) or who
+	-- Abrir parcelas: la que toca ahora y lo que falta, aunque el encargo hable de otra más adelante.
+	local order = bestNpc.chain and best.step and bestNpc.chain[best.step]
+	if Parcelas.ON and state and best.status == "active" and order and order.kind == "zone" then
+		local regiones = ReplicatedStorage.Shared.Config:FindFirstChild("Regiones")
+		local nextPlot = Tutorial.parcela(state, Fields, Drills, Formulas.SHINY_MULTIPLIER, regiones and require(regiones))
+		if nextPlot then
+			local frase = if HudLayout.compact() then nextPlot.corto else nextPlot.texto
+			return "Abre " .. nextPlot.nombre, Controls.texto(frase), nextPlot.con, nextPlot.zona == 2
+		end
+	end
 	if best.status == "ready" then
 		return "Cobra a " .. who, step, 1
 	elseif best.status == "new" then
@@ -442,9 +649,10 @@ local function build()
 		habla = "talk", cobra = "talk", pica = "drill", sigue = "drill", rompe = "drill", vende = "sell",
 		compra = "shop", abre = "mine", ve = "map", mochila = "bag", consigue = "ore", gana = "coins",
 		mejora = "up", prueba = "drill", elige = "robot", ["sígueme"] = "arrow", ["más"] = "bag", a = "drill",
-		toca = "tap", misiones = "tap", encargo = "star",
+		toca = "tap", misiones = "tap", encargo = "star", mira = "robot", pon = "robot",
 	}
 	local shownVerb = nil
+	local propio = nil -- dibujo que pide el capítulo en marcha: manda sobre el de la primera palabra
 	-- Dibujo y texto con el mismo centro, tenga el título una línea o dos (el dibujo quedaba más bajo).
 	local function alignTitle()
 		local high = math.max(title.TextBounds.Y, title.TextSize)
@@ -459,7 +667,7 @@ local function build()
 	end
 	local function updateVerb()
 		local word = string.lower(string.match(title.Text, "^[¡%s]*([%a\128-\255]+)") or "")
-		local name = VERB_ICONS[word]
+		local name = propio or if word == "compra" and string.find(title.Text, "robot", 1, true) then "robot" else VERB_ICONS[word]
 		if name == shownVerb then
 			return
 		end
@@ -473,6 +681,12 @@ local function build()
 		end
 		alignTitle()
 	end
+	ponDibujo = function(name)
+		if name ~= propio then
+			propio = name
+			updateVerb()
+		end
+	end
 	title:GetPropertyChangedSignal("Text"):Connect(updateVerb)
 	title:GetPropertyChangedSignal("TextBounds"):Connect(function()
 		alignTitle()
@@ -483,7 +697,7 @@ local function build()
 	})
 	local bottom = Ui.make("Frame", contents, { Name = "Abajo", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 })
 	bar = Ui.make("Frame", bottom, {
-		Size = UDim2.new(1, -112, 0, 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+		Name = "Barra", Size = UDim2.new(1, -112, 0, BAR_H), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
 		BackgroundColor3 = COLORS.ink, BorderSizePixel = 0,
 	})
 	Ui.make("UICorner", bar, { CornerRadius = UDim.new(1, 0) })
@@ -491,6 +705,12 @@ local function build()
 	Ui.make("UICorner", fill, { CornerRadius = UDim.new(1, 0) })
 	Ui.make("UIGradient",fill,{Color=ColorSequence.new(RGB(255,255,255),RGB(175,213,233)),Rotation=90})
 	Ui.make("UIStroke",bar,{Color=RGB(79,142,201),Thickness=1.5})
+	-- La cantidad, dentro de la barra: se lee aunque la frase no quepa (móvil de pie).
+	barText = Ui.text(bar, {
+		Name = "Cifra", Size = UDim2.fromScale(1, 1), Text = "", TextScaled = false, TextSize = 13, Font = Enum.Font.FredokaOne, ZIndex = 3,
+		TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.25,
+		TextStrokeColor3 = COLORS.ink,
+	})
 	routeButton = Ui.make("TextButton", bottom, {
 		Name = "Ruta", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(104, 30),
 		BackgroundColor3 = NAV, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.FredokaOne, TextSize = 16,
@@ -519,6 +739,7 @@ local function build()
 		end
 	end)
 	card.Activated:Connect(function()
+		if apretada and shortcut then require(script.Parent.HudController).goFromGuide(shortcut) return end
 		SoundController.play("click")
 		player:SetAttribute("AbrirMisiones", (player:GetAttribute("AbrirMisiones") or 0) + 1)
 	end)
@@ -533,13 +754,13 @@ local function build()
 		local slim = HudLayout.stacked or HudLayout.profile().height<310
 		card.Size = UDim2.fromOffset(HudLayout.cardWidth(), 0)
 		detail.Visible = not small and not HudLayout.folded and not player:GetAttribute("GuiaNino")
-		meta.Visible = not HudLayout.folded and not slim
+		meta.Visible = lineaVisible()
 		-- Al taladrar en compacto la tarjeta se queda en título y barra (centro despejado): sin el
 		-- botón de la ruta, la fila baja a 14 px y la barra ocupa todo el ancho.
 		routeHidden = (small and HudLayout.folded) or slim
-		bottom.Size = UDim2.new(1, 0, 0, if routeHidden then 14 elseif touch then 44 else 30)
+		bottom.Size = UDim2.new(1, 0, 0, if routeHidden then BAR_H elseif touch then 44 else 30)
 		routeButton.Size = UDim2.fromOffset(if touch then 112 else 104, if touch then 44 else 30)
-		bar.Size = UDim2.new(1, if routeHidden then 0 elseif touch then -120 else -112, 0, 10)
+		bar.Size = UDim2.new(1, if routeHidden then 0 elseif touch then -120 else -112, 0, BAR_H)
 		if routeHidden then
 			routeButton.Visible = false
 		end
@@ -564,7 +785,7 @@ local function build()
 	label = Instance.new("BillboardGui")
 	label.Name = "DistanciaGuia"
 	label.AlwaysOnTop = true
-	label.Size = UDim2.fromOffset(110, 30)
+	label.Size = UDim2.fromOffset(200, 30) -- con su nombre: «Rocas · 40 m»
 	label.StudsOffset = Vector3.new(0, -1.6, 0)
 	label.Adornee = arrow.PrimaryPart
 	label.Parent = player.PlayerGui -- dentro de un ScreenGui no se ve
@@ -735,7 +956,7 @@ local function introRunning()
 	local ok, Intro = pcall(require, module)
 	return ok and type(Intro) == "table" and Intro.isRunning ~= nil and Intro.isRunning()
 end
-local function kidGuide(active, head, where, place)
+local function kidGuide(active, head, where, place, contorno)
 	local npc = active and bujia() or nil
 	-- Bocadillo y gesto de Bujía (solo si está cerca: si no, basta la tarjeta).
 	if npc and head and not introRunning() then
@@ -759,7 +980,11 @@ local function kidGuide(active, head, where, place)
 		bubble.Enabled = false
 	end
 	-- Contorno sobre el destino real, del color de su símbolo.
-	if active and where and where:IsDescendantOf(workspace) then
+	-- El taladro ya dibuja el suyo en la roca elegida al picar y, con mando, antes de pulsar: nunca dos a la vez.
+	local value = player:FindFirstChild("RocaElegida")
+	local marked = place == "Rocas" and where ~= nil and value ~= nil and value:IsA("ObjectValue") and value.Value == where
+		and (Controls.pad() or player:GetAttribute("Taladrando") == true)
+	if (active or contorno) and where and not marked and where:IsDescendantOf(workspace) then
 		local adornee = where
 		if where:IsA("BasePart") and where.Parent and where.Parent:IsA("Model") and where.Parent ~= workspace:FindFirstChild("Map") and where.Parent ~= workspace then
 			adornee = where.Parent -- el puesto o el taller entero, no solo el mostrador
@@ -799,27 +1024,41 @@ local function celebrate(stepBefore)
 	end)
 end
 
-local function hideTrail()
-	arrow.Parent = nil
-	label.Enabled = false
-	edgeArrow.Visible = false
-	goalAt = nil
+local function hideFeet()
 	for _, foot in dots do
 		for _, part in foot do
 			part.Transparency = 1
 		end
 	end
+end
+local function hideTrail()
+	arrow.Parent = nil
+	label.Enabled = false
+	edgeArrow.Visible = false
+	goalAt = nil
+	siguiendo = nil
+	hideFeet()
 	ringFolder.Parent = nil
 	ringFor = nil
 	gesture.Enabled = false
 end
 
--- Anillo alrededor del destino. Las rocas y los puestos no se mueven: se coloca una vez por destino.
+-- Adónde hay que ir de verdad: en un mostrador, a su sitio; en lo demás, a la cosa misma.
+local function pie(where, box): Vector3
+	return if where:IsA("BasePart") and where:GetAttribute("Shop") then GuideController.sitio(where) else box.Position
+end
+
+-- Anillo alrededor del destino; en un mostrador, donde hay que ponerse. Las rocas y los puestos no se mueven: se
+-- coloca una vez por destino.
 local function placeRing(where, box, size)
 	if ringFor ~= where then
 		ringFor = where
 		params.FilterDescendantsInstances = { player.Character, ringFolder, where }
 		local radius = math.clamp(math.max(size.X, size.Z) / 2 + 1.4, 2.5, 9)
+		if where:IsA("BasePart") and where:GetAttribute("Shop") then
+			local at = pie(where, box)
+			box, radius = CFrame.new(at.X, box.Position.Y, at.Z), 3
+		end
 		for i, part in ringParts do
 			local turn = CFrame.Angles(0, (i / RING_PARTS) * math.pi * 2, 0)
 			local at = box.Position + turn:VectorToWorldSpace(Vector3.new(radius, 0, 0))
@@ -952,7 +1191,11 @@ end
 -- otro, la guía señala la puerta de viaje: en el campamento, la entrada de la zona 1; en una zona o en
 -- el Bosque Salvaje, la puerta de vuelta (para los taladros, el botón TALADROS, que lleva directo).
 -- El destino puede ser nil: lo que está en otro mapa no está cargado.
-local SHOPS = { Taller = "¡Toca TALADROS!", ["Tienda de robots"] = "¡Toca ROBOTS!", ["Jefa Bujía"] = "Vuelve al campamento" }
+local SHOPS = { Taller = "[[TOCA]] TALADROS", ["Tienda de robots"] = "¡Ya te llega! [[TOCA]] ROBOTS", ["Jefa Bujía"] = "Vuelve al campamento" }
+-- La orden de la tienda, salvo que la frase ya diga el botón y algo más («Va contigo. Pulsa ROBOTS»).
+local function tienda(place, text)
+	return if place == "Tienda de robots" and text and string.find(text, "ROBOTS", 1, true) then text else Controls.texto(SHOPS[place])
+end
 local function door(id)
 	for _, pad in CollectionService:GetTagged("PuertaViaje") do
 		if pad:GetAttribute("Zona") == id and pad:IsDescendantOf(workspace) then
@@ -967,8 +1210,7 @@ local ROUTE = { Vector3.new(0, 2, 58), Vector3.new(-34, 2, 40), Vector3.new(-34,
 for _, at in Parcelas.CAMINO do
 	table.insert(ROUTE, at)
 end
-table.insert(ROUTE, Vector3.new(-112, 8, -350))
-local routeMark: BasePart? = nil
+table.insert(ROUTE, Vector3.new(-112, 8, -180))
 local function routeTo(root: BasePart): BasePart?
 	if Zonas.at(root.Position) or root.Position.Z < -420 or root.Position.Y < -10 or root.Position.Y > 60 then
 		return nil -- ya está en una parcela (o muy lejos): manda la roca más cercana
@@ -985,22 +1227,7 @@ local function routeTo(root: BasePart): BasePart?
 	if nextOne and (distance < 16 or ((nextOne - root.Position) * Vector3.new(1, 0, 1)).Magnitude < (nextOne - ROUTE[best]).Magnitude) then
 		best += 1
 	end
-	if not routeMark or not routeMark.Parent then
-		local part = Instance.new("Part")
-		part.Name = "CaminoParcela"
-		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
-		part.Transparency = 1
-		part.Size = Vector3.new(2, 1, 2)
-		-- En una carpeta: si cuelga de workspace, que cuenta como Model, el contorno del destino
-		-- (kidGuide) pintaría el mundo entero.
-		local folder = Instance.new("Folder")
-		folder.Name = "GuiaCamino"
-		part.Parent = folder
-		folder.Parent = workspace
-		routeMark = part
-	end
-	(routeMark :: BasePart).Position = ROUTE[best]
-	return routeMark
+	return marca(ROUTE[best])
 end
 
 local function viaMapa(root, head, text, where, place)
@@ -1013,14 +1240,16 @@ local function viaMapa(root, head, text, where, place)
 		end
 		local step = routeTo(root)
 		if step then
-			return if head == "¡Pica aquí!" then "¡Sígueme!" else head, "Sigue las huellas", step, "Rocas"
+			-- Las huellas ya enseñan el camino: si la frase dice cuánto falta, se queda.
+			local first = head == "¡Pica aquí!"
+			return if first then "¡Sígueme!" else head, if first or not string.find(text or "", "%d") then "Sigue las huellas" else text, step, "Rocas"
 		end
 	end
 	if not here then
 		-- Modo parcelas: la zona de farmeo no es un mapa de Config/Mapas. Las tiendas están en el hub,
 		-- lejos: mejor el botón que una flecha al otro lado del mundo.
 		if Mapas.byId(1) == nil and SHOPS[place] then
-			return head, SHOPS[place], nil, place
+			return head, tienda(place, text), nil, place
 		end
 		return head, text, where, place
 	end
@@ -1028,9 +1257,9 @@ local function viaMapa(root, head, text, where, place)
 		local first = Mapas.byId(1) -- en modo parcelas no hay mapa 1: la puerta lleva a la parcela 1
 		return if first then "¡Viaja a " .. first.name .. "!" else "¡A picar!", device().travel, door(1), "Viaje"
 	elseif Parcelas.ON and SHOPS[place] and where == nil then
-		return head, SHOPS[place], nil, place
+		return head, tienda(place, text), nil, place
 	elseif here.id ~= "hub" and SHOPS[place] then
-		return head, SHOPS[place], door("hub"), place
+		return head, tienda(place, text), door("hub"), place
 	end
 	return head, text, where, place
 end
@@ -1047,40 +1276,61 @@ local function panelOpen()
 	return false
 end
 
+-- ¿Cabe la tarjeta con una fila de abajo de este alto sin llegar al salto ni al joystick (HudLayout.cardRoom)?
+local function cabe(fila)
+	local alto = 18 + card.ObjetivoInterior.FilaTitulo.Size.Y.Offset + (if meta.Visible then 20 else 0) + 4 + fila
+	return alto * HudLayout.scale() <= HudLayout.cardRoom()
+end
 local LOOP = { llena = true, mejora = true, viaja = true } -- no son pasos: no se celebran
+-- Encargos y capítulos de la guía: la orden y su cuenta, sin el paso de Bujía. Cada uno celebra lo suyo.
+local function suelto(key)
+	return string.match(key, "^encargo") ~= nil or string.match(key, "^cap:") ~= nil
+end
 local function refresh()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local key, head, text, progress, where, place = objective()
+	local key, head, text, progress, where, place, count, accion, dibujo = objective()
+	ponDibujo(dibujo)
 	head, text, where, place = viaMapa(root, head, text, where, place)
 	local onRails = character and character:GetAttribute("OnRails")
 	gui.Enabled = key ~= nil and root ~= nil and not onRails
 	if not key then
 		-- Sin paso de la guía: resumen del encargo más útil; tocar abre Misiones.
+		cuenta = false
+		barText.Text = ""
+		meta.LayoutOrder, meta.TextColor3 = 1, SOFT
 		hideTrail()
 		kidGuide(false)
+		if player:GetAttribute("GuiaNino") then
+			player:SetAttribute("GuiaNino", nil) -- la guía ya no lleva la tarjeta: lo demás puede salir
+		end
 		lastKey = nil
-		local sumHead, sumText, sumProgress = summary()
+		local sumHead, sumText, sumProgress, near = summary()
 		card.Visible = sumHead ~= nil and not onRails and state ~= nil and not panelOpen() and not HudLayout.menuOpen()
 			and not HudLayout.toastCovers()
 		if sumHead then
 			-- Con la meta del HUD a la vista, el encargo es una opción: una línea discreta, sin barra.
-			-- Solo vuelve a destacar si hay un premio que cobrar.
-			local brief = state ~= nil and Tutorial.meta(state, Formulas.SHINY_MULTIPLIER) ~= nil and HudLayout.metaFits and sumProgress ~= 1
+			-- Solo vuelve a destacar si hay un premio que cobrar, y mientras la primera puerta siga cerrada (josemi, 25-12:
+			-- «que no se pierda el objetivo cercano»): la meta del HUD dice el taladro, pero no las capas.
+			local brief = not near and state ~= nil and Tutorial.meta(state, Formulas.SHINY_MULTIPLIER) ~= nil and HudLayout.metaFits and sumProgress ~= 1
 			if celebrating == 0 then
 				title.Text = sumHead
-				title.TextSize = if brief then 16 else 20
+				title.TextSize = if brief or (near and HudLayout.compact()) then 16 else 20
 				title.TextColor3 = if brief then SOFT else GLOW
 				card.Borde.Color = if brief then COLORS.ink else GLOW
 			end
 			meta.Text = sumText or ""
-			meta.Visible = not brief and not HudLayout.folded and not HudLayout.stacked
+			cuenta = near == true
+			meta.Visible = if near then lineaVisible() else not brief and not HudLayout.folded and not HudLayout.stacked
+			if near and not cabe(0) then
+				meta.Visible = false -- sin sitio encima del salto o del joystick: queda el título
+			end
 			detail.Text = ""
 			detail.Visible = false
 			bar.Visible = sumProgress ~= nil and not brief
 			fill.Size = UDim2.fromScale(sumProgress or 0, 1)
 			routeButton.Visible = false
-			card.ObjetivoInterior.Abajo.Visible = bar.Visible
+			card.ObjetivoInterior.Abajo.Visible = bar.Visible and cabe(BAR_H)
 		end
 		return
 	end
@@ -1092,7 +1342,7 @@ local function refresh()
 	-- Paso de la misión cumplido (no cuenta pasar de picar a vender dentro del mismo paso).
 	local stepNow, stepBefore = key:match("^paso(%d+)"), lastKey and lastKey:match("^paso(%d+)")
 	local advanced = if stepNow and stepBefore then stepNow ~= stepBefore else key ~= lastKey
-	if lastKey and advanced and not LOOP[key] and not LOOP[lastKey] then
+	if lastKey and advanced and not LOOP[key] and not LOOP[lastKey] and not suelto(key) and not suelto(lastKey) then
 		celebrate(stepBefore)
 	end
 	if lastKey and key ~= lastKey then
@@ -1103,45 +1353,70 @@ local function refresh()
 		title.Text = head
 		title.TextSize, title.TextColor3, card.Borde.Color = 20, GLOW, GLOW
 	end
-	meta.Visible = not HudLayout.folded and not HudLayout.stacked and HudLayout.profile().height>=310
 	local info = quest and quest.npcs and quest.npcs.Bujia
-	local stepText = info and info.total and string.format("%d/%d", math.max(info.step or 0, 0), info.total) or nil
+	local stepText = not suelto(key) and info and info.total and string.format("%d/%d", math.max(info.step or 0, 0), info.total) or nil
 	-- Durante la guía, una orden y cómo se hace; nada más que leer.
-	local simple = info ~= nil and info.step ~= nil and info.step <= KID_STEPS
+	local helping = info ~= nil and info.step ~= nil and info.step > KID_STEPS and string.match(key, "^paso%d+[pvctr]$") ~= nil -- el primer robot
+	local simple = info ~= nil and info.step ~= nil and (info.step <= KID_STEPS or helping) or suelto(key)
 	meta.Text = if simple then text else (stepText and (stepText .. "  ·  ") or "") .. (place or "")
+	meta.LayoutOrder = if simple then 3 else 1 -- en la guía, primero la orden y debajo cuánto falta
+	meta.TextColor3 = if simple then Color3.new(1, 1, 1) else SOFT
+	cuenta = simple and count ~= nil and (suelto(key) or info.step >= 3)
+	meta.Visible = lineaVisible()
 	detail.Text = text
 	detail.Visible = not HudLayout.compact() and not HudLayout.folded and not simple
 	bar.Visible = progress ~= nil
 	fill.Size = UDim2.fromScale(progress or 0, 1)
+	barText.Text = count or ""
 	target = where
+	siguiendo = if place == "Tu robot" and where then { model = where, alto = 4.5 } else nil
 	local bujiaInfo = quest and quest.npcs and quest.npcs.Bujia
-	local kid = bujiaInfo ~= nil and bujiaInfo.status == "active" and bujiaInfo.step <= KID_STEPS and not onRails and not panelOpen()
-	kidGuide(kid, head, where, place)
+	local kid = bujiaInfo ~= nil and bujiaInfo.status == "active" and (bujiaInfo.step <= KID_STEPS or helping) and not onRails and not panelOpen()
+	local capitulo = string.match(key, "^cap:") ~= nil and not onRails and not panelOpen()
+	kidGuide(kid and not capitulo, head, where, place, capitulo)
+	kid = kid and not capitulo
 	if (player:GetAttribute("GuiaNino") == true) ~= kid then
 		player:SetAttribute("GuiaNino", kid or nil) -- premios compactos mientras guía (QuestController)
 	end
-	if kid and place == "Rocas" then
+	if (kid or capitulo) and place == "Rocas" then
 		readyDrill(character)
 	end
 	-- El acceso usa el viaje normal y deja la confirmación de venta o compra
 	-- en el puesto. Solo aparece durante los primeros encargos de Bujía.
 	shortcut = nil
-	if info and info.status=="active" and info.step<=3 then
+	if info and info.status=="active" and simple then
 		if place=="Vender" and not where then shortcut="Sell"
-		elseif place=="Taller" and where and root and (where.Position-root.Position).Magnitude>20 then shortcut="Drills" end
+		elseif place=="Taller" and where and root and (where.Position-root.Position).Magnitude>20 then shortcut="Drills"
+		elseif place=="Tienda de robots" then shortcut="Miners"
+		elseif place=="Parcela del robot" then shortcut=if enParcela() then "Minas" else "Mine" end -- dentro de una, el viaje a «la mía» no mueve
 	end
-	routeButton.Visible = shortcut~=nil or (target~=nil and not routeHidden)
-	routeButton.Text = if shortcut=="Sell" then "Ir a vender" elseif shortcut=="Drills" then "Ir al taller"
+	if string.match(key, "^cap:") then shortcut=accion end -- el capítulo trae la suya
+	routeButton.Visible = shortcut~=nil or (target~=nil and not routeHidden and not (siguiendo and routeOn))
+	routeButton.Text = if shortcut=="Sell" then "Ir a vender" elseif shortcut=="Drills" then "Ir al taller" elseif shortcut=="Miners" then "Ver robots" elseif shortcut=="Mine" then "Ir a verlo"
+		elseif shortcut=="Minas" then "Ver parcelas" elseif shortcut=="Mecas" then "Ver mecas"
 		elseif routeOn then "Ocultar ruta" else "Ver ruta"
 	local bottom=card.ObjetivoInterior.Abajo
 	if shortcut then
 		bottom.Size=UDim2.new(1,0,0,if HudLayout.profile().touch then 44 else 33)
-		bar.Size=UDim2.new(1,if HudLayout.profile().touch then -120 else -112,0,10)
-	elseif routeHidden then
-		bottom.Size=UDim2.new(1,0,0,14)
-		bar.Size=UDim2.new(1,0,0,10)
+		bar.Size=UDim2.new(1,if HudLayout.profile().touch then -120 else -112,0,BAR_H)
+	else
+		-- Sin botón al lado, la barra ocupa toda la tarjeta.
+		local touch=HudLayout.profile().touch
+		bottom.Size=UDim2.new(1,0,0,if not routeButton.Visible then BAR_H elseif touch then 44 else 30)
+		bar.Size=UDim2.new(1,if not routeButton.Visible then 0 elseif touch then -120 else -112,0,BAR_H)
 	end
-	bottom.Visible = bar.Visible or routeButton.Visible
+	-- Táctil muy bajo o estrecho: si con el botón llegaría al salto o al joystick, la tarjeta entera hace de botón
+	-- (la barra dice qué pasa al tocarla); y si no cabe ni la barra, se queda en la orden.
+	apretada = shortcut ~= nil and not cabe(bottom.Size.Y.Offset)
+	if apretada then
+		routeButton.Visible = false
+		local toca = "Toca: " .. string.lower(string.sub(routeButton.Text, 1, 1)) .. string.sub(routeButton.Text, 2)
+		barText.Text = if count and utf8.len(count .. toca) <= 28 then count .. "  ·  " .. toca else toca
+		bar.Visible = true
+		bottom.Size = UDim2.new(1, 0, 0, BAR_H)
+		bar.Size = UDim2.new(1, 0, 0, BAR_H)
+	end
+	bottom.Visible = (bar.Visible or routeButton.Visible) and cabe(bottom.Size.Y.Offset)
 	if not root then
 		return
 	end
@@ -1156,6 +1431,19 @@ local function refresh()
 		local labelTop = (target:GetAttribute("Height") or 0) - size.Y / 2 + 3
 		goalAt = box.Position + Vector3.new(0, math.max(size.Y / 2 + 3, labelTop + 3), 0)
 		local distance = (box.Position - root.Position).Magnitude
+		if siguiendo then -- el robot anda: la flecha va sobre él fotograma a fotograma, sin anillo; de lejos, también huellas
+			if conHuellas(root, box.Position) then
+				trail(root, box.Position)
+			else
+				hideFeet()
+			end
+			ringFolder.Parent = nil
+			gesture.Enabled = false
+			arrow.Parent = workspace
+			label.Enabled = distance > 20
+			labelText.Text = if distance > 20 then "Tu robot · " .. math.floor(distance) .. " m" else ""
+			return
+		end
 		local waypoint = target == routeMark -- tramo del camino: siempre huellas, nunca anillo
 		local wasFar = far
 		far = waypoint or (place ~= "Vender" and distance > (if target:GetAttribute("Bienvenida") then 21 elseif far then NEAR else FAR))
@@ -1164,11 +1452,11 @@ local function refresh()
 		-- La flecha, solo si hay que ir (o si se insiste); al llegar desaparece con las huellas.
 		arrow.Parent = if (far or pushing) and not drilling then workspace else nil
 		label.Enabled = far
-		labelText.Text = if far and not waypoint then math.floor(distance) .. " m" else ""
+		labelText.Text = if far and not waypoint then (if place then place .. " · " else "") .. math.floor(distance) .. " m" else ""
 		if far then
 			ringFolder.Parent = nil
 			gesture.Enabled = false
-			trail(root, box.Position)
+			trail(root, pie(target, box))
 		else
 			if wasFar then
 				for _, foot in dots do
@@ -1210,13 +1498,37 @@ function GuideController.start()
 	buildKid()
 	remotes:WaitForChild("State").OnClientEvent:Connect(function(newState)
 		state = newState
+		robotPrecio = Tutorial.robotPrecio(newState, robotPrecio) or robotPrecio
 	end)
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(newState)
 		quest = newState
 	end)
+	local function escuchaRobots(child)
+		if child.Name == "RobotState" and child:IsA("RemoteEvent") then
+			child.OnClientEvent:Connect(function(packet)
+				if type(packet) ~= "table" or type(packet.places) ~= "table" then
+					return
+				end
+				robotZona = false
+				for _, place in packet.places do
+					if (tonumber(place.robots) or 0) > 0 then
+						robotZona = place.zone
+						break
+					end
+				end
+			end)
+		end
+	end
+	for _, child in remotes:GetChildren() do
+		escuchaRobots(child)
+	end
+	remotes.ChildAdded:Connect(escuchaRobots)
 	local elapsed = REFRESH
 	RunService.RenderStepped:Connect(function(dt)
 		-- La flecha gira y bota cada fotograma; el objetivo se calcula cada REFRESH segundos.
+		if goalAt and siguiendo and siguiendo.model.Parent then
+			goalAt = siguiendo.model:GetPivot().Position + Vector3.new(0, siguiendo.alto, 0)
+		end
 		if goalAt then
 			local t = os.clock()
 			local still=Ui.reducedMotion()

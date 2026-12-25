@@ -84,7 +84,9 @@ local function buildAction(root,i,spec)
  return {button=b,rim=edge,key=key,keytext=keytext,icon=icon,label=name,shade=dim,clock=clock,progress=progress,pulse=pulse}
 end
 
-function Bar.new(gui,actions)
+-- mantener(boton, alPulsar, alSoltar): otra forma de atender los botones. La usa la sala de práctica, donde
+-- Controles.hold no responde (el juego normal está apartado) y esquivar tiene que salir al tocar, no al soltar.
+function Bar.new(gui,actions,mantener)
  local main=box(gui,"Mandos",ink,0,0,354,132,1)
  main.BackgroundTransparency=1 main.AnchorPoint=Vector2.one main.Visible=false
  local scale=Instance.new("UIScale") scale.Parent=main
@@ -92,10 +94,17 @@ function Bar.new(gui,actions)
  gradient(base,navy,ink) rim(base,gold,3)
  local all={}
  for i,spec in specs do all[i]=buildAction(base,i,spec) end
- Controls.hold(all[1].button,actions.begin,actions.stop)
- Controls.hold(all[2].button,actions.guard,actions.lower)
- all[3].button.Activated:Connect(actions.dodge)
- all[4].button.Activated:Connect(actions.special)
+ local hold=mantener or Controls.hold
+ hold(all[1].button,actions.begin,actions.stop)
+ hold(all[2].button,actions.guard,actions.lower)
+ if mantener then
+  local function nada() end
+  hold(all[3].button,actions.dodge,nada)
+  hold(all[4].button,actions.special,nada)
+ else
+  all[3].button.Activated:Connect(actions.dodge)
+  all[4].button.Activated:Connect(actions.special)
+ end
  local status=box(main,"Pista",ink,4,-4,346,32,3,14)
  rim(status,gold,2)
  local spin=box(status,"Medidor",navy,8,7,91,18,4,8)
@@ -113,7 +122,7 @@ function Bar.new(gui,actions)
  local marker=Instance.new("Highlight")
  marker.Name="ObjetivoLocal" marker.Enabled=false marker.DepthMode=Enum.HighlightDepthMode.Occluded
  marker.FillTransparency=.91 marker.OutlineTransparency=.07 marker.Parent=workspace
- local ui={}
+ local ui={sitio=main} -- LeccionCombate pone su tarjeta encima de «Objetivo»
  local lastMode,lastDim,lastJump,oldTarget,wasCharging
  local function layout()
   local size=gui.AbsoluteSize
@@ -157,6 +166,8 @@ function Bar.new(gui,actions)
   Layout.refresh()
  end
  function ui.pulse(index) if main.Visible then all[index].pulse() end end
+ -- Lo que no cuelga de la pantalla (el contorno del rival) y el hueco reservado.
+ function ui.quita() ui.hide() marker:Destroy() main:Destroy() end
  function ui.hide()
   marker.Enabled=false marker.Adornee=nil oldTarget=nil
   if main.Visible then main.Visible=false Layout.combatLeft=nil Layout.refresh() end
@@ -199,8 +210,11 @@ function Bar.new(gui,actions)
    item.clock.Text=if cooling then (if left>=1 then string.format("%.0f",math.ceil(left)) else string.format("%.1f",math.ceil(left*10)/10)) else ""
    if cooling then item.progress.Size=xy(math.floor(58*math.clamp(1-left/math.max(.01,state.duration[i]),0,1)),4) end
    local on=(i==1 and state.charge~=nil) or (i==2 and state.blocking) or (i==4 and state.pending)
-   item.rim.Color=if state.danger==i then gold elseif on then white else specs[i][6]:Lerp(white,.44)
-   item.rim.Thickness=if state.danger==i then 4 elseif on then 3.5 else 2
+   -- El botón de la lección (LeccionCombate) late en dorado hasta que se usa.
+   local lesson=state.lesson==i and state.danger~=i
+   local beat=lesson and math.sin(os.clock()*7)*.5+.5
+   item.rim.Color=if state.danger==i then gold elseif lesson then gold:Lerp(white,beat*.8) elseif on then white else specs[i][6]:Lerp(white,.44)
+   item.rim.Thickness=if state.danger==i then 4 elseif lesson then 3.5+beat*2.5 elseif on then 3.5 else 2
    item.label.Text=state.names[i] or specs[i][3]
   end
  end

@@ -566,6 +566,9 @@ function PveService.start(gameService, combatService, dataService, options)
 		fx.Name = "PveFx"
 		fx.Parent = folder
 	end
+	if not require(ReplicatedStorage.Shared.Config.Combate).ON then
+		return -- combate en pausa: los campamentos del Bosque se quedan vacíos
+	end
 	for _, part in CollectionService:GetTagged("PveCamp") do
 		addCamp(part)
 	end

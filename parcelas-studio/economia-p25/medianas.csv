@@ -1,0 +1,45 @@
+banco;perfil;hito;p9_original_min;p9_mismo_banco_min;actual_min;delta_vs_mismo_banco_seg
+inicio;medio;Primera venta;0.7333;0.7333;0.7333;0.0
+inicio;medio;Taladro de mano;0.7333;0.7333;0.7333;0.0
+inicio;medio;Primer Minibot;1.6958;1.6958;1.6958;0.0
+inicio;medio;Setas;10.9208;10.9142;10.9142;0.0
+inicio;medio;Coral;21.1425;21.4158;21.4158;0.0
+integrada;nuevo;Pradera Pedrusca;0.0;0.0;0.0;0.0
+integrada;nuevo;Bosque de Setas;19.77;19.9175;19.9175;0.0
+integrada;nuevo;Playa de Coral;34.9875;34.7192;34.7192;0.0
+integrada;nuevo;Cantera Vieja;63.04;62.7775;62.7775;0.0
+integrada;nuevo;Cueva de Cristal;100.5717;99.6692;99.6692;0.0
+integrada;nuevo;Mina Abandonada;145.485;144.4842;144.4842;0.0
+integrada;nuevo;Gruta Helada;190.4533;189.6492;189.6492;0.0
+integrada;nuevo;Volcán Burbujeante;244.8625;242.2625;242.2625;0.0
+integrada;nuevo;Desierto de Ruinas;311.5667;308.3125;308.3125;0.0
+integrada;nuevo;Islas Flotantes;381.8367;376.1108;376.1108;0.0
+integrada;nuevo;Chatarrería de Robots;456.8817;451.4225;451.4225;0.0
+integrada;nuevo;Cumbre de la Tormenta;525.9708;522.63;522.6275;-0.15
+integrada;nuevo;Taladro 14;628.7517;621.7383;621.7342;-0.25
+integrada;medio;Pradera Pedrusca;0.0;0.0;0.0;0.0
+integrada;medio;Bosque de Setas;10.9642;10.9583;10.9583;0.0
+integrada;medio;Playa de Coral;21.1425;21.4158;21.4158;0.0
+integrada;medio;Cantera Vieja;36.1983;36.8433;36.8433;0.0
+integrada;medio;Cueva de Cristal;55.4942;55.36;55.36;0.0
+integrada;medio;Mina Abandonada;79.6158;79.3142;79.3142;0.0
+integrada;medio;Gruta Helada;114.4042;113.7117;113.7117;0.0
+integrada;medio;Volcán Burbujeante;150.0183;147.3367;147.3367;0.0
+integrada;medio;Desierto de Ruinas;185.24;185.5183;185.5175;-0.05
+integrada;medio;Islas Flotantes;228.7775;228.2333;228.2325;-0.05
+integrada;medio;Chatarrería de Robots;270.2183;272.44;272.44;0.0
+integrada;medio;Cumbre de la Tormenta;317.7992;319.1158;319.115;-0.05
+integrada;medio;Taladro 14;372.8692;372.2917;372.2917;0.0
+integrada;avanzado;Pradera Pedrusca;0.0;0.0;0.0;0.0
+integrada;avanzado;Bosque de Setas;7.225;7.2242;7.2242;0.0
+integrada;avanzado;Playa de Coral;14.7467;14.7517;14.7517;0.0
+integrada;avanzado;Cantera Vieja;27.0192;27.0175;27.0175;0.0
+integrada;avanzado;Cueva de Cristal;42.9208;42.9208;42.9208;0.0
+integrada;avanzado;Mina Abandonada;60.4158;60.4125;60.4125;0.0
+integrada;avanzado;Gruta Helada;86.8567;86.1833;86.1833;0.0
+integrada;avanzado;Volcán Burbujeante;112.605;112.0992;112.0992;0.0
+integrada;avanzado;Desierto de Ruinas;141.9625;142.0442;142.0442;0.0
+integrada;avanzado;Islas Flotantes;176.6867;177.9642;177.9642;0.0
+integrada;avanzado;Chatarrería de Robots;211.2492;212.0883;212.0883;0.0
+integrada;avanzado;Cumbre de la Tormenta;249.195;249.1808;249.1808;0.0
+integrada;avanzado;Taladro 14;289.035;289.3417;289.3417;0.0

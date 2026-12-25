@@ -2,9 +2,11 @@
 -- Cada sonido es una lista de CAPAS (impacto, peso, crujido, escombro) y cada capa una BOLSA de
 -- tomas que no se repiten seguidas. Cada toma empieza en su ataque medido: el golpe se oye a la
 -- vez que se ve. Cada mineral suena según su material (piedra, cristal, hielo, metal, lava, cósmico).
--- Mezcla: DrillverseAudio > Musica > Atenuacion / Efectos. Las voces se reutilizan.
+-- Mezcla: DrillverseAudio > Musica > Atenuacion / Efectos > Contacto y Ambiente. Las voces se reutilizan.
+-- Los sonidos propios (Config/Sonidos) mandan sobre los de Assets cuando están sus archivos.
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -12,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Fields = require(Shared.Config.Fields)
 local Firmas = require(Shared.Firmas)
+local Sonidos = require(Shared.Config.Sonidos)
 
 local SoundController = {}
 local random = Random.new()
@@ -38,6 +41,8 @@ local musicGroup = newGroup("Musica", master, levels.music ^ 2)
 local duckGroup = newGroup("Atenuacion", musicGroup, 1) -- baja sola en los premios, sin tocar el ajuste del jugador
 local sfxGroup = newGroup("Efectos", master, levels.sfx ^ 2)
 local ambienceGroup = newGroup("Ambiente", sfxGroup, 1) -- fondo de cada zona: sigue al volumen de Efectos
+local contactGroup = newGroup("Contacto", sfxGroup, 1) -- la broca y la roca: el eco de cada capa solo les toca a ellas (SonidoPicar)
+SoundController.contactOutput = contactGroup
 SoundController.musicOutput = duckGroup
 SoundController.sfxOutput = sfxGroup
 SoundController.ambienceOutput = ambienceGroup
@@ -68,30 +73,28 @@ function SoundController.audible(kind: string): boolean
 	return levels.master > 0.001 and levels[if kind == "music" then "music" else "sfx"] > 0.001
 end
 
--- Baja la música sin tocar el ajuste del jugador. Varias bajadas seguidas se suman bien:
--- manda la más profunda y la que dura más, así un aviso corto no devuelve la música en mitad de un premio.
-local duckLevel, duckUntil, duckId = 1, 0, 0
-function SoundController.duck(seconds: number, level: number?)
-	local now = os.clock()
-	local wanted = level or 0.35
-	if now < duckUntil then
-		wanted = math.min(wanted, duckLevel)
-		duckUntil = math.max(duckUntil, now + seconds)
-	else
-		duckUntil = now + seconds
-	end
-	duckId += 1
-	local id = duckId
-	if wanted ~= duckLevel then
-		TweenService:Create(duckGroup, TweenInfo.new(0.2), { Volume = wanted }):Play()
-	end
-	duckLevel = wanted
-	task.delay(duckUntil - now, function()
-		if id == duckId then
-			duckLevel = 1
-			TweenService:Create(duckGroup, TweenInfo.new(0.9), { Volume = 1 }):Play()
+-- Baja la música sin tocar el ajuste del jugador. Varias bajadas a la vez se suman bien: manda la más profunda
+-- mientras dura, así un aviso corto no devuelve la música en mitad de un premio. sesion: quién la pide (ver SESIONES).
+local duckLevel = 1
+local ducks: { any } = {} -- { hasta, nivel, sesion }
+local function duckNow()
+	local now, wanted = os.clock(), 1
+	for i = #ducks, 1, -1 do
+		if ducks[i].hasta <= now + 1e-3 then
+			table.remove(ducks, i)
+		else
+			wanted = math.min(wanted, ducks[i].nivel)
 		end
-	end)
+	end
+	if wanted ~= duckLevel then
+		TweenService:Create(duckGroup, TweenInfo.new(if wanted < duckLevel then 0.2 else 0.9), { Volume = wanted }):Play()
+		duckLevel = wanted
+	end
+end
+function SoundController.duck(seconds: number, level: number?, sesion: any?)
+	table.insert(ducks, { hasta = os.clock() + seconds, nivel = level or 0.35, sesion = sesion })
+	duckNow()
+	task.delay(seconds, duckNow)
 end
 
 ------------------------------------------------------------------ MATERIALES
@@ -135,6 +138,27 @@ end
 
 function SoundController.rarityOf(rockId: string?): number
 	return rarityByRock[tostring(rockId)] or 1
+end
+
+------------------------------------------------------------------ SONIDOS PROPIOS
+-- Los de recursos/sonidos/drillverse_2512, con la mezcla de Config/Sonidos. Si no están (ni copiados en Studio ni
+-- subidos), `propios` queda vacía y todo suena como antes.
+local propios = Sonidos.definiciones()
+local PROPIOS = next(propios) ~= nil
+local grupos = { contacto = contactGroup, ambiente = ambienceGroup }
+local function cascabeles() -- los de Navidad, con los nuestros
+	local takes = if PROPIOS then Sonidos.tomas("cascabel_copo") else {}
+	for _, layers in if #takes > 0 then Assets.SoundsNavidad else {} do
+		for _, layer in layers do
+			layer.takes, layer.volume, layer.speed, layer.cut = takes, 0.16, nil, nil
+		end
+	end
+end
+cascabeles()
+-- Nombres que ya cubre otro aviso mejor puesto (SonidoEventos): pedirlos deja de sonar.
+local callados: { [string]: boolean } = {}
+function SoundController.callar(name: string)
+	callados[name] = true
 end
 
 ------------------------------------------------------------------ VOCES
@@ -241,12 +265,24 @@ function SoundController.takeFailed(id)
 end
 
 -- El aviso de PreloadAsync da «Success» también con sonidos que no se han podido bajar (visto en Studio con HTTP 403),
--- así que se pregunta por el estado de verdad. Una toma fallida se recuerda y no se vuelve a preguntar.
+-- así que se pregunta por el estado de verdad. Una toma fallida se recuerda y no se vuelve a preguntar. Vale para los
+-- números y para las rutas de la carpeta local, que puede estar a medias.
 local function takeFails(id): boolean
-	if not failed[id] and type(id) == "number" and ContentProvider:GetAssetFetchStatus(idOf(id)) == Enum.AssetFetchStatus.Failure then
+	if not failed[id] and ContentProvider:GetAssetFetchStatus(idOf(id)) == Enum.AssetFetchStatus.Failure then
 		failed[id] = true
 	end
 	return failed[id] == true
+end
+
+-- Archivo con el que sonaría ese nombre si es de los propios y ha cargado; nil si le faltan todas sus tomas.
+function SoundController.propio(name: string): string?
+	local def = propios[name]
+	for _, take in if def then def.layers[1].takes else {} do
+		if not takeFails(take[1]) then
+			return idOf(take[1])
+		end
+	end
+	return nil
 end
 
 local bags: { [any]: { any } } = {}
@@ -257,7 +293,15 @@ local function draw(takes)
 	end
 	local bag = bags[takes]
 	if not bag or #bag == 0 then
-		bag = table.clone(takes)
+		bag = {}
+		for _, take in takes do
+			if not takeFails(take[1]) then -- el turno de las que no han cargado lo hacen las demás
+				table.insert(bag, take)
+			end
+		end
+		if #bag == 0 then
+			return takes[random:NextInteger(1, #takes)] -- no hay ninguna: playLayer pone su reserva
+		end
 		random:Shuffle(bag)
 		if bag[#bag] == lastTake[takes] then
 			bag[1], bag[#bag] = bag[#bag], bag[1]
@@ -265,8 +309,17 @@ local function draw(takes)
 		bags[takes] = bag
 	end
 	local take = table.remove(bag)
+	if takeFails(take[1]) then -- se ha sabido después de barajar
+		bags[takes] = nil
+		return draw(takes)
+	end
 	lastTake[takes] = take
 	return take
+end
+
+-- Para quien crea su propio Sound (MechaController): la siguiente toma de ese sonido; nil si no ha cargado ninguna.
+function SoundController.toma(name: string): string?
+	return if SoundController.propio(name) then idOf(draw(propios[name].layers[1].takes)[1]) else nil
 end
 
 -- Importancia de cada sonido: 1 = adorno (crujidos, clics, roturas ajenas), 2 = lo que haces tú (golpe,
@@ -294,8 +347,25 @@ local function gapOf(name: string, def): number
 	return DEFAULT_GAP[name:match("^(%a+)_") or name] or 0
 end
 
-local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
-	if not SoundController.audible("sfx") then
+-- Apaga una voz con un fundido corto, si sigue con el mismo sonido.
+local function fadeVoice(v, token: number, seconds: number)
+	local sound = v.sound
+	if v.token ~= token or not sound.IsPlaying then
+		return
+	end
+	local fade = TweenService:Create(sound, TweenInfo.new(seconds), { Volume = 0 })
+	v.tween = fade
+	fade:Play()
+	task.wait(seconds + 0.01)
+	if v.token == token then
+		v.tween = nil
+		sound:Stop()
+	end
+end
+
+local sesionActual: any = nil -- la que está pidiendo un sonido ahora mismo (ver SESIONES)
+local function playLayer(layer, position: Vector3?, pitch: number, gain: number, sesion: any?)
+	if not SoundController.audible("sfx") or sesion and not sesion.viva then
 		return
 	end
 	local take, rate = draw(layer.takes), 1 -- { id, segundo del ataque, ganancia }
@@ -308,6 +378,7 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 	end
 	local v = voice(idOf(take[1]), position ~= nil, layer.voices)
 	local sound = v.sound
+	sound.SoundGroup = grupos[layer.grupo] or sfxGroup
 	v.token += 1
 	v.started = os.clock()
 	activeCount += 1
@@ -324,20 +395,11 @@ local function playLayer(layer, position: Vector3?, pitch: number, gain: number)
 	sound.Volume = (layer.volume or 0.5) * (take[3] or 1) * gain * random:NextNumber(0.9, 1.08)
 	sound:Play()
 	sound.TimePosition = take[2] or 0
+	if sesion then
+		table.insert(sesion.voces, { v, token })
+	end
 	if layer.cut then -- cola recortada con un fundido corto, para que no se amontone
-		task.delay(layer.cut, function()
-			if v.token ~= token or not sound.IsPlaying then
-				return
-			end
-			local fade = TweenService:Create(sound, TweenInfo.new(0.12), { Volume = 0 })
-			v.tween = fade
-			fade:Play()
-			task.wait(0.13)
-			if v.token == token then
-				v.tween = nil
-				sound:Stop()
-			end
-		end)
+		task.delay(layer.cut, fadeVoice, v, token, 0.12)
 	end
 end
 
@@ -355,6 +417,10 @@ local starDuck, starUntil = 0, 0
 local FANFARE = 4 -- s de cola a partir de los que una capa es fanfarria (Firmas.INSTRUMENTS)
 
 local lastPlayed: { [string]: number } = {}
+-- Avisos que se cuentan con el oído: tienen que sonar todos aunque lleguen muy juntos, así que llevan su propio
+-- intervalo (s) con cualquier banco de sonidos. Sin él, las grietas de una geoda corta a 15 imágenes por segundo
+-- (67 ms entre dos) perdían una, y en la reserva compartían el de cuarzoTaller (105 ms) con los golpes al hielo.
+local INTERVALO: { [string]: number } = { geoda_grieta = 0.03 }
 local lastFamily: { [string]: { time: number, rank: number } } = {}
 -- Reproduce un sonido de Assets.Sounds. Con position suena en 3D en ese punto.
 -- pitch multiplica el tono y gain el volumen; priority (1 a 3) cambia la importancia por defecto.
@@ -382,12 +448,13 @@ localSample("sismoTaller",17,.60,.48,.57)
 localSample("avisoTaller",18,.32,.49,nil)
 -- Grabaciones breves de material. Un canal para el contacto, otro para el
 -- último crujido y otro para el desprendimiento. Sin repetir el premio musical.
-localSample("golpeMetal",20,.385,.142,nil)
-localSample("golpeTierra",21,.34,.122,nil)
-localSample("golpeCarbon",22,.38,.117,nil)
-localSample("golpeRoca",23,.234,.118,nil)
-localSample("golpeGema",24,.26,.155,nil)
-localSample("golpeOro",25,.32,.172,nil)
+-- La separación queda por debajo del taladro más rápido (6,4 golpes por segundo, 156 ms): cada golpe se oye.
+localSample("golpeMetal",20,.385,.09,nil)
+localSample("golpeTierra",21,.34,.09,nil)
+localSample("golpeCarbon",22,.38,.09,nil)
+localSample("golpeRoca",23,.234,.09,nil)
+localSample("golpeGema",24,.26,.09,nil)
+localSample("golpeOro",25,.32,.09,nil)
 localSample("ultimaGrieta",26,.36,.225,nil)
 localSample("pedregal",27,.342,.148,nil)
 localSample("fragmentos",28,.29,.135,nil)
@@ -395,6 +462,7 @@ localSample("desprendeMetal",29,.42,.172,nil)
 localSample("trozosHielo",30,.32,.159,nil)
 localSample("robotGuarda",31,.27,.39,nil)
 localSample("robotCobra",32,.34,.6,nil)
+localSample("denegadoTaller","denegado",.5,.4,.3)
 local banco={
  stone={"golpeRoca","pedregal"}, soft={"golpeTierra","fragmentos"},
  coal={"golpeCarbon","pedregal"}, metal={"golpeMetal","desprendeMetal"},
@@ -425,22 +493,29 @@ function SoundController.samplesFor(id,iced)
  if iced then return toma(id,"ice",-1),toma("","ice",2) end
  return toma(id,material,1),toma(id,material,2)
 end
-local localFx={click="botonTaller",pickup="hallazgoTaller",upgrade="mejoraTaller",geoda_grieta="cuarzoTaller",
+local localFx={click="botonTaller",bag_full="denegadoTaller",pickup="hallazgoTaller",upgrade="mejoraTaller",geoda_grieta="cuarzoTaller",
 	geoda_abre="fracturaTaller",geoda_ojos="presionTaller",geoda_estallido="fracturaTaller",geoda_pose="robotTaller",
 	geoda_mejora_1="mejoraTaller",geoda_mejora_2="mejoraTaller",geoda_mejora_3="mejoraTaller"}
 function SoundController.hasSample(name:string)
-	return Assets.Sounds[name]~=nil
+	return propios[name]~=nil or Assets.Sounds[name]~=nil
 end
 function SoundController.play(name: string, position: Vector3?, pitch: number?, gain: number?, priority: number?): boolean
-	local localName = localFx[name]
-	if localName and Assets.Sounds[localName] then name=localName end
-	local def = Assets.Sounds[name]
+	if callados[name] or (position and name=="streak" and propios.suerte_estallido) then
+		return false -- el acorde que SuerteController canta con «streak» ya va dentro de los sonidos del bloque
+	end
+	local clave = if INTERVALO[name] then name else nil
+	local def = if SoundController.propio(name) then propios[name] else nil
+	if not def then
+		local localName = localFx[name]
+		if localName and Assets.Sounds[localName] then name=localName end
+		def = Assets.Sounds[name]
+	end
 	if not def or not SoundController.audible("sfx") or tooFar(position) then
 		return false
 	end
 	local now = os.clock()
-	local gap = gapOf(name, def)
-	if gap > 0 and now - (lastPlayed[name] or -math.huge) < gap then
+	local gap = if clave then INTERVALO[clave] else gapOf(name, def)
+	if gap > 0 and now - (lastPlayed[clave or name] or -math.huge) < gap then
 		return false -- repeticiones seguidas: suenan una vez y no machacan
 	end
 	-- Familia: sonidos que cuentan lo mismo (comprar y mejorar). El de rango menor cede ante el de mayor.
@@ -466,7 +541,7 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 	if activeVoices() + #def.layers > VOICE_LIMIT[importance] then
 		return false -- demasiados sonidos a la vez: se pierden los de adorno, nunca los premios
 	end
-	lastPlayed[name] = now
+	lastPlayed[clave or name] = now
 	if def.family then
 		lastFamily[def.family] = { time = now, rank = def.rank or 1 }
 	end
@@ -481,27 +556,72 @@ function SoundController.play(name: string, position: Vector3?, pitch: number?, 
 			starDuck, starUntil = duck, now + duck
 		end
 	end
+	local sesion = sesionActual
 	for _, layer in def.layers do
 		if backing and (layer.cut or 0) >= FANFARE then
 			continue
 		end
 		if layer.delay then
-			task.delay(layer.delay, playLayer, layer, position, pitchNow, gainNow)
+			task.delay(layer.delay, playLayer, layer, position, pitchNow, gainNow, sesion)
 		else
-			playLayer(layer, position, pitchNow, gainNow)
+			playLayer(layer, position, pitchNow, gainNow, sesion)
 		end
 	end
 	-- En Navidad algunos sonidos llevan una capa de cascabeles encima.
 	local festive = ReplicatedStorage:GetAttribute("NavidadActiva") == true and Assets.SoundsNavidad[name]
 	if festive then
 		for _, layer in festive do
-			task.delay(layer.delay or 0, playLayer, layer, position, 1, gainNow)
+			task.delay(layer.delay or 0, playLayer, layer, position, 1, gainNow, sesion)
 		end
 	end
 	if def.duck and not backing then
-		SoundController.duck(def.duck)
+		SoundController.duck(def.duck, nil, sesion)
 	end
 	return true
+end
+
+------------------------------------------------------------------ SESIONES
+-- Una escena con principio y fin, como abrir una geoda. Lo que se pide por su sesión se corta de golpe al cerrar o
+-- al saltar: las voces se funden, las notas que faltaban no llegan y la música vuelve. Después de cortar() esa sesión
+-- ya no suena más (ni lo que se dejó con task.delay): cada apertura abre la suya.
+--   local apertura = SoundController.sesion()
+--   apertura.play("geoda_robot", nil, 1, 1)   igual que SoundController.play
+--   apertura.duck(5, 0.15)                    igual que SoundController.duck
+--   apertura.cortar(0.15)                     segundos de fundido
+function SoundController.sesion(): any
+	local sesion = { viva = true, voces = {} }
+	function sesion.play(name: string, position: Vector3?, pitch: number?, gain: number?, priority: number?): boolean
+		if not sesion.viva then
+			return false
+		end
+		local antes = sesionActual
+		sesionActual = sesion
+		local sono = SoundController.play(name, position, pitch, gain, priority)
+		sesionActual = antes
+		return sono
+	end
+	function sesion.duck(seconds: number, level: number?)
+		if sesion.viva then
+			SoundController.duck(seconds, level, sesion)
+		end
+	end
+	function sesion.cortar(seconds: number?)
+		if not sesion.viva then
+			return
+		end
+		sesion.viva = false
+		for _, voz in sesion.voces do
+			task.spawn(fadeVoice, voz[1], voz[2], seconds or 0.15)
+		end
+		table.clear(sesion.voces)
+		for i = #ducks, 1, -1 do
+			if ducks[i].sesion == sesion then
+				table.remove(ducks, i)
+			end
+		end
+		duckNow()
+	end
+	return sesion
 end
 
 ------------------------------------------------------------------ PARCELA NUEVA
@@ -517,7 +637,7 @@ local ZONE_VOICE = {
 	crystal = { "cristal", "destello", 3 }, mine = { "metal", "tambor", -5 }, ice = { "hielo", "destello", 5 }, volcano = { "campana", "fuego", -5 },
 	ruins = { "campana", "tambor", -2 }, islands = { "campana", "destello", 4 }, scrap = { "metal", "chispa", 3 }, storm = { "cristal", "chispa", -3 },
 }
-for id, field in Fields do
+local function motivo(id: number, field: any)
 	local own = ZONE_VOICE[field.theme] or ZONE_VOICE.meadow
 	local name, layers, notes = "zona_" .. id, {}, {}
 	local function add(instrument: string, semitone: number, at: number, gain: number)
@@ -539,10 +659,13 @@ for id, field in Fields do
 	Assets.Sounds[name] = { layers = layers, gap = 4, priority = 3, duck = ZONE_LENGTH, merge = 0.06 }
 	Assets.SoundsNavidad[name] = Assets.SoundsNavidad.unlock
 end
+for id, field in Fields do
+	motivo(id, field)
+end
 
 -- Parcela abierta. El aviso del servidor (Audio.client) pide lo mismo: suena una sola vez.
 function SoundController.zoneUnlocked(id: number)
-	SoundController.play(if preview[4] then "portalTaller" else "zona_" .. id)
+	SoundController.play(if preview[4] and not PROPIOS then "portalTaller" else "zona_" .. id)
 end
 
 ------------------------------------------------------------------ PICAR
@@ -593,10 +716,12 @@ function SoundController.hit(rock: BasePart, position: Vector3?)
 end
 
 -- Rotura. La tuya lleva todas las capas y una nota que sube con la racha; la de otros, o la de tus
--- robots, suena más baja para no taparla.
-function SoundController.rockBroken(position: Vector3, color: Color3)
+-- robots, suena más baja para no taparla. info: la ficha de PicarEventos (mio, racha, mineral). Manda sobre lo último
+-- que picaste: al saltar deprisa a otra roca, la confirmación de la primera llega cuando ya estás con la segunda.
+function SoundController.rockBroken(position: Vector3, color: Color3, info: any?)
 	local now = os.clock()
-	local mine = lastHitPosition ~= nil and now - lastHitTime < 1.5 and (lastHitPosition - position).Magnitude < 1
+	local last = lastHitPosition ~= nil and now - lastHitTime < 1.5 and (lastHitPosition - position).Magnitude < 1
+	local mine = if info and info.mio ~= nil then info.mio else last
 	if not mine then
 		if now - lastOtherBreak >= 0.08 then -- las roturas ajenas (robots, otros jugadores) no se amontonan
 			lastOtherBreak = now
@@ -604,13 +729,18 @@ function SoundController.rockBroken(position: Vector3, color: Color3)
 		end
 		return
 	end
-	lastHitPosition = nil
-	streak = if now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
+	local id, pitch, frozen = lastRockId, lastPitch, lastFrozen
+	if last then
+		lastHitPosition = nil
+	elseif info and info.mineral then
+		id, pitch, frozen = info.mineral, SoundController.pitchOf(info.mineral), false
+	end
+	streak = if info and (info.racha or 0) > 0 then info.racha elseif now - streakTime < Assets.STREAK_SECONDS then streak + 1 else 1
 	streakTime = now
-	local _,release=SoundController.samplesFor(lastRockId,lastFrozen)
-	SoundController.play(release,position,lastPitch*(1+math.min(streak,10)*.008),1,3)
+	local _,release=SoundController.samplesFor(id,frozen)
+	SoundController.play(release,position,pitch*(1+math.min(streak,10)*.008),1,3)
 	SoundController.play("streak", nil, note(streak), 0.6 + math.min(streak, 10) * 0.04, 3)
-	local own = Firmas.forBreak(lastRockId) -- poco común o mejor: además, el final de su melodía
+	local own = Firmas.forBreak(id) -- poco común o mejor: además, el final de su melodía
 	if own then
 		SoundController.play(own)
 	end
@@ -676,6 +806,10 @@ function SoundController.sold(amount: number?): string
 		saleCount += 1
 		-- Media que se mueve: las ventas de ahora pesan más que las del principio.
 		saleAverage = if average then average + (value - average) * (if saleCount < 4 then 0.5 else 0.25) else value
+	end
+	if propios[tier] then
+		SoundController.play(tier) -- cada venta propia es una pieza entera: no se suman
+		return tier
 	end
 	SoundController.play("sell")
 	if tier ~= "sell" then
@@ -762,23 +896,265 @@ function SoundController.setDrilling(active: boolean, hitsPerSecond: number?, wh
 	end
 end
 
--- Carga por adelantado: el primer golpe de la partida ya suena a tiempo.
-function SoundController.preload()
-	local list, seen = {}, {}
-	local function add(id)
-		if not seen[id] then
+------------------------------------------------------------------ BUCLES
+-- Sonido continuo con su clave («trineo», «robot_12», «cascada_3»). Se puede llamar en cada fotograma: entra y sale
+-- fundido y persigue el tono y el volumen sin escalones. o = { en = parte o Vector3 (sin ella, 2D), tono, volumen }.
+-- Cuánto suena de cerca y hasta dónde llega está en Sonidos.BUCLES. Devuelve false si ese archivo no está.
+local IGUALES = 3 -- cuántos bucles del mismo archivo suenan a la vez: los más cercanos a la cámara
+local bucles: { [string]: any } = {}
+local salientes: { any } = {} -- los que se apagan porque su clave ha cambiado de archivo
+local repaso = 0
+
+local function sitio(en: any): Vector3?
+	if typeof(en) == "Vector3" then
+		return en
+	end
+	return if typeof(en) == "Instance" and en.Parent then en.Position else nil
+end
+
+local function nuevoBucle(nombre: string, ruta: any): any
+	local dato = Sonidos.BUCLES[nombre]
+	local sound = Instance.new("Sound")
+	sound.Name = nombre
+	sound.SoundId = idOf(ruta)
+	sound.Looped = true
+	sound.Volume = 0
+	sound.SoundGroup = grupos[dato[3]] or sfxGroup
+	return { nombre = nombre, sound = sound, dato = dato, nivel = 0, meta = 0, tono = 1, tonoMeta = 1, cupo = true, callado = 0 }
+end
+
+function SoundController.bucle(clave: string, nombre: string, activo: boolean, o: any?): boolean
+	local b = bucles[clave]
+	if not activo then
+		if b then
+			b.meta = 0
+		end
+		return false
+	end
+	local ruta = Sonidos.BUCLES[nombre] and Sonidos.ruta(nombre)
+	if not ruta then
+		return false
+	end
+	if b and b.nombre ~= nombre then
+		b.meta = 0
+		table.insert(salientes, b)
+		b = nil
+	end
+	if not b then
+		b = nuevoBucle(nombre, ruta)
+		bucles[clave] = b
+	end
+	b.en = o and o.en
+	b.tonoMeta = o and o.tono or 1
+	b.meta = o and o.volumen or 1
+	return true
+end
+
+-- Un paso de un bucle. Devuelve false cuando lleva un rato callado y se puede quitar.
+local function pasoBucle(b: any, dt: number): boolean
+	local sound, donde = b.sound, b.en and sitio(b.en)
+	local meta = if b.en and not donde then 0 else b.meta -- su pieza ya no existe
+	if not b.cupo or not SoundController.audible("sfx") then
+		meta = 0
+	end
+	b.nivel += (meta - b.nivel) * (1 - math.exp(-dt / (if meta > b.nivel then 0.05 else 0.09)))
+	b.tono += (b.tonoMeta - b.tono) * (1 - math.exp(-dt / 0.07))
+	if meta <= 0 and b.nivel < 0.004 then
+		b.nivel = 0
+		if sound.IsPlaying then
+			sound:Stop()
+		end
+		b.callado += dt
+		return b.callado < 8 or b.meta > 0
+	end
+	b.callado = 0
+	if not b.puesto then
+		b.puesto = true
+		if donde then
+			b.attachment = Instance.new("Attachment")
+			b.attachment.Name = "BucleDrillverse"
+			b.attachment.Parent = workspace.Terrain
+			sound.RollOffMode = Enum.RollOffMode.InverseTapered
+			sound.RollOffMinDistance = 12
+			sound.RollOffMaxDistance = math.max(b.dato[2], 30)
+		end
+		sound.Parent = b.attachment or sfxGroup
+	end
+	if b.attachment and donde then
+		b.attachment.WorldPosition = donde
+	end
+	sound.Volume = b.dato[1] * b.nivel
+	sound.PlaybackSpeed = b.tono
+	if not sound.IsPlaying then
+		b.tono = b.tonoMeta
+		sound.PlaybackSpeed = b.tono
+		sound:Play()
+		if donde then -- dos iguales a la vez no van a compás
+			sound.TimePosition = random:NextNumber() * Sonidos.segundos(b.nombre)
+		end
+	end
+	return true
+end
+
+local function quitarBucle(b: any)
+	b.sound:Destroy()
+	if b.attachment then
+		b.attachment:Destroy()
+	end
+end
+
+function SoundController.pasoBucles(dt: number)
+	repaso += dt
+	if repaso > 0.25 then -- reparto de sitio: los más cercanos de cada archivo, y ninguno fuera de su alcance
+		repaso = 0
+		local camera = workspace.CurrentCamera
+		local porNombre: { [string]: { any } } = {}
+		for _, b in bucles do
+			local donde = b.en and sitio(b.en)
+			b.lejos = if donde and camera then (camera.CFrame.Position - donde).Magnitude else 0
+			b.cupo = not donde or b.lejos <= b.dato[2] + 5
+			if donde and b.cupo and b.meta > 0 then
+				porNombre[b.nombre] = porNombre[b.nombre] or {}
+				table.insert(porNombre[b.nombre], b)
+			end
+		end
+		for _, lista in porNombre do
+			if #lista > IGUALES then
+				table.sort(lista, function(x, y)
+					return x.lejos < y.lejos
+				end)
+				for i = IGUALES + 1, #lista do
+					lista[i].cupo = false
+				end
+			end
+		end
+	end
+	for clave, b in bucles do
+		if not pasoBucle(b, dt) then
+			quitarBucle(b)
+			bucles[clave] = nil
+		end
+	end
+	for i = #salientes, 1, -1 do
+		pasoBucle(salientes[i], dt)
+		if salientes[i].nivel == 0 then
+			quitarBucle(salientes[i])
+			table.remove(salientes, i)
+		end
+	end
+end
+if PROPIOS then
+	RunService.Heartbeat:Connect(SoundController.pasoBucles)
+end
+
+------------------------------------------------------------------ AYUDANTES
+-- Un ayudante hace algo: hola, sale, paso, pica, carga, llena, vende, vuelve, recoge, feliz o duerme. rol = su oficio
+-- (Miners): cada uno tiene su voz. Hablan de vez en cuando, no en cada viaje. Los de otros, a media voz.
+local FRASE = { hola = "alegre", feliz = "alegre", recoge = "alegre", llena = "pregunta", vende = "si", sale = "si" }
+local ENTRE_FRASES = { hola = 0.3, feliz = 0.3, recoge = 0.3 } -- s; el resto, HABLA
+local HABLA = 7
+local hablo: { [string]: number } = {}
+function SoundController.ayudante(evento: string, rol: string?, posicion: Vector3?, mio: boolean?): boolean
+	local gain, importancia = if mio then 1 else 0.45, if mio then 2 else 1
+	local sono = propios["ayudante_" .. evento] ~= nil and SoundController.play("ayudante_" .. evento, posicion, 1, gain, importancia)
+	local frase, now = FRASE[evento], os.clock()
+	if frase then
+		local quien = if propios["voz_" .. tostring(rol) .. "_" .. frase] then rol :: string else "picador"
+		if now - (hablo[quien] or -math.huge) >= (ENTRE_FRASES[evento] or HABLA) then
+			hablo[quien] = now
+			sono = SoundController.play("voz_" .. quien .. "_" .. frase, posicion, 1, gain, importancia) or sono
+		end
+	end
+	return sono
+end
+
+-- Carga los archivos propios y apunta los que faltan en la carpeta local, con la misma regla que AudioTaller. Si diera por
+-- perdidos más de la mitad, lo que falla es la regla (la carpeta está: lo dice su archivo de prueba) y no se descarta ninguno.
+local function sinCargar(list): { string }
+	local rutas = {}
+	for _, s in list do
+		if string.find(s.SoundId, "^rbxasset://") and not s.IsLoaded and ContentProvider:GetAssetFetchStatus(s.SoundId) ~= Enum.AssetFetchStatus.Success then
+			table.insert(rutas, s.SoundId)
+		end
+	end
+	return rutas
+end
+local function cargaPropios(list)
+	for _, s in list do
+		s.Volume = 0
+		s.Parent = SoundService
+	end
+	ContentProvider:PreloadAsync(list)
+	local perdidas, hasta = sinCargar(list), os.clock() + 3 -- a los que tarden se les da un momento
+	while #perdidas > 0 and os.clock() < hasta do
+		task.wait(0.25)
+		perdidas = sinCargar(list)
+	end
+	for _, ruta in if #perdidas <= #list / 2 then perdidas else {} do
+		failed[ruta] = true
+	end
+	for _, s in list do
+		s:Destroy()
+	end
+end
+
+-- Una lista de sonidos por cargar y cómo añadirle tomas sin repetir.
+local function porCargar(seen: { [any]: boolean })
+	local list = {}
+	return list, function(id)
+		-- Los ambientes («amb_») se cargan al sonar: pueden no estar instalados y pedirlos llenaría la consola de errores.
+		if not seen[id] and not string.find(tostring(id), "/amb_", 1, true) then
 			seen[id] = true
 			local s = Instance.new("Sound")
 			s.SoundId = idOf(id)
 			table.insert(list, s)
 		end
 	end
-	add(Assets.DrillLoop.id)
+end
+
+-- Lo propio, y antes que nada lo de picar.
+local function preloadPropios(alCargar: (() -> ())?, seen: { [any]: boolean })
+	local list, add = porCargar(seen)
+	for _, picar in { true, false } do
+		for _, def in propios do
+			for _, layer in def.layers do
+				for _, take in if (layer.grupo == "contacto") == picar then layer.takes else {} do
+					add(take[1])
+				end
+			end
+		end
+		for nombre, dato in Sonidos.BUCLES do
+			local ruta = (dato[3] == "contacto") == picar and Sonidos.ruta(nombre)
+			if ruta then
+				add(ruta)
+			end
+		end
+		cargaPropios(list)
+		table.clear(list)
+	end
+	if alCargar then
+		task.spawn(alCargar)
+	end
+end
+
+-- Carga por adelantado: el primer golpe de la partida ya suena a tiempo. alCargar se llama cuando ya se sabe qué archivos
+-- propios están (sin ellos, nunca).
+function SoundController.preload(alCargar: (() -> ())?)
+	local seen = {}
+	local list, add = porCargar(seen)
+	if PROPIOS then
+		preloadPropios(alCargar, seen)
+	else
+		Sonidos.alLlegar(function()
+			preloadPropios(alCargar, {})
+		end)
+		add(Assets.DrillLoop.id)
+	end
 	for _, take in Firmas.takes() do
 		add(take[1])
 	end
-	for _, def in Assets.Sounds do
-		for _, layer in def.layers do
+	for name, def in Assets.Sounds do
+		for _, layer in if propios[name] then {} else def.layers do
 			for _, take in layer.takes do
 				add(take[1])
 			end
@@ -805,5 +1181,31 @@ function SoundController.preload()
 		end
 	end
 end
+
+-- Con los archivos propios, picar suena con Controllers/SonidoPicar: material, profundidad, rareza y Bloque de la
+-- Suerte. Cambia hit, stage, rockBroken, collect, streak y setDrilling; sin archivos se quedan los de arriba.
+Sonidos.alLlegar(function(tarde: boolean)
+	if tarde then -- han contestado con la partida empezada: se monta ahora lo que se habría montado al arrancar
+		for nombre, def in Sonidos.definiciones() do
+			propios[nombre] = def
+		end
+		PROPIOS = true
+		cascabeles()
+		for id, field in Fields do
+			motivo(id, field)
+		end
+		RunService.Heartbeat:Connect(SoundController.pasoBucles)
+	end
+	local pedido = table.clone(asking)
+	for quien in pedido do
+		SoundController.setDrilling(false, nil, quien) -- el motor de reserva se para: suena uno u otro
+	end
+	require(script.Parent.SonidoPicar)(SoundController)
+	for quien, gira in pedido do
+		if gira then
+			SoundController.setDrilling(true, nil, quien)
+		end
+	end
+end)
 
 return SoundController

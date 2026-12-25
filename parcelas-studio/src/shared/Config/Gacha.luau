@@ -1,5 +1,8 @@
--- Geodas de las tres regiones. Se conservan las claves internas de los datos anteriores.
+-- Geodas de las tres colecciones. De cada geoda sale SIEMPRE un robot minero o, muy de vez en cuando, un
+-- meca de combate (Config/GeodaMecas). Solo se paga con monedas ganadas jugando o con vales del juego.
+-- Se conservan las claves internas de los datos anteriores.
 local Miners = require(script.Parent.Miners)
+local GeodaMecas = require(script.Parent.GeodaMecas)
 
 local Gacha = {}
 
@@ -9,16 +12,23 @@ Gacha.ORDER = { "C", "PC", "R", "E", "L", "M" }
 -- La suerte multiplica estas rarezas (y las mutaciones); lo que suben se quita de las comunes.
 Gacha.LUCKY = { E = true, L = true, M = true }
 
--- Garantías: épico o mejor cada 50 tiradas sin ninguno; legendario a las 400 sin ninguno.
+-- Garantías de robot: épico o mejor a los 50 ROBOTS sin ninguno; legendario a los 400. Los mecas no cuentan.
 Gacha.PITY = { E = 50, L = 400 }
 
--- Precio = precio del taladro de tu zona más alta dentro de la región x PRICE + PRICE_BASE.
--- Reequilibrado del 17-12-2026: una tirada cuesta más o menos lo que ganas en 2 o 3 minutos
--- en esa zona (antes 30 monedas en la primera: se podían encadenar tiradas sin parar).
--- Las probabilidades (ODDS, PITY) NO se han tocado.
-Gacha.PRICE = 0.35
-Gacha.PRICE_BASE = 150
-Gacha.MULTI = { 1 } -- tiradas de golpe
+-- PRECIO por la zona más alta que has abierto (data.zones, 1 a 12): el mismo para las tres colecciones y para
+-- todo el mundo. No mira el saldo ni las horas de nadie. Son de 4 a 6 minutos de ventas de un jugador medio en
+-- esa zona (Codex, 25-12: 1.728 recorridos, 134.784 rocas y 9.414 ventas simuladas).
+Gacha.PRECIOS = { 420, 4000, 11500, 32000, 90000, 255000, 700000, 1800000, 5000000, 14000000, 40000000, 110000000 }
+function Gacha.precio(etapa)
+	return Gacha.PRECIOS[math.clamp(math.floor(tonumber(etapa) or 1), 1, #Gacha.PRECIOS)]
+end
+Gacha.MULTI = { 1 } -- geodas de golpe
+
+-- MECA DE COMBATE: % por geoda mientras quede alguno por conseguir en esa colección, y seguro como mucho al intento
+-- MECA_SEGURO. Intento = geoda en la que podía salir un meca. La geoda reservada para una garantía de robot no es un
+-- intento: en total pueden ser más de MECA_SEGURO geodas.
+Gacha.MECA = 1
+Gacha.MECA_SEGURO = 50
 
 Gacha.CAPSULES = {
 	{ id = 1, name = "Geoda · Superficie", firstZone = 1, lastZone = 4, color = Color3.fromRGB(110, 200, 90) },
@@ -33,8 +43,12 @@ Gacha.LUCK = {
 Gacha.LUCK_CAP = 8 -- por si se juntan todas
 
 Gacha.XP_PER_ROLL = 4
-Gacha.DAILY_HOURS = 20 -- cápsula gratis cada 20 horas
-Gacha.PLAYTIME_MINUTES = 15 -- y un vale por cada 15 minutos jugados
+-- INTERRUPTOR DE LOS VALES SIN PICAR. 0 = no hay: los vales se ganan con actividad (encargos, premios, colección y
+-- sucesos). Con 15 y 20 vuelve lo de antes: 4 geodas por hora conectado y una al día. Están a 0 por el punto 13 de
+-- CODEX-CONTROL-0530 (con 15, bastaban 12 h 30 min sin picar para 50 geodas, o sea un meca seguro). Lo decide josemi.
+-- Los vales que ya tenga cada uno se conservan siempre.
+Gacha.VALE_CADA_MINUTOS = 0 -- un vale por cada tantos minutos conectado
+Gacha.VALE_DIARIO_HORAS = 0 -- un vale de regalo cada tantas horas; llega solo, sin pedirlo
 
 -- Robodéx: cada DEX_STEP entradas nuevas hay premio.
 Gacha.DEX_STEP = 10
@@ -43,6 +57,43 @@ function Gacha.dexReward(milestone)
 		return { slot = 1, tuercas = 50 * milestone }
 	end
 	return { tuercas = 40 * milestone, tickets = milestone % 2 == 0 and 2 or 1 }
+end
+
+-- Huecos de robot que ha ganado con el Robodéx: los de los premios ya cobrados (data.dexClaimed) y ninguno más. Son para
+-- siempre: el relevo de era los conserva, y a quien los perdió antes de esto se le devuelven al entrar (josemi, 25-12).
+function Gacha.dexSlots(data): number
+	local slots = 0
+	for milestone = 1, data.dexClaimed or 0 do
+		slots += Gacha.dexReward(milestone).slot or 0
+	end
+	return slots
+end
+
+-- Cobra en data los premios del Robodéx que le falten y devuelve los textos para contárselo. Se llama en el mismo
+-- paso en que se apunta el robot nuevo, para que se guarde todo junto. Repetirla no da nada dos veces.
+function Gacha.cobrarDex(data)
+	local entradas, textos = 0, {}
+	for _ in data.dex do
+		entradas += 1
+	end
+	while (data.dexClaimed or 0) < math.floor(entradas / Gacha.DEX_STEP) do
+		data.dexClaimed = (data.dexClaimed or 0) + 1
+		local premio, partes = Gacha.dexReward(data.dexClaimed), {}
+		if premio.tuercas then
+			data.tuercas += premio.tuercas
+			table.insert(partes, premio.tuercas .. " tuercas")
+		end
+		if premio.tickets then
+			data.tickets += premio.tickets
+			table.insert(partes, premio.tickets .. (if premio.tickets == 1 then " vale de geoda" else " vales de geoda"))
+		end
+		if premio.slot then
+			data.questSlots += premio.slot
+			table.insert(partes, "+1 hueco de robot")
+		end
+		table.insert(textos, string.format("Robodéx: %d robots. Premio: %s y +1 %% de suerte", data.dexClaimed * Gacha.DEX_STEP, table.concat(partes, ", ")))
+	end
+	return textos
 end
 
 -- Tabla de % reales con una suerte dada. Siempre suma 100.
@@ -165,24 +216,27 @@ function Gacha.capsule(id)
 	return Gacha.CAPSULES[id]
 end
 
--- Los dos bonos suman 62 %. El 1 % de combate pasa al minero si no hay candidato.
--- Las garantías originales prevalecen frente a cualquier otro resultado.
-local Brainbots = require(script.Parent.Brainbots)
-function Gacha.geode(data, region)
-	local _, forced = Gacha.finalOdds(1, data.gacha.sinceE, data.gacha.sinceL)
-	local pool = {}
-	local cap = Gacha.CAPSULES[region]
-	if not forced then
-		local owned = data.brainbots and data.brainbots.owned or {}
-		for _, bot in Brainbots.List do
-			if bot.zone >= cap.firstZone and bot.zone <= math.min(data.zones or 1, cap.lastZone) and not owned[bot.id] then
-				table.insert(pool, bot.id)
-			end
-		end
+-- Lo que puede salir en la PRÓXIMA geoda de una colección, con las garantías ya aplicadas. Con esto sortea el
+-- servidor y con esto pinta los % el panel: no hay otra cuenta en ningún sitio.
+--   miner + meca = 100. odds = % real de cada rareza de robot en esta geoda (suman miner).
+--   Si toca una garantía de robot (épico o legendario) sale el robot, y el contador del meca espera sin
+--   perderse; si toca la del meca, sale el meca y esperan los contadores de los robots.
+function Gacha.geode(data, coleccion, luck)
+	local odds, forced = Gacha.finalOdds(luck or 1, data.gacha.sinceE, data.gacha.sinceL)
+	local mecas, total = GeodaMecas.quedan(data, coleccion)
+	local seguidas = math.max(0, tonumber(type(data.geodas) == "table" and data.geodas.sinMeca) or 0)
+	local elegible = not forced and #mecas > 0
+	local seguro = elegible and seguidas + 1 >= Gacha.MECA_SEGURO
+	local meca = if seguro then 100 elseif elegible then Gacha.MECA else 0
+	local miner = 100 - meca
+	for key, chance in odds do
+		odds[key] = chance * miner / 100
 	end
-	local battle = #pool > 0 and 1 or 0
-	return { speed = forced and 0 or 32, ores = forced and 0 or 30, combat = battle,
-		miner = forced and 100 or 38 - battle, pool = pool }
+	return {
+		miner = miner, meca = meca, odds = odds, forced = forced, elegible = elegible, seguro = seguro,
+		mecas = mecas, total = total, propios = total - #mecas, -- los que quedan por salir, cuántos hay y cuántos tienes
+		faltan = math.max(1, Gacha.MECA_SEGURO - seguidas), -- INTENTOS que faltan, como mucho, para el meca seguro
+	}
 end
 
 return Gacha

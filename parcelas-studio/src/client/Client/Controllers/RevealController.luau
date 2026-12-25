@@ -9,6 +9,7 @@ local Minerals=require(Shared.Config.Minerals)
 local MineralModels=require(Shared.MineralModels)
 local IconosTexto=require(Shared.IconosTexto)
 local Atlas=require(Shared.AtlasTaller)
+local VitrinaModelo=require(Shared.VitrinaModelo)
 local Ui=require(script.Parent.Ui)
 local UiKit=require(script.Parent.UiKit)
 local Juice=require(script.Parent.Juice)
@@ -48,13 +49,8 @@ local function beam(position, color, rarity)
 	task.delay(time + 0.1, pillar.Destroy, pillar)
 end
 
--- El Bloque de la Suerte se llama ahora Prisma de la Suerte. Solo cambia lo que se lee: el servidor y
--- los dibujos (IconosTexto) siguen con el nombre de siempre.
 local function shown(text)
-	text = string.gsub(tostring(text or ""), "([Bb])loque(s?) de la [Ss]uerte", function(first, plural)
-		return (if first == "B" then "Prisma" else "prisma") .. plural .. " de la Suerte"
-	end)
-	return text
+	return tostring(text or "")
 end
 
 
@@ -104,12 +100,17 @@ local function copy(info)
 	elseif info.kind=="shiny" and ore then
 		return "BRILLANTE",ore,detail
 	end
-	local types={vein="VETA",navidad="NAVIDAD",premio="PREMIO",lucky="PRISMA DE LA SUERTE"}
+	local types={vein="VETA",navidad="NAVIDAD",premio="PREMIO",lucky="BLOQUE DE LA SUERTE",muestra="MUESTRA ÚNICA",zona="ZONA COMPLETA",
+		explora="LUGAR DESCUBIERTO",profundidad="RÉCORD"}
 	local label=types[info.kind] or "HALLAZGO"
 	return label, name,detail
 end
 local function artwork(card,info)
 	local ore=type(info.ore)=="string" and info.ore
+	if info.kind=="muestra" and ore then -- muestra única de la colección: no tiene dibujo, sale su modelo
+		UiKit.viewport(card,VitrinaModelo.muestra(ore),{Size=S(1,1),ZIndex=5},math.rad(35))
+		return
+	end
 	local drawing=IconosTexto.texto(info.title) or IconosTexto.texto(info.text)
 	local image=ore and Atlas.new(ore)
 	if not image and ore then

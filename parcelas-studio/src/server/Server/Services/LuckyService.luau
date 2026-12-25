@@ -1,4 +1,4 @@
--- Prisma de la Suerte (antes Bloque de la Suerte; los nombres internos no cambian, que están en las
+-- Bloque de la Suerte (el modelo es un prisma, Shared/PrismaModel; los nombres internos no cambian, que están en las
 -- partidas guardadas). Números y premios en Config/LuckyBlock. Todo se decide aquí; el cliente
 -- (SuerteController) solo pinta el arcoíris, la flecha y el panel de probabilidades.
 --   * Cada roca que rompes tú en una planta suma 1 a data.lucky.since y tira la probabilidad de la
@@ -57,6 +57,16 @@ function LuckyService.blockOf(player)
 	return block
 end
 
+-- El suelo de la mina se ha roto y el bloque ha bajado con él: ahora es otra pieza, con la vida que le quedaba
+-- (MinaNiveles). Sigue siendo el de su dueño.
+function LuckyService.mudado(old, new)
+	for player, block in blocks do
+		if block == old then
+			blocks[player] = new
+		end
+	end
+end
+
 ------------------------------------------------------------------ APARECER
 function LuckyService.spawn(player, data, floor, position)
 	floor = math.clamp(tonumber(floor) or 1, 1, #Fields)
@@ -68,7 +78,7 @@ function LuckyService.spawn(player, data, floor, position)
 	block.Anchored = true
 	block.CanCollide = true
 	block.Material = Enum.Material.SmoothPlastic
-	block.Color = Color3.fromRGB(56, 40, 104)
+	block.Color = Color3.fromRGB(244, 156, 24) -- solo se ve si el cliente no llega a poner el modelo
 	block.Position = position + Vector3.new(0, HEIGHT / 2, 0)
 	block:SetAttribute("Lucky", true)
 	block:SetAttribute("OwnerId", player.UserId)
@@ -84,7 +94,7 @@ function LuckyService.spawn(player, data, floor, position)
 	block.Parent = folder
 	block:AddTag("Rock")
 	blocks[player] = block
-	GameService.notify(player, "¡Ha salido un Prisma de la Suerte! Rómpelo")
+	GameService.notify(player, "¡Ha salido un Bloque de la Suerte! Rómpelo")
 	return block
 end
 
@@ -177,7 +187,7 @@ function LuckyService.open(player, data, rock)
 	if prize.rarity >= 5 then
 		for _, other in Players:GetPlayers() do
 			if other ~= player then
-				GameService.notify(other, string.format("¡%s ha sacado %s en un Prisma de la Suerte! (%s)", player.DisplayName, prize.name, Plantas.name(floor)))
+				GameService.notify(other, string.format("¡%s ha sacado %s en un Bloque de la Suerte! (%s)", player.DisplayName, prize.name, Plantas.name(floor)))
 			end
 		end
 	end

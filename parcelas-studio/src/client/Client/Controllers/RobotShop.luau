@@ -1,128 +1,226 @@
--- Tienda de robots para peques (19-12-2026). Dos pestañas:
---   · ROBOTS: una tarjeta por robot con un solo botón debajo. Si no lo tienes, el botón lo
---     compra (monedas). Si ya lo tienes, lo mejora (también con monedas). A la derecha, la ficha
---     del robot elegido: dónde trabaja ([<] Contigo / una mina [>]), COMPRAR y MEJORAR.
---   · MINAS: cuántos robots trabajan (y el botón de un sitio más) y, por cada mina abierta,
---     cuántos robots hay en ella y cuántas monedas por minuto venden.
--- Antes había COMPRAR / MIS ROBOTS, solo un robot de cada zona se compraba con monedas, los
--- otros salían con candado y «Abre la zona N» aunque la zona estuviera abierta, y mejorar
--- costaba tuercas. Ahora el servidor (MinerService) dice qué se ve y cuánto cuesta.
+-- Tienda de robots (josemi, 25-12: «más fácil e intuitiva y que se guíe al jugador»). Tres pestañas:
+--   · MIS ROBOTS: arriba, cuánto ganan entre todos («N monedas por minuto») y TU SIGUIENTE PASO, una
+--     sola tarjeta con un solo botón (RobotGuia elige lo que antes se paga). Debajo, una fila por
+--     robot: lo que gana él, MEJORAR y CONMIGO / A PICAR.
+--     Si aún no tienes ninguno, TU PRIMER AYUDANTE: el robot picando, cargando y vendiendo
+--     (EscenaAyudante), lo que cuesta, lo que gana, cuánto te falta y un botón que siempre sirve.
+--   · COMPRAR: los robots en venta, el que más conviene primero, con lo que sumaría cada uno, y
+--     el botón de un sitio más. Con el equipo lleno, el nuevo releva a otro (arriba dice a quién).
+--   · MI MINA: tu mina privada (RobotMina): enviar y recoger, lo que ganan y para qué ahorran.
+-- Dónde pica cada uno ya no se elige: van solos a tu mejor mina (Work "mejor"). Solo se elige entre CONMIGO y MI MINA.
 --
---   local shop = RobotShop.create(gui, { request = request, buyProduct = buyProduct })
+--   local shop = RobotShop.create(gui, { request = request, buyProduct = buyProduct, hint = hint, ir = ir })
+--     hint(true | false): hay (o ya no) un paso fácil que dar, para la etiqueta del botón del HUD.
+--     ir("Sell" | "Mine" | "Privada"): viaja al puesto, a picar o a tu mina privada (TravelController.go).
 --   shop.render(state)          -- con cada estado del juego (solo usa las monedas)
 --   shop.renderRobots(packet)   -- estado de los robots (la tienda ya escucha Remotes.RobotState)
 --   shop.renderQuest(quest)     -- se acepta y no hace nada (antes: tuercas)
---   shop.open(1 o 2)            -- abre la ventana en esa pestaña
+--   shop.open(1, 2 o 3, id?)    -- abre la ventana en esa pestaña, en la fila de ese robot
+--     También se abre tocando a un robot tuyo en el mundo (RobotToque).
+--   shop.abrirMina()            -- la pestaña MI MINA; también con Remotes.OpenShop "Miners", "mina" (el taller de la mina)
 --
--- Remotos: Remotes.RobotWork (RemoteFunction: "State", "Upgrade" id, "Work" { id, where }) y
--- Remotes.RobotState (RemoteEvent). Comprar va por Request "BuyMiner" y un sitio más por
+-- Remotos: Remotes.RobotWork (RemoteFunction: "State", "Upgrade" id, "Work" { id, where }, "Relevo" id, "Enviar" { id },
+-- "Recoger" { id? }, "Mejores")
+-- y Remotes.RobotState (RemoteEvent). Comprar va por Request "BuyMiner" y un sitio más por
 -- Request "UpgradeMine" "Slots". El cliente solo pide y dibuja: el servidor lo comprueba todo.
+-- Lo que cuesta monedas lleva el precio que ponía el botón (Shared.Compra): si ya no es ese, no se cobra.
 --
--- Rendimiento: cerrada, la tienda solo guarda el estado y se repinta al abrir. El robot 3D de
--- cada tarjeta se crea una vez; la ficha solo rehace su robot al cambiar de robot.
+-- La ventana grande y la de móvil usan las MISMAS piezas: solo cambian de sitio (arrange). Cerrada, la
+-- tienda solo guarda el estado; el robot 3D de cada fila se crea una vez.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Combate = require(Shared.Config.Combate)
+local Fields = require(Shared.Config.Fields)
 local Miners = require(Shared.Config.Miners)
+local Tutorial = require(Shared.Config.Tutorial)
+local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
 local Icons = require(Shared.Icons)
 local NumberFormat = require(Shared.NumberFormat)
+local RobotGuia = require(Shared.RobotGuia)
+local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 local Filigrana = require(script.Parent.Filigrana)
+local EscenaAyudante = require(script.Parent.EscenaAyudante)
+local RobotMina = require(script.Parent.RobotMina)
+local RobotToque = require(script.Parent.RobotToque)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local COLORS = UiKit.COLORS
 local WHITE = Color3.new(1, 1, 1)
+local GOLD = Color3.fromRGB(255, 214, 92)
+local LEFT = Enum.TextXAlignment.Left
 
 local RobotShop = {}
 
--- Ventana de 880 x 430 (UiKit la ajusta a la pantalla): 4 columnas de tarjetas y la ficha.
-local SIZE = Vector2.new(880, 430)
-local CARD = Vector2.new(132, 182) -- tarjeta (132 de alto) y su botón (44) debajo
-local CARD_HEIGHT = 132
+local SIZE = Vector2.new(880, 430) -- la ventana grande; UiKit la ajusta a la pantalla
+local PAGE = Vector2.new(852, 306) -- lo que queda para cada pestaña
 local BUTTON_HEIGHT = 44 -- el botón más pequeño de la versión grande
-local SPIN_SPEED = 0.9 -- rad/s del robot de la ficha
-local WITH_ME = "conmigo" -- igual que en MinerService
-local STORED = "almacen" -- solo para dibujar: todos guardados en el almacén
-local NARROW = 440 -- por debajo de este ancho (px reales), la compacta va en columna
+local SPIN_SPEED = 0.9 -- rad/s del robot de la tarjeta
+local WITH_ME, BEST = "conmigo", "mejor" -- igual que en MinerService
+local WIDE, MEDIUM = 700, 420 -- anchos: ventana grande, móvil tumbado y, por debajo, móvil de pie
+local SURE_SECONDS = 4 -- una compra que casi no suma pide un segundo toque
+local LOOK_SECONDS = 1 -- con precios recién cambiados, el toque que ya iba de camino no compra
+local CALM_SECONDS, QUICK_SECONDS = 0.5, 0.25 -- recién comprado (o mejorado, que se hace de seguido), el segundo toque de un doble toque
+local ANSWER_SECONDS = 3 -- lo que se espera la respuesta de una compra antes de dejar pedir otra
+local EASY = 0.25 -- se avisa en el HUD si el paso es gratis o cuesta como mucho esta parte de tus monedas
 
-local function roleText(def): string
-	local role = Miners.ROLES[def.role]
-	local text = role.text
-	if role.bonus then
-		text = string.format(text, role.bonus[def.rarity])
-	end
-	return text
+local function money(n: number): string
+	return NumberFormat(math.floor(n))
 end
-
-local function robotView(parent: Instance, minerId: string, props: { [string]: any })
-	return UiKit.viewport(parent, Models.miner(minerId), props, math.pi)
+local function perMinute(n: number): string
+	n = math.floor(n)
+	return money(n) .. (if n == 1 then " moneda" else " monedas") .. " por minuto"
 end
-
 local function faltan(n: number): string
 	return "Faltan " .. NumberFormat(n)
 end
-
--- Lo que suma una compra, tal como lo manda el servidor (monedas por minuto), y si casi no ayuda.
-local function gainText(gain: number?, weak: boolean?): string
-	if not gain then
-		return ""
-	end
-	local n = math.floor(gain)
-	if weak then
-		return "Casi no suma" .. (if n >= 1 then ": +" .. NumberFormat(n) .. "/min" else "")
-	end
-	return if n >= 1 then "≈ +" .. NumberFormat(n) .. " monedas/min" else ""
+-- Lo que hace cada uno cuando va contigo, en cuatro palabras.
+local CONTIGO = {
+	picador = "Pica más que nadie",
+	acarreador = "En la mina da un +%d %%",
+	buscador = "Te da más suerte",
+	mecanico = "+%d %% a tu taladro",
+	especialista = "Triple daño en su zona",
+	guardian = if Combate.ON then "Doble daño al luchar" else "Pica a tu lado",
+}
+local TABS = { "MIS ROBOTS", "COMPRAR", "MI MINA" }
+local SHORT = { "ROBOTS", "COMPRAR", "MI MINA" } -- en móvil tumbado
+local MINE_TAB = 3
+local function roleText(def): string
+	local bonus = Miners.ROLES[def.role].bonus
+	return string.format(CONTIGO[def.role] or "", bonus and bonus[def.rarity] or 0)
 end
-local function paintGain(label: TextLabel, text: string, weak: boolean?)
-	label.Text = text
-	label.TextColor3 = if weak then COLORS.cantAfford else COLORS.soft
-	label.Visible = text ~= ""
+local function robotView(parent: Instance, minerId: string)
+	return UiKit.viewport(parent, Models.miner(minerId), { Size = UDim2.fromScale(1, 1), ZIndex = 2 }, math.pi)
 end
-
 local function at(object: GuiObject, x: number, y: number, w: number, h: number)
 	object.AnchorPoint = Vector2.zero
-	object.Position = UDim2.fromOffset(x, y)
-	object.Size = UDim2.fromOffset(w, h)
+	object.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
+	object.Size = UDim2.fromOffset(math.floor(w), math.floor(h))
 end
 
-function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) -> (), buyProduct: (string) -> () })
-	local window = UiKit.window(gui, "Miners", "ROBOTS", "robot", COLORS.blue, SIZE, { "ROBOTS", "MINAS" })
-	window.ownCompact = true -- trae su versión compacta para móvil (abajo)
+function RobotShop.create(gui: Instance, callbacks: { request: (string, any?, any?, any?) -> (), buyProduct: (string) -> (), hint: ((boolean) -> ())?, ir: ((string) -> ())? })
+	local window = UiKit.window(gui, "Miners", "ROBOTS", "robot", COLORS.blue, SIZE, TABS)
+	window.ownCompact = true -- trae su versión para móvil (abajo)
 	local state: any = nil -- estado del juego (monedas)
 	local robo: any = nil -- estado de los robots (MinerService.state)
-	local selected: string? = nil
-	local pending: { [string]: any } = {} -- dónde se pidió que trabaje, hasta el siguiente estado
+	local pending: { [string]: string } = {} -- «conmigo» o «mejor», hasta que contesta el servidor
+	local sure: { [string]: number } = {} -- compras que casi no suman, a la espera del segundo toque
+	local moved: { [string]: number } = {} -- compras a las que les ha cambiado el precio: se avisa y se vuelve a pedir
+	local fresh: { [string]: number } = {} -- precios que acaban de cambiar a la vista: hasta cuándo hay que mirarlos
+	local paying: { [string]: any } = {} -- la petición en marcha de cada compra: se espera su respuesta aunque cambie la ficha
+	-- La última compra: cuál, cuándo, en qué punto de la pantalla y hasta cuándo no cuenta otro toque ahí.
+	local last = { key = "", at = -math.huge, spot = Vector2.zero, calm = 0 }
 	local compactMode = false
-	local renderAll: () -> () = function() end -- la de verdad, al final (antes no hay nada que pintar)
+	local focus: string? = nil -- robot que se acaba de tocar en el mundo: su fila, a la vista y marcada
+	local layout = { band = 0, inside = false, width = PAGE.X, tall = PAGE.Y, free = false, done = false }
+	local renderAll: () -> () = function() end -- la de verdad, al final
+	local openMine: () -> () = function() end -- también
 
 	local function coins(): number
 		return if state then state.coins or 0 else 0
 	end
+	local function full(): boolean
+		return robo.used >= robo.slots
+	end
+	local function owned(info): boolean
+		return info.count + info.stored > 0
+	end
+
+	-- Etiqueta del botón ROBOTS: solo si el paso no se come el ahorro para el taladro.
+	local hinted = nil
+	local function hint()
+		if not callbacks.hint or not robo or not state then
+			return
+		end
+		local step = RobotGuia.paso(robo, coins())
+		local easy = step.que ~= "tope" and step.falta == 0 and (step.cost or 0) + (step.extra or 0) <= coins() * EASY
+		if easy ~= hinted then
+			hinted = easy
+			callbacks.hint(easy)
+		end
+	end
 
 	------------------------------------------------------------------ REMOTOS
+	local function timed(packet) -- el premio x2 trae lo que le queda: se apunta cuándo acaba
+		if type(packet.ventaja) == "table" then
+			packet.ventaja.hasta = os.clock() + packet.ventaja.segundos
+		end
+		return packet
+	end
 	local workRemote: RemoteFunction? = nil
-	local function ask(action: string, arg: any?)
+	local function ask(action: string, arg: any?, failed: (() -> ())?, visto: any?, hecho: any?)
 		local remote = workRemote
 		if not remote then
 			return
 		end
 		task.spawn(function()
-			local ok, result = pcall(function()
-				return remote:InvokeServer(action, arg)
+			local ok, result, text, info = pcall(function()
+				return remote:InvokeServer(action, arg, visto)
 			end)
-			if ok and action == "State" and type(result) == "table" and not robo then
-				robo = result
-				renderAll()
+			if hecho then
+				hecho(ok and result == true, text, info)
+			end
+			if action == "State" then
+				if ok and type(result) == "table" and not robo then
+					robo = timed(result)
+					hint()
+					renderAll()
+				end
+			elseif failed and not (ok and result) then
+				failed()
 			end
 		end)
 	end
+	-- Subir de nivel se hace de seguido.
+	local function rest(): number
+		return if string.sub(last.key, 1, 7) == "mejorar" then QUICK_SECONDS else CALM_SECONDS
+	end
+	-- Lo que cuesta cada botón de comprar.
+	local function prices(packet): { [string]: number }
+		local out = { sitio = packet.slotCost or nil }
+		for id, info in packet.robots do
+			out["comprar" .. id], out["mejorar" .. id] = info.price or nil, info.upgrade or nil
+		end
+		return out
+	end
+	-- Llega otra ficha con la ventana abierta: un precio que ha cambiado hay que verlo antes de pagarlo, y si cambia por lo
+	-- que se acaba de comprar, también se mueve lo que hay bajo el dedo (josemi, 25-12: dos toques a 200 ms, 100 y 1.500).
+	local function changed(packet)
+		local now = os.clock()
+		local mine = now - last.at < ANSWER_SECONDS
+		local before = prices(robo)
+		for key, price in prices(packet) do
+			if before[key] and before[key] ~= price and not (mine and key == last.key and rest() == QUICK_SECONDS) then
+				fresh[key] = now + LOOK_SECONDS
+			end
+		end
+		if mine then
+			last.calm = now + rest()
+		end
+	end
+	-- «Robots a tope» (premio del Bloque de la Suerte): { mult, segundos } con lo que le queda ahora, o nil.
+	local function extra(): any
+		local prize = robo and robo.ventaja
+		local left = prize and (prize.hasta or 0) - os.clock() or 0
+		return if left > 0 then { mult = prize.mult, segundos = left } else nil
+	end
+	local function extraText(): string?
+		local prize = extra()
+		return prize and string.format("¡x%g durante %d min!", prize.mult, math.ceil(prize.segundos / 60))
+	end
 	local function setRobots(packet)
 		if type(packet) == "table" and type(packet.robots) == "table" and type(packet.places) == "table" then
-			robo = packet
+			if robo and window.frame.Visible then
+				changed(packet)
+			end
+			robo = timed(packet)
 			pending = {}
+			hint()
 			renderAll()
 		end
 	end
@@ -132,6 +230,15 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 			ask("State") -- por si el primer RobotState llegó antes que la tienda
 		elseif child.Name == "RobotState" and child:IsA("RemoteEvent") then
 			child.OnClientEvent:Connect(setRobots)
+		elseif child.Name == "OpenShop" and child:IsA("RemoteEvent") then
+			-- El taller de tu mina (GameService). El HUD también oye este aviso y abre la primera pestaña: esto va después.
+			child.OnClientEvent:Connect(function(key, tab)
+				if key == "Miners" and tab == "mina" then
+					task.defer(function()
+						openMine()
+					end)
+				end
+			end)
 		end
 	end
 	for _, child in remotes:GetChildren() do
@@ -139,763 +246,1004 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	end
 	remotes.ChildAdded:Connect(hook)
 
-	------------------------------------------------------------------ QUÉ SE ENSEÑA
-	-- Robots del estado en el orden de la lista (por zona y rareza); los de Robux al final.
-	local function entries()
-		local out = {}
-		for id, info in (if robo then robo.robots else {}) do
-			local def = Miners.byId[id]
-			if def then
-				table.insert(out, { def = def, info = info })
-			end
-		end
-		table.sort(out, function(a, b)
-			local ra, rb = a.def.currency == "robux", b.def.currency == "robux"
-			if ra ~= rb then
-				return rb
-			end
-			if a.def.order ~= b.def.order then
-				return (a.def.order or 0) < (b.def.order or 0)
-			end
-			return a.def.id < b.def.id
-		end)
-		return out
-	end
-	local function pickDefault(list)
-		for _, e in list do
-			if e.def.id == selected then
-				return
-			end
-		end
-		selected = if list[1] then list[1].def.id else nil
-	end
-	local function owned(info): boolean
-		return info.count + info.stored > 0
-	end
-	local function full(): boolean
-		return robo.used >= robo.slots
-	end
-	-- Dónde está ahora: "conmigo", una mina (zona o "privada") o "almacen".
-	local function placeNow(id: string, info): any
-		if pending[id] ~= nil then
-			return pending[id]
-		elseif info.count == 0 then
-			return STORED
-		elseif info.followers >= info.count then
-			return WITH_ME
-		end
-		return info.place
-	end
-	local function placeLabel(place: any): string
-		if place == WITH_ME then
-			return "Contigo"
-		elseif place == STORED then
-			return "En el almacén"
-		end
-		for _, p in robo.places do
-			if p.id == place then
-				return p.name
-			end
-		end
-		return "Mina"
-	end
-	-- Lo que impide comprarlo ahora (o nil). Las mismas reglas que el servidor.
-	local function blocker(def, info): string?
-		if def.currency == "robux" or not info.price then
-			return nil
-		elseif not info.forSale then
-			return "Se compra al abrir la zona " .. def.zone
-		elseif full() then
-			return "No caben más robots: compra un sitio"
-		elseif coins() < info.price then
-			local n = info.price - coins()
-			return "Te faltan " .. NumberFormat(n) .. (if n == 1 then " moneda" else " monedas")
-		end
-		return nil
-	end
-
 	------------------------------------------------------------------ ACCIONES
-	local function shake(a: UiKit.Button?, b: UiKit.Button?)
-		if a then
-			a.shake()
+	-- Comprar con el precio a la vista. Mientras contesta, los toques de más no piden otra vez. Si el precio ha
+	-- cambiado (abrir una parcela los sube todos) no se ha cobrado nada: sale el nuevo, se avisa y hace falta otro toque.
+	-- ¿El segundo toque de un doble toque? En el mismo botón o en el que la ficha nueva ha puesto en ese punto.
+	local function double(key: string, button): boolean
+		local from, size, spot = button.frame.AbsolutePosition, button.frame.AbsoluteSize, last.spot
+		return last.calm > os.clock() and (key == last.key or (spot.X >= from.X and spot.Y >= from.Y and spot.X <= from.X + size.X and spot.Y <= from.Y + size.Y))
+	end
+	local function pay(key: string, price: number, button, send: (any, any) -> ())
+		local now = os.clock()
+		local stale = state ~= nil and state.zones ~= nil and robo.zones ~= state.zones -- los nuevos vienen de camino
+		if paying[key] and paying[key].hasta > now then
+			return
+		elseif stale or (fresh[key] or 0) > now then
+			moved[key] = now + SURE_SECONDS
+			button.shake()
+			return
+		elseif double(key, button) then
+			button.shake()
+			return
 		end
-		if b and b ~= a then
-			b.shake()
+		moved[key] = nil
+		local from, size = button.frame.AbsolutePosition, button.frame.AbsoluteSize
+		local this = { key = key, at = now, spot = Vector2.new(from.X + size.X / 2, from.Y + size.Y / 2), calm = 0, hasta = now + ANSWER_SECONDS }
+		last, paying[key] = this, this
+		send({ precio = price }, function(ok, _, info)
+			local why = type(info) == "table" and info.motivo
+			local done = ok or why == "repetida" -- lo compró un intento anterior
+			if done and last.key == key then
+				last.calm = os.clock() + rest()
+			end
+			if paying[key] ~= this then
+				return -- contesta a un intento viejo: el de ahora sigue en marcha (josemi, 25-12: salían tres órdenes)
+			end
+			paying[key] = nil
+			if not done then
+				this.calm, this.at = 0, -math.huge -- no se ha comprado nada: se puede volver a pedir ya
+				button.shake()
+				if why == "precio" then
+					moved[key] = os.clock() + SURE_SECONDS
+				end
+			end
+			renderAll()
+		end)
+	end
+	local function buySlot(button)
+		if robo and robo.slotCost and coins() >= robo.slotCost then
+			pay("sitio", robo.slotCost, button, function(visto, hecho)
+				visto.sitio = robo.slots + 1 -- cuál se compra
+				callbacks.request("UpgradeMine", "Slots", visto, hecho)
+			end)
+		else
+			button.shake()
 		end
 	end
-	-- Comprar: con Robux abre la compra de Roblox; sin sitio, compra un sitio; si no llega, tiembla.
-	local function buy(id: string, pressed: UiKit.Button?, other: UiKit.Button?)
+	-- Una compra que casi no suma pide otro toque. Devuelve true si ya se puede seguir.
+	local function certain(key: string, weak: boolean?): boolean
+		local left = (sure[key] or 0) - os.clock()
+		if weak and left > SURE_SECONDS - QUICK_SECONDS then
+			return false -- la pregunta acaba de salir: ese toque aún no la contesta
+		elseif not weak or left > 0 then
+			sure[key] = nil
+			return true
+		end
+		sure[key] = os.clock() + SURE_SECONDS
+		task.delay(SURE_SECONDS + 0.1, function()
+			renderAll()
+		end)
+		return false
+	end
+	local noRoom = function() end -- enseña el botón de un sitio más (lo pone la pestaña COMPRAR)
+	-- Con el equipo lleno y sin mejorar a nadie, uno que no tienes solo se compra para la colección.
+	local function shelf(info): boolean
+		return full() and not info.swap and not owned(info)
+	end
+	local function buy(id: string, button)
 		local def, info = Miners.byId[id], robo and robo.robots[id]
 		if not def or not info then
 			return
-		end
-		if def.currency == "robux" then
+		elseif def.currency == "robux" then
 			callbacks.buyProduct(def.id)
-		elseif info.price and info.forSale and full() then
-			if robo.slotCost and coins() >= robo.slotCost then
-				callbacks.request("UpgradeMine", "Slots")
-			else
-				shake(pressed, other)
-			end
-		elseif not info.price or blocker(def, info) then
-			shake(pressed, other)
+			return
+		elseif not info.price or not info.forSale or coins() < info.price then
+			button.shake()
+			return
+		elseif full() and not info.swap and owned(info) then -- con él no se gana más: haría falta otro sitio
+			button.shake()
+			noRoom()
+			return
+		elseif not certain("comprar" .. id, info.buyWeak or shelf(info)) then
+			button.shake()
 		else
-			callbacks.request("BuyMiner", def.id)
+			pay("comprar" .. id, info.price, button, function(visto, hecho)
+				visto.coleccion = if shelf(info) then true else nil -- irá al almacén: ya lo ha visto y ha tocado dos veces
+				visto.tengo = info.count + info.stored -- si un intento anterior ya lo compró, no compra otro
+				callbacks.request("BuyMiner", id, visto, hecho)
+			end)
 		end
-	end
-	local function upgrade(id: string, pressed: UiKit.Button?, other: UiKit.Button?)
-		local info = robo and robo.robots[id]
-		if not info or not info.upgrade or coins() < info.upgrade then
-			shake(pressed, other)
-			return
-		end
-		ask("Upgrade", id)
-	end
-	-- Flechas de «dónde trabaja»: Contigo y cada mina abierta, en vuelta.
-	local function move(id: string, step: number)
-		local info = robo and robo.robots[id]
-		if not info or not owned(info) then
-			return
-		end
-		local cycle = { WITH_ME }
-		for _, p in robo.places do
-			table.insert(cycle, p.id)
-		end
-		local now = placeNow(id, info)
-		local index = 0
-		for i, place in cycle do
-			if place == now then
-				index = i
-			end
-		end
-		if index == 0 then
-			-- Desde el almacén, [>] lo lleva contigo y [<] a la última mina.
-			index = if step > 0 then 0 else 1
-		end
-		local where = cycle[(index - 1 + step) % #cycle + 1]
-		pending[id] = where
-		ask("Work", { id = id, where = where })
 		renderAll()
 	end
-
-	------------------------------------------------------------------ CABECERA
-	-- Robots trabajando y monedas, entre el título y la X.
+	local function upgrade(id: string, button)
+		local info = robo and robo.robots[id]
+		if not info or not info.upgrade or coins() < info.upgrade or not certain("mejorar" .. id, info.upWeak) then
+			button.shake()
+		else
+			pay("mejorar" .. id, info.upgrade, button, function(visto, hecho)
+				ask("Upgrade", id, nil, visto, hecho)
+			end)
+		end
+		renderAll()
+	end
+	local function send(id: string, where: string, button)
+		if pending[id] then
+			return
+		end
+		pending[id] = where
+		ask("Work", { id = id, where = where }, function()
+			pending[id] = nil
+			button.shake()
+			renderAll()
+		end)
+		renderAll()
+	end
+	local function deploy(id: string, button)
+		local info = robo and robo.robots[id]
+		if info and full() and not info.swap then
+			button.shake()
+			noRoom()
+			return
+		end
+		ask("Relevo", id, function()
+			button.shake()
+		end)
+	end
 	local function combatWorkshop()
 		window.close()
 		require(script.Parent.BrainbotController).open()
 	end
-	local heading=window.header:FindFirstChildWhichIsA("TextLabel")
-	if heading then heading.Size=UDim2.fromOffset(220,38) end
-	UiKit.button(window.header,{Name="Combate",Size=UDim2.fromOffset(185,46),Position=UDim2.fromOffset(321,4)},"ESPECIALES",COLORS.purple,"bbWorkshop",combatWorkshop)
-	local slotsLabel = UiKit.label(window.header, { Size = UDim2.fromOffset(150, 26), Position = UDim2.new(1, -350, 0, 14), TextXAlignment = Enum.TextXAlignment.Right })
+
+	------------------------------------------------------------------ CABECERA
+	local heading = window.header:FindFirstChildWhichIsA("TextLabel")
+	if heading then
+		heading.Size = UDim2.fromOffset(220, 38)
+	end
+	UiKit.button(window.header, { Name = "Combate", Size = UDim2.fromOffset(185, 46), Position = UDim2.new(1, -384, 0, 4) }, "ESPECIALES", COLORS.purple, "bbWorkshop", combatWorkshop)
 	local coinBox = UiKit.box(window.header, { Name = "Monedas", Size = UDim2.fromOffset(124, 36), Position = UDim2.new(1, -180, 0, 9) }, COLORS.well, 17, true)
 	local coinIcon = Icons.new(coinBox, "coin", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(-10, -3), ZIndex = 3 })
-	local coinText = UiKit.label(coinBox, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = Enum.TextXAlignment.Left })
+	local coinText = UiKit.label(coinBox, { Size = UDim2.new(1, -40, 1, -8), Position = UDim2.fromOffset(34, 4), TextXAlignment = LEFT })
 	Filigrana.dial(coinBox, coinIcon, coinText, "r5", 0.26) -- como los diales de la cabina
 
-	------------------------------------------------------------------ FICHA (GRANDE Y COMPACTA)
-	local function fichaParts(box: GuiObject)
-		local f: any = { box = box }
-		f.stage = UiKit.box(box, { Size = UDim2.fromOffset(72, 72) }, COLORS.well, 12)
-		f.name = UiKit.label(box, { Size = UDim2.fromOffset(100, 24), TextXAlignment = Enum.TextXAlignment.Left })
-		f.kind = UiKit.label(box, { Size = UDim2.fromOffset(100, 18), TextXAlignment = Enum.TextXAlignment.Left }, true)
-		f.hint = UiKit.label(box, { Size = UDim2.fromOffset(100, 36), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
-		-- Fila «dónde trabaja»: [<] Contigo [>]
-		f.where = UiKit.new("Frame", { Name = "Donde", BackgroundTransparency = 1, Size = UDim2.fromOffset(100, 44) }, box)
-		f.prev = UiKit.button(f.where, { Name = "Anterior", Size = UDim2.new(0, 44, 1, 0) }, "<", COLORS.blue, nil, function()
-			if selected then
-				move(selected, -1)
-			end
-		end)
-		f.next = UiKit.button(f.where, { Name = "Siguiente", Size = UDim2.new(0, 44, 1, 0), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0) }, ">", COLORS.blue, nil, function()
-			if selected then
-				move(selected, 1)
-			end
-		end)
-		local placeBox = UiKit.box(f.where, { Name = "Sitio", Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(50, 0) }, COLORS.well, 12, true)
-		f.icons = {}
-		for _, icon in { "follow", "bag", "mine" } do
-			f.icons[icon] = Icons.new(placeBox, icon, { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(0, 4, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Visible = false })
-		end
-		f.place = UiKit.label(placeBox, { Size = UDim2.new(1, -42, 1, -12), Position = UDim2.fromOffset(36, 6), TextWrapped = true })
-		-- Encima de cada botón, cuánto suma esa compra (o el aviso de que casi no ayuda).
-		f.buyGain = UiKit.label(box, { Name = "SumaComprar", Size = UDim2.fromOffset(100, 16) }, true)
-		f.upGain = UiKit.label(box, { Name = "SumaMejorar", Size = UDim2.fromOffset(100, 16) }, true)
-		f.buy = UiKit.button(box, { Name = "Comprar", Size = UDim2.fromOffset(100, 48) }, "COMPRAR", COLORS.green, "coin", function()
-			if selected then
-				buy(selected, f.buy)
-			end
-		end)
-		f.up = UiKit.button(box, { Name = "Mejorar", Size = UDim2.fromOffset(100, 48) }, "MEJORAR", COLORS.orange, "up", function()
-			if selected then
-				upgrade(selected, f.up)
-			end
-		end)
-		return f
+	------------------------------------------------------------------ LISTAS
+	local function newList(name: string)
+		local page = UiKit.new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
+		local list = UiKit.new("ScrollingFrame", {
+			Name = "Lista", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(),
+			ScrollBarThickness = 6, ScrollBarImageColor3 = COLORS.soft, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true,
+		}, page)
+		return { page = page, list = list, rows = {}, width = PAGE.X }
 	end
+	local mine = newList("MisRobots")
+	local sale = newList("Comprar")
+	local own = newList("MiMina")
 
-	-- Coloca la ficha y devuelve su alto. En columna (ficha grande y móvil en vertical): robot,
-	-- nombre y rareza; debajo el texto, las flechas, COMPRAR y MEJORAR. A lo ancho (móvil en
-	-- horizontal): robot y textos a la izquierda, flechas debajo y los botones a la derecha.
-	local function placeFicha(f, width: number, column: boolean): number
-		at(f.stage, 8, 8, 72, 72)
-		local height
-		if column then
-			local text = width - 96
-			at(f.name, 88, 10, text, 24)
-			at(f.kind, 88, 40, text, 18)
-			at(f.hint, 8, 84, width - 16, 32)
-			at(f.where, 8, 120, width - 16, 44)
-			at(f.buyGain, 8, 168, width - 16, 16)
-			at(f.buy.frame, 8, 186, width - 16, 44)
-			at(f.upGain, 8, 234, width - 16, 16)
-			at(f.up.frame, 8, 252, width - 16, 44)
-			height = 304
-		else
-			local right = 176
-			local text = width - 96 - right - 8
-			at(f.name, 88, 8, text, 24)
-			at(f.kind, 88, 34, text, 18)
-			at(f.hint, 88, 54, text, 32)
-			at(f.where, 8, 92, width - right - 24, 48)
-			at(f.buyGain, width - 8 - right, 6, right, 16)
-			at(f.buy.frame, width - 8 - right, 24, right, 46)
-			at(f.upGain, width - 8 - right, 76, right, 16)
-			at(f.up.frame, width - 8 - right, 94, right, 46)
-			height = 148
-		end
-		f.buyAt, f.upAt = f.buy.frame.Position, f.up.frame.Position
-		f.buyGainAt, f.upGainAt = f.buyGain.Position, f.upGain.Position
-		return height
-	end
+	------------------------------------------------------------------ CUÁNTO GANAN
+	local band = UiKit.new("Frame", { Name = "Banda", BackgroundTransparency = 1 }, mine.page)
+	local total = { box = UiKit.box(band, { Name = "Total" }, COLORS.well, 14, true) }
+	total.icon = Icons.new(total.box, "coin", { Size = UDim2.fromOffset(46, 46), ZIndex = 3 })
+	total.amount = UiKit.label(total.box, { Name = "Cantidad", Size = UDim2.fromOffset(100, 40), TextColor3 = GOLD, TextXAlignment = LEFT })
+	total.caption = UiKit.label(total.box, { Name = "Unidad", Size = UDim2.fromOffset(100, 20), TextXAlignment = LEFT })
+	total.crew = UiKit.label(total.box, { Name = "Trabajan", Size = UDim2.fromOffset(100, 18), TextColor3 = COLORS.soft, TextXAlignment = LEFT }, true)
 
-	-- Pinta la ficha del robot elegido.
-	local function paintFicha(f)
-		local id = selected
-		local info = id and robo and robo.robots[id]
-		f.box.Visible = info ~= nil
-		if not id or not info then
+	------------------------------------------------------------------ TU SIGUIENTE PASO
+	local guia = { box = UiKit.box(band, { Name = "Paso" }, UiKit.tint(COLORS.gold, 0.28), 14) }
+	guia.stroke = guia.box:FindFirstChildOfClass("UIStroke")
+	guia.stroke.Color = COLORS.gold
+	guia.stage = UiKit.box(guia.box, { Name = "Foto" }, COLORS.well, 12, true)
+	guia.star = Icons.new(guia.stage, "star", { Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false })
+	guia.room = Icons.new(guia.stage, "robot", { Size = UDim2.fromScale(0.86, 0.86), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false })
+	guia.title = UiKit.label(guia.box, { Name = "Rotulo", Size = UDim2.fromOffset(100, 18), TextColor3 = GOLD, TextXAlignment = LEFT, Text = "TU SIGUIENTE PASO" })
+	guia.main = UiKit.label(guia.box, { Name = "Que", Size = UDim2.fromOffset(100, 27), TextXAlignment = LEFT })
+	guia.sub = UiKit.label(guia.box, { Name = "Suma", Size = UDim2.fromOffset(100, 18), TextColor3 = COLORS.soft, TextXAlignment = LEFT }, true)
+	guia.bar, guia.setBar = Theme.bar(guia.box, { Name = "Ahorro", Size = UDim2.fromOffset(100, 8) }, COLORS.gold)
+	local plan: any = nil
+	local function follow(button)
+		if not plan then
 			return
-		end
-		local def = Miners.byId[id]
-		local rarity = Miners.RARITY[def.rarity]
-		local mine = owned(info)
-		f.name.Text = def.name .. (if mine then "  Nv. " .. info.level else "")
-		f.kind.Text = UiKit.upper(rarity.name) .. "  ·  " .. UiKit.upper(Miners.ROLES[def.role].name)
-		f.kind.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
-		f.stage.BackgroundColor3 = UiKit.tint(rarity.color, 0.6)
-		if f.shown ~= id then
-			f.shown = id
-			if f.view then
-				f.view:Destroy()
-			end
-			f.view, f.spin = robotView(f.stage, id, { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
-		end
-		local why = blocker(def, info)
-		f.hint.Text = why or (if def.currency == "robux" and not mine then "Se paga con Robux" else roleText(def))
-		f.hint.TextColor3 = if why then COLORS.cantAfford else COLORS.soft
-
-		-- Dónde trabaja (solo si lo tienes).
-		f.where.Visible = mine
-		if mine then
-			local place = placeNow(id, info)
-			f.place.Text = placeLabel(place)
-			local icon = if place == WITH_ME then "follow" elseif place == STORED then "bag" else "mine"
-			for name, object in f.icons do
-				object.Visible = name == icon
-			end
-		end
-
-		-- Comprar (uno más) o el sitio que falta para él.
-		local canBuy = (def.currency == "robux" and not mine) or (info.price ~= false and info.price ~= nil)
-		f.buy.frame.Visible = canBuy
-		if def.currency == "robux" then
-			f.buy.setText("COMPRAR")
-			f.buy.setColor(COLORS.robux)
-		elseif info.price then
-			if not info.forSale then
-				f.buy.setText("ZONA " .. def.zone)
-				f.buy.setColor(COLORS.grey)
-			elseif full() then
-				if robo.slotCost and coins() >= robo.slotCost then
-					f.buy.setText("+1 SITIO " .. NumberFormat(robo.slotCost))
-					f.buy.setColor(COLORS.blue)
-				else
-					f.buy.setText(if robo.slotCost then faltan(robo.slotCost - coins()) else "SIN SITIO")
-					f.buy.setColor(COLORS.grey)
-				end
-			elseif coins() < info.price then
-				f.buy.setText(faltan(info.price - coins()))
-				f.buy.setColor(COLORS.grey)
+		elseif plan.que == "comprar" then
+			buy(plan.id, button)
+		elseif plan.que == "mejorar" then
+			upgrade(plan.id, button)
+		elseif plan.que == "sitio" then
+			if plan.falta > 0 then
+				button.shake() -- llega para el sitio, pero no para quien lo llena: vacío no gana nada
 			else
-				f.buy.setText((if mine then "OTRO " else "COMPRAR ") .. NumberFormat(info.price))
-				f.buy.setColor(COLORS.green)
+				buySlot(button)
 			end
+		elseif plan.que == "sacar" then
+			deploy(plan.id, button)
+		elseif plan.que == "enviar" then
+			ask("Enviar", { id = plan.id }, function()
+				button.shake()
+			end)
+		elseif plan.que == "mover" then
+			send(plan.id, BEST, button)
 		end
-
-		-- Mejorar (si lo tienes).
-		f.up.frame.Visible = mine
-		if mine then
-			if not info.upgrade then
-				f.up.setText("NIVEL MÁXIMO")
-				f.up.setColor(COLORS.grey)
-			elseif coins() < info.upgrade then
-				f.up.setText(faltan(info.upgrade - coins()))
-				f.up.setColor(COLORS.grey)
-			else
-				f.up.setText("MEJORAR " .. NumberFormat(info.upgrade))
-				f.up.setColor(COLORS.orange)
-			end
-		end
-		-- Si solo está COMPRAR, va donde MEJORAR (abajo del todo), como en las tarjetas.
-		f.buy.frame.Position = if mine then f.buyAt else f.upAt
-		f.buyGain.Position = if mine then f.buyGainAt else f.upGainAt
-		paintGain(f.buyGain, if canBuy then gainText(info.buyGain, info.buyWeak) else "", info.buyWeak)
-		local beside = mine and info.upgrade and info.followers > 0 and info.followers >= info.count
-		paintGain(f.upGain, if beside then "Más fuerza a tu lado" elseif mine then gainText(info.upGain, info.upWeak) else "", info.upWeak)
 	end
-
-	-- Botón de una tarjeta o fila: texto, color, icono ("coin", "up" o nil) y qué hace.
-	local function cardAction(def, info): (string, Color3, string?, string)
-		if def.currency == "robux" and not owned(info) then
-			return "Robux", COLORS.robux, nil, "buy"
-		elseif owned(info) then
-			if not info.upgrade then
-				return "MÁX", COLORS.grey, nil, "none"
-			elseif coins() < info.upgrade then
-				return faltan(info.upgrade - coins()), COLORS.grey, "up", "up"
-			end
-			return NumberFormat(info.upgrade), COLORS.orange, "up", "up"
-		elseif not info.price or not info.forSale then
-			return if info.price then "Zona " .. def.zone else "—", COLORS.grey, nil, "none"
-		elseif coins() < info.price then
-			return faltan(info.price - coins()), COLORS.grey, "coin", "buy"
-		end
-		return NumberFormat(info.price), if full() then COLORS.blue else COLORS.green, "coin", "buy"
+	-- Un botón por dibujo: UiKit fija el icono al crearlo.
+	guia.buttons = {}
+	for name, look in {
+		comprar = { "coin", COLORS.green }, mejorar = { "up", COLORS.orange }, sitio = { "robot", COLORS.blue },
+		sacar = { "mine", COLORS.green }, mover = { "mine", COLORS.green }, enviar = { "mine", COLORS.green },
+	} do
+		local button
+		button = UiKit.button(guia.box, { Name = "Hacer_" .. name, Size = UDim2.fromOffset(176, 56), Visible = false }, "", look[2], look[1], function()
+			follow(button)
+		end)
+		guia.buttons[name] = { button = button, color = look[2] }
 	end
+	guia.buttons.sacar.button.frame:SetAttribute("Tutorial", "robotTrabajar")
+	guia.buttons.mejorar.button.frame:SetAttribute("Tutorial", "robotMejorar")
 
-	------------------------------------------------------------------ PESTAÑA ROBOTS (GRANDE)
-	local robotsPage = window.pages[1]
-	local grid = UiKit.grid(robotsPage, { Size = UDim2.new(1, -274, 1, 0) }, CARD)
-	local fichaBox = UiKit.box(robotsPage, { Name = "Ficha", Size = UDim2.new(0, 262, 1, 0), Position = UDim2.new(1, -262, 0, 0) }, COLORS.row, 14)
-	local ficha = fichaParts(fichaBox)
-	placeFicha(ficha, 262, true)
-	local empty = UiKit.label(robotsPage, { Size = UDim2.new(1, -300, 0, 60), Position = UDim2.fromOffset(10, 110), Text = "Abre una zona para ver sus robots", TextWrapped = true, TextColor3 = COLORS.soft, Visible = false }, true)
-
-	local cells: { [string]: any } = {}
-	local function cellFor(id: string)
-		local cell = cells[id]
-		if cell then
-			return cell
-		end
-		cell = { id = id }
-		cell.frame = UiKit.new("Frame", { Name = id, BackgroundTransparency = 1 }, grid)
-		cell.card = UiKit.card(cell.frame, { Size = UDim2.new(1, 0, 0, CARD_HEIGHT) }, function()
-			selected = id
-			renderAll()
-		end)
-		cell.view = robotView(cell.card.holder, id, { Size = UDim2.fromScale(1, 1) })
-		local function press(button)
-			local seen = selected == id -- ya tenía delante su ficha, con el aviso
-			selected = id
-			local info = robo and robo.robots[id]
-			if info then
-				local _, _, _, kind = cardAction(Miners.byId[id], info)
-				if not seen and ((kind == "buy" and info.buyWeak) or (kind == "up" and info.upWeak)) then
-					shake(button) -- casi no suma: primero se ve la ficha; con otro toque se compra
-				elseif kind == "buy" then
-					buy(id, button, ficha.buy)
-				elseif kind == "up" then
-					upgrade(id, button, ficha.up)
-				else
-					shake(button)
-				end
-			end
-			renderAll()
-		end
-		local function props()
-			return { Size = UDim2.new(1, 0, 0, BUTTON_HEIGHT), Position = UDim2.fromOffset(0, CARD_HEIGHT + 6) }
-		end
-		cell.coin = UiKit.button(cell.frame, props(), "", COLORS.green, "coin", function()
-			press(cell.coin)
-		end)
-		cell.up = UiKit.button(cell.frame, props(), "", COLORS.orange, "up", function()
-			press(cell.up)
-		end)
-		cell.plain = UiKit.button(cell.frame, props(), "", COLORS.grey, nil, function()
-			press(cell.plain)
-		end)
-		cells[id] = cell
-		return cell
-	end
-
-	local function renderRobotsTab()
-		if not robo then
-			return
-		end
-		local list = entries()
-		pickDefault(list)
-		local used: { [string]: boolean } = {}
-		for i, e in list do
-			local def, info = e.def, e.info
-			local cell = cellFor(def.id)
-			used[def.id] = true
-			cell.frame.Visible = true
-			cell.frame.LayoutOrder = i
-			local rarity = Miners.RARITY[def.rarity]
-			local locked = not owned(info) and info.price and not info.forSale
-			cell.card.setRarity(if def.currency == "robux" then COLORS.gold else rarity.color)
-			cell.card.setSelected(selected == def.id)
-			cell.card.setLocked(locked == true)
-			cell.card.name.Text = def.name
-			cell.card.badge.Text = if def.currency == "robux" then "ESPECIAL" else rarity.name
-			cell.card.badge.BackgroundColor3 = if def.currency == "robux" then COLORS.gold else rarity.color
-			cell.card.badge.TextColor3 = WHITE -- en oscuro, con su borde oscuro, era una mancha
-			cell.card.badge.Visible = not locked
-			cell.card.count.Text = "x" .. (info.count + info.stored)
-			cell.card.count.Visible = owned(info)
-			cell.card.corner.Text = "Nv. " .. info.level
-			cell.card.corner.Visible = owned(info)
-			local text, color, icon = cardAction(def, info)
-			local button = if icon == "coin" then cell.coin elseif icon == "up" then cell.up else cell.plain
-			for _, b in { cell.coin, cell.up, cell.plain } do
-				b.frame.Visible = b == button
-			end
-			button.setText(text)
-			button.setColor(color)
-			button.setTextColor(if color == COLORS.grey and icon then COLORS.cantAfford else WHITE)
-		end
-		for id, cell in cells do
-			if not used[id] then
-				cell.frame.Visible = false
-			end
-		end
-		empty.Visible = #list == 0
-		paintFicha(ficha)
-	end
-
-	------------------------------------------------------------------ PESTAÑA MINAS
-	-- La misma vista sirve para la ventana grande y para la compacta (narrow: móvil en vertical).
-	local function minesView(parent: GuiObject)
-		local v: any = { rows = {}, narrow = false }
-		v.list = UiKit.grid(parent, { Size = UDim2.fromScale(1, 1) }, Vector2.zero)
-		v.list:FindFirstChildOfClass("UIGridLayout"):Destroy()
-		v.list:FindFirstChildOfClass("UIPadding"):Destroy()
-		UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, v.list)
-		UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, v.list)
-		-- Arriba: robots trabajando, botón de un sitio más, los que te acompañan y sus entregas.
-		v.info = UiKit.box(v.list, { Name = "Sitios", Size = UDim2.new(1, -12, 0, 108), LayoutOrder = 1 }, COLORS.row, 14)
-		v.used = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 28), Position = UDim2.fromOffset(12, 10), TextXAlignment = Enum.TextXAlignment.Left })
-		v.escorts = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 20), Position = UDim2.fromOffset(12, 44), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
-		v.delivery = UiKit.label(v.info, { Size = UDim2.new(1, -208, 0, 32), Position = UDim2.fromOffset(12, 68), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true }, true)
-		v.slot = UiKit.button(v.info, { Name = "Sitio", Size = UDim2.fromOffset(176, 56), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0) }, "+1 SITIO", COLORS.blue, "robot", function()
-			if robo and robo.slotCost and coins() >= robo.slotCost then
-				callbacks.request("UpgradeMine", "Slots")
-			else
-				v.slot.shake()
-			end
-		end)
-		v.gain = UiKit.label(v.info, { Name = "SumaSitio", Size = UDim2.fromOffset(176, 16), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8) }, true)
-		local function placeRow(r)
-			if v.narrow then
-				-- Nombre arriba a todo lo ancho; debajo, robots y monedas por minuto.
-				r.frame.Size = UDim2.new(1, -12, 0, 76)
-				r.name.Size = UDim2.new(1, -64, 0, 24)
-				r.sub.Position = UDim2.fromOffset(56, 44)
-				r.sub.Size = UDim2.new(1, -184, 0, 18)
-				r.tag.Position = UDim2.new(1, -8, 1, -8)
-				r.tag.AnchorPoint = Vector2.new(1, 1)
-				r.tag.Size = UDim2.fromOffset(116, 36)
-			else
-				r.frame.Size = UDim2.new(1, -12, 0, 56)
-				r.name.Size = UDim2.new(1, -204, 0, 24)
-				r.sub.Position = UDim2.fromOffset(56, 32)
-				r.sub.Size = UDim2.new(1, -204, 0, 18)
-				r.tag.Position = UDim2.new(1, -8, 0.5, 0)
-				r.tag.AnchorPoint = Vector2.new(1, 0.5)
-				r.tag.Size = UDim2.fromOffset(132, 40)
-			end
-		end
-		function v.row(key: string)
-			local r = v.rows[key]
-			if r then
-				return r
-			end
-			local box = UiKit.box(v.list, { Name = "Mina", Size = UDim2.new(1, -12, 0, 56) }, COLORS.row, 12)
-			r = { frame = box }
-			Icons.new(box, "mine", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(8, 8) })
-			r.name = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 24), Position = UDim2.fromOffset(56, 6), TextXAlignment = Enum.TextXAlignment.Left })
-			r.sub = UiKit.label(box, { Size = UDim2.new(1, -204, 0, 18), Position = UDim2.fromOffset(56, 32), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true)
-			r.tag = UiKit.box(box, { Size = UDim2.fromOffset(132, 40) }, COLORS.grey, 10, true)
-			Filigrana.accion(r.tag, 0.36)
-			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -28, 1, -14), Position = UDim2.fromOffset(14, 7), ZIndex = 2 })
-			placeRow(r)
-			v.rows[key] = r
-			return r
-		end
-		function v.layout(narrow: boolean)
-			v.narrow = narrow
-			v.info.Size = UDim2.new(1, -12, 0, if narrow then 168 else 108)
-			for _, l in { v.used, v.escorts, v.delivery } do
-				l.Size = UDim2.new(1, if narrow then -24 else -208, 0, l.Size.Y.Offset)
-			end
-			if narrow then
-				at(v.gain, 12, 100, 0, 16)
-				v.gain.Size = UDim2.new(1, -24, 0, 16)
-				at(v.slot.frame, 12, 116, 0, 46)
-				v.slot.frame.Size = UDim2.new(1, -24, 0, 46)
-			else
-				v.gain.AnchorPoint = Vector2.new(1, 0)
-				v.gain.Position = UDim2.new(1, -12, 0, 8)
-				v.gain.Size = UDim2.fromOffset(176, 16)
-				v.slot.frame.AnchorPoint = Vector2.new(1, 0.5)
-				v.slot.frame.Position = UDim2.new(1, -12, 0.5, 0)
-				v.slot.frame.Size = UDim2.fromOffset(176, 56)
-			end
-			for _, r in v.rows do
-				placeRow(r)
-			end
-		end
-		function v.render()
-			if not robo then
+	------------------------------------------------------------------ TU PRIMER AYUDANTE
+	-- Aún sin robots: en vez de «0 monedas por minuto» y un hueco, el robot haciendo su trabajo y un botón que
+	-- siempre sirve. Qué toca (comprar, vender la mochila o ir a picar) y cuánto falta sale de Tutorial.ahorro,
+	-- la misma cuenta que la guía, con las monedas de ahora mismo: así las dos dicen siempre lo mismo.
+	local first: any = { box = UiKit.box(mine.page, { Name = "Primero", Visible = false }, UiKit.tint(COLORS.gold, 0.28), 14) }
+	first.box:FindFirstChildOfClass("UIStroke").Color = COLORS.gold
+	first.stage = UiKit.box(first.box, { Name = "Escena", ClipsDescendants = true }, Color3.fromRGB(126, 208, 255), 12, true)
+	UiKit.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, Color3.fromRGB(150, 176, 214)) }, first.stage)
+	first.title = UiKit.label(first.box, { Name = "Rotulo", Size = UDim2.fromOffset(100, 22), TextColor3 = GOLD, TextXAlignment = LEFT, Text = "TU PRIMER AYUDANTE" })
+	first.name = UiKit.label(first.box, { Name = "Quien", Size = UDim2.fromOffset(100, 32), TextXAlignment = LEFT })
+	first.gain = UiKit.label(first.box, { Name = "Ganara", Size = UDim2.fromOffset(100, 22), TextColor3 = GOLD, TextXAlignment = LEFT })
+	first.what = UiKit.label(first.box, { Name = "Explica", Size = UDim2.fromOffset(100, 20), TextXAlignment = LEFT, TextWrapped = true }, true)
+	first.saved = UiKit.label(first.box, { Name = "Llevas", Size = UDim2.fromOffset(100, 20), TextXAlignment = LEFT })
+	first.bar, first.setBar = Theme.bar(first.box, { Name = "Ahorro", Size = UDim2.fromOffset(100, 14) }, COLORS.gold)
+	first.bar:FindFirstChild("Fill").ZIndex = 3
+	first.bagFill = UiKit.new("Frame", { Name = "Mochila", Size = UDim2.fromScale(0, 1), BackgroundColor3 = COLORS.blue, BorderSizePixel = 0 }, first.bar)
+	UiKit.new("UICorner", { CornerRadius = UDim.new(1, 0) }, first.bagFill)
+	first.help = UiKit.label(first.box, { Name = "Falta", Size = UDim2.fromOffset(100, 20), TextXAlignment = LEFT }, true)
+	first.buttons = {}
+	for name, look in { comprar = { "coin", COLORS.green }, vender = { "sell", COLORS.blue }, picar = { "drill", COLORS.blue } } do
+		local button
+		button = UiKit.button(first.box, { Name = "Hacer_" .. name, Size = UDim2.fromOffset(200, 60), Visible = false }, "", look[2], look[1], function()
+			if name == "comprar" then
+				buy(first.id, button)
 				return
 			end
-			v.used.Text = string.format("Robots trabajando: %d de %d", robo.used, robo.slots)
-			v.escorts.Text = string.format("Te acompañan %d de %d", robo.escorts, robo.maxEscorts)
-			local packs = robo.loads or {}
-			local n = packs.delivering or 0
-			local first = if n > 0 then (if n == 1 then "1 en ruta" else n.." en ruta") else "Venta automática"
-			local second = if (packs.units or 0) > 0 then NumberFormat(packs.units).." en mochilas"
-				elseif (packs.sold or 0) > 0 then "+"..NumberFormat(packs.sold).." vendidos" else "Cada robot lleva su mochila"
-			v.delivery.Text = first .. "  ·  " .. second
-			v.delivery.TextColor3 = if n > 0 then COLORS.green else COLORS.soft
-			if not robo.slotCost then
-				v.slot.setText("NO HAY MÁS")
-				v.slot.setColor(COLORS.grey)
-			elseif coins() < robo.slotCost then
-				v.slot.setText(faltan(robo.slotCost - coins()))
-				v.slot.setColor(COLORS.grey)
-			else
-				v.slot.setText("+1 SITIO " .. NumberFormat(robo.slotCost))
-				v.slot.setColor(COLORS.blue)
-			end
-			-- Con todos los sitios ocupados, lo que sumaría llenar uno más.
-			local gain = if robo.slotGain then math.floor(robo.slotGain) else 0
-			paintGain(v.gain, if robo.slotWeak then "Otro robot casi no suma" elseif gain >= 1 then "Con otro robot: +" .. NumberFormat(gain) .. "/min" else "", robo.slotWeak)
-			local used = {}
-			for i, p in robo.places do
-				local key = tostring(p.id)
-				used[key] = true
-				local r = v.row(key)
-				r.frame.Visible = true
-				r.frame.LayoutOrder = 10 + i
-				r.name.Text = p.name
-				r.sub.Text = if p.robots == 1 then "1 robot" elseif p.robots == 0 then "Sin robots" else p.robots .. " robots"
-				r.tagText.Text = "+" .. NumberFormat(p.perMinute) .. " /min"
-				r.tag.BackgroundColor3 = if p.perMinute > 0 then COLORS.green else COLORS.grey
-			end
-			for key, r in v.rows do
-				if not used[key] then
-					r.frame.Visible = false
-				end
-			end
-		end
-		return v
-	end
-	local bigMines = minesView(window.pages[2])
-
-	------------------------------------------------------------------ VERSIÓN COMPACTA (MÓVIL)
-	-- Como la de DrillShop: si la ventana grande, encogida para caber, deja los botones por debajo
-	-- de 44 px reales, se pone esta a pantalla completa y tamaño real. ROBOTS es una lista: arriba
-	-- la ficha del robot elegido con sus botones y debajo una fila por robot.
-	local cp: any = { rows = {} }
-	do
-		local root = UiKit.new("Frame", { Name = "Compacta", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, window.frame)
-		UiKit.new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, root)
-		cp.root = root
-		cp.close = UiKit.button(root, { Name = "CerrarCompacta", Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0) }, "X", COLORS.red, nil, function()
 			window.close()
+			if callbacks.ir then
+				callbacks.ir(if name == "vender" then "Sell" else "Mine")
+			end
 		end)
-		cp.coinsBox = UiKit.box(root, { Size = UDim2.fromOffset(120, 40) }, COLORS.well, 20, true)
-		local coin = Icons.new(cp.coinsBox, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
-		cp.coins = UiKit.label(cp.coinsBox, { Size = UDim2.new(1, -44, 0, 26), Position = UDim2.fromOffset(38, 7), TextXAlignment = Enum.TextXAlignment.Left })
-		Filigrana.dial(cp.coinsBox, coin, cp.coins, "r5", 0.28)
-		cp.combat=UiKit.button(root,{Name="Combate",Size=UDim2.fromOffset(130,48)},"ESPECIALES",COLORS.purple,nil,combatWorkshop)
-		cp.tabs, cp.pages = {}, {}
-		function cp.showPages(index: number)
-			for i, page in cp.pages do
-				page.Visible = i == index
-				cp.tabs[i].setColor(if i == index then COLORS.blue else COLORS.row)
-				cp.tabs[i].setTextColor(if i == index then WHITE else COLORS.soft)
-			end
-		end
-		for i, text in { "ROBOTS", "MINAS" } do
-			cp.tabs[i] = UiKit.button(root, { Size = UDim2.fromOffset(130, 48) }, text, COLORS.row, nil, function()
-				window.setTab(i)
-			end)
-			cp.pages[i] = UiKit.new("Frame", { Name = "Pagina" .. i, BackgroundTransparency = 1, Visible = false }, root)
-		end
-		cp.list = UiKit.grid(cp.pages[1], { Size = UDim2.fromScale(1, 1), ScrollBarThickness = 6 }, Vector2.zero)
-		cp.list:FindFirstChildOfClass("UIGridLayout"):Destroy()
-		cp.list:FindFirstChildOfClass("UIPadding"):Destroy()
-		UiKit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, cp.list)
-		UiKit.new("UIPadding", { PaddingBottom = UDim.new(0, 8) }, cp.list)
-		cp.fichaBox = UiKit.box(cp.list, { Name = "Ficha", Size = UDim2.new(1, 0, 0, 298), LayoutOrder = 1 }, COLORS.row, 14)
-		cp.ficha = fichaParts(cp.fichaBox)
-		cp.mines = minesView(cp.pages[2])
+		first.buttons[name] = button
+	end
+	first.buttons.comprar.frame:SetAttribute("Tutorial", "robotComprar")
 
-		-- Fila tocable (56 de alto): nombre, nivel o rareza, y precio o mejora a la derecha.
-		function cp.row(id: string)
-			local r = cp.rows[id]
-			if r then
-				return r
-			end
-			local button = UiKit.new("TextButton", { Name = "Fila", Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = COLORS.row, BorderSizePixel = 0 }, cp.list)
-			UiKit.new("UICorner", { CornerRadius = UDim.new(0, 12) }, button)
-			local stroke = UiKit.new("UIStroke", { Thickness = 2.5, Color = COLORS.ink, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
-			r = {
-				frame = button, stroke = stroke,
-				name = UiKit.label(button, { Size = UDim2.new(1, -142, 0, 24), Position = UDim2.fromOffset(10, 5), TextXAlignment = Enum.TextXAlignment.Left }),
-				sub = UiKit.label(button, { Size = UDim2.new(1, -142, 0, 18), Position = UDim2.fromOffset(10, 31), TextColor3 = COLORS.soft, TextXAlignment = Enum.TextXAlignment.Left }, true),
-				tag = UiKit.box(button, { Size = UDim2.fromOffset(120, 40), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, COLORS.grey, 10, true),
-			}
-			Filigrana.accion(r.tag, 0.36)
-			r.tagText = UiKit.label(r.tag, { Size = UDim2.new(1, -20, 1, -12), Position = UDim2.fromOffset(10, 6), ZIndex = 2 })
-			button.Activated:Connect(function()
-				selected = id
-				renderAll()
-				if not cp.split then cp.list.CanvasPosition = Vector2.zero end
-			end)
-			cp.rows[id] = r
-			return r
+	-- Escena a la izquierda y datos a la derecha; en móvil de pie, encima y debajo. Las letras grandes si caben;
+	-- si no, las pequeñas y fuera lo que menos falta hace.
+	local ORDER = { "title", "name", "gain", "what", "saved", "bar", "help", "button" }
+	local BIG = { title = 22, name = 32, gain = 23, what = 40, saved = 20, bar = 14, help = 20, button = 60 }
+	local SMALL = { title = 17, name = 25, gain = 19, what = 18, saved = 18, bar = 9, help = 18, button = 48 }
+	local STACK = 290 -- con menos alto, la escena arriba dejaba el botón fuera (josemi, 25-12: se veían 7 de sus 48 px)
+	first.wide, first.sight, first.brief, first.merged = 300, 300, false, false -- hasta el primer reparto
+	local function placeFirst()
+		local w, h = layout.width, layout.tall - 6
+		at(first.box, 0, 0, w, h)
+		local x, y, wide, tall = 0, 0, w, h
+		if w >= 480 or h < STACK then
+			local stage = math.floor(w * (if w < 480 then 0.4 elseif h >= 200 then 0.53 else 0.44))
+			at(first.stage, 8, 8, stage - 8, h - 16)
+			first.sight = stage - 8
+			x, wide = stage + 14, w - stage - 26
+		else
+			local stage = math.floor(math.clamp(h * 0.42, 110, 250))
+			at(first.stage, 8, 8, w - 16, stage)
+			first.sight = w - 16
+			x, y, wide, tall = 12, stage + 8, w - 24, h - stage - 8
 		end
-
-		-- Coloca todo según el espacio libre (píxeles reales).
-		function cp.arrange(space: Vector2)
-			local inner = space.X - 12 - 16
-			local top
-			if inner >= NARROW then
-				-- [ROBOTS][MINAS][monedas] ...... [X]
-				local tab = math.min(155,math.floor((inner-48-120-32)/3))
-				cp.tabs[1].frame.Position = UDim2.fromOffset(0, 0)
-				cp.tabs[2].frame.Position = UDim2.fromOffset(tab + 8, 0)
-				cp.combat.frame.Position=UDim2.fromOffset(tab*2+16,0)
-				cp.combat.frame.Size=UDim2.fromOffset(tab,48)
-				cp.coinsBox.Position = UDim2.fromOffset(tab * 3 + 26, 4)
-				for i = 1, 2 do
-					cp.tabs[i].frame.Size = UDim2.fromOffset(tab, 48)
+		local out: { [string]: boolean } = {}
+		local sizes, used = BIG, 0
+		local function measure()
+			used = 0
+			for _, key in ORDER do
+				used += if out[key] then 0 else sizes[key] + 3
+			end
+			return used <= tall - 14
+		end
+		if not measure() then
+			sizes = SMALL
+			-- El botón entra siempre entero: por el camino se cae lo que menos falta hace.
+			for _, key in { "", "what", "title", "help", "bar", "gain", "saved", "name" } do
+				out[key] = key ~= ""
+				if measure() then
+					break
 				end
-				UiKit.even({ cp.tabs[1], cp.tabs[2], cp.combat }, 24)
-				top = 56
-			else
-				-- [monedas] ......... [X]
-				-- [ROBOTS][MINAS][ESPECIALES], cada uno según su texto y todos con la misma letra
-				cp.coinsBox.Position = UDim2.fromOffset(0, 4)
-				local row = { cp.tabs[1], cp.tabs[2], cp.combat }
-				local x = 0
-				for i, width in UiKit.even(row, 20, inner, 8) do
-					row[i].frame.Position = UDim2.fromOffset(x, 56)
-					row[i].frame.Size = UDim2.fromOffset(width, 48)
-					x += width + 8
+			end
+		end
+		first.brief = sizes == SMALL
+		first.wide = wide
+		first.merged = out.help == true -- sin sitio para dos líneas: cuánto llevas y cuánto falta, en una
+		local gap = math.clamp((tall - 14 - used) / #ORDER, 0, 9)
+		y += math.floor((tall - used - gap * (#ORDER - 1)) / 2)
+		for _, key in ORDER do
+			local tallness = sizes[key]
+			if key == "button" then
+				for _, b in first.buttons do
+					at(b.frame, x, y, wide, tallness)
 				end
-				top = 112
-			end
-			for _, page in cp.pages do
-				page.Position = UDim2.fromOffset(0, top)
-				page.Size = UDim2.new(1, 0, 1, -top)
-			end
-			local content = inner - 6 -- menos la barra de la lista
-			-- En apaisado el catálogo y la ficha quedan visibles a la vez. La columna conserva la selección al girar.
-			local availableY=space.Y-28-top
-			cp.split=inner>=546 and availableY>=149
-			if cp.split then
-				local side=math.clamp(math.floor(inner*.34),184,286)
-				local w=inner-side-10
-				cp.list.Size=UDim2.new(0,side,1,0)
-				cp.list.Position=UDim2.fromOffset(0,0)
-				cp.fichaBox.Parent=cp.pages[1]
-				cp.fichaBox.Size=UDim2.new(0,w,1,0)
-				cp.fichaBox.Position=UDim2.fromOffset(side+10,0)
-				local f=cp.ficha
-				local function pos(obj,x,y,a,b) obj.Size=UDim2.fromOffset(a,b) obj.Position=UDim2.fromOffset(x,y) end
-				local wide=math.clamp(math.floor(w*.40),137,174)
-				local left=w-wide-20
-				local h=math.min(availableY-5,240)
-				local pic=math.clamp(math.floor(math.min(left*.37,h*.39)),55,90)
-				pos(f.stage,8,7,pic,pic)
-				pos(f.name,14+pic,9,left-pic-8,25)
-				pos(f.kind,14+pic,37,left-pic-8,24)
-				pos(f.hint,8,pic+11,left,math.clamp(h-pic-60,25,48))
-				pos(f.where,8,h-43,left,44)
-				pos(f.buyGain,w-wide-8,6,wide,17)
-				pos(f.buy.frame,w-wide-8,25,wide,46)
-				pos(f.upGain,w-wide-8,h-64,wide,17)
-				pos(f.up.frame,w-wide-8,h-45,wide,46)
-				f.buyAt,f.upAt=f.buy.frame.Position,f.up.frame.Position
-				f.buyGainAt,f.upGainAt=f.buyGain.Position,f.upGain.Position
 			else
-				cp.list.Size=UDim2.fromScale(1,1)
-				cp.fichaBox.Parent=cp.list
-				cp.fichaBox.Position=UDim2.fromOffset(0,0)
-				cp.fichaBox.Size = UDim2.new(1, 0, 0, placeFicha(cp.ficha, content, content < NARROW))
+				first[key].Visible = not out[key]
+				if out[key] then
+					continue
+				end
+				at(first[key], x, y, wide, tallness)
 			end
-			for _,r in cp.rows do
-				local tag=if cp.split then 87 else 120
-				r.tag.Size=UDim2.fromOffset(tag,40)
-				r.name.Size=UDim2.new(1,-tag-25,0,24)
-				r.sub.Size=UDim2.new(1,-tag-25,0,18)
-			end
-			cp.mines.layout(content < NARROW)
+			y += tallness + 3 + gap
+		end
+		if first.scene then
+			first.scene.fit(first.sight)
 		end
 	end
 
-	local function renderCompactRobots()
+	-- step = el paso de RobotGuia (comprar el primero: id, cost, gain).
+	local function renderFirst(step)
+		local def = Miners.byId[step.id]
+		local price, gain = step.cost, math.max(1, math.floor(step.gain or 0))
+		local saving = Tutorial.ahorro(state or {}, price, if state then Tutorial.valorMochila(state, Formulas.SHINY_MULTIPLIER) else 0)
+		if first.id ~= step.id then
+			first.id = step.id
+			if first.scene then
+				first.scene.destroy()
+			end
+			first.scene = EscenaAyudante.new(first.stage, step.id, gain)
+			first.scene.fit(first.sight)
+		end
+		first.scene.sale(gain)
+		first.name.Text = def.name
+		first.gain.Text = if moved["comprar" .. step.id] then "¡Ha cambiado de precio!" else (if first.wide >= 270 then "Gana unas " else "Unas ") .. perMinute(gain)
+		first.what.Text = if first.brief then "Pica, carga y vende solo" else "Pica, carga y vende solo mientras tú juegas."
+		local missing = if saving.que == "comprar" then "¡Ya puedes comprarlo!"
+			elseif saving.que == "vender" and saving.llega then "Vende tu mochila y te llega"
+			elseif saving.que == "vender" then "Mochila llena: vende y sigue"
+			elseif saving.con > saving.tengo then "Con tu mochila te faltan " .. NumberFormat(saving.faltan)
+			elseif saving.faltan == 1 then "Te falta 1 moneda"
+			else "Te faltan " .. NumberFormat(saving.faltan) .. " monedas"
+		first.help.Text = missing
+		first.saved.Text = if first.merged and saving.que ~= "comprar" then (if first.wide < 250 then "" else NumberFormat(coins()) .. " de " .. NumberFormat(price) .. " · ") .. missing
+			else "Tienes " .. NumberFormat(math.min(coins(), price)) .. " de " .. NumberFormat(price)
+		first.setBar(saving.tengo)
+		first.bagFill.Size = UDim2.fromScale(saving.con, 1)
+		for name, b in first.buttons do
+			b.frame.Visible = name == saving.que
+		end
+		first.buttons.comprar.setText("COMPRAR " .. NumberFormat(price))
+		first.buttons.vender.setText("VENDER")
+		first.buttons.picar.setText("A PICAR")
+	end
+	local function hideFirst()
+		first.box.Visible = false
+		if first.scene then -- ya tiene uno de verdad: la escena no vuelve a hacer falta
+			first.scene.destroy()
+			first.scene, first.id = nil, nil
+		end
+	end
+
+	local function paintNext()
+		plan = RobotGuia.paso(robo, coins())
+		local info = plan.id and robo.robots[plan.id]
+		local def = plan.id and Miners.byId[plan.id]
+		local name = def and def.name or ""
+		local gain = plan.gain and "+" .. perMinute(plan.gain) or ""
+		local main, sub, text = "", gain, ""
+		if plan.que == "comprar" then
+			main = if plan.primero then "Compra tu primer robot" else "Compra a " .. name
+			text = "COMPRAR " .. NumberFormat(plan.cost)
+		elseif plan.que == "mejorar" then
+			main, text = "Mejora a " .. name, "MEJORAR " .. NumberFormat(plan.cost)
+		elseif plan.que == "sitio" then
+			main, text = if def then "Sitio para " .. name else "Haz sitio para otro robot", "+1 SITIO " .. NumberFormat(plan.cost)
+			if plan.extra > 0 then
+				sub = "+" .. money(plan.gain) .. " al minuto por " .. NumberFormat(plan.cost + plan.extra) -- los dos juntos
+			end
+		elseif plan.que == "sacar" then
+			main, sub, text = name .. " está parado", if (plan.gain or 0) >= 1 then gain else "Ponlo a ganar monedas", "A TRABAJAR"
+		elseif plan.que == "mover" then
+			main, sub, text = "Mueve a " .. name, "Gana más en tu mejor mina", "LLEVARLO"
+		elseif plan.que == "enviar" then
+			main, text = name .. ", a tu mina", "ENVIAR"
+		elseif plan.zona then
+			main = "¡Tus robots van a tope!"
+			sub = (if layout.width >= MEDIUM then "Ganarán más al abrir " else "Abre ") .. (Fields[plan.zona] and Fields[plan.zona].name or "otra parcela")
+		else
+			main, sub = "¡Tus robots van a tope!", "Ya no se puede ganar más"
+		end
+		if moved[if plan.que == "sitio" then "sitio" else plan.que .. (plan.id or "")] then
+			sub = "Ha cambiado de precio. Toca otra vez"
+		end
+		guia.main.Text, guia.sub.Text = main, sub
+		for key, b in guia.buttons do
+			b.button.frame.Visible = key == plan.que
+			if key == plan.que then
+				b.button.setText(if plan.falta > 0 then faltan(plan.falta) else text)
+				b.button.setColor(if plan.falta > 0 then COLORS.grey else b.color)
+			end
+		end
+		guia.title.Text = if plan.falta > 0 then "AHORRA PARA ESTO" elseif plan.que == "tope" then "¡MUY BIEN!" else "TU SIGUIENTE PASO"
+		guia.bar.Visible = plan.falta > 0
+		if plan.falta > 0 then
+			guia.setBar(coins() / (plan.cost + (plan.extra or 0)))
+		end
+		guia.stroke.Thickness = if plan.falta == 0 and plan.que ~= "tope" then 4 else 3
+		guia.stroke.Color = if plan.falta == 0 and plan.que ~= "tope" then GOLD else COLORS.ink
+		-- Su retrato: el robot del que se habla, o un dibujo.
+		guia.star.Visible = plan.que == "tope"
+		guia.room.Visible = plan.que == "sitio" and not info
+		guia.stage.BackgroundColor3 = if info then UiKit.tint(Miners.RARITY[def.rarity].color, 0.6) else COLORS.well
+		if guia.shown ~= plan.id then
+			guia.shown = plan.id
+			if guia.view then
+				guia.view:Destroy()
+				guia.view, guia.spin = nil, nil
+			end
+			if plan.id then
+				guia.view, guia.spin = robotView(guia.stage, plan.id)
+			end
+		end
+	end
+
+	-- Banda de arriba según el ancho: en una línea, o el total encima y el paso debajo. Devuelve su alto.
+	-- Sin nada que pulsar (layout.free) el texto ocupa el sitio del botón.
+	local function placeBand(w: number): number
+		total.caption.Visible = w >= WIDE or w < MEDIUM -- en móvil tumbado, cifra y unidad van juntas
+		total.crew.TextXAlignment = if w >= WIDE or w < MEDIUM then LEFT else Enum.TextXAlignment.Right
+		if w >= WIDE then
+			local left = math.floor(math.clamp(w * 0.34, 200, 300) - math.max(0, 800 - w) * 0.4)
+			local wide = w - left - 8
+			at(total.box, 0, 0, left, 92)
+			at(total.icon, 8, 8, 46, 46)
+			at(total.amount, 60, 3, left - 68, 40)
+			at(total.caption, 60, 42, left - 68, 20)
+			at(total.crew, 60, 66, left - 68, 18)
+			local button, pic = 186, 72
+			local x = pic + 18
+			local text = wide - x - (if layout.free then 10 else button + 18)
+			at(guia.box, left + 8, 0, wide, 92)
+			at(guia.stage, 10, (92 - pic) / 2, pic, pic)
+			at(guia.title, x, 8, text, 18)
+			at(guia.main, x, 27, text, 27)
+			at(guia.sub, x, 55, text, 18)
+			at(guia.bar, x, 77, text, 7)
+			for _, b in guia.buttons do
+				at(b.button.frame, wide - button - 10, 18, button, 56)
+			end
+			return 92
+		elseif w >= MEDIUM then
+			local crew = math.max(math.floor(w * 0.36), 186)
+			local text = w - 74 - (if layout.free then 10 else 158)
+			at(total.box, 0, 0, w, 42)
+			at(total.icon, 6, 3, 36, 36)
+			at(total.amount, 48, 7, w - crew - 60, 28)
+			at(total.crew, w - crew - 8, 12, crew, 18)
+			at(guia.box, 0, 48, w, 74)
+			at(guia.stage, 8, 9, 56, 56)
+			at(guia.title, 74, 6, text, 17)
+			at(guia.main, 74, 23, text, 22)
+			at(guia.sub, 74, 45, text, 17)
+			at(guia.bar, 74, 63, text, 6)
+			for _, b in guia.buttons do
+				at(b.button.frame, w - 150, 13, 142, 48)
+			end
+			return 122
+		end
+		at(total.box, 0, 0, w, 72)
+		at(total.icon, 8, 13, 46, 46)
+		at(total.amount, 60, 5, w - 68, 28)
+		at(total.caption, 60, 32, w - 68, 18)
+		at(total.crew, 60, 50, w - 68, 17)
+		at(guia.box, 0, 80, w, if layout.free then 80 else 134)
+		at(guia.stage, 8, 8, 64, 64)
+		at(guia.title, 80, 7, w - 88, 17)
+		at(guia.main, 80, 25, w - 88, 24)
+		at(guia.sub, 80, 49, w - 88, 17)
+		at(guia.bar, 80, 69, w - 88, 7)
+		for _, b in guia.buttons do
+			at(b.button.frame, 8, 80, w - 16, 46)
+		end
+		return if layout.free then 160 else 214
+	end
+	-- El total y el siguiente paso, siempre a la vista; si no dejan sitio a las filas, van con ellas.
+	local function fitBand()
+		placeFirst()
+		local tall = placeBand(layout.width)
+		layout.band, layout.inside = tall, layout.tall - tall < 140
+		band.Parent = if layout.inside then mine.list else mine.page
+		at(band, 0, 0, layout.width, tall)
+		mine.list.Position = UDim2.fromOffset(0, if layout.inside then 0 else tall + 8)
+		mine.list.Size = UDim2.new(1, 0, 1, if layout.inside then 0 else -tall - 8)
+	end
+
+	------------------------------------------------------------------ FILAS
+	local function newRow(view, id: string)
+		local row: any = { id = id }
+		row.frame = UiKit.box(view.list, { Name = "Fila", Size = UDim2.fromOffset(300, 68) }, COLORS.row, 14)
+		row.stage = UiKit.box(row.frame, { Name = "Foto", Size = UDim2.fromOffset(56, 56) }, COLORS.well, 12, true)
+		robotView(row.stage, id)
+		row.name = UiKit.label(row.frame, { Name = "Nombre", Size = UDim2.fromOffset(100, 24), TextXAlignment = LEFT })
+		row.line = UiKit.label(row.frame, { Name = "Gana", Size = UDim2.fromOffset(100, 19), TextXAlignment = LEFT }, true)
+		row.more = UiKit.label(row.frame, { Name = "Detalle", Size = UDim2.fromOffset(100, 17), TextColor3 = COLORS.soft, TextXAlignment = LEFT }, true)
+		row.inMine = UiKit.tag(row.frame, { Name = "EnMina", ZIndex = 4, TextSize = 12, Size = UDim2.fromOffset(0, 18), Position = UDim2.fromOffset(4, 46), Visible = false }, "MINA", COLORS.gold, true)
+		row.buttons = {}
+		view.rows[id] = row
+		return row
+	end
+	local function addButton(row, key: string, text: string, color: Color3, icon: string?, run: (any) -> ())
+		local button
+		button = UiKit.button(row.frame, { Name = key, Size = UDim2.fromOffset(120, 48) }, text, color, icon, function()
+			run(button)
+		end)
+		row.buttons[key] = button
+		return button
+	end
+	local function show(row, visible: { [string]: boolean })
+		for key, button in row.buttons do
+			button.frame.Visible = visible[key] == true
+		end
+	end
+	local function rarityOf(def)
+		return Miners.RARITY[def.rarity]
+	end
+	-- El que acabas de tocar en el mundo: su fila a la vista y con el borde de oro un momento.
+	local function mark(view, used: { [string]: boolean })
+		local chosen = focus and used[focus] and view.rows[focus]
+		focus = nil
+		if chosen then
+			view.list.CanvasPosition = Vector2.new(0, math.max(0, chosen.frame.Position.Y.Offset - 8))
+			local stroke = chosen.frame:FindFirstChildOfClass("UIStroke")
+			stroke.Color, stroke.Thickness = GOLD, 5
+			task.delay(2.5, function()
+				stroke.Color, stroke.Thickness = COLORS.ink, 3
+			end)
+		end
+	end
+
+	-- Fila de un robot tuyo: MEJORAR (o A TRABAJAR) y CONMIGO / A PICAR.
+	local function mineRow(id: string)
+		local row = mine.rows[id]
+		if row then
+			return row
+		end
+		row = newRow(mine, id)
+		addButton(row, "Mejorar", "", COLORS.orange, "up", function(b)
+			upgrade(id, b)
+		end)
+		addButton(row, "Trabajar", "A TRABAJAR", COLORS.green, "mine", function(b)
+			deploy(id, b)
+		end)
+		addButton(row, "Conmigo", "CONMIGO", COLORS.blue, "follow", function(b)
+			send(id, WITH_ME, b)
+		end)
+		addButton(row, "Picar", "A PICAR", COLORS.green, "mine", function(b)
+			send(id, BEST, b)
+		end)
+		addButton(row, "Cambiar", "CAMBIAR", COLORS.purple, "bbWorkshop", combatWorkshop)
+		return row
+	end
+	local function placeMine(row, w: number): number
+		if w >= 510 then -- con menos, los dos botones al lado dejaban las letras en 8 px
+			local side = if w >= WIDE then 150 else 98
+			local main = if w >= WIDE then 186 else 134
+			local pic = if w >= WIDE then 56 else 46
+			local text = w - pic - 14 - side - main - 22
+			at(row.stage, 6, (68 - pic) / 2, pic, pic)
+			at(row.name, pic + 14, 6, text, 24)
+			at(row.line, pic + 14, 29, text, 19)
+			at(row.more, pic + 14, 47, text, 17)
+			for key, b in row.buttons do
+				if key == "Mejorar" or key == "Trabajar" then
+					at(b.frame, w - side - main - 14, 10, main, 48)
+				else
+					at(b.frame, w - side - 8, 10, side, 48)
+				end
+			end
+			return 68
+		end
+		at(row.stage, 6, 8, 56, 56)
+		at(row.name, 69, 7, w - 75, 24)
+		at(row.line, 69, 31, w - 75, 19)
+		at(row.more, 69, 50, w - 75, 17)
+		local side = math.floor((w - 24) * 0.43)
+		for key, b in row.buttons do
+			if key == "Mejorar" or key == "Trabajar" then
+				at(b.frame, 8, 72, w - 24 - side, 46)
+			else
+				at(b.frame, w - 8 - side, 72, side, 46)
+			end
+		end
+		return 126
+	end
+
+	local hello = UiKit.label(mine.list, { Name = "SinRobots", Text = "Los robots pican y venden solos mientras tú juegas.", TextWrapped = true, TextColor3 = COLORS.soft, Size = UDim2.fromOffset(300, 48), Visible = false }, true)
+
+	-- Coloca las filas (y devuelve lo que ocupan) en una o dos columnas.
+	local function pour(view, list, x: number, y: number, w: number, place): number
+		local columns = if view == sale then math.max(1, math.floor((w + 8) / 308)) else 1
+		local cell = math.floor((w - (columns - 1) * 8) / columns)
+		local tall = 0
+		for i, row in list do
+			local column = (i - 1) % columns
+			if column == 0 and i > 1 then
+				y += tall + 8
+			end
+			tall = place(row, cell)
+			at(row.frame, x + column * (cell + 8), y, cell, tall)
+		end
+		return y + tall + 8
+	end
+
+	local function renderMine()
 		if not robo then
 			return
 		end
-		local list = entries()
-		pickDefault(list)
-		local used = {}
-		for i, e in list do
-			local def, info = e.def, e.info
-			used[def.id] = true
-			local r = cp.row(def.id)
-			local tag=if cp.split then 87 else 120
-			r.tag.Size=UDim2.fromOffset(tag,40)
-			r.name.Size=UDim2.new(1,-tag-25,0,24)
-			r.sub.Size=UDim2.new(1,-tag-25,0,18)
-			r.frame.Visible = true
-			r.frame.LayoutOrder = 10 + i
-			local rarity = Miners.RARITY[def.rarity]
-			r.name.Text = def.name .. (if owned(info) then "  x" .. (info.count + info.stored) else "")
-			r.name.TextColor3 = rarity.color:Lerp(WHITE, 0.35)
-			r.sub.Text = if owned(info) then "Nv. " .. info.level else rarity.name
-			local text, color = cardAction(def, info)
-			r.tagText.Text = text
-			r.tag.BackgroundColor3 = color
-			r.stroke.Color = if selected == def.id then WHITE else COLORS.ink
-			r.stroke.Thickness = if selected == def.id then 4 else 2.5
+		local step = RobotGuia.paso(robo, coins())
+		local none = step.primero == true and not robo.helper
+		first.box.Visible, band.Visible, mine.list.Visible = none, not none, not none
+		if none then
+			renderFirst(step)
+			return
 		end
-		for id, r in cp.rows do
-			if not used[id] then
-				r.frame.Visible = false
+		hideFirst()
+		-- Cuánto ganan entre todos.
+		total.amount.Text = if total.caption.Visible then money(robo.total or 0) else perMinute(robo.total or 0)
+		total.caption.Text = (if robo.total == 1 then "moneda" else "monedas") .. " por minuto"
+		total.crew.Text = extraText() or string.format("Robots %d de %d", robo.used, robo.slots)
+			.. (if robo.escorts > 0 then " · " .. robo.escorts .. " contigo" else "")
+		total.crew.TextColor3 = if extra() then GOLD else COLORS.soft
+		paintNext()
+		if layout.free ~= (plan.que == "tope") then
+			layout.free = plan.que == "tope"
+			fitBand()
+		end
+
+		local list = {}
+		for id, info in robo.robots do
+			if owned(info) and Miners.byId[id] then
+				table.insert(list, { id = id, info = info, def = Miners.byId[id] })
 			end
 		end
-		paintFicha(cp.ficha)
+		table.sort(list, function(a, b)
+			if (a.info.perMinute or 0) ~= (b.info.perMinute or 0) then
+				return (a.info.perMinute or 0) > (b.info.perMinute or 0)
+			end
+			return (a.def.order or 0) < (b.def.order or 0)
+		end)
+		local rows, used = {}, {}
+		for _, e in list do
+			local id, info, def = e.id, e.info, e.def
+			local row = mineRow(id)
+			used[id] = true
+			row.stage.BackgroundColor3 = UiKit.tint(rarityOf(def).color, 0.6)
+			row.name.Text = def.name .. (if info.count + info.stored > 1 then " x" .. info.count + info.stored else "") .. " · Nv. " .. info.level
+			local where = pending[id]
+			local with = if where then where == WITH_ME else info.count > 0 and info.followers >= info.count
+			local parked = info.count == 0
+			local rests = parked and full() and not info.swap -- los que pican ganan más que él: descansa
+			if rests then
+				row.line.Text, row.line.TextColor3 = "Descansa en el almacén", COLORS.soft
+				row.more.Text = "Haz sitio para que trabaje"
+			elseif parked then
+				row.line.Text, row.line.TextColor3 = "Parado en el almacén", COLORS.cantAfford
+				row.more.Text = "Ganaría " .. perMinute(info.workGain or info.each or 0)
+			elseif with then
+				row.line.Text, row.line.TextColor3 = "Va contigo y pica a tu lado", Color3.fromRGB(130, 200, 255)
+				row.more.Text = roleText(def)
+			else
+				row.line.Text, row.line.TextColor3 = "Gana " .. perMinute(info.perMinute or 0), GOLD
+				row.more.Text = if not info.upgrade then "Ya no puede mejorar más"
+					elseif moved["mejorar" .. id] then "Precio nuevo. Toca otra vez"
+					elseif sure["mejorar" .. id] then "Casi no suma. Toca otra vez"
+					elseif (info.upGain or 0) >= 1 then "Al mejorar, +" .. money(info.upGain) .. " más" else "Mejorarlo casi no suma"
+			end
+			row.more.TextColor3 = if sure["mejorar" .. id] or moved["mejorar" .. id] then COLORS.cantAfford else COLORS.soft
+			row.inMine.Visible = (info.mina or 0) > 0
+			show(row, { Mejorar = not parked, Trabajar = parked, Conmigo = not parked and not with, Picar = not parked and with })
+			row.buttons.Trabajar.setColor(if rests then COLORS.grey else COLORS.green)
+			local up = row.buttons.Mejorar
+			if not info.upgrade then
+				up.setText("MÁXIMO")
+				up.setColor(COLORS.grey)
+			elseif coins() < info.upgrade then
+				up.setText(faltan(info.upgrade - coins()))
+				up.setColor(COLORS.grey)
+			else
+				up.setText(if sure["mejorar" .. id] then "¿SEGURO?" else "MEJORAR " .. NumberFormat(info.upgrade))
+				up.setColor(COLORS.orange)
+			end
+			table.insert(rows, row)
+		end
+		local helper = robo.helper
+		if helper then
+			local row = mineRow(helper.id)
+			used[helper.id] = true
+			row.name.Text = helper.name
+			row.stage.BackgroundColor3 = UiKit.tint(COLORS.purple, 0.6)
+			row.line.Text, row.line.TextColor3 = "Gana " .. perMinute(helper.perMinute), GOLD
+			row.more.Text = "Ayudante especial"
+			show(row, { Cambiar = true })
+			table.insert(rows, row)
+		end
+		for id, row in mine.rows do
+			row.frame.Visible = used[id] == true
+		end
+		hello.Visible = #rows == 0
+		local top = if layout.inside then layout.band + 8 else 0
+		local bottom = pour(mine, rows, 0, top, mine.width, placeMine)
+		if #rows == 0 then
+			at(hello, 8, top + 8, mine.width - 16, 48)
+			bottom = top + 64
+		end
+		mine.list.CanvasSize = UDim2.fromOffset(0, bottom)
+		mark(mine, used)
 	end
 
-	-- Elige versión para el espacio real de pantalla.
+	------------------------------------------------------------------ COMPRAR
+	local strip = { box = UiKit.box(sale.list, { Name = "Sitios" }, COLORS.well, 14, true) }
+	strip.icon = Icons.new(strip.box, "robot", { Size = UDim2.fromOffset(40, 40) })
+	strip.text = UiKit.label(strip.box, { Name = "Caben", Size = UDim2.fromOffset(100, 24), TextXAlignment = LEFT })
+	strip.sub = UiKit.label(strip.box, { Name = "SumaSitio", Size = UDim2.fromOffset(100, 17), TextColor3 = COLORS.soft, TextXAlignment = LEFT }, true)
+	strip.button = UiKit.button(strip.box, { Name = "Sitio", Size = UDim2.fromOffset(170, 46) }, "+1 SITIO", COLORS.blue, "robot", function()
+		buySlot(strip.button)
+	end)
+	noRoom = function()
+		window.setTab(2)
+		sale.list.CanvasPosition = Vector2.zero
+		strip.button.shake()
+	end
+
+	local function saleRow(id: string)
+		local row = sale.rows[id]
+		if row then
+			return row
+		end
+		row = newRow(sale, id)
+		local def = Miners.byId[id]
+		addButton(row, "Comprar", "", COLORS.green, if def.currency == "robux" then nil else "coin", function(b)
+			buy(id, b)
+		end)
+		row.best = UiKit.tag(row.frame, { Name = "Mejor", ZIndex = 4, TextSize = 12, Size = UDim2.fromOffset(0, 18), Position = UDim2.fromOffset(4, 46), Visible = false }, "EL MEJOR", COLORS.gold, true)
+		return row
+	end
+	local function placeSale(row, w: number): number
+		local button = math.clamp(math.floor(w * 0.37), 110, 156)
+		if w < 340 then -- el nombre, a lo ancho; el botón, debajo
+			at(row.stage, 6, 11, 56, 56)
+			at(row.name, 70, 6, w - 78, 21)
+			at(row.line, 70, 32, w - 70 - button - 12, 19)
+			at(row.more, 70, 51, w - 70 - button - 12, 17)
+			at(row.buttons.Comprar.frame, w - button - 6, 28, button, 45)
+			return 78
+		end
+		at(row.stage, 6, 7, 56, 56)
+		at(row.name, 70, 6, w - 70 - button - 14, 23)
+		at(row.line, 70, 29, w - 70 - button - 14, 19)
+		at(row.more, 70, 47, w - 70 - button - 14, 17)
+		at(row.buttons.Comprar.frame, w - button - 8, 11, button, 48)
+		return 70
+	end
+
+	local function renderSale()
+		if not robo then
+			return
+		end
+		local plan2 = RobotGuia.paso(robo, coins())
+		local free = robo.slots - robo.used
+		local columns = math.max(1, math.floor((sale.width + 8) / 308)) -- como pour
+		local roomy = (sale.width - (columns - 1) * 8) / columns >= 400
+		strip.text.Text = if free <= 0 then "Equipo completo" elseif free == 1 then "Cabe 1 robot más" else "Caben " .. free .. (if sale.width >= MEDIUM then " robots más" else " más")
+		strip.sub.Text = if free > 0 then "Tienes " .. robo.used .. " de " .. robo.slots
+			elseif sale.width >= WIDE then "Un robot mejor releva a otro y hereda su nivel"
+			elseif sale.width >= MEDIUM then "Uno mejor releva a otro" else "Releva a otro"
+		strip.button.frame.Visible = robo.slotCost ~= false and robo.slotCost ~= nil
+		if robo.slotCost then
+			local short = robo.slotCost - coins()
+			strip.button.setText(if short > 0 then faltan(short) else "+1 SITIO " .. NumberFormat(robo.slotCost))
+			strip.button.setColor(if short > 0 then COLORS.grey else COLORS.blue)
+		end
+
+		-- En venta, por lo que tardan en pagarse; luego los que casi no suman; al final, los cerrados.
+		local list = {}
+		for id, info in robo.robots do
+			local def = Miners.byId[id]
+			if def and (type(info.price) == "number" or (def.currency == "robux" and not owned(info))) then
+				local gain = info.buyGain or 0
+				local group = if def.currency == "robux" then 4 elseif not info.forSale then 3 elseif info.buyWeak or gain < 1 then 2 else 1
+				table.insert(list, { id = id, info = info, def = def, group = group, pay = if gain > 0 then info.price / gain else math.huge })
+			end
+		end
+		table.sort(list, function(a, b)
+			if a.group ~= b.group then
+				return a.group < b.group
+			elseif a.group == 1 and a.pay ~= b.pay then
+				return a.pay < b.pay
+			elseif a.info.price and b.info.price and a.info.price ~= b.info.price then
+				return a.info.price < b.info.price
+			end
+			return (a.def.order or 0) < (b.def.order or 0)
+		end)
+		local rows, used = {}, {}
+		for i, e in list do
+			local id, info, def = e.id, e.info, e.def
+			local row = saleRow(id)
+			used[id] = true
+			row.stage.BackgroundColor3 = UiKit.tint(rarityOf(def).color, 0.6)
+			row.name.Text = def.name
+			row.name.TextColor3 = rarityOf(def).color:Lerp(WHITE, 0.45)
+			local gain = math.floor(info.buyGain or 0)
+			local asking = sure["comprar" .. id] or moved["comprar" .. id]
+			local forShelf = type(info.price) == "number" and info.forSale and shelf(info) -- no sube lo que ganas: va al almacén
+			row.line.Text = if def.currency == "robux" then "Especial" elseif e.group == 3 then rarityOf(def).name
+				elseif moved["comprar" .. id] then "Precio nuevo"
+				elseif forShelf then (if asking then "Al almacén" elseif roomy then "Para tu colección" else "Colección")
+				elseif asking then "Casi no suma"
+				elseif gain >= 1 then "+" .. NumberFormat(gain) .. (if gain == 1 then " moneda" else " monedas")
+				elseif free <= 0 then "No mejora" else "Casi nada"
+			row.line.TextColor3 = if e.group == 1 then GOLD elseif asking then COLORS.cantAfford else COLORS.soft
+			row.more.Text = if def.currency == "robux" then "Se paga con Robux" elseif e.group == 3 then "Zona cerrada"
+				elseif asking then "Toca otra vez" elseif forShelf then (if roomy then "No ganas más con él" else "no ganas más") elseif gain < 1 and free <= 0 then "tu equipo"
+				elseif roomy and info.swap and #Miners.byId[info.swap].name <= 13 then "por minuto, por " .. Miners.byId[info.swap].name else "por minuto"
+			row.best.Visible = plan2.que == "comprar" and plan2.id == id
+			local b = row.buttons.Comprar
+			b.setTextColor(WHITE)
+			if def.currency == "robux" then
+				b.setText("ROBUX")
+				b.setColor(COLORS.robux)
+			elseif e.group == 3 then
+				b.setText("ZONA " .. def.zone)
+				b.setColor(COLORS.grey)
+			elseif coins() < info.price then
+				b.setText(faltan(info.price - coins()))
+				b.setColor(COLORS.grey)
+			else
+				b.setText(if sure["comprar" .. id] then "¿SEGURO?" else NumberFormat(info.price))
+				b.setColor(if forShelf then COLORS.purple elseif free <= 0 and not info.swap then COLORS.grey else COLORS.green)
+			end
+			rows[i] = row
+		end
+		for id, row in sale.rows do
+			row.frame.Visible = used[id] == true
+		end
+		local w = sale.width
+		local x = if w >= MEDIUM then 56 else 12
+		at(strip.box, 0, 0, w, 58)
+		at(strip.icon, 8, 9, 40, 40)
+		strip.icon.Visible = w >= MEDIUM
+		local button = if strip.button.frame.Visible then math.clamp(math.floor(w * 0.48), 138, 190) else 0
+		at(strip.text, x, 7, w - x - button - 16, 24)
+		at(strip.sub, x, 33, w - x - button - 16, 17)
+		at(strip.button.frame, w - button - 8, 6, math.max(button, 44), 46)
+		sale.list.CanvasSize = UDim2.fromOffset(0, pour(sale, rows, 0, 66, w, placeSale))
+	end
+
+	------------------------------------------------------------------ MI MINA
+	local private = RobotMina.new({
+		view = own, row = newRow, addButton = addButton, show = show, at = at, perMinute = perMinute, mark = mark, ask = ask,
+		robo = function()
+			return robo
+		end,
+		game = function()
+			return state
+		end,
+		ventaja = extra, ventajaTexto = extraText,
+		visible = function(): boolean
+			return window.frame.Visible and window.tab == MINE_TAB
+		end,
+		conmigo = function(id: string, button)
+			send(id, WITH_ME, button)
+		end,
+		tienda = function()
+			window.setTab(2)
+		end,
+		ir = function(where: string)
+			window.close()
+			if callbacks.ir then
+				callbacks.ir(where)
+			end
+		end,
+	})
+
+	------------------------------------------------------------------ VERSIÓN DE MÓVIL
+	-- Si la ventana grande, encogida para caber, deja los botones por debajo de 44 px reales, se pone
+	-- esta: a pantalla completa y tamaño real, con las mismas listas dentro.
+	local cp: any = { tabs = {}, pages = {} }
+	cp.root = UiKit.new("Frame", { Name = "Compacta", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, window.frame)
+	UiKit.new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, cp.root)
+	cp.close = UiKit.button(cp.root, { Name = "CerrarCompacta", Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0) }, "X", COLORS.red, nil, function()
+		window.close()
+	end)
+	cp.coinsBox = UiKit.box(cp.root, { Size = UDim2.fromOffset(120, 40) }, COLORS.well, 20, true)
+	local coin = Icons.new(cp.coinsBox, "coin", { Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(6, 6) })
+	cp.coins = UiKit.label(cp.coinsBox, { Size = UDim2.new(1, -44, 0, 26), Position = UDim2.fromOffset(38, 7), TextXAlignment = LEFT })
+	Filigrana.dial(cp.coinsBox, coin, cp.coins, "r5", 0.28)
+	cp.combat = UiKit.button(cp.root, { Name = "Combate", Size = UDim2.fromOffset(130, 48) }, "ESPECIALES", COLORS.purple, nil, combatWorkshop)
+	cp.special = UiKit.button(cp.root, { Name = "CombateDibujo", Size = UDim2.fromOffset(48, 48) }, "", COLORS.purple, nil, combatWorkshop) -- lo mismo, sin sitio para el texto
+	Icons.new(cp.special.frame, "bbWorkshop", { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2 })
+	for i, text in TABS do
+		cp.tabs[i] = UiKit.button(cp.root, { Size = UDim2.fromOffset(130, 48) }, text, COLORS.row, nil, function()
+			window.setTab(i)
+		end)
+		cp.pages[i] = UiKit.new("Frame", { Name = "Pagina" .. i, BackgroundTransparency = 1, Visible = false }, cp.root)
+	end
+
+	-- Reparte la cabecera de móvil. Devuelve el hueco que queda para las listas.
+	local function placeCompact(space: Vector2): (number, number)
+		local inner = space.X - 12 - 16
+		local top
+		local purse = if inner >= 560 then 120 else 96
+		local oneLine = inner >= 470 or (space.Y < 360 and inner >= 440) -- pantalla baja: una sola fila, que el alto es para la lista
+		local roomy = inner >= 660 -- ESPECIALES con su texto
+		cp.coinsBox.Size = UDim2.fromOffset(purse, 40)
+		cp.combat.frame.Visible, cp.special.frame.Visible = roomy or not oneLine, oneLine and not roomy
+		for i, b in cp.tabs do
+			b.setText(if oneLine and not roomy then SHORT[i] else TABS[i])
+		end
+		if oneLine then
+			-- [MIS ROBOTS][COMPRAR][MI MINA][ESPECIALES][monedas] ...... [X]
+			local row = { cp.tabs[1], cp.tabs[2], cp.tabs[3], if roomy then cp.combat else nil }
+			local gap = if inner < 500 then 5 else 8
+			local special = if roomy then 0 else 48 + gap
+			local tab = math.min(150, math.floor((inner - special - purse - 48 - gap * 2 - 4) / #row) - gap)
+			for i, b in row do
+				b.frame.Position = UDim2.fromOffset((i - 1) * (tab + gap), 0)
+				b.frame.Size = UDim2.fromOffset(tab, 48)
+			end
+			cp.special.frame.Position = UDim2.fromOffset(3 * (tab + gap), 0)
+			cp.coinsBox.Position = UDim2.fromOffset(#row * (tab + gap) + special + gap + 4, 4) -- la moneda sobresale un poco
+			UiKit.even(row, 22)
+			top = 56
+		else
+			-- [monedas][ESPECIALES] [X] y debajo las tres, cada una según su texto y todas con la misma letra
+			cp.coinsBox.Position = UDim2.fromOffset(0, 4)
+			cp.combat.frame.Position = UDim2.fromOffset(purse + 8, 0)
+			cp.combat.frame.Size = UDim2.fromOffset(math.min(150, inner - purse - 48 - 16), 48)
+			local x = 0
+			for i, width in UiKit.even(cp.tabs, 20, inner, 8) do
+				cp.tabs[i].frame.Position = UDim2.fromOffset(x, 56)
+				cp.tabs[i].frame.Size = UDim2.fromOffset(width, 48)
+				x += width + 8
+			end
+			top = 112
+		end
+		for _, page in cp.pages do
+			page.Position = UDim2.fromOffset(0, top)
+			page.Size = UDim2.new(1, 0, 1, -top)
+		end
+		return inner, space.Y - 28 - top
+	end
+
+	-- Las pestañas que señala la guía (atributo Tutorial), solo en la versión que se ve.
+	local function markTutorial()
+		local big = {}
+		for _, d in window.frame:GetChildren() do
+			local text = d:IsA("TextButton") and d:FindFirstChildWhichIsA("TextLabel")
+			if text then
+				big[text.Text] = d
+			end
+		end
+		for i, key in { [2] = "robotPestanaComprar", [MINE_TAB] = "minaPestana" } do
+			cp.tabs[i].frame:SetAttribute("Tutorial", if compactMode then key else nil)
+			if big[TABS[i]] then
+				big[TABS[i]]:SetAttribute("Tutorial", if compactMode then nil else key)
+			end
+		end
+	end
+
+	-- Pone las listas en la ventana que toca y reparte el sitio.
+	local function arrange()
+		local w, h = PAGE.X, PAGE.Y
+		if compactMode then
+			w, h = placeCompact(Ui.available(gui))
+		end
+		local parents = if compactMode then cp.pages else window.pages
+		mine.page.Parent, sale.page.Parent, own.page.Parent = parents[1], parents[2], parents[3]
+		mine.width, sale.width = w - 8, w - 8 -- menos la barra de la lista
+		layout.width, layout.tall = w - 8, h
+		fitBand()
+		private.place(w, h)
+		markTutorial()
+	end
+
 	local function applyLayout()
 		local wantCompact = window.needsCompact(BUTTON_HEIGHT)
-		if wantCompact ~= compactMode or wantCompact then
+		if wantCompact ~= compactMode or not layout.done then
 			compactMode = wantCompact
-			window.setFill(wantCompact)
 			cp.root.Visible = wantCompact
-			if wantCompact then
-				cp.arrange(Ui.available(gui))
-			end
-			window.setTab(window.tab)
 		end
+		window.setFill(wantCompact) -- siempre: al cambiar el tamaño sin cambiar de versión se quedaba descentrada
+		layout.done = true
+		arrange()
+		window.setTab(window.tab)
 	end
 
 	------------------------------------------------------------------ COMÚN
@@ -903,46 +1251,57 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 	renderAll = function()
 		if not window.frame.Visible then
 			return
+		elseif not layout.done then
+			-- La primera vez se pinta antes de que llegue el aviso de «ya se ve»: sin repartir no hay medidas y
+			-- fallaba (josemi, 25-12: «attempt to compare number <= nil»). applyLayout reparte y vuelve aquí.
+			applyLayout()
+			return
+		end
+		for _, list in { sure, moved } do
+			for key, limit in list do
+				if limit <= os.clock() then
+					list[key] = nil
+				end
+			end
 		end
 		if state then
 			coinText.Text = NumberFormat(coins())
 			cp.coins.Text = NumberFormat(coins())
 		end
-		if robo then
-			slotsLabel.Text = string.format("Robots %d / %d", robo.used, robo.slots)
-		end
 		if window.tab == 1 then
-			if compactMode then
-				renderCompactRobots()
-			else
-				renderRobotsTab()
-			end
-		elseif compactMode then
-			cp.mines.render()
+			renderMine()
+		elseif window.tab == MINE_TAB then
+			private.render()
 		else
-			bigMines.render()
+			renderSale()
 		end
 	end
 	window.onTab = function(index: number)
 		if compactMode then
-			cp.showPages(index)
+			for i, page in cp.pages do
+				page.Visible = i == index
+				cp.tabs[i].setColor(if i == index then COLORS.blue else COLORS.row)
+				cp.tabs[i].setTextColor(if i == index then WHITE else COLORS.soft)
+			end
 		end
 		renderAll()
 	end
 
-	-- El robot de la ficha gira despacio mientras la ventana está abierta (PreRender solo entonces).
+	-- El robot del siguiente paso gira despacio mientras la ventana está abierta (PreRender solo entonces).
 	local angle = 0
 	local spinning: RBXScriptConnection? = nil
-	local function step(dt: number)
-		angle += dt * SPIN_SPEED
-		local f = if compactMode then cp.ficha else ficha
-		if f.spin then
-			f.spin(angle)
-		end
-	end
 	window.frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if window.frame.Visible and not spinning then
-			spinning = RunService.PreRender:Connect(step)
+			spinning = RunService.PreRender:Connect(function(dt: number)
+				angle += dt * SPIN_SPEED
+				if window.tab ~= 1 then
+					return
+				elseif first.scene and first.box.Visible then
+					first.scene.step(dt)
+				elseif guia.spin and not Theme.reducedMotion() then
+					guia.spin(angle)
+				end
+			end)
 		elseif not window.frame.Visible and spinning then
 			spinning:Disconnect()
 			spinning = nil
@@ -960,11 +1319,36 @@ function RobotShop.create(gui: Instance, callbacks: { request: (string, any?) ->
 		end
 	end)
 
+	local function open(tab: number?, id: string?)
+		focus = id
+		window.open(tab)
+	end
+	-- Tocar a un robot tuyo en el mundo abre su fila.
+	RobotToque.start(function(model: Model)
+		if not window.frame.Visible then
+			open(if model:GetAttribute("Privada") then MINE_TAB else 1, string.match(tostring(model:GetAttribute("Reparto") or ""), "^(.*):%d+$"))
+		end
+	end)
+	openMine = function()
+		if window.frame.Visible then
+			window.setTab(MINE_TAB)
+		else
+			open(MINE_TAB)
+		end
+	end
+
 	return {
 		frame = window.frame,
-		open = window.open,
+		open = open,
+		abrirMina = function()
+			openMine()
+		end,
 		render = function(newState)
+			local before = state and state.coins
 			state = newState
+			if newState.coins ~= before then
+				hint()
+			end
 			renderAll()
 		end,
 		renderRobots = setRobots,

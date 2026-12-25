@@ -37,6 +37,7 @@ function RebirthService.reset(data)
 	data.backpack = {}
 	data.backpackCount = 0
 	data.zones = 1
+	data.capas = {}
 	data.missions = {}
 	data.boardLevels = {}
 	-- La misión sin fin de Chispa apunta a una zona: se empieza otra, sin perder las hechas.

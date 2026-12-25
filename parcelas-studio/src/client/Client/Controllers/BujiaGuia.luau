@@ -1,8 +1,9 @@
 -- Bujía enseña a jugar al empezar (pensado para niños de 5 años): frases cortísimas, cada una con
 -- un dibujo grande, y un aro que late sobre el botón que hay que tocar.
 --   Modo parcelas (el activo): ¡Sígueme! → ¡Pica aquí! → ¡A tu mochila! → ¡Vende tus piedras! →
---   ¡Mejora tu taladro! → ¡Prueba tu taladro! y ahí acaba. Después, ayudas sueltas: una vez en la
---   partida y solo cuando vienen a cuento (más sitio, elige tu robot, ponlo a picar, cápsulas, luchar).
+--   ¡Mejora tu taladro! → ¡Prueba tu taladro! → ahorrar para el primer robot (picar o vender, con lo que
+--   falta) → comprarlo → verlo picar, cargar y vender. Bujía se despide con su primera venta, no antes
+--   (josemi, 25-12). Después, ayudas sueltas: una vez en la partida y solo cuando vienen a cuento.
 -- No es una segunda guía: los pasos son la cadena de misiones de Bujía (MissionService) y la
 -- tarjeta con flecha sigue siendo GuideController. Aquí Bujía solo explica lo que el servidor ya
 -- ha confirmado (State y QuestState), así que al volver a entrar sigue donde iba, no repite lo hecho
@@ -14,12 +15,14 @@
 -- Bóveda: «First-Time User Experience and Onboarding» y «Tutorial Step Design Patterns» (una frase, un
 -- destino y un señalador; dibujos antes que texto; si se atasca, primero se resalta el destino).
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Tutorial = require(Shared.Config.Tutorial)
+local Formulas = require(Shared.Formulas)
 local Zonas = require(Shared.Zonas)
 local Mapas = require(Shared.Config.Mapas)
 local Parcelas = require(Shared.Config.Parcelas)
@@ -28,6 +31,8 @@ local Spotlight = require(script.Parent.Spotlight)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
 local HudLayout = require(script.Parent.HudLayout)
+local Controls = require(script.Parent.Controles)
+local Capitulos = require(script.Parent.GuiaCapitulos) -- viaje, cuevas, minas y mecas, y repetir lo básico
 
 local player = Players.LocalPlayer
 local GUIA, ROTULOS = Tutorial.GUIA, Tutorial.GUIA_ROTULOS
@@ -36,15 +41,31 @@ local BujiaGuia = {}
 BujiaGuia.LAST_STEP = 4 -- paso de la cadena de Bujía con el que acaba (4 = abrir la segunda zona: la mina;
 -- en modo parcelas, 4 = hazte un robot: la segunda parcela se abre sola con el taladro y no acaba la guía)
 
--- ¿Ya no hay nada básico que explicar? En modo parcelas solo cuenta el paso de Bujía.
+local state, quest = nil, nil -- últimos State y QuestState
+local robotPrecio = nil -- último precio conocido del robot más barato (Tutorial.robotPrecio)
+
+-- Cómo va el primer robot: picar, vender, comprar, pon, mira o vendido (Tutorial.ayudante).
+local function robotPlan()
+	local stored = 0
+	for _, robot in if quest and type(quest.robots) == "table" then quest.robots else {} do
+		stored += tonumber(robot.stored) or 0
+	end
+	return Tutorial.ayudante(state, Formulas.SHINY_MULTIPLIER, stored, robotPrecio, player:GetAttribute("RobotVendido"))
+end
+
+-- ¿Ya no hay nada básico que explicar? En modo parcelas la guía dura hasta la primera venta del robot: con el
+-- paso ya cobrado y el robot trabajando (o guardado), Bujía sigue.
 local function pasada(info, s)
 	if (info.step or 0) > BujiaGuia.LAST_STEP then
+		if Parcelas.ON and s ~= nil then
+			local que = robotPlan().que
+			return que ~= "mira" and que ~= "pon" and que ~= "vendido"
+		end
 		return true
 	end
 	return not Parcelas.ON and s ~= nil and (s.zones or 1) >= 2
 end
 
-local state, quest = nil, nil -- últimos State y QuestState
 local remote = nil
 local status = nil -- "nueva", "saltada", "hecha" (atributo GuiaBujia que pone GuiaService)
 local active = false
@@ -54,11 +75,26 @@ local lastMove, reminded = os.clock(), {}
 local guide = nil -- GuideController (para que lata el destino del mundo)
 local aro = nil -- botón del HUD que se señala: { key, hasta }
 local prueba = nil -- piedras que llevaba al estrenar el taladro (paso 4): con una más, ya lo ha probado
+local estrenado = false -- ya ha picado con el taladro nuevo: ahora toca el primer robot
+local mirando = 0 -- cuándo empezó a mirar a su primer robot
+local esperando = false -- el robot tarda en cobrar: la tarjeta queda libre y Bujía solo espera para celebrarlo
 local vistos = {} -- ayudas sueltas ya contadas (atributo GuiaVistos, más las de esta sesión)
 local ayudaAt = 0 -- cuándo salió la última ayuda suelta
 local mochilaHasta = 0 -- hasta cuándo pide la tarjeta «¡Más sitio!»
 local llenaVista = false -- la mochila se ha llenado alguna vez en esta sesión
 local settingsLabel = nil -- rehace el texto de la fila del menú de ajustes
+-- El servidor atiende una petición por segundo y descarta las demás: aquí hacen cola.
+local cola, enviado = {}, -10
+local function despacha()
+	if remote and cola[1] and os.clock() - enviado >= 1.1 then
+		enviado = os.clock()
+		remote:FireServer(table.remove(cola, 1))
+	end
+end
+local function enviar(accion)
+	table.insert(cola, accion)
+	despacha()
+end
 
 ------------------------------------------------------------------ REGLAS (sin pantalla: se prueban)
 -- Paso de la cadena de Bujía que se está haciendo, o nil si la guía ya no tiene nada que decir.
@@ -77,8 +113,8 @@ function BujiaGuia.mochilaPendiente(info, s)
 		return false
 	end
 	local step = info.step or 0
-	-- Modo parcelas: primero el taladro (paso 3 de la cadena); la mochila, después.
-	if step < (if Parcelas.ON then 4 else 3) or step > BujiaGuia.LAST_STEP or (s.upgrades.Backpack or 0) > 0 then
+	-- Modo parcelas: primero el taladro y el robot (pasos 3 y 4 de la cadena); la mochila, después.
+	if step < (if Parcelas.ON then BujiaGuia.LAST_STEP + 1 else 3) or (not Parcelas.ON and step > BujiaGuia.LAST_STEP) or (s.upgrades.Backpack or 0) > 0 then
 		return false
 	end
 	local cost = s.upgradeCosts.Backpack
@@ -90,8 +126,11 @@ end
 -- La clave «paso3m» mantiene el número del paso: la tarjeta no celebra al entrar ni al salir.
 function BujiaGuia.objetivo(info, s, how)
 	if Parcelas.ON then
-		if active and info.step == 4 then
-			return "paso4t", "¡Prueba tu taladro!", if how then how.pick else "", nil, "Roca", "Rocas"
+		if active then
+			if info.step ~= 4 or estrenado then
+				return nil
+			end
+			return "paso4e", "¡Prueba tu taladro!", if how then how.pick else "", nil, "Roca", "Rocas"
 		elseif os.clock() > mochilaHasta then
 			return nil
 		end
@@ -103,7 +142,7 @@ function BujiaGuia.objetivo(info, s, how)
 	end
 	local text = if how and how.shop then how.shop else "Acércate y pulsa E"
 	if player:GetAttribute("OpenPanel") or player:GetAttribute("VentanaCentro") then
-		text = "Toca el botón de la Mochila"
+		text = Controls.texto("[[ELIGE]] la Mochila")
 	end
 	return "paso" .. tostring(info.step) .. "m", if Parcelas.ON then "¡Más sitio!" else "¡Mochila más grande!", text, nil, "Mochila", "Taller"
 end
@@ -133,8 +172,19 @@ end
 
 -- Aro que se queda hasta que se cumple el paso (o pasan los segundos). En pantallas bajas los botones
 -- están en la bandeja «Menú»: mientras esté cerrada se señala el Menú.
-local BAND = { coins = true, bag = true, power = true }
-local IN_SHOP = { buy = true, mochila = true, botas = true }
+local BAND = { coins = true, bag = true, power = true, miMeca = true }
+local IN_SHOP = { buy = true, mochila = true, botas = true, robotComprar = true, robotTrabajar = true, robotCerrar = true,
+	mecaPrecio = true, mecaComprar = true, mecaEquipar = true, minaPestana = true, minaEnviar = true, minaRecoger = true }
+local function enVentana(key) -- botones de dentro de una ventana: no están en la bandeja «Menú»
+	return IN_SHOP[key] or string.match(key, "^mina%d+$") ~= nil
+end
+-- Con mando, un botón de la pantalla no se toca: la cruceta abajo va derecha al que señala el aro (PanelNav).
+local function rotulo(key)
+	if Controls.pad() and not BAND[key] and not enVentana(key) and GuiService.SelectedObject == nil then
+		return "¡Cruceta abajo!"
+	end
+	return ROTULOS[key] or ROTULOS[string.match(key, "^%a+")]
+end
 local pintado = nil -- clave que tiene ahora el aro puesta por aquí
 local function soltar()
 	aro = nil
@@ -165,10 +215,10 @@ local function pintarAro()
 		return -- otro módulo (la Caja Fuerte) está señalando algo suyo
 	end
 	local key = aro.key
-	if HudLayout.compact() and not BAND[key] and not IN_SHOP[key] and not player:GetAttribute("MenuAbierto") then
+	if HudLayout.compact() and not BAND[key] and not enVentana(key) and not player:GetAttribute("MenuAbierto") then
 		key = "menu"
 	end
-	local ok, seen = pcall(Spotlight.show, key, ROTULOS[key], { seconds = 1, dim = false })
+	local ok, seen = pcall(Spotlight.show, key, rotulo(key), { seconds = 1, dim = false })
 	pintado = if ok and seen then key else nil
 end
 
@@ -206,6 +256,12 @@ local function shop()
 	return hud and hud:FindFirstChild("DrillShop")
 end
 
+local function robotsAbierta()
+	local hud = player.PlayerGui:FindFirstChild("DrillverseHUD")
+	local frame = hud and hud:FindFirstChild("Miners")
+	return frame ~= nil and frame.Visible
+end
+
 -- La tienda de taladros se abre en «MEJORAR» mientras toca la mochila (lo lee DrillShop).
 local function shopOpensOn(tab)
 	local frame = shop()
@@ -216,17 +272,17 @@ end
 
 local function finish(how)
 	active = false
-	prueba = nil
+	esperando = false
+	prueba, estrenado = nil, false
 	shopOpensOn(nil)
 	soltar()
 	pcall(Spotlight.clear)
 	BujiaDialogue.allowSkip(false)
 	player:SetAttribute("BujiaHabla", nil)
-	if remote then
-		remote:FireServer(how)
-	end
+	enviar(how)
 	status = how
 	ayudaAt = os.clock()
+	Capitulos.descansa()
 	if settingsLabel then
 		settingsLabel()
 	end
@@ -249,10 +305,84 @@ local function price()
 	return if type(value) == "number" then value else nil
 end
 
+-- El primer robot: de ahorrar para él a verlo vender. La orden de cada momento la pone la tarjeta
+-- (GuideController, con las mismas cuentas); aquí Bujía la dice una vez y el aro señala el botón. Con la
+-- ventana abierta el aro va dentro; si se cierra sin comprar, vuelve al botón ROBOTS.
+local function marcaRobots(dentro, fuera)
+	local key = if robotsAbierta() then dentro else fuera
+	if key and (not aro or aro.key ~= key) then
+		senalar(key, 30)
+	end
+end
+local MIRAR = 180 -- segundos mirándolo como mucho: si no ha cobrado, la tarjeta queda libre y Bujía espera al cobro
+local function primerRobot()
+	local plan = robotPlan()
+	local que = plan.que
+	if que == "vendido" then
+		soltar()
+		if once("ayudanteVende") then
+			pcall(Spotlight.celebrate, "¡PRIMERA VENTA!", string.format("Tu robot ha ganado %s monedas", tostring(math.floor(plan.ganado))), "robot")
+			once("fin", { append = true })
+		end
+		finish("hecha")
+	elseif que == "mira" and guide and guide.robotContigo and guide.robotContigo() then
+		-- Va de acompañante: así no gana solo. Se explica dónde se cambia.
+		esperando = false
+		mirando = os.clock()
+		once("ayudanteContigo")
+		if robotsAbierta() then
+			soltar()
+		else
+			marcaRobots(nil, "shopRobots")
+		end
+	elseif que == "mira" then
+		if once("ayudanteMira", { append = true }) then
+			lastMove = os.clock()
+			mirando = os.clock()
+		end
+		if os.clock() - mirando > MIRAR and not esperando then
+			esperando = true
+			once("ayudanteTarda")
+		end
+		if robotsAbierta() and not esperando then
+			marcaRobots("robotCerrar", nil) -- que salga a verlo
+		elseif aro then
+			soltar()
+		end
+	elseif que == "pon" then
+		esperando = false
+		if once("robotPon") or robotsAbierta() or (aro and aro.key == "robotTrabajar") then
+			marcaRobots("robotTrabajar", "shopRobots")
+		end
+	elseif que == "comprar" then
+		if once("robotCompra") or robotsAbierta() or (aro and aro.key == "robotComprar") then
+			marcaRobots("robotComprar", "shopRobots")
+		end
+	else
+		said.robotCompra = nil -- si gasta y vuelve a llegarle, se lo dice otra vez
+		if aro and (aro.key == "robotComprar" or aro.key == "shopRobots") then
+			soltar()
+		end
+		once("ayudanteAhorra")
+		if que == "vender" then
+			if not said.robotVende then
+				said.robotVende = true
+				senalar("viajeVender", 20)
+			end
+		else
+			said.robotVende = nil
+		end
+	end
+end
+
 -- Un momento cada vez, en el orden de la cadena y solo cuando el servidor lo confirma.
 local function pasoParcelas(now, was, full)
 	if now.step ~= was.step then
 		soltar()
+	end
+	if now.step > BujiaGuia.LAST_STEP or (now.step == BujiaGuia.LAST_STEP and (estrenado or robotPlan().que == "mira")) then
+		primerRobot()
+		return
 	end
 	if now.step == 1 then
 		if now.progress == 0 and now.count == 0 then
@@ -293,15 +423,12 @@ local function pasoParcelas(now, was, full)
 		end
 		return
 	end
-	-- Paso 4: de vuelta en la roca, la misma piedra se rompe antes. Aquí acaba la guía básica.
+	-- Paso 4: de vuelta en la roca, la misma piedra se rompe antes. Con una basta: ahora, el primer robot.
 	if not prueba or now.count < prueba then
 		prueba = now.count
 	end
 	once("taladroHecho")
-	if now.count > prueba then
-		once("fin")
-		finish("hecha")
-	end
+	estrenado = now.count > prueba
 end
 
 -- Atascado: la primera vez late el destino, sin más texto; la segunda, Bujía repite la orden.
@@ -323,6 +450,14 @@ local function ayudar(now, full)
 	elseif now.step == 3 and cost and (state.coins or 0) >= cost then
 		text = "taladro"
 		senalar("drills", 12)
+	elseif now.step >= 4 and robotPlan().que == "comprar" then
+		text = "robotCompra"
+		senalar("shopRobots", 12)
+	elseif now.step >= 4 and robotPlan().que == "vender" then
+		text = "vende"
+		senalar("viajeVender", 12)
+	elseif now.step > 4 then
+		return -- mirando al robot: no hay nada que hacer deprisa
 	else
 		text = if now.step == 1 and atCamp() then "viajar" else "picar"
 		if guide and guide.nudge then
@@ -336,6 +471,8 @@ end
 
 ------------------------------------------------------------------ AYUDAS SUELTAS
 local AYUDA_GAP = 8 -- segundos entre una ayuda y la siguiente
+local Combate = Shared.Config:FindFirstChild("Combate")
+local hayCombate = Combate == nil or require(Combate).ON ~= false -- en pausa no se enseña a luchar
 
 local function cerca(tag, distance, accept)
 	local root = rootNow()
@@ -357,21 +494,8 @@ local function contar(key)
 	vistos[key] = true
 	ayudaAt = os.clock()
 	say(key)
-	if remote then
-		remote:FireServer("visto:" .. key)
-	end
+	enviar("visto:" .. key)
 	return true
-end
-
--- Precio del robot más barato a la venta por monedas.
-local function robotBarato()
-	local best = nil
-	for _, miner in state.miners or {} do
-		if miner.forSale and type(miner.price) == "number" and (not best or miner.price < best) then
-			best = miner.price
-		end
-	end
-	return best
 end
 
 local function ayudas()
@@ -406,22 +530,15 @@ local function ayudas()
 		return
 	end
 	-- Las del sitio donde está el jugador, primero.
-	if not vistos.combate and cerca("PuertaViaje", 22, function(pad)
+	if hayCombate and not vistos.combate and cerca("PuertaViaje", 22, function(pad)
 		return pad:GetAttribute("Zona") == "salvaje"
 	end) then
 		contar("combate")
 	elseif not vistos.geoda and cerca("GeodaMecanica", 16) then -- etiqueta del puesto; sin puesto, calla
 		contar("geoda")
-	elseif info.step == 4 then
-		local cost = robotBarato()
-		if cost and (state.coins or 0) >= cost then
-			if contar("robotCompra") then
-				senalar("shopRobots", 20)
-			end
-		elseif llenaVista and not vistos.mochila and BujiaGuia.mochilaPendiente(info, state) then
-			contar("mochila")
-			mochilaHasta = os.clock() + 40
-		end
+	elseif llenaVista and not vistos.mochila and BujiaGuia.mochilaPendiente(info, state) then
+		contar("mochila")
+		mochilaHasta = os.clock() + 40
 	elseif info.step > 4 and not vistos.robotPon and quest.robots then
 		local stored, working = 0, 0
 		for _, robot in quest.robots do
@@ -465,7 +582,7 @@ local function step()
 	llenaVista = llenaVista or full
 	if Parcelas.ON then
 		pasoParcelas(now, was, full)
-		if active then
+		if active and not esperando then
 			ayudar(now, full)
 		end
 		return
@@ -572,14 +689,14 @@ local function addSettings()
 	})
 	Ui.make("UICorner", button, { CornerRadius = UDim.new(0, 10) })
 	local function label()
-		button.Text = if active then "Saltar la guía de Bujía" else "Ver la guía de Bujía"
+		button.Text = if active or Capitulos.activo() then "Saltar la guía de Bujía" else "Ver la guía de Bujía"
 	end
 	label()
 	settingsLabel = label
 	button.Activated:Connect(function()
 		SoundController.play("click")
 		card.Visible = false
-		if active then
+		if active or Capitulos.activo() then
 			BujiaGuia.skip()
 		else
 			BujiaGuia.restart()
@@ -591,6 +708,11 @@ end
 ------------------------------------------------------------------ ARRANQUE
 function BujiaGuia.skip()
 	if not active then
+		if Capitulos.activo() then -- un capítulo: se da por visto y no vuelve solo (en Ayuda se puede repetir)
+			BujiaDialogue.clear()
+			Capitulos.saltar()
+			say("saltar")
+		end
 		return
 	end
 	BujiaDialogue.clear()
@@ -609,9 +731,7 @@ function BujiaGuia.restart()
 		say("repaso")
 		return
 	end
-	if remote then
-		remote:FireServer("volver")
-	end
+	enviar("volver")
 	status = "nueva"
 	said, reminded, before = {}, {}, nil
 	BujiaGuia.begin()
@@ -622,6 +742,7 @@ function BujiaGuia.begin()
 	if not info or pasada(info, state) then
 		return false -- partida que ya va avanzada: no se le explica lo básico
 	end
+	Capitulos.aparta() -- una guía cada vez: si repetía una lección, se quita (se quedaba encima, con el único SALTAR)
 	active = true
 	lastMove = os.clock()
 	BujiaDialogue.allowSkip(true)
@@ -642,14 +763,46 @@ function BujiaGuia.begin()
 			said.robot, said.monedas = true, true
 		end
 		if (info.step or 0) >= 4 then
-			said.taladro, said.taladroHecho = true, not Parcelas.ON or nil
+			said.taladro, said.taladroHecho = true, true
+			estrenado = Parcelas.ON -- al reabrir no se repite la prueba del taladro: sigue con el robot
 		end
 	end
 	return true
 end
 
+-- La lista de la ventana Ayuda y lo que hace el botón de cada fila (Controllers/GuiaCapitulos).
+function BujiaGuia.capitulos()
+	local info = bujia(quest)
+	local curso = if status == "hecha" or not info or (not active and pasada(info, state)) then Capitulos.BASICOS + 1 else math.clamp(info.step or 1, 1, Capitulos.BASICOS)
+	return Capitulos.lista(curso, active)
+end
+-- boton = lo que ponía el botón al tocarlo: si la lista se ha quedado vieja, no se hace otra cosa.
+function BujiaGuia.capitulo(id: string, boton: string?)
+	for _, fila in BujiaGuia.capitulos() do
+		if fila.id == id and fila.boton and (boton == nil or boton == fila.boton) then
+			if fila.boton == "SALTAR" then
+				BujiaGuia.skip()
+			elseif fila.boton == "SEGUIR" then
+				BujiaDialogue.clear()
+				BujiaGuia.restart()
+			else
+				BujiaDialogue.clear()
+				Capitulos.empezar(id)
+			end
+			if settingsLabel then
+				settingsLabel()
+			end
+			return
+		end
+	end
+end
+
 function BujiaGuia.isActive()
 	return active
+end
+-- ¿Manda Bujía en la tarjeta? Mientras solo espera al primer cobro del robot, no.
+function BujiaGuia.guiando()
+	return active and not esperando
 end
 
 function BujiaGuia.start()
@@ -658,9 +811,12 @@ function BujiaGuia.start()
 		local remotes = ReplicatedStorage:WaitForChild("Remotes")
 		remotes:WaitForChild("State").OnClientEvent:Connect(function(new)
 			state = new
+			robotPrecio = Tutorial.robotPrecio(new, robotPrecio) or robotPrecio
+			Capitulos.pon(state, quest)
 		end)
 		remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(new)
 			quest = new
+			Capitulos.pon(state, quest)
 		end)
 		remote = ReplicatedStorage:WaitForChild("GuiaBujia", 30)
 		-- Sin el servidor de la guía no se sabe si ya la saltó: no se enseña (nunca molesta dos veces).
@@ -673,7 +829,10 @@ function BujiaGuia.start()
 		if okGuide and type(Guide) == "table" then
 			guide = Guide
 			Guide.extra = BujiaGuia.objetivo -- la tarjeta enseña los pasos propios de la guía
+			Guide.guiando = BujiaGuia.guiando -- y acompaña al primer robot mientras Bujía siga
+			Guide.capitulo = Capitulos.tarjeta -- después, los capítulos
 		end
+		Capitulos.usa = { decir = say, senalar = senalar, soltar = soltar, enviar = enviar }
 		BujiaDialogue.onSkip = BujiaGuia.skip
 		BujiaDialogue.onLine = onLine
 		task.spawn(function()
@@ -698,9 +857,15 @@ function BujiaGuia.start()
 		status = player:GetAttribute("GuiaBujia")
 		for key in string.gmatch(player:GetAttribute("GuiaVistos") or "", "%a+") do
 			vistos[key] = true
+			Capitulos.visto(key)
 		end
-		if status == "nueva" then
-			BujiaGuia.begin()
+		Capitulos.descansa()
+		local info = bujia(quest)
+		if status == "hecha" and Parcelas.ON and info and info.step == BujiaGuia.LAST_STEP then
+			status = "nueva" -- la guía de antes acababa sin robot: sigue desde ahí
+		end
+		if status == "nueva" and not BujiaGuia.begin() and info then
+			finish("hecha") -- partida que ya va avanzada: que salgan las ayudas sueltas
 		end
 		local elapsed = 0
 		RunService.Heartbeat:Connect(function(dt)
@@ -709,6 +874,7 @@ function BujiaGuia.start()
 				return
 			end
 			elapsed = 0
+			despacha()
 			local talking = BujiaDialogue.talking()
 			if (player:GetAttribute("BujiaHabla") == true) ~= talking then
 				player:SetAttribute("BujiaHabla", talking or nil) -- GuideController calla su bocadillo y Toasts espera
@@ -717,13 +883,13 @@ function BujiaGuia.start()
 			if BujiaDialogue.foreign() or player:GetAttribute("DialogoNpc") or player:GetAttribute("DescubrimientoHUD") then
 				return
 			end
-			if not active and (not Parcelas.ON or status ~= "hecha") then
+			if not active and not Capitulos.activo() and (not Parcelas.ON or status ~= "hecha") then
 				return
 			end
 			local ok, err = pcall(function()
 				if active then
 					step()
-				else
+				elseif not Capitulos.tick(status == "hecha" and os.clock() > mochilaHasta) then
 					ayudas()
 				end
 				if not touring then

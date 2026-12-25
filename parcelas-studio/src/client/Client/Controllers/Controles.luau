@@ -67,6 +67,35 @@ function Controls.label(key)
 	return symbols[name] or (name:gsub("^Button", ""))
 end
 
+-- "KeyboardAndMouse", "Touch" o "Gamepad": el control que se está usando ahora.
+function Controls.device()
+	local ok, name = pcall(function()
+		return Input.PreferredInput.Name
+	end)
+	if not ok or not name then
+		local last = Input:GetLastInputType()
+		name = if last == Enum.UserInputType.Touch then "Touch" elseif string.find(last.Name, "Gamepad") then "Gamepad" else "KeyboardAndMouse"
+	end
+	return if name == "Touch" then "Touch" elseif name == "Gamepad" or name == "MicroGamepad" then "Gamepad" else "KeyboardAndMouse"
+end
+
+-- «RT / R2» y «X / cuadrado» con el nombre del mando que se tiene en la mano.
+local pairsOf = { ["RT / R2"] = "ButtonR2", ["LT / L2"] = "ButtonL2", ["X / cuadrado"] = "ButtonX", ["B / círculo"] = "ButtonB", ["LS / L3"] = "ButtonL3" }
+function Controls.real(text)
+	for both, key in pairsOf do
+		if string.find(text, both, 1, true) then
+			text = string.gsub(text, both, (string.gsub(Controls.label(Enum.KeyCode[key]), "%%", "%%%%")))
+		end
+	end
+	return text
+end
+
+-- Una frase con [[ACCIONES]] (Config/Tutorial.INPUT) para el control que se está usando, sin colores.
+function Controls.texto(text)
+	local Tutorial = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Tutorial)
+	return Controls.real(Tutorial.para(text, Controls.device()))
+end
+
 function Controls.cancel()
 	for _, release in cancels do release() end
 end
@@ -111,11 +140,18 @@ Input.GamepadDisconnected:Connect(Controls.cancel)
 Input.TextBoxFocused:Connect(Controls.cancel)
 Gui.MenuOpened:Connect(Controls.cancel)
 player.CharacterRemoving:Connect(Controls.cancel)
-for _, attr in {"VentanaCentro", "PanelDeJuego", "MenuAbierto", "DialogoNpc", "Cinematic", "ConMecha"} do
-	player:GetAttributeChangedSignal(attr):Connect(function()
-		if player:GetAttribute(attr) then Controls.cancel() end
-	end)
+local function cancelOn(object, attrs)
+	for _, attr in attrs do
+		object:GetAttributeChangedSignal(attr):Connect(function()
+			if object:GetAttribute(attr) then Controls.cancel() end
+		end)
+	end
 end
+cancelOn(player, {"VentanaCentro", "PanelDeJuego", "MenuAbierto", "DialogoNpc", "Cinematic", "ConMecha", "OpenPanel", "Viajando"})
+-- Al montar en el trineo o en la vagoneta: para seguir hay que volver a pulsar.
+local function mounted(character) cancelOn(character, {"Riding", "OnRails"}) end
+if player.Character then mounted(player.Character) end
+player.CharacterAdded:Connect(mounted)
 local closeHandlers = setmetatable({}, {__mode="k"})
 function Controls.window(panel, close)
 	closeHandlers[panel] = close

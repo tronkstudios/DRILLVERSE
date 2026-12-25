@@ -15,7 +15,7 @@ local Veins = require(Shared.Config.Veins)
 local Treasures = require(Shared.Config.Treasures)
 local Formulas = require(Shared.Formulas)
 local Legacy = require(Shared.Config.Legacy)
-local Models = require(Shared.Models)
+local Talla = require(Shared.Talla)
 local NumberFormat = require(Shared.NumberFormat)
 
 local DataService = require(script.Parent.DataService)
@@ -51,45 +51,24 @@ local function reveal(player, info)
 end
 
 ------------------------------------------------------------------ VETAS
--- Cristales cian pegados a la roca y un "?" encima. Nada flota por encima de ella: el desgaste
--- (RockWear) corta las piezas por altura.
--- Punto de la superficie de la roca mirando desde fuera en la dirección turn. Si a esa altura no
--- hay roca (pilares, arcos), busca más abajo: así ningún cristal queda flotando.
-local function surface(solids, base, turn, y, radius)
-	while y > 0 do
-		for step = 0, 40 do
-			local far = radius * 1.6 * (1 - step / 40)
-			local point = (base * turn * CFrame.new(0, y, far)).Position
-			for _, part in solids do
-				local p, half = part.CFrame:PointToObjectSpace(point), part.Size / 2
-				if math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z then
-					return far, y
-				end
-			end
-		end
-		y -= 0.5
-	end
-	return radius * 0.85, 0.5
-end
+-- Agujas de cristal cian que revientan el suelo alrededor de la roca, y un "?" encima. Salen del suelo y no de la roca:
+-- así acompañan a cualquier figura y a cualquier desgaste. Para el ratón y el dedo son la propia roca (DrillPuntero).
+local NEEDLES = { 1, 0.45, 0.75, 0.3, 0.9, 0.5, 0.65 } -- lo alta que es cada una, de 0 a 1
 
 function VeinService.dress(rock)
 	rock:SetAttribute("Vein", true)
 	local radius, height = rock:GetAttribute("Radius"), rock:GetAttribute("Height")
 	local base = CFrame.new(rock:GetAttribute("SpawnPos"))
-	local solids = { rock }
-	for _, part in rock:GetDescendants() do
-		if part:IsA("BasePart") and part.Transparency < 1 and part.Name ~= "Aro" then -- el aro del suelo no es roca
-			table.insert(solids, part)
-		end
-	end
 	local model = Instance.new("Model")
 	model.Name = "Veta"
-	for i = 0, 5 do
-		local size = i % 2 == 0 and 1.3 or 0.9
-		local turn = CFrame.Angles(0, math.rad(i * 60 + 15), 0)
-		local far, y = surface(solids, base, turn, height * (0.2 + (i % 3) * 0.2), radius)
-		local at = base * turn * CFrame.new(0, y, far + size * 0.1) * CFrame.Angles(math.rad(35), 0, math.rad(45))
-		Models.box(model, size, size, size, at, Veins.COLOR, { Material = Enum.Material.Neon, CastShadow = false })
+	for i, k in NEEDLES do
+		local tall, wide = radius * (0.35 + 0.7 * k), radius * (0.15 + 0.1 * k)
+		local at = base * CFrame.Angles(0, math.rad(i * 360 / #NEEDLES + 15), 0) * CFrame.new(0, -0.3, radius * (0.88 + 0.1 * (i % 2)))
+			* CFrame.Angles(math.rad(16 + 12 * (i % 3)), 0, 0) * CFrame.new(0, tall / 2, 0)
+		local glow = i % 2 == 1
+		local needle = Talla.shape(model, "Aguja", "Cristal", Vector3.new(wide, tall, wide), at,
+			if glow then Veins.COLOR else Veins.COLOR:Lerp(Color3.new(1, 1, 1), 0.3), if glow then Enum.Material.Neon else Enum.Material.Glass)
+		needle.CanQuery = true
 	end
 	model.Parent = rock
 	local shine = Instance.new("ParticleEmitter")

@@ -36,6 +36,7 @@ MinerService.start() -- antes que GameService, para oír la carga de cada jugado
 GameService.start()
 local VeinService = require(Services.VeinService)
 VeinService.start(GameService) -- vetas misteriosas y revelaciones (después de las mecánicas de zona)
+require(Services.ColeccionService).start() -- colección y vitrina: escucha a VeinService y MissionService
 local StarterQuarry = require(Services.StarterQuarry)
 StarterQuarry.start() -- cantera lateral de la plaza original
 -- El mapa está guardado con las máquinas de cápsulas: se cambian por los puestos de la Geoda Mecánica.
@@ -49,6 +50,11 @@ require(Services.RebirthService).start(GameService, require(Services.MissionServ
 require(Services.PremiosService).start(GameService) -- premios del día y mina sin conexión (después de La Estirpe)
 require(Services.MegavetaService).start(GameService) -- roca gigante de todo el servidor, cada 10 minutos
 require(Services.TravelService).start(GameService, DataService, MapService) -- botones TALADROS, VENDER y MINAS del HUD
+-- Exploración: miradores, hitos y secretos de los 12 biomas. Si fallara, el juego sigue igual.
+local exploraOk, exploraError = pcall(require(Services.ExploracionService).start, GameService, DataService)
+if not exploraOk then
+	warn("[Drillverse] ExploracionService no ha arrancado:", exploraError)
+end
 -- Bosque Pedrusco (región 1): bocas de las minas, salidas y puerta de la Caja Fuerte.
 local bosqueOk, bosqueError = pcall(require(Services.BosqueService).start, GameService, DataService, MapService, require(Services.TravelService))
 if not bosqueOk then
@@ -66,5 +72,14 @@ MechaService.start()
 MonetizationService.start()
 LeaderboardService.start()
 QuestNpcs.start() -- después de MapService y GameService: conecta los personajes del mapa
+-- Habilidades de la sala de práctica: comprar con monedas del juego y equipar. Con PRACTICA en false no se carga.
+if require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Combate).PRACTICA then
+	local habilidadesOk, habilidadesError = pcall(function()
+		require(Services.PracticaHabilidadesService).start(GameService, DataService)
+	end)
+	if not habilidadesOk then
+		warn("[Drillverse] PracticaHabilidadesService no ha arrancado:", habilidadesError)
+	end
+end
 
 print("[Drillverse] servidor listo")

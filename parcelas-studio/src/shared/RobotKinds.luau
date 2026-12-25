@@ -58,58 +58,108 @@ local function face(o, y, z, w, h)
 	end
 end
 
------------------------------------------------------------------- HERRAMIENTA
--- El puño sujeta un taladro de batería. El eje está encima del índice.
--- La longitud se calcula desde la distancia de trabajo que ya usa el servidor.
+------------------------------------------------------------------ PIEZAS DE SUPERROBOT
+local chapa = Parts.chapa
+local function golden(color: Color3): boolean -- ¿ya es dorado? Entonces el metal va en acero, que si no no se distingue
+	local hue, saturation, value = color:ToHSV()
+	return hue > 0.08 and hue < 0.17 and saturation > 0.45 and value > 0.55
+end
+
+-- El antebrazo ES el taladro: manga blindada, aro de oro y broca cónica en espiral hasta la punta. Ni mano ni mango.
+-- cf = donde estaría la muñeca, mirando a lo que pica. La punta llega a `reach`, la distancia que ya usa el servidor.
 local function tool(o, cf, s, reach)
-	local tier, color = o.tier, o.accent
-	local steel = tier >= 6 and light(o.eye, 0.25) or tier == 5 and GOLD or tier == 4 and STEEL:Lerp(o.accent, 0.35) or STEEL
-	local hand = if cf.X < 0 then -1 else 1
+	local tier, color = o.tier, o.sleeve or o.accent
+	local left = cf.X < 0
+	local side = if left then -1 else 1
 	local glow = if tier >= 4 then o.eye else Parts.CYAN
-	local function part(name, sx, sy, sz, x, y, z, c, mat, rotation, round)
-		local p = Parts.piece(cf * C(x * s, y * s, z * s) * (rotation or CFrame.identity), sx * s, sy * s, sz * s, c, mat, if round then "Cilindro" else "Bisel")
+	local trim = if golden(color) then STEEL else GOLD
+	local function plate(name, form, sx, sy, sz, x, y, z, c, mat, turn)
+		return chapa(form, cf * C(x * s, y * s, z * s) * (turn or CFrame.identity), sx * s, sy * s, sz * s, c, mat, left, name)
+	end
+	local function ring(name, diameter, long, z, c, mat)
+		local p = Parts.piece(cf * C(0, 0, z * s) * A(0, RAD(90), 0), long * s, diameter * s, diameter * s, c, mat, "Cilindro")
 		p.Name = name
-		return p
 	end
-	local function drum(name, diameter, length, z, c, mat)
-		local p = part(name, length, diameter, diameter, 0, 0.48, z, c, mat, A(0, RAD(90), 0),true)
-	end
-	-- Mango, batería extraíble y dos dedos que rodean el gatillo.
-	part("Empuñadura", 0.3, 0.8, 0.31, 0, -0.02, 0.04, RUBBER, nil, A(RAD(-8),0,0))
-	part("Bateria", 0.56, 0.2, 0.58, 0, -0.4, 0.05, color)
-	part("Zapata", 0.52, 0.09, 0.54, 0, -0.54, 0.06, CARBON)
-	part("Guante", 0.615, 0.57, 0.46, 0, -0.015, 0.198, dark(o.body, 0.1))
-	part("Pulgar", 0.21, 0.392, 0.426, -hand*0.265, 0, -0.03, IRON, "M", A(RAD(22),0,0))
-	for i = 0, 2 do
-		part(if i == 0 then "Indice" else "Pinza", 0.478, 0.155, 0.35, hand * 0.088, 0.129 - i * 0.17, -0.17, IRON:Lerp(steel,.23), "M", A(0,0,RAD(-9*hand)))
-	end
-	-- Cuerpo, tapa de motor, aro eléctrico y mandril.
-	part("TaladroMano", 0.72, 0.55, 0.74, 0, 0.48, 0.096, color)
-	drum("Motor", 0.64, 0.79, 0.126, color)
-	drum("Escape", 0.53, 0.14, 0.56, CARBON, "M")
-	drum("Mandril", 0.63, 0.26, -0.328, CARBON, "M")
-	drum("Aro", 0.657, 0.086, -0.34, glow, "N")
+	plate("Antebrazo", "bloque", 0.9, 0.9, 1.02, 0, 0, 0.42, color)
+	plate("Puño", "bloque", 1.02, 1.02, 0.2, 0, 0, -0.06, trim, "M")
+	ring("Aro", 0.98, 0.14, -0.2, glow, "N")
 	for i = 0, 1 do
-		part("Rejilla", 0.729, 0.24, 0.075, 0, 0.48, 0.162+i*0.14, CARBON, nil, A(RAD(-18),0,0))
+		plate("Rejilla", "bloque", 0.1, 0.52, 0.13, side * 0.44, 0, 0.26 + i * 0.27, CARBON, nil, A(RAD(-18), 0, 0))
 	end
 	if o.tool == "hammer" then
-		part("Martillo", 0.91, 0.18, 0.36, 0, 0.81, -0.05, IRON, "M")
+		plate("Yunque", "bloque", 1.02, 0.26, 0.56, 0, 0.52, 0.34, IRON, "M")
 	elseif o.tool == "laser" then
-		part("Mira", 0.14, 0.14, 0.55, 0, 0.81, -0.1, glow, "N")
+		plate("Mira", "bloque", 0.17, 0.17, 0.8, 0, 0.54, 0.3, glow, "N")
 	elseif o.tool == "scoop" then
-		part("Pala", 0.84, 0.1, 0.65, 0, 0.13, -0.49, IRON, "M")
+		plate("Pala", "placa", 1.02, 0.86, 0.2, 0, -0.5, 0.36, IRON, "M", A(RAD(90), 0, 0))
 	elseif o.tool == "claw" then
-		for _, side in {-1,1} do
-			part("Garra", 0.11, 0.26, 0.67, side*0.43, 0.48, -0.3, dark(color,0.2))
+		for _, k in { -1, 1 } do
+			plate("Garra", "punta", 0.2, 0.86, 0.34, k * 0.56, 0, -0.32, trim, "M", A(RAD(-90), 0, RAD(k * 7)))
 		end
+	else
+		plate("Aleta", "punta", 0.24, 0.82, 0.3, 0, 0.56, 0.6, trim, "M", A(RAD(58), 0, 0))
 	end
-	local axis = cf * C(0, 0.48 * s, -0.43 * s)
+	-- Cuanto más valioso, más noble el metal de la broca.
+	local metal = if tier >= 6 then light(o.eye, 0.25) elseif tier >= 3 or o.gilded then trim else STEEL
+	local axis = cf * C(0, 0, -0.24 * s)
 	local distance = reach - math.abs(axis.Position:Dot(axis.LookVector))
-	local joint = Parts.bit(axis, distance / (1 + 0.65 / 7), 0.69 * s, steel, glow, if tier >= 6 then "N" else "M")
+	local groove = if tier >= 5 then o.eye else dark(if golden(color) then IRON else color, 0.5)
+	local joint = Parts.bit(axis, distance, 0.98 * s, metal, light(metal, 0.45), if tier >= 5 then "N" else "M", left, groove)
 	joint:SetAttribute("Longitud", distance)
 end
 
-local KINDS = {tool=tool}
+-- Hombrera ancha y en ángulo, con el canto de metal. Va en la articulación del brazo; x, y = su centro.
+local function shoulder(o, x, y, z, s)
+	local left = x < 0
+	local side = if left then -1 else 1
+	local color = o.pad or o.accent
+	local trim = if golden(color) then STEEL else GOLD
+	local cf = C(x, y, z) * A(0, 0, RAD(-9 * side))
+	chapa("hombrera", cf, 1.06 * s, 0.78 * s, 1.24 * s, color, nil, left, "Hombrera")
+	chapa("bloque", cf * C(0.03 * side * s, -0.36 * s, 0), 1.04 * s, 0.15 * s, 1.16 * s, trim, "M", left, "Canto")
+	if o.tier >= 3 then -- pico: la silueta crece con la rareza
+		chapa("punta", cf * C(0.12 * side * s, 0.52 * s, 0) * A(0, 0, RAD(-34 * side)), 0.28 * s, (if o.tier >= 5 then 1.15 else 0.72) * s, 0.34 * s, trim, "M", left, "Pico")
+	end
+	if o.tier >= 4 then
+		chapa("bloque", cf * C(0.22 * side * s, 0.02, -0.6 * s), 0.5 * s, 0.13 * s, 0.1 * s, o.eye, "N", left, "Filo")
+	end
+end
+
+-- El pecho sugiere una cara: ceño y ojos arriba, boca con dientes abajo. z = plano delantero del cuerpo.
+local function chest(o, y, z, w, h)
+	local trim = if golden(o.body) then STEEL else GOLD
+	for _, s in { -1, 1 } do
+		chapa("bloque", C(s * w * 0.225, y + h * 0.36, z - 0.05) * A(0, 0, RAD(s * 15)), w * 0.45, h * 0.13, 0.2, trim, "M", s < 0, "Ceño")
+		chapa("ojo", C(s * w * 0.22, y + h * 0.15, z - 0.04), w * 0.3, h * 0.24, 0.16, if o.tier >= 4 then o.eye else light(o.accent, 0.35), if o.tier >= 4 then "N" else nil, s < 0, "OjoPecho")
+	end
+	chapa("rodillera", C(0, y + h * 0.17, z - 0.08), w * 0.13, h * 0.32, 0.22, trim, "M", nil, "Nariz")
+	if o.big or o.kind == "big" or o.face == "angry" then
+		chapa("bloque", C(0, y - h * 0.21, z + 0.02), w * 0.46, h * 0.22, 0.2, CARBON, nil, nil, "BocaPecho")
+		for i = -1, 1 do
+			chapa("punta", C(i * w * 0.13, y - h * 0.18, z - 0.09) * A(0, 0, math.pi), w * 0.1, h * 0.15, 0.1, WHITE, nil, nil, "Diente")
+		end
+	else -- los pequeños sonríen
+		chapa("bloque", C(0, y - h * 0.27, z + 0.02), w * 0.24, h * 0.11, 0.2, CARBON, nil, nil, "BocaPecho")
+		for _, s in { -1, 1 } do
+			chapa("bloque", C(s * w * 0.17, y - h * 0.22, z + 0.02) * A(0, 0, RAD(s * 38)), w * 0.16, h * 0.11, 0.2, CARBON, nil, s < 0, "BocaPecho")
+		end
+	end
+end
+
+-- Ceño en V sobre el visor, joya en la frente y, si no lleva sombrero ni adorno en la cabeza, cuernos de oro.
+local function brow(o, y, z, w)
+	local trim = if golden(o.top or o.body) then STEEL else GOLD
+	for _, s in { -1, 1 } do
+		chapa("bloque", C(s * w * 0.26, y, z) * A(0, 0, RAD(s * 11)), w * 0.54, 0.15, 0.24, trim, "M", s < 0, "Ceño")
+		if o.crest then
+			chapa("punta", C(s * w * 0.27, y + 0.5, z + 0.12) * A(RAD(6), 0, RAD(-s * 37)), 0.26, 1.05, 0.24, trim, "M", s < 0, "Tocado")
+		end
+	end
+	chapa("rodillera", C(0, y + 0.1, z - 0.05), 0.34, 0.46, 0.26, trim, "M", nil, "Frente")
+	chapa("rodillera", C(0, y + 0.12, z - 0.16), 0.17, 0.24, 0.16, o.eye, "N", nil, "JoyaFrente")
+end
+
+local KINDS = { tool = tool, shoulder = shoulder, chest = chest, brow = brow }
 
 -- Pequeño con orugas y cabezón.
 function KINDS.tracked(o)
@@ -126,29 +176,28 @@ function KINDS.tracked(o)
 		pivot = -0.45, top = 1.78, hz = 0, hw = 0.98, bx = 0.75, by = -0.02, bf = -0.69, bb = 0.69, sx = 1, sy = 0.34, hat = 1.5, reach = 2.45,
 		neck = 0.45,
 		body = function()
-			R(1.5, 0.84, 1.38, 0, -0.02, 0, o.body)
-			B(0.82, 0.4, 0.1, 0, 0, -0.72, o.accent)
+			B(1.2, 0.4, 1.2, 0, -0.34, 0, CARBON)
+			chapa("pecho", C(0, 0.04, 0), 2, 0.98, 1.46, o.body)
+			if not o.bare then
+				chest(o, 0.03, -0.72, 1.62, 0.86)
+			end
 		end,
 		head = function()
 			B(0.6, 0.24, 0.6, 0, 0.47, 0, IRON, "M")
 			R(1.96, 1.24, 1.55, 0, 1.16, 0, o.top)
-			face(o, 1.14, -0.8, 1.5, 0.86)
+			face(o, 1.1, -0.8, 1.5, 0.82)
+			brow(o, 1.58, -0.86, 1.7)
 			for _, s in { -1, 1 } do
 				B(0.2, 0.52, 0.52, s * 1.03, 1.14, 0, o.accent)
 			end
 		end,
 		armR = function(reach)
-			B(0.42, 0.52, 0.52, 0.98, 0.05, 0, dark(o.body, 0.2))
-			B(0.28, 0.28, 0.75, 1.08, -0.02, -0.5, STEEL, "M")
-			tool(o, C(1.08, -0.02, -1), 0.9, reach)
+			shoulder(o, 1.28, 0.36, 0, 0.9)
+			tool(o, C(1.2, -0.12, -0.74), 0.88, reach)
 		end,
-		armL = function()
-			B(0.42, 0.52, 0.52, -0.98, 0.05, 0, dark(o.body, 0.2))
-			B(0.28, 0.28, 0.6, -1.08, -0.02, -0.45, STEEL, "M")
-			B(0.5, 0.46, 0.26, -1.08, -0.02, -0.8, o.accent)
-			for _, t in { -1, 1 } do
-				B(0.13, 0.36, 0.36, -1.08 + t * 0.19, -0.02, -1.05, IRON, "M")
-			end
+		armL = function(reach)
+			shoulder(o, -1.28, 0.36, 0, 0.9)
+			tool(o, C(-1.2, -0.12, -0.74), 0.88, reach)
 		end,
 	}
 end
@@ -157,42 +206,40 @@ end
 function KINDS.walker(o)
 	for _, s in { -1, 1 } do
 		J(s < 0 and "LegL" or "LegR", s * 0.5, -0.75, 0, function()
-			B(0.36, 0.6, 0.36, s * 0.5, -1, 0, STEEL, "M")
-			B(0.66, 0.5, 0.66, s * 0.5, -1.42, 0, dark(o.body, 0.3))
-			B(0.8, 0.42, 1.12, s * 0.5, -1.93, -0.14, o.accent)
-			B(0.62, 0.2, 0.6, s * 0.5, -1.66, 0.02, dark(o.accent, 0.3))
+			B(0.4, 0.6, 0.4, s * 0.5, -0.98, 0, CARBON)
+			chapa("bota", C(s * 0.54, -1.5, 0), 0.92, 0.72, 0.98, o.accent, nil, s < 0)
+			chapa("rodillera", C(s * 0.54, -1.22, -0.42), 0.5, 0.52, 0.3, if golden(o.accent) then STEEL else GOLD, "M")
+			chapa("pie", C(s * 0.54, -1.93, -0.12), 0.94, 0.42, 1.28, dark(o.body, 0.35), nil, s < 0)
 		end)
 	end
 	return {
 		pivot = -0.7, top = 2.2, hz = 0, hw = 1, bx = 0.88, by = 0.05, bf = -0.66, bb = 0.66, sx = 1.18, sy = 0.72, hat = 1.55, reach = 2.6,
 		neck = 0.85,
 		body = function()
-			B(1.3, 0.4, 1, 0, -0.75, 0, CARBON)
-			R(1.76, 1.36, 1.32, 0, 0.05, 0, o.body)
-			B(1.06, 0.6, 0.12, 0, 0.08, -0.69, light(o.body, 0.28))
-			B(0.5, 0.18, 0.1, 0, 0.18, -0.78, o.accent)
-			B(0.5, 0.1, 0.1, 0, -0.06, -0.78, o.accent)
+			B(1.02, 0.56, 0.92, 0, -0.62, 0, CARBON)
+			chapa("pecho", C(0, 0.14, 0), 2.24, 1.44, 1.42, o.body)
+			if not o.bare then
+				chest(o, 0.12, -0.7, 1.78, 1.12)
+			end
 		end,
 		head = function()
 			B(0.62, 0.24, 0.62, 0, 0.82, 0, IRON, "M")
 			R(2, 1.3, 1.6, 0, 1.54, 0, o.top)
-			face(o, 1.52, -0.82, 1.56, 0.9)
+			face(o, 1.48, -0.82, 1.56, 0.86)
+			brow(o, 1.98, -0.88, 1.74)
 			for _, s in { -1, 1 } do
 				B(0.2, 0.56, 0.56, s * 1.05, 1.52, 0, o.accent)
 			end
 		end,
 		armR = function(reach)
-			R(0.6, 0.6, 0.66, 1.2, 0.42, 0, o.accent)
-			B(0.32, 0.6, 0.32, 1.24, -0.05, 0, STEEL, "M")
-			B(0.52, 0.52, 0.86, 1.24, -0.32, -0.36, dark(o.body, 0.2))
-			tool(o, C(1.24, -0.32, -1.05), 1, reach)
+			shoulder(o, 1.42, 0.7, 0, 1.06)
+			B(0.42, 0.7, 0.42, 1.34, 0.1, 0, CARBON)
+			tool(o, C(1.36, -0.34, -0.72), 0.96, reach)
 		end,
-		armL = function()
-			R(0.6, 0.6, 0.66, -1.2, 0.42, 0, o.accent)
-			B(0.32, 0.6, 0.32, -1.24, -0.05, 0, STEEL, "M")
-			B(0.52, 0.52, 0.8, -1.24, -0.32, -0.33, dark(o.body, 0.2))
-			B(0.6, 0.54, 0.5, -1.24, -0.32, -0.95, o.accent)
-			B(0.2, 0.22, 0.4, -0.86, -0.24, -0.95, o.accent) -- pulgar
+		armL = function(reach)
+			shoulder(o, -1.42, 0.7, 0, 1.06)
+			B(0.42, 0.7, 0.42, -1.34, 0.1, 0, CARBON)
+			tool(o, C(-1.36, -0.34, -0.72), 0.96, reach)
 		end,
 	}
 end
@@ -222,18 +269,16 @@ function KINDS.crawler(o)
 		end,
 		head = function()
 			R(1.6, 1, 0.85, 0, 0.35, -1.25, light(o.body, 0.12))
-			face(o, 0.34, -1.7, 1.26, 0.7)
+			face(o, 0.32, -1.7, 1.26, 0.68)
+			brow(o, 0.74, -1.74, 1.4)
 		end,
 		armR = function(reach)
-			B(0.34, 0.34, 0.75, 1.2, -0.2, -1.05, STEEL, "M")
-			tool(o, C(1.2, -0.2, -1.55), 0.82, reach)
+			shoulder(o, 1.3, 0.24, -0.86, 0.78)
+			tool(o, C(1.24, -0.2, -1.26), 0.82, reach)
 		end,
-		armL = function()
-			B(0.34, 0.34, 0.7, -1.2, -0.2, -1.05, STEEL, "M")
-			R(0.62, 0.54, 0.5, -1.2, -0.2, -1.55, o.accent)
-			for _, t in { -1, 1 } do
-				B(0.2, 0.44, 0.6, -1.2 + t * 0.24, -0.2, -1.98, t < 0 and o.accent or dark(o.accent, 0.2), nil, 0, -t * 14)
-			end
+		armL = function(reach)
+			shoulder(o, -1.3, 0.24, -0.86, 0.78)
+			tool(o, C(-1.24, -0.2, -1.26), 0.82, reach)
 		end,
 	}
 end
@@ -271,14 +316,13 @@ function KINDS.flyer(o)
 			R(1.84, 1.4, 1.6, 0, 0.06, 0, o.body)
 			B(1.3, 0.3, 1.2, 0, -0.72, 0, CARBON)
 			B(1.3, 0.14, 1.1, 0, 0.74, 0, o.top)
-			face(o, 0.1, -0.82, 1.46, 0.9)
+			face(o, 0.06, -0.82, 1.46, 0.86)
+			brow(o, 0.55, -0.88, 1.62)
 			B(0.34, 0.34, 0.6, 0, 0.1, 1, dark(o.body, 0.25))
 			B(0.14, 0.7, 0.5, 0, 0.4, 1.32, o.accent, nil, -18)
 		end,
 		armR = function(reach)
-			B(0.39, 0.53, 0.43, 0.52, -0.85, 0, o.accent)
-			B(0.45, 0.22, 0.26, 0.4, -1.04, 0, STEEL, "M")
-			tool(o, C(0, -1.15, 0) * A(RAD(-90), 0, 0), 1, reach)
+			tool(o, C(0, -1.06, 0) * A(RAD(-90), 0, 0), 1.04, reach)
 		end,
 	}
 end
@@ -287,46 +331,40 @@ end
 function KINDS.big(o)
 	for _, s in { -1, 1 } do
 		J(s < 0 and "LegL" or "LegR", s * 0.85, -1.2, 0, function()
-			B(0.6, 0.7, 0.6, s * 0.85, -1.5, 0, STEEL, "M")
-			R(1.16, 0.95, 1.2, s * 0.85, -2.12, 0, dark(o.body, 0.25))
-			B(1.36, 0.5, 1.8, s * 0.85, -2.9, -0.2, o.accent)
-			B(1.1, 0.24, 1.1, s * 0.85, -2.6, -0.1, dark(o.accent, 0.3))
+			B(0.7, 0.8, 0.7, s * 0.85, -1.45, 0, CARBON)
+			chapa("bota", C(s * 0.95, -2.18, 0), 1.6, 1.24, 1.66, o.accent, nil, s < 0)
+			chapa("rodillera", C(s * 0.95, -1.75, -0.74), 0.92, 0.9, 0.46, if golden(o.accent) then STEEL else GOLD, "M")
+			chapa("pie", C(s * 0.95, -2.86, -0.2), 1.6, 0.56, 2.1, dark(o.body, 0.35), nil, s < 0)
 		end)
 	end
 	return {
 		pivot = -1.1, top = 2.56, hz = -0.25, hw = 0.88, bx = 1.5, by = 0.1, bf = -0.95, bb = 0.95, sx = 2.1, sy = 1.43, hat = 1.5, reach = 3.75,
 		neck = 1.4, big = true,
 		body = function()
-			B(2, 0.6, 1.4, 0, -1.1, 0, CARBON)
-			R(3, 1.9, 1.9, 0, 0.1, 0, o.body)
-			B(2.3, 0.5, 1.6, 0, 1.2, 0, o.top)
-			B(1.6, 1, 0.16, 0, 0.18, -1, CARBON)
-			if not o.noCore then
-				B(0.62, 0.62, 0.14, 0, 0.18, -1.1, o.eye, "N", 0, 0, 45)
-			end
-			for _, s in { -1, 1 } do
-				B(0.2, 0.7, 0.1, s * 0.66, 0.18, -1.1, o.accent)
+			B(1.7, 0.8, 1.3, 0, -1, 0, CARBON)
+			chapa("pecho", C(0, 0.26, 0), 3.8, 2.3, 2.2, o.body)
+			B(2.3, 0.44, 1.5, 0, 1.3, 0, o.top)
+			if not o.bare and not o.noCore then
+				chest(o, 0.24, -1.06, 2.9, 1.76)
 			end
 		end,
 		head = function()
 			R(1.76, 1.16, 1.45, 0, 1.97, -0.25, o.top)
-			face(o, 1.95, -1, 1.4, 0.82)
+			face(o, 1.9, -1, 1.4, 0.78)
+			brow(o, 2.36, -1.05, 1.66)
 			for _, s in { -1, 1 } do
 				B(0.2, 0.5, 0.6, s * 0.93, 1.95, -0.2, o.accent)
 			end
 		end,
 		armR = function(reach)
-			R(1.26, 1.16, 1.4, 2.1, 0.85, 0, o.top)
-			B(0.54, 0.7, 0.54, 2.15, 0.1, 0, STEEL, "M")
-			R(1, 1, 1.3, 2.15, -0.45, -0.45, dark(o.body, 0.15))
-			tool(o, C(2.15, -0.45, -1.4), 1.6, reach)
+			shoulder(o, 2.42, 1.2, 0, 1.72)
+			B(0.7, 1, 0.7, 2.3, 0.2, 0, CARBON)
+			tool(o, C(2.3, -0.5, -1.1), 1.58, reach)
 		end,
-		armL = function()
-			R(1.26, 1.16, 1.4, -2.1, 0.85, 0, o.top)
-			B(0.54, 0.7, 0.54, -2.15, 0.1, 0, STEEL, "M")
-			R(1, 1, 1.3, -2.15, -0.45, -0.45, dark(o.body, 0.15))
-			R(1.1, 0.96, 0.8, -2.15, -0.45, -1.45, o.accent)
-			B(0.34, 0.36, 0.6, -1.5, -0.3, -1.5, o.accent)
+		armL = function(reach)
+			shoulder(o, -2.42, 1.2, 0, 1.72)
+			B(0.7, 1, 0.7, -2.3, 0.2, 0, CARBON)
+			tool(o, C(-2.3, -0.5, -1.1), 1.58, reach)
 		end,
 	}
 end
@@ -383,18 +421,17 @@ function KINDS.wheeler(o)
 		head = function()
 			R(1.56, 1.2, 1.9, 0, 0.24, -0.88, o.body)
 			B(0.5, 0.14, 1.5, 0, 0.88, -0.85, o.accent)
-			face(o, 0.3, -1.86, 1.3, 0.8)
+			face(o, 0.28, -1.86, 1.3, 0.78)
+			brow(o, 0.74, -1.92, 1.46)
 			B(1.5, 0.22, 0.3, 0, -0.32, -1.86, IRON, "M") -- parachoques
 		end,
 		armR = function(reach)
-			B(0.6, 0.44, 0.5, 1.05, 0.02, -0.55, dark(o.body, 0.25))
-			B(0.28, 0.28, 1, 1.28, -0.02, -1.15, STEEL, "M")
-			tool(o, C(1.28, -0.02, -1.85), 0.95, reach)
+			shoulder(o, 1.4, 0.4, -0.95, 0.9)
+			tool(o, C(1.36, -0.06, -1.56), 0.92, reach)
 		end,
-		armL = function()
-			B(0.6, 0.44, 0.5, -1.05, 0.02, -0.55, dark(o.body, 0.25))
-			B(0.28, 0.28, 0.9, -1.28, -0.02, -1.1, STEEL, "M")
-			B(0.5, 0.48, 0.36, -1.28, -0.02, -1.65, o.accent)
+		armL = function(reach)
+			shoulder(o, -1.4, 0.4, -0.95, 0.9)
+			tool(o, C(-1.36, -0.06, -1.56), 0.92, reach)
 		end,
 	}
 end
@@ -411,8 +448,8 @@ function KINDS.mole(o)
 		end)
 	end
 	local function claw(s, reach)
-		R(0.72, 0.7, 0.75, s * 1.3, -0.1, -0.3, dark(o.body, 0.15))
-		tool(o, C(s * 1.35, -0.12, -0.95), 0.9, reach)
+		shoulder(o, s * 1.42, 0.3, -0.1, 0.92)
+		tool(o, C(s * 1.4, -0.16, -0.76), 0.92, reach)
 	end
 	return {
 		pivot = -0.9, top = 1.2, hz = -0.1, hw = 1.05, bx = 1.15, by = 0.1, bf = -1, bb = 1.12, sx = 1.2, sy = 0.5, hat = 1.75, reach = 2.45,

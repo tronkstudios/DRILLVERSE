@@ -1,6 +1,7 @@
 -- Prisma de la Suerte en pantalla (reglas en Config/LuckyBlock; el servidor, LuckyService, decide
 -- cuándo sale y qué da). Aquí solo se dibuja:
---   * el Prisma: su modelo (PrismaVisual) sobre la roca del servidor y un «¡Rómpelo!» encima del tuyo;
+--   * el Prisma: su modelo (PrismaModel, que mueve PrismaVisual) sobre la roca del servidor y un «¡Rómpelo!» encima del
+--     tuyo. Pierde cantoneras y luz con cada etapa y se aclara si te tapa la cámara;
 --   * la tabla de premios con su probabilidad real (la misma con la que tira el servidor), cada
 --     cuántas rocas sale y cuánto falta para el seguro;
 --   * los premios de tiempo activos (Lluvia de minerales, Taladro turbo, Robots a tope) con lo
@@ -19,6 +20,7 @@ local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
 local HudLayout = require(script.Parent.HudLayout)
 local PrismaVisual = require(script.Parent.PrismaVisual)
+local RockFeel = require(script.Parent.RockFeel)
 local RockWear = require(Shared.RockWear)
 local RockWearController = require(script.Parent.RockWearController)
 local SoundController = require(script.Parent.SoundController)
@@ -70,7 +72,7 @@ end
 
 local function build()
 	local gui = UiKit.new("ScreenGui", { Name = "BloqueSuerte", ResetOnSpawn = false, DisplayOrder = 6, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, player:WaitForChild("PlayerGui"))
-	window = UiKit.window(gui, "Suerte", "PRISMA DE LA SUERTE", PrismaModel.build(CFrame.new()).model, COLORS.gold, Vector2.new(580, 520), {})
+	window = UiKit.window(gui, "Suerte", "BLOQUE DE LA SUERTE", PrismaModel.miniatura(), COLORS.purple, Vector2.new(580, 520), {})
 	window.frame:AddTag("PanelGrande")
 	oneInLabel = UiKit.label(window.frame, { Size = UDim2.new(1, -36, 0, 22), Position = UDim2.fromOffset(18, 62), Text = "", TextXAlignment = LEFT, TextColor3 = COLORS.soft }, true)
 	rowsFrame = UiKit.grid(window.frame, { Size = UDim2.new(1, -36, 0, 360), Position = UDim2.fromOffset(18, 90) }, Vector2.new(520, 44))
@@ -143,6 +145,19 @@ local function chord(position, gain, delay, notes)
 	end
 end
 
+local FLAT = Vector3.new(1, 0, 1)
+local VEIL = 0.65 -- cuánto se aclara el bloque que tapa a tu personaje
+local BLINK, BLINK_EVERY = 0.1, 0.34 -- s que se ven con un golpe las grietas que vienen y, como mucho, cada cuánto
+
+-- ¿Queda el bloque entre la cámara y tu personaje?
+local function covers(ground: Vector3, eye: Vector3, body: Vector3): boolean
+	local from, to = (eye - ground) * FLAT, (body - ground) * FLAT
+	local way = to - from
+	local t = if way.Magnitude > 0.5 then -from:Dot(way) / way:Dot(way) else 0
+	local y = eye.Y + (body.Y - eye.Y) * t - ground.Y
+	return t > 0.02 and t < 0.98 and (from + way * t).Magnitude < 2.7 and y > -1 and y < PrismaModel.HEIGHT + 0.6
+end
+
 local function decorate(block)
 	if blocks[block] or not block:IsA("BasePart") then
 		return
@@ -170,13 +185,27 @@ local function decorate(block)
 	text.Parent = sign
 	sign.Parent = player:WaitForChild("PlayerGui")
 	local ground = block.Position - Vector3.new(0, block.Size.Y / 2, 0)
-	local item = { sign = sign, rig = nil :: any, ground = ground, mine = mine }
-	blocks[block] = item
 	local hp = block:GetAttribute("HP") or 1
 	local maxHp = block:GetAttribute("MaxHP") or hp
-	-- El modelo se talla la primera vez (menos de un segundo): mientras, se ve la roca del servidor.
+	local item = { sign = sign, rig = nil :: any, ground = ground, mine = mine, veil = 0 }
+	blocks[block] = item
+	local function wear(struck: boolean?) -- lo que se le nota con la vida que le queda
+		local stage = RockWear.stageOf(hp, maxHp)
+		item.rig.setStage(stage)
+		PrismaModel.gasta(item.rig.model, stage, struck)
+	end
+	local blinkAt = -math.huge
 	task.spawn(function()
-		local ok, rig = pcall(PrismaVisual.new, ground, block.Position.X * 0.7 % 6.28, mine)
+		-- Si aún falta alguna figura (se piden en start), pasa delante de todas.
+		local limit = os.clock() + 3
+		while not PrismaModel.prepara(6) and PrismaModel.puede() and os.clock() < limit do
+			task.wait(0.1)
+		end
+		if blocks[block] ~= item then
+			return
+		end
+		-- Sin girar: sus caras coinciden con las de la roca que se pica y la broca toca donde se ve.
+		local ok, rig = pcall(PrismaVisual.new, ground, 0, mine)
 		if not ok then
 			warn("[SuerteController] sin modelo del Prisma:", rig)
 			return
@@ -186,14 +215,19 @@ local function decorate(block)
 		end
 		item.rig = rig
 		block.LocalTransparencyModifier = 1
-		rig.setStage(RockWear.stageOf(block:GetAttribute("HP") or hp, maxHp))
+		wear()
 		RockWearController.setCustom(block, {
 			model = rig.model, topY = rig.topY,
 			jolt = function(from, strength)
 				-- El punto que toca la broca: el lado del Prisma que mira al jugador, a la altura del pecho.
 				local toward = (from - ground) * Vector3.new(1, 0, 1)
 				local side = if toward.Magnitude > 0.1 then toward.Unit else Vector3.zAxis
-				rig.hit(ground + side * 1.8 + Vector3.new(0, 2, 0), from, strength)
+				rig.hit(ground + side * 1.8 + Vector3.new(0, 3.2, 0), from, strength)
+				if os.clock() - blinkAt >= BLINK_EVERY and not RockFeel.reducedFlashes() then
+					blinkAt = os.clock()
+					wear(true)
+					task.delay(BLINK, wear)
+				end
 			end,
 		})
 		if mine then
@@ -203,9 +237,9 @@ local function decorate(block)
 	block:GetAttributeChangedSignal("HP"):Connect(function()
 		hp = block:GetAttribute("HP") or 0
 		if item.rig then
-			item.rig.setStage(RockWear.stageOf(hp, maxHp))
+			wear()
 			if not mine then
-				item.rig.hit(ground + Vector3.new(0, 2, 0)) -- los golpes de otro: solo la onda, sin sacudida
+				item.rig.hit(ground + Vector3.new(0, 3.2, 0)) -- los golpes de otro: solo la onda, sin sacudida
 			end
 		end
 	end)
@@ -240,9 +274,19 @@ local function animate(dt)
 	local reduced = Ui.reducedMotion and Ui.reducedMotion()
 	local camera = workspace.CurrentCamera
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	for _, item in blocks do
 		if item.rig then
 			item.rig.update(t, reduced == true, (eye - item.ground).Magnitude)
+			local veil = if root and covers(item.ground, eye, root.Position) then VEIL else 0
+			if veil ~= item.veil then
+				item.veil = if math.abs(veil - item.veil) < 0.03 then veil else item.veil + (veil - item.veil) * math.min(dt * 8, 1)
+				for _, part in item.rig.model:GetDescendants() do
+					if part:IsA("BasePart") then
+						part.LocalTransparencyModifier = item.veil
+					end
+				end
+			end
 		end
 		if item.mine and not reduced then
 			item.sign.StudsOffset = Vector3.new(0, 5.6 + math.sin(t * 4) * 0.3, 0)
@@ -283,6 +327,10 @@ function SuerteController.start()
 			decorate(block)
 		end
 		folder.ChildAdded:Connect(decorate)
+		-- Sus figuras se esculpen sin prisa, detrás de los minerales que tienes delante.
+		while not PrismaModel.prepara(-1) and PrismaModel.puede() do
+			task.wait(1)
+		end
 	end)
 	RunService.RenderStepped:Connect(animate)
 end

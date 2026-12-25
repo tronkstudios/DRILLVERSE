@@ -64,12 +64,26 @@ function Parcelas.robotSpots(field, height: (number, number) -> number?): { Vect
 	return spots
 end
 
--- Camino a pie de la salida norte de la plaza a la puerta de la parcela 1 (y 2, por el mismo tronco):
--- lo pinta ParcelasHorno, lo alumbra MapSenderos y lo sigue la flecha de GuideController.
+-- Con cueva, los ayudantes pican en su galería: dos filas de cinco ante la pared, mirando a ella.
+function Parcelas.gallerySpots(point: CFrame): { Vector3 }
+	local spots = {}
+	for _, back in { 0, 5.5 } do
+		for _, across in { 0, 4.6, -4.6, 9.2, -9.2 } do
+			table.insert(spots, (point * CFrame.new(across, 0, back)).Position)
+		end
+	end
+	return spots
+end
+
+-- Caminos de la salida norte de la plaza a las puertas de las parcelas 1 y 2. Están al lado desde el 25-12
+-- (josemi: «que el trayecto no sea tan largo»): de 355 studs a 173, unos 6 s andando. Los pone
+-- mapa/3-caminos.luau en el mapa guardado, los alumbra MapSenderos y los sigue la flecha de GuideController.
 Parcelas.CAMINO = {
-	Vector3.new(4, 2, -50), Vector3.new(4, 2, -98), Vector3.new(-12, 3, -140), Vector3.new(-16, 4, -194), Vector3.new(-27, 5, -214),
-	Vector3.new(-27, 5, -246), Vector3.new(-20, 4, -270), Vector3.new(-25, 4, -308), Vector3.new(-44, 6, -324), Vector3.new(-44, 6, -347),
-	Vector3.new(-86, 8, -350),
+	Vector3.new(4, 2, -50), Vector3.new(4, 2, -98), Vector3.new(-14, 3, -136), Vector3.new(-52, 4, -172), Vector3.new(-66, 4, -177),
+	Vector3.new(-86, 8, -180),
+}
+Parcelas.CAMINO2 = {
+	Vector3.new(4, 2, -98), Vector3.new(10, 2, -110), Vector3.new(31, 10, -146), Vector3.new(56, 10, -173), Vector3.new(86, 10, -180),
 }
 
 return Parcelas

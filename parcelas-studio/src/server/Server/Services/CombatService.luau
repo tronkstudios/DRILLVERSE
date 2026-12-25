@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Combat = require(Shared.Config.Combat)
+local Combate = require(Shared.Config.Combate) -- en pausa con ON = false: nada nace, nadie pega ni recibe
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local CombatFormulas = require(Shared.CombatFormulas)
@@ -187,6 +188,9 @@ end
 -- Quien va en vagoneta (atributo OnRails en el personaje) ni pega ni recibe: el ForceField del
 -- viaje solo frena TakeDamage, y un golpe mortal pone Health = 0 directamente.
 local function combatEnabled(player: Player): boolean
+	if not Combate.ON then
+		return false
+	end
 	local character = player.Character
 	if character and character:GetAttribute("OnRails") then
 		return false
@@ -390,6 +394,9 @@ end
 --             "Shooter", "Brute", "Burrower" o "Shield"
 --   mod       modificador de élite (Combat.EliteMods); por defecto, uno al azar
 function CombatService.spawnEnemyAt(position: Vector3, options)
+	if not Combate.ON then
+		return nil
+	end
 	options = options or {}
 	local fieldId = options.fieldId
 	local elite = options.elite
@@ -1539,7 +1546,7 @@ end
 local function onTogglePvp(player: Player, wanted)
 	local ps = stateOf(player)
 	local now = os.clock()
-	if not Combat.PVP.enabled or ps.clash or now - (ps.lastToggle or 0) < 1 then
+	if not Combate.ON or not Combat.PVP.enabled or ps.clash or now - (ps.lastToggle or 0) < 1 then
 		return
 	end
 	local on = player:GetAttribute("PvP") == true
@@ -2398,7 +2405,7 @@ end
 
 ------------------------------------------------------------------ TEMBLOR
 local function tremorEnabled(fieldId: number): boolean
-	return Fields[fieldId] ~= nil and fieldCFrame(fieldId) ~= nil and not Combat.TREMOR.disabledFields[fieldId]
+	return Combate.ON and Fields[fieldId] ~= nil and fieldCFrame(fieldId) ~= nil and not Combat.TREMOR.disabledFields[fieldId]
 end
 
 local function activePlayersIn(fieldId: number, now: number)
@@ -2415,7 +2422,7 @@ end
 
 -- ¡Terremoto! Salen enemigos del suelo cerca de los jugadores del campo.
 function CombatService.triggerQuake(fieldId: number): number
-	if not fieldCFrame(fieldId) then
+	if not Combate.ON or not fieldCFrame(fieldId) then
 		return 0
 	end
 	local fs = fieldState(fieldId)
@@ -2506,7 +2513,7 @@ function CombatService.spawnBoss(fieldId: number): Model?
 	local def = Combat.Bosses[fieldId]
 	local cf = fieldCFrame(fieldId)
 	local fs = fieldState(fieldId)
-	if not def or not cf or fs.boss then
+	if not Combate.ON or not def or not cf or fs.boss then
 		return nil
 	end
 	local fighters = activePlayersIn(fieldId, os.clock())
@@ -2620,7 +2627,8 @@ local function slowTick(dt: number)
 	local occupied = {}
 	for _, player in Players:GetPlayers() do
 		local root = rootOf(player)
-		local fieldId = root and MapService.fieldAt(root.Position) or 0
+		-- En pausa, 0: para la pantalla no estás en ningún campo de combate y su interfaz ni aparece.
+		local fieldId = Combate.ON and root and MapService.fieldAt(root.Position) or 0
 		player:SetAttribute("CombatField", fieldId)
 		player:SetAttribute("CombatLevel", CombatService.playerLevel(player))
 		if fieldId ~= 0 then

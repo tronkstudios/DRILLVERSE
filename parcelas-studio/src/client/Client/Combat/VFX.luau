@@ -1,6 +1,7 @@
 -- Efectos visuales del combate, todos hechos por código (sin assets):
--- chispas, destellos, anillos, taladros de energía, cubos de mineral con
+-- chispas, destellos, anillos, taladros de energía, fragmentos de mineral con
 -- cámara lenta de verdad (se simulan a mano), sacudidas de cámara y textos.
+-- El dibujo suelto lo pone FxFondo (reservas y presupuesto comunes); aquí quedan los nombres de siempre.
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -15,11 +16,15 @@ local player = Players.LocalPlayer
 local VFX = {}
 local Mixer = require(script.Parent.Parent.Controllers.SoundController)
 local Talla = require(ReplicatedStorage.Shared.Talla)
-local GuiService=game:GetService("GuiService")
-local function reduced()
- return GuiService.ReducedMotionEnabled or player:GetAttribute("ReducedMotion")
-end
+local Controllers = script.Parent.Parent.Controllers
+local FxFondo = require(Controllers.FxFondo)
+local FxGrietas = require(Controllers.FxGrietas)
+local FxPaleta = require(Controllers.FxPaleta)
+local FloatingNumbers = require(Controllers.FloatingNumbers)
+local RockFeel = require(Controllers.RockFeel)
+local reduced = RockFeel.reducedMotion
 local smallDevice=game:GetService("UserInputService").TouchEnabled
+VFX.quiet,VFX.small=reduced,smallDevice
 local samples={Hit="golpeTaller",Clash="paradaTaller",Finisher="sismoTaller",Shatter="fracturaTaller",Quake="sismoTaller",
  Slash="corteTaller",Dodge="esquivaTaller",Warn="avisoTaller",Parry="paradaTaller",Slam="sismoTaller"}
 
@@ -107,82 +112,41 @@ function VFX.sound(key: string, position: Vector3?, pitch: number?, gain: number
 end
 
 ------------------------------------------------------------------ PARTÍCULAS
+-- Todo lo que se lanza y se olvida sale de las reservas de FxFondo: no crea piezas ni emisores en cada golpe, respeta
+-- el presupuesto del móvil y ya sabe qué hacer con «reducir destellos» y «reducir movimiento».
+local ARRIBA = Vector3.yAxis
+local MIO = FxFondo.MIO
+local emite = FxFondo.emite
+local energia = FxPaleta.energia
+
 function VFX.sparks(position: Vector3, color: Color3, count: number?, speed: number?)
-	local holder = VFX.part({ Transparency = 1, Size = Vector3.one * 0.2, Position = position })
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
-	emitter.LightEmission = 1
-	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) })
-	emitter.Speed = NumberRange.new((speed or 30) * 0.5, speed or 30)
-	emitter.SpreadAngle = Vector2.new(180, 180)
-	emitter.Lifetime = NumberRange.new(0.25, 0.6)
-	emitter.Drag = 3
-	emitter.Rate = 0
-	emitter.Parent = holder
-	emitter:Emit(count or 20)
-	Debris:AddItem(holder, 1.2)
+	emite("astilla", position, nil, energia(color), (count or 20) * 0.6, MIO, 1, math.clamp((speed or 30) / 24, 0.4, 2.4), 180)
 end
 
 function VFX.dust(position: Vector3, color: Color3, count: number?)
-	local holder = VFX.part({ Transparency = 1, Size = Vector3.new(4, 0.2, 4), Position = position })
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(color)
-	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 3.5) })
-	emitter.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
-	emitter.Speed = NumberRange.new(6, 16)
-	emitter.SpreadAngle = Vector2.new(70, 70)
-	emitter.EmissionDirection = Enum.NormalId.Top
-	emitter.Lifetime = NumberRange.new(0.6, 1.2)
-	emitter.Acceleration = Vector3.new(0, -12, 0)
-	emitter.Rate = 0
-	emitter.Parent = holder
-	emitter:Emit(count or 25)
-	Debris:AddItem(holder, 2)
+	emite("polvo", position, ARRIBA, color:Lerp(FxPaleta.COLOR.blanco, 0.25), (count or 25) * 0.5, MIO, 2, 1.2, 76)
 end
 
--- Bola de luz que crece y se apaga.
+-- Destello redondo con su luz. Como mucho tres por segundo, entre todos los efectos.
 function VFX.flash(position: Vector3, color: Color3, size: number, time: number?)
-	local ball = VFX.part({ Shape = Enum.PartType.Ball, Size = Vector3.one * size * 0.3, Position = position, Color = color })
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = size * 3
-	light.Brightness = 4
-	light.Parent = ball
-	local t = time or 0.35
-	VFX.tween(ball, t, { Size = Vector3.one * size, Transparency = 1 })
-	VFX.tween(light, t, { Brightness = 0 })
-	Debris:AddItem(ball, t + 0.1)
+	if RockFeel.reducedFlashes() or RockFeel.tryFlash() then
+		emite("fogonazo", position, nil, energia(color), 1, MIO, size / 4.4)
+		FxFondo.luz(position, color, 3, size * 3, time or 0.35)
+	else
+		emite("contacto", position, nil, energia(color), 1, MIO, size / 2)
+	end
 end
 
 -- Onda expansiva: anillo plano perpendicular al eje Z del cframe.
-function VFX.ring(cframe: CFrame, color: Color3, fromSize: number, toSize: number, time: number?)
-	local ring = VFX.part({
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.25, fromSize, fromSize),
-		CFrame = cframe * CFrame.Angles(0, math.rad(90), 0),
-		Color = color,
-		Transparency = 0.25,
-	})
-	local t = time or 0.5
-	VFX.tween(ring, t, { Size = Vector3.new(0.05, toSize, toSize), Transparency = 1 })
-	Debris:AddItem(ring, t + 0.1)
+function VFX.ring(cframe: CFrame, color: Color3, _fromSize: number, toSize: number, _time: number?)
+	if emite("onda", cframe.Position, cframe.LookVector, energia(color), 1, MIO, toSize / 12) == 0 then
+		emite("guino", cframe.Position, nil, energia(color), 1, MIO, 1.4) -- con «reducir movimiento», un guiño quieto
+	end
 end
 
--- Destello en cruz (como un reflejo de lente) mirando a la cámara.
-function VFX.star(position: Vector3, color: Color3, length: number, time: number?)
-	local camera = workspace.CurrentCamera
-	local facing = CFrame.lookAt(position, camera.CFrame.Position)
-	local t = time or 0.4
-	for _, angle in { 0, 90, 45, -45 } do
-		local long = (angle % 90 == 0) and length or length * 0.45
-		local ray = VFX.part({
-			Size = Vector3.new(long * 0.2, 0.18, 0.18),
-			CFrame = facing * CFrame.Angles(0, 0, math.rad(angle)),
-			Color = color,
-		})
-		VFX.tween(ray, t, { Size = Vector3.new(long, 0.03, 0.03), Transparency = 1 })
-		Debris:AddItem(ray, t + 0.1)
-	end
+-- Destello de cuatro puntas mirando a la cámara.
+function VFX.star(position: Vector3, color: Color3, length: number, _time: number?)
+	emite("destello", position, nil, energia(color), 1, MIO, length / 3)
 end
 
 -- Estela luminosa pegada a una pieza que se mueve.
@@ -207,77 +171,38 @@ function VFX.trail(part: BasePart, color: Color3, width: number, lifetime: numbe
 end
 
 -- Rayo quebrado entre dos puntos (dura un parpadeo).
-function VFX.lightning(from: Vector3, to: Vector3, color: Color3, segments: number?, jitter: number?, time: number?)
-	local count = segments or 6
-	local spread = jitter or 1.2
-	local previous = from
-	local t = time or 0.12
-	for i = 1, count do
-		local point = from:Lerp(to, i / count)
-		if i < count then
-			point += Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2 * spread
-		end
-		local length = (point - previous).Magnitude
-		if length > 0.05 then
-			local bolt = VFX.part({
-				Size = Vector3.new(0.16, 0.16, length),
-				CFrame = CFrame.lookAt((previous + point) / 2, point),
-				Color = color:Lerp(Color3.new(1, 1, 1), 0.5),
-			})
-			VFX.tween(bolt, t, { Transparency = 1, Size = Vector3.new(0.03, 0.03, length) })
-			Debris:AddItem(bolt, t + 0.05)
-		end
-		previous = point
-	end
+function VFX.lightning(from: Vector3, to: Vector3, color: Color3, _segments: number?, _jitter: number?, time: number?)
+	FxFondo.rayo(from, to, energia(color), 0.3, math.max(time or 0.12, 0.16), MIO)
 end
 
 -- Raya de luz que sale disparada (líneas de velocidad en el mundo).
 function VFX.streak(position: Vector3, direction: Vector3, color: Color3, length: number, time: number?)
-	local t = time or 0.3
-	local streak = VFX.part({
-		Size = Vector3.new(0.14, 0.14, length * 0.3),
-		CFrame = CFrame.lookAt(position, position + direction),
-		Color = color,
-		Transparency = 0.1,
-	})
-	VFX.tween(streak, t, {
-		CFrame = CFrame.lookAt(position + direction * length, position + direction * (length + 1)),
-		Size = Vector3.new(0.04, 0.04, length),
-		Transparency = 1,
-	})
-	Debris:AddItem(streak, t + 0.05)
+	local h = if reduced() or direction.Magnitude < 0.01 or not FxFondo.seVe(position, MIO) then nil else FxFondo.haz(MIO)
+	if not h then
+		return
+	end
+	local hacia = direction.Unit
+	h.a.WorldPosition, h.b.WorldPosition = position, position
+	h.haz.Color = ColorSequence.new(energia(color))
+	h.haz.Brightness, h.haz.Transparency = 1.6, NumberSequence.new(0.1)
+	h.haz.Width0, h.haz.Width1 = 0, 0.3
+	FxFondo.anima(time or 0.3, function(u)
+		h.a.WorldPosition = position + hacia * length * u * u
+		h.b.WorldPosition = position + hacia * length * math.min(0.3 + 1.1 * u, 1.2)
+		h.haz.Width1 = 0.3 * (1 - u)
+	end, function()
+		FxFondo.deja(h)
+	end)
 end
 
 -- Columna de luz vertical.
 function VFX.pillar(position: Vector3, color: Color3, width: number, height: number, time: number?)
-	local t = time or 0.6
-	local pillar = VFX.part({
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(height * 0.2, width, width),
-		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = color,
-		Transparency = 0.2,
-	})
-	VFX.tween(pillar, t, { Size = Vector3.new(height, width * 0.05, width * 0.05), Transparency = 1 })
-	Debris:AddItem(pillar, t + 0.05)
+	FxFondo.columna(position, energia(color), height, width * 0.6, math.max(time or 0.6, 0.4), MIO)
 end
 
--- Marca oscura en el suelo que se desvanece.
+-- El suelo se raja y queda la marca un momento.
 function VFX.scorch(position: Vector3, size: number, time: number?)
-	local t = time or 2.5
-	local mark = VFX.part({
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.08, size * 0.4, size * 0.4),
-		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(25, 20, 30),
-		Material = Enum.Material.SmoothPlastic,
-		Transparency = 0.25,
-	})
-	VFX.tween(mark, 0.25, { Size = Vector3.new(0.08, size, size) })
-	task.delay(t * 0.5, function()
-		VFX.tween(mark, t * 0.5, { Transparency = 1 })
-	end)
-	Debris:AddItem(mark, t + 0.1)
+	FxGrietas.raja(position, math.clamp(size / 2, 2, 16), Color3.fromRGB(96, 78, 104), math.min(time or 2.5, 2.5), MIO, 6)
 end
 
 -- Motas de luz flotando despacio alrededor de un punto (ambiente del choque).
@@ -431,17 +356,23 @@ function VFX.cubeBurst(position: Vector3, colors: { Color3 }, count: number, pow
 end
 
 ------------------------------------------------------------------ PANTALLA
+local velo: Frame? = nil
 function VFX.screenFlash(color: Color3, time: number?, strength: number?)
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = color
-	frame.BackgroundTransparency = 1 - (strength or 1)
-	frame.BorderSizePixel = 0
-	frame.ZIndex = 20
-	frame.Parent = VFX.gui()
-	local t = time or 0.4
-	VFX.tween(frame, t, { BackgroundTransparency = 1 })
-	Debris:AddItem(frame, t + 0.1)
+	local frame = velo
+	if not frame or frame.Parent ~= VFX.gui() then
+		frame = Instance.new("Frame")
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.BorderSizePixel = 0
+		frame.ZIndex = 20
+		frame.Parent = VFX.gui()
+		velo = frame
+	end
+	-- «Reducir destellos»: un velo tenue que se va despacio, nunca la pantalla entera de golpe.
+	local suave = RockFeel.reducedFlashes()
+	local f = frame :: Frame
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = 1 - math.min(strength or 1, if suave then 0.18 else 0.7)
+	VFX.tween(f, if suave then 0.8 else time or 0.4, { BackgroundTransparency = 1 })
 end
 
 -- Texto grande que entra de golpe y se desvanece.
@@ -472,28 +403,9 @@ function VFX.slam(text: string, color: Color3, time: number?, yScale: number?)
 	return label
 end
 
--- Número de daño flotante en el mundo.
+-- Número de daño flotante en el mundo (los de FloatingNumbers, que ya tienen reserva).
 function VFX.damageNumber(position: Vector3, text: string, color: Color3)
-	local holder = VFX.part({ Transparency = 1, Size = Vector3.one * 0.2, Position = position })
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(160, 50)
-	billboard.AlwaysOnTop = true
-	billboard.LightInfluence = 0
-	billboard.Parent = holder
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.TextColor3 = color
-	label.TextStrokeTransparency = 0
-	label.Text = text
-	label.Parent = billboard
-	VFX.tween(holder, 0.7, { Position = position + Vector3.new(math.random(-2, 2), 4, 0) })
-	task.delay(0.45, function()
-		VFX.tween(label, 0.25, { TextTransparency = 1, TextStrokeTransparency = 1 })
-	end)
-	Debris:AddItem(holder, 0.8)
+	FloatingNumbers.show(position, text, color, 1.6, 0.8)
 end
 
 -- Efecto de Lighting temporal (ColorCorrection, DepthOfField, Blur...).
@@ -568,6 +480,8 @@ end
 
 function VFX.start()
 	ensure()
+	FxFondo.start()
+	FxGrietas.start()
 	RunService.RenderStepped:Connect(function(dt)
 		-- Sacudidas: con la cámara normal se aplican al CameraOffset del humanoide.
 		for i = #shakes, 1, -1 do

@@ -9,6 +9,7 @@
 --   * MINAS: a la zona elegida (la última en la que estuvo, por defecto), junto a su entrada. Las cuatro
 --     primeras y el Bosque Salvaje son mapas aparte (Config/Mapas): se llega a su pieza «Llegada».
 --   * Hub y Salvaje: las puertas de viaje (BosqueService).
+--   * Privada: a la mina privada del jugador, si ya tiene una (PlotService.arrival).
 -- El servidor decide todo: jugador vivo y a pie, destino que existe y que ya tiene abierto,
 -- y un viaje cada COOLDOWN segundos. No toca la economía ni el tutorial: sus pasos dependen de
 -- lo que el jugador hace (romper, vender, comprar), no de dónde está.
@@ -21,6 +22,7 @@ local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local Mapas = require(Shared.Config.Mapas)
 local Parcelas = require(Shared.Config.Parcelas)
+local Regiones = require(Shared.Config.Regiones)
 
 local TravelService = {}
 
@@ -29,7 +31,7 @@ TravelService.NEAR = 22 -- a menos de esto del mostrador no hace falta viajar
 TravelService.STAND = 6 -- studs delante del borde del mostrador donde aparece el jugador
 TravelService.COVER = 0.35 -- segundos para que el cartel tape la pantalla antes de cambiar de mapa
 TravelService.HALF = 70 -- media anchura de una zona (MapBuilder.HALF)
-TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Hub = true, Salvaje = true }
+TravelService.KINDS = { Drills = true, Sell = true, Mine = true, Hub = true, Salvaje = true, Privada = true }
 
 -- Bandas de las tres regiones a lo largo del mapa (las mismas que MapService.rescueCFrame).
 local REGION_Z = { -720, -1500 }
@@ -59,6 +61,18 @@ function TravelService.zoneAllowed(data, fieldId: any): boolean
 		return false
 	end
 	return Formulas.fieldUnlocked(data, fieldId)
+end
+
+-- La mina a la que se va sin elegir ninguna: la última en la que estuvo si la tiene abierta; si no, la mejor abierta.
+local function lastMine(player: Player, data): number
+	local last = player:GetAttribute("UltimaMina")
+	for id = math.clamp(data.zones or 1, 1, #Fields), 1, -1 do
+		if TravelService.zoneAllowed(data, last) then
+			break
+		end
+		last = id
+	end
+	return last or 1
 end
 
 -- ¿Puede ir a este sitio del mapa? Dentro de una zona, si la tiene abierta; fuera (plaza,
@@ -99,7 +113,9 @@ end
 function TravelService.standNear(part: BasePart, isFree: (Vector3) -> boolean, groundAt: (Vector3) -> number?): CFrame?
 	local center = part.Position
 	local override = part:GetAttribute("Llegada")
-	if typeof(override) == "Vector3" then
+	if typeof(override) == "CFrame" then
+		return override -- medido en el mapa: vista limpia y la cámara a su distancia
+	elseif typeof(override) == "Vector3" then
 		return CFrame.lookAt(override, Vector3.new(center.X, override.Y, center.Z))
 	end
 	local cf = part.CFrame
@@ -129,16 +145,45 @@ end
 
 -- Llegada a una zona: dentro, junto a su entrada, mirando al centro. Si ese sitio está ocupado
 -- (rocas, decorado) se acerca al centro poco a poco.
-function TravelService.zoneArrival(field, isFree: (Vector3) -> boolean, groundAt: (Vector3) -> number?): CFrame?
+-- spots = MapService.arrivalSpots: los sitios de la orilla desde los que se ve la mina entera, sin el letrero de la puerta
+-- entre la cámara y el jugador. isFree(at, true) no cuenta a la gente: con todos ocupados se llega al primero sin rocas
+-- (dos jugadores juntos se apartan solos) antes que debajo del letrero.
+function TravelService.zoneArrival(field, isFree: (Vector3, boolean?) -> boolean, groundAt: (Vector3) -> number?, spots: { CFrame }?): CFrame?
 	local side = if field.entry == "W" then -1 else 1
-	for step = 0, 6 do
-		local spot = field.center + Vector3.new(side * (TravelService.HALF - 14 - step * 8), 0, 0)
+	for _, crowd in { false, true } do
+		for _, spot in spots or {} do
+			local ground = groundAt(spot.Position)
+			if ground and math.abs(ground - field.center.Y) < 6 then
+				local at = Vector3.new(spot.Position.X, ground + 3, spot.Position.Z)
+				if isFree(at, crowd) then
+					return CFrame.lookAt(at, at + spot.LookVector)
+				end
+			end
+		end
+	end
+	local function try(inward: number, across: number): CFrame?
+		local spot = field.center + Vector3.new(side * (TravelService.HALF - 14 - inward), 0, across)
 		local ground = groundAt(spot)
-		if ground then
+		-- Al fondo del pozo de la mina no se llega viajando: se llega a la orilla.
+		if ground and math.abs(ground - field.center.Y) < 6 then
 			local at = Vector3.new(spot.X, ground + 3, spot.Z)
 			if isFree(at) then
 				return CFrame.lookAt(at, Vector3.new(field.center.X, at.Y, field.center.Z))
 			end
+		end
+		return nil
+	end
+	-- Con gente en la puerta, primero a los lados y luego más adentro.
+	for _, across in { 0, 7, -7, 14, -14, 21, -21, 28, -28 } do
+		local goal = try(0, across)
+		if goal then
+			return goal
+		end
+	end
+	for step = 1, 6 do
+		local goal = try(step * 8, 0)
+		if goal then
+			return goal
 		end
 	end
 	return nil
@@ -157,19 +202,47 @@ local function queryParams(character: Model?)
 	return params
 end
 
-local function makeTests(character: Model?)
+-- Personaje, robot o vecino al que pertenece esa pieza, o nil.
+local function personOf(part: BasePart): Model?
+	local model = part:FindFirstAncestorOfClass("Model")
+	return if model and model:FindFirstChildOfClass("Humanoid") then model else nil
+end
+
+-- fields = las zonas ({ [id] = modelo con su carpeta Rocks }); sin decir nada, las del servidor.
+function TravelService.makeTests(character: Model?, fields: { [any]: Instance }?)
 	local overlap = queryParams(character)
 	local ray = RaycastParams.new()
 	ray.FilterType = Enum.RaycastFilterType.Exclude
-	ray.FilterDescendantsInstances = if character then { character } else {}
+	-- Una roca no es suelo: sin esto se llegaba de pie encima de las de la orilla.
+	local skip: { Instance } = if character then { character } else {}
+	for _, model in fields or MapService.fields do
+		local rocks = model:FindFirstChild("Rocks")
+		if rocks then
+			table.insert(skip, rocks)
+		end
+	end
+	ray.FilterDescendantsInstances = skip
 	ray.RespectCanCollide = true
-	local function isFree(at: Vector3): boolean
+	local function isFree(at: Vector3, crowd: boolean?): boolean
 		-- Hueco del cuerpo: 3 x 5 x 3 studs centrado en la cadera.
-		return #workspace:GetPartBoundsInBox(CFrame.new(at + Vector3.new(0, 0.5, 0)), Vector3.new(3, 5, 3), overlap) == 0
+		for _, part in workspace:GetPartBoundsInBox(CFrame.new(at + Vector3.new(0, 0.5, 0)), Vector3.new(3, 5, 3), overlap) do
+			if not (crowd and personOf(part)) then
+				return false
+			end
+		end
+		return true
 	end
 	local function groundAt(spot: Vector3): number?
-		local hit = workspace:Raycast(spot + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), ray)
-		return hit and hit.Position.Y or nil
+		for _ = 1, 8 do
+			local hit = workspace:Raycast(spot + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), ray)
+			local who = hit and personOf(hit.Instance)
+			if not who then
+				return hit and hit.Position.Y or nil
+			end
+			table.insert(skip, who) -- la cabeza de otro jugador tampoco es suelo
+			ray.FilterDescendantsInstances = skip
+		end
+		return nil
 	end
 	return isFree, groundAt
 end
@@ -237,7 +310,7 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 	if moving[player] or now - (lastTrip[player] or -math.huge) < TravelService.COOLDOWN then
 		return false, "Espera un momento"
 	end
-	local isFree, groundAt = makeTests(player.Character)
+	local isFree, groundAt = TravelService.makeTests(player.Character)
 	local goal: CFrame? = nil
 
 	if kind == "Drills" then
@@ -277,10 +350,15 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 			return false, "Ese sitio aún está cerrado"
 		end
 		goal = mapArrival("salvaje")
+	elseif kind == "Privada" then
+		goal = require(script.Parent.PlotService).arrival(player)
+		if not goal then
+			return false, "Las minas del valle están ocupadas ahora"
+		end
 	else
-		local target = if zone ~= nil then zone else player:GetAttribute("UltimaMina") or 1
+		local target = if zone ~= nil then zone else lastMine(player, data) -- elegida a propósito, una cerrada se niega
 		if not TravelService.zoneAllowed(data, target) then
-			return false, if Parcelas.ON and Fields[target] then Parcelas.lockText(Fields[target].requiredPower) else "Esa mina aún está cerrada"
+			return false, if Parcelas.ON and Fields[target] then (Regiones.texto(data, target) or "Esa mina aún está cerrada") else "Esa mina aún está cerrada"
 		end
 		local own = MapService.arrivals and MapService.arrivals[target] -- tiene mapa propio
 		local map = own and Mapas.at(root.Position)
@@ -290,7 +368,7 @@ function TravelService.request(player: Player, kind: any, zone: any): (boolean, 
 		if own then
 			goal = mapArrival(target)
 		else
-			goal = TravelService.zoneArrival(Fields[target], isFree, groundAt)
+			goal = TravelService.zoneArrival(Fields[target], isFree, groundAt, MapService.arrivalSpots(target))
 		end
 	end
 	if not goal then
@@ -316,11 +394,9 @@ function TravelService.startInField(player: Player, character: Model)
 	if not data or not root or not character.Parent then
 		return
 	end
-	local zone = player:GetAttribute("UltimaMina") or math.clamp(data.zones or 1, 1, #Fields)
-	if not TravelService.zoneAllowed(data, zone) then
-		zone = 1
-	end
-	local goal = TravelService.zoneArrival(Fields[zone], makeTests(character))
+	local zone = lastMine(player, data)
+	local isFree, groundAt = TravelService.makeTests(character)
+	local goal = TravelService.zoneArrival(Fields[zone], isFree, groundAt, MapService.arrivalSpots(zone))
 	if not goal then
 		return -- sin sitio libre: se queda en el hub, como siempre
 	end
@@ -341,7 +417,8 @@ function TravelService.start(gameService, dataService, mapService)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTrip[player], moving[player] = nil, nil
 	end)
-	-- Última mina en la que estuvo cada jugador (atributo UltimaMina): MINAS la elige sola.
+	-- Última mina en la que estuvo cada jugador (atributo UltimaMina): MINAS la elige sola. Nunca una cerrada, ni aunque se
+	-- acerque a su puerta ni aunque la tuviera apuntada de antes (La Estirpe empieza de nuevo).
 	task.spawn(function()
 		while true do
 			task.wait(1)
@@ -349,8 +426,12 @@ function TravelService.start(gameService, dataService, mapService)
 				local character = player.Character
 				local root = character and character:FindFirstChild("HumanoidRootPart")
 				local field = root and MapService.fieldAt(root.Position)
-				if field and player:GetAttribute("UltimaMina") ~= field then
+				local data = DataService.get(player)
+				local last = player:GetAttribute("UltimaMina")
+				if data and field and field ~= last and TravelService.zoneAllowed(data, field) then
 					player:SetAttribute("UltimaMina", field)
+				elseif data and last and not TravelService.zoneAllowed(data, last) then
+					player:SetAttribute("UltimaMina", lastMine(player, data))
 				end
 			end
 		end

@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Brainbots = require(Shared.Config.Brainbots)
 local BrainbotModels = require(Shared.BrainbotModels)
 local NumberFormat = require(Shared.NumberFormat)
+local CompraTaller = require(script.Parent.CompraTaller)
 local Controls=require(script.Parent.Controles)
 local Ui = require(script.Parent.Ui)
 local UiKit = require(script.Parent.UiKit)
@@ -22,7 +23,10 @@ local window, state = nil, nil
 local header = {}
 local rows = {}
 local oddsLabel
-local busy = false
+-- Comprar y mejorar van por el freno del taller de taladros: uno por ayudante, desde que se pide hasta que contesta,
+-- aunque el estado nuevo llegue antes. Se manda lo que enseñaba el botón y el servidor no cobra otra cosa.
+local FRENO, PREFIJO = "Upgrade", "Brainbot:"
+local RELEVO = 1 -- s desde que se compra hasta que el mismo botón, que ya dice «Descansar», hace caso
 
 local function rarityOf(def)
 	return Brainbots.RARITY[def.rarity] or Brainbots.RARITY.C
@@ -55,9 +59,14 @@ local function render()
 		local def = Brainbots.byId[info.id]
 		if row and def then
 			local working = state.active == info.id
+			row.visto = if not info.owned then { precio = info.price } elseif info.nextCost then { precio = info.nextCost.coins, nivel = info.level } else nil
+			local espera = row.visto ~= nil and CompraTaller.pidiendo(FRENO, PREFIJO .. info.id, row.visto)
+			if info.owned and row.act and row.act[1] == "buy" then
+				row.desde = os.clock() + RELEVO
+			end
 			local gain=info.gain or 0
 			local money=if gain>=100 then NumberFormat(math.floor(gain+.5)) else string.format("%.1f",gain)
-			row.level.Text=(if info.owned then "Nv. "..info.level.."  ·  " else "").."≈ +"..money.." monedas/min"
+			row.level.Text=(if info.owned then "Nv. "..info.level.."  ·  " else "").."+"..money.." monedas por minuto"
 			row.power.Text=if working then "Picando en "..(state.mine or "tu mina") else (rarityOf(def).name.." · Puesto extra")
 			row.power.TextColor3=if working then Color3.fromRGB(102,255,194) else COLORS.soft
 			row.box.BackgroundColor3=if working then Color3.fromRGB(21,72,77) else COLORS.row
@@ -71,7 +80,7 @@ local function render()
 				row.cost.Text = ""
 				row.act = nil
 			elseif not info.owned then
-				row.action.setText("Comprar")
+				row.action.setText(if espera then CompraTaller.ESPERA else "Comprar")
 				row.action.setColor(COLORS.green)
 				row.cost.Text = NumberFormat(info.price) .. " monedas"
 				row.act = { "buy", info.id }
@@ -86,19 +95,18 @@ local function render()
 					row.cost.Text = "Nivel máximo"
 				end
 			end
+			row.upgrade.setText(if espera then CompraTaller.ESPERA else "Mejorar")
 			row.upgrade.frame.Visible = info.owned and info.nextCost ~= nil
 		end
 	end
 end
 
 local list
-local function request(action, arg)
-	if busy or not remote then
+local function request(action, arg, visto)
+	if not remote then
 		return
 	end
-	busy = true
-	local ok, accepted, message, snapshot=pcall(remote.InvokeServer,remote,action,arg)
-	busy = false
+	local ok, accepted, message, snapshot=pcall(remote.InvokeServer,remote,action,arg,visto)
 	if ok and type(snapshot) == "table" then
 		state = snapshot
 		render()
@@ -107,6 +115,13 @@ local function request(action, arg)
 		warn("[Taller de combate] sin respuesta",accepted)
 	end
 	return ok and accepted==true
+end
+local function paga(action, id, entry, boton)
+	CompraTaller.pide(function(_, _, visto, contesta)
+		task.spawn(function()
+			contesta(request(action, id, visto))
+		end)
+	end, FRENO, PREFIJO .. id, entry.visto, boton.shake)
 end
 
 local function build()
@@ -128,7 +143,7 @@ local function build()
 	for i,def in Brainbots.List do
 		local tier=rarityOf(def)
 		local row=UiKit.box(list,{Name=def.id,LayoutOrder=i,Size=UDim2.new(1,-8,0,116)},COLORS.row,14)
-		local entry={box=row,index=i}
+		local entry={box=row,index=i,desde=0}
 		entry.stage=UiKit.box(row,{Name="Vista",Size=UDim2.fromOffset(96,96),Position=UDim2.fromOffset(7,8)},UiKit.tint(tier.color,.6),11,true)
 		UiKit.viewport(entry.stage,BrainbotModels.build(def,false,true),{Size=UDim2.fromScale(1,1)},math.pi-.55+math.rad(22))
 		local function line(name,text,tint,plain)
@@ -141,14 +156,18 @@ local function build()
 		entry.cost=line("Coste","",Color3.new(1,1,1),true)
 		entry.cost.TextWrapped=true
 		entry.action=UiKit.button(row,{Name="Accion",SelectionOrder=i*2},"Ver",COLORS.row,nil,function()
-			if entry.act then
-				request(entry.act[1],entry.act[2])
-			else
+			if not entry.act then
 				entry.action.shake()
+			elseif entry.act[1]=="buy" then
+				paga("buy",def.id,entry,entry.action)
+			elseif os.clock()>=entry.desde then
+				request(entry.act[1],entry.act[2])
 			end
 		end)
 		entry.upgrade=UiKit.button(row,{Name="Mejorar",SelectionOrder=i*2+1},"Mejorar",COLORS.orange,nil,function()
-			request("upgrade",def.id)
+			if entry.visto then
+				paga("upgrade",def.id,entry,entry.upgrade)
+			end
 		end)
 		rows[def.id]=entry
 	end
@@ -204,6 +223,7 @@ local function build()
 	Ui.onResize(gui,layout)
 	layout()
 	window.layout=layout
+	CompraTaller.alCambiar(render)
 end
 
 local function renderOdds()

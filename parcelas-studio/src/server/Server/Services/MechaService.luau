@@ -19,10 +19,13 @@ local Drills = require(Shared.Config.Drills)
 local NumberFormat = require(Shared.NumberFormat)
 local Config = require(Shared.Mecha.MechaConfig)
 local Models = require(Shared.Mecha.MechaModels)
+local Catalogo = require(Shared.Mecha.MecaCatalogo)
+local Compra = require(Shared.Compra)
 local MechaWorld -- se carga al construir la base (en el mundo abierto no hace falta)
 
 local DataService = require(script.Parent.DataService)
 local GameService = require(script.Parent.GameService)
+local MecaMina = require(script.Parent.MecaMina) -- subirse y picar las rocas de siempre
 
 -- Combate a pie (opcional): si está, se apaga mientras vas en mecha y las habilidades
 -- del mecha lanzan también su equivalente a pie con el poder del mecha.
@@ -38,6 +41,12 @@ local function combat(method, ...)
 		return result
 	end
 	return nil
+end
+
+-- Con el combate en pausa (Config/Combate) no salen mechas enemigos ni nada que haga daño.
+local function enPausa()
+	local modulo = Shared.Config:FindFirstChild("Combate")
+	return not (modulo and (require :: any)(modulo).ON)
 end
 
 local C = CFrame.new
@@ -60,7 +69,7 @@ MechaService.MechaBuilt = mechaBuilt.Event         -- (jugador, idDelMecha)
 local launchedToSpace = Instance.new("BindableEvent")
 MechaService.LaunchedToSpace = launchedToSpace.Event -- (jugador): un XL/XXL ha despegado desde su parcela
 
-local actionRemote, eventRemote
+local actionRemote, eventRemote, requestRemote
 local folder       -- workspace.Mechas
 local riders = {}  -- [Player] = datos del mecha montado
 local targets = {} -- [Model] = montaña o trozo de cielo
@@ -69,7 +78,8 @@ local pilots = {}  -- [Model] = piloto eyectado
 local pads = {}    -- [Part] = { mode, zone, ground, destination }
 local padByKey = {} -- ["Launch"] / [idDeZona] = plataforma de llegada
 local zoneState = {} -- [idDeZona] = { zone, cf, half, groundY, model, eventTarget }
-local pendingBuy = {}
+local comprando = {} -- [Player] = "guardando" mientras se guarda su compra, "duda" si el almacén no ha contestado
+local cupos = setmetatable({}, { __mode = "k" }) -- [Player] = peticiones que le quedan
 local docks = {}  -- [Player] = peana de su parcela (MechaService.setDock)
 local gunnerOf = {} -- [Player artillero] = Player que conduce el mecha combinado
 local invites = {}  -- [Player invitado] = { from = Player, at = reloj }
@@ -124,9 +134,7 @@ local function mechaData(data)
 	m.tier = m.tier or 0
 	m.kills = m.kills or 0
 	m.broken = m.broken or 0
-	if m.tier == 0 and data.drill >= Config.UNLOCK_DRILL then
-		m.tier = 1 -- el primer mecha es gratis al conseguir el taladro de entrada
-	end
+	-- Todos se compran en el hangar, también el primero. Quien ya lo tenía guardado (antes lo regalaba el taladro 13) lo conserva.
 	-- Mecha equipado (cualquiera de los que tienes) y pintura.
 	m.equipped = math.clamp(m.equipped or m.tier, math.min(m.tier, 1), m.tier)
 	m.paint = Config.Paints[m.paint or 1] and m.paint or 1
@@ -224,6 +232,24 @@ local function updateDock(player, data, m)
 	slab:SetAttribute("Hidden", riders[player] ~= nil or buildOf(data) ~= nil)
 end
 
+-- Atributos del jugador para cualquier pantalla: qué meca tiene, cuál lleva y cuánto le falta para el siguiente.
+local function atributos(player, data, m)
+	local function pon(nombre, valor)
+		if player:GetAttribute(nombre) ~= valor then
+			player:SetAttribute(nombre, valor)
+		end
+	end
+	local build = buildOf(data)
+	local progreso = Catalogo.progreso(data.coins, build and build.id or m.tier)
+	pon("MecaNivel", m.tier)
+	pon("MecaEquipado", MecaMina.puesto(data, m))
+	pon("MecaSiguiente", progreso and progreso.id or nil)
+	pon("MecaPrecio", progreso and progreso.precio or nil)
+	pon("MecaProgreso", progreso and math.floor(progreso.parte * 100) / 100 or nil)
+	pon("MecaObra", build and build.id or nil)
+	pon("MecaObraFin", build and build.finish or nil)
+end
+
 local function sendState(player)
 	local data = DataService.get(player)
 	if not data then
@@ -231,7 +257,9 @@ local function sendState(player)
 	end
 	local m = mechaData(data)
 	updateDock(player, data, m)
+	atributos(player, data, m)
 	local build = buildOf(data)
+	local mina = MecaMina.jinete(player)
 	-- Para otros sistemas: talla del mecha montado (nil a pie) y del equipado.
 	local mounted = riders[gunnerOf[player] or player]
 	player:SetAttribute("MechaSize", mounted and (mounted.def.size or Config.sizeOf(m.equipped)) or nil)
@@ -243,14 +271,17 @@ local function sendState(player)
 		unlocked = m.tier > 0,
 		tier = m.tier,
 		equipped = m.equipped,
-		paint = m.paint,
-		mechaName = rider and rider.def.name or m.equipped > 0 and Config.Mechas[m.equipped].name or false,
+		paint = m.paint, -- la de los ocho del hangar
+		pinturas = m.pinturas, -- la de cada uno de geoda: { [id] = n }. nil = todas de fábrica
+		modo = rider and "titan" or mina and "mina" or false,
+		puesto = MecaMina.puesto(data, m) or false, -- 1 a 8, o el id de uno de geoda
+		mechaName = rider and rider.def.name or mina and Catalogo.nombre(mina.id) or m.equipped > 0 and Config.Mechas[m.equipped].name or false,
 		gunner = driver ~= nil,                       -- vas de artillero en el mecha de otro
 		fused = rider ~= nil and rider.gunner ~= nil, -- mecha combinado
 		nextName = nextDef and nextDef.name or false,
 		nextPrice = nextDef and nextDef.price or false,
 		power = powerOf(driver or player),
-		mounted = rider ~= nil,
+		mounted = rider ~= nil or mina ~= nil,
 		canFly = driver == nil and canFly(player),
 		flying = driver == nil and rider ~= nil and rider.flying == true,
 		hp = rider and rider.hp or 0,
@@ -388,6 +419,7 @@ end
 
 -- Mete al jugador en la cabina de un mecha nuevo plantado en "ground".
 local function mount(player, ground, fusion)
+	MecaMina.guardar(player)
 	local root, humanoid, character = rootOf(player)
 	local data = DataService.get(player)
 	if not root or not data or riders[player] then
@@ -540,15 +572,23 @@ local function onFly(player)
 	setFlying(player, not rider.flying)
 end
 
--- En el mundo abierto no hay peanas: llamas al mecha donde estés y lo guardas igual.
+-- No hacen falta peanas: llamas al meca donde estés y lo guardas igual. En las minas y la plaza es el meca de mina
+-- (MecaMina); en el mundo abierto y en el espacio, el gigante.
 local function onCall(player)
 	local here = rootOf(player)
-	-- En el mundo abierto, o en el espacio con suelo debajo (una estación): ahí se puede
-	-- llamar y guardar el mecha aunque sea zona segura.
-	if not (inOpenWorld(player) or (here and Config.inSpace(here.Position))) or busyPlayers[player] then
+	if not here or busyPlayers[player] then
 		return
 	end
 	local rider = riders[player]
+	if not rider and not inOpenWorld(player) and not Config.inSpace(here.Position) then
+		if not MecaMina.guardar(player) then
+			local _, motivo = MecaMina.montar(player)
+			if motivo then
+				notify(player, motivo)
+			end
+		end
+		return
+	end
 	if rider then
 		if rider.busy then
 			notify(player, "Espera a que tu mecha termine la maniobra")
@@ -570,8 +610,8 @@ local function onCall(player)
 	if not data or not root then
 		return
 	end
-	if mechaData(data).tier < 1 then
-		notify(player, "Necesitas el taladro " .. Drills[Config.UNLOCK_DRILL].name .. " para llamar a tu mecha")
+	if mechaData(data).tier < 1 or data.drill < Config.UNLOCK_DRILL then
+		notify(player, "Para pilotar en grande necesitas un meca y el taladro " .. Drills[Config.UNLOCK_DRILL].name)
 		return
 	end
 	local params = RaycastParams.new()
@@ -992,6 +1032,7 @@ function damageTarget(player, t, amount)
 	if not data or targets[model] ~= t then
 		return
 	end
+	t.golpes = (t.golpes or 0) + math.clamp(t.hp, 0, amount) / math.max(powerOf(player), 1)
 	t.hp -= amount
 	if t.hp > 0 then
 		model:SetAttribute("HP", t.hp)
@@ -999,8 +1040,9 @@ function damageTarget(player, t, amount)
 		return
 	end
 	removeTarget(t)
-	local gained = GameService.addCoins(player, data, t.def.value)
-	shareReward(player, t.def.value)
+	local paga = math.floor(math.max(t.golpes, 1) * Config.pagaGolpe(t.zs.zone) * (t.def.valueMult or 1))
+	local gained = GameService.addCoins(player, data, paga)
+	shareReward(player, paga)
 	mechaData(data).broken += 1
 	fireAll("TargetBroken", t.position + UP * t.radius, t.def.color, t.def.size)
 	Models.shatter(model, t.position, 55, 4)
@@ -2176,10 +2218,11 @@ local function onPad(player, slab)
 		return
 	end
 	local m = mechaData(data)
-	if m.tier < 1 then
-		notify(player, "Necesitas el taladro " .. Drills[Config.UNLOCK_DRILL].name .. " para llamar a tu mecha")
+	if m.tier < 1 or data.drill < Config.UNLOCK_DRILL then
+		notify(player, "Para pilotar en grande necesitas un meca y el taladro " .. Drills[Config.UNLOCK_DRILL].name)
 		return
 	end
+	MecaMina.guardar(player)
 	if info.mode == "Hangar" then
 		if rider then
 			dismount(player, false)
@@ -2220,10 +2263,21 @@ local function onPad(player, slab)
 	end
 end
 
+-- Con la partida ya camino de otro lugar (o abierta en otro servidor), lo que se cambie aquí se perdería.
+local function cerrada(player)
+	if DataService.abierta then
+		return not DataService.abierta(player)
+	end
+	return DataService.isTeleporting ~= nil and DataService.isTeleporting(player) == true
+end
+local VIAJE = "Estás de viaje: hazlo al llegar"
+
 -- Vuelve a montar al jugador con su mecha actual (al cambiar de mecha o de pintura).
 local function refreshMecha(player)
 	local rider = riders[player]
-	if rider and not rider.busy then
+	if MecaMina.jinete(player) then
+		MecaMina.refrescar(player)
+	elseif rider and not rider.busy then
 		local ground = groundUnder(rider)
 		dismount(player, false)
 		mount(player, ground)
@@ -2242,40 +2296,135 @@ local function clockText(seconds)
 	return rest == 0 and (minutes .. " min") or string.format("%d min %02d s", minutes, rest)
 end
 
--- COMPRA Y OBRA. Comprar cobra y empieza la obra (una a la vez); al acabar, el mecha es
--- tuyo y lo equipas desde la tienda. Solo puedes llevar uno equipado.
-function MechaService.purchase(player, id)
-	local data = DataService.get(player)
-	local def = Config.Mechas[id]
-	if not data or not def then
-		return false, "Ese mecha no existe"
+-- COMPRA Y OBRA. Solo con monedas ganadas jugando, de uno en uno y en orden. Comprar cobra, lo guarda en ese momento
+-- y empieza la obra (una a la vez); al acabar, el meca es tuyo y lo llevas puesto. Todas responden ok, texto, info
+-- (Shared/Compra: la misma regla que los robots y las geodas).
+local function confirmar(player, cambio)
+	if DataService.confirmar then -- cobro y premio guardados juntos, o nada (lote de Geodas)
+		return DataService.confirmar(player, cambio)
 	end
-	local m = mechaData(data)
-	if m.tier < 1 then
-		return false, "Consigue antes el taladro " .. Drills[Config.UNLOCK_DRILL].name
+	if DataService.isTeleporting and DataService.isTeleporting(player) then
+		return false, "cerrado"
 	end
-	if id <= m.tier then
-		return false, "Ya tienes el " .. def.name
+	local ok, motivo = cambio(DataService.get(player))
+	if ok then
+		task.spawn(DataService.save, player)
 	end
-	local current = buildOf(data)
-	if current then
-		return false, string.format("Ya están construyendo tu %s (faltan %s)", Config.Mechas[current.id].name,
-			clockText(current.finish - os.time()))
-	end
-	if id > m.tier + 1 then
-		return false, "Primero compra el " .. Config.Mechas[m.tier + 1].name
-	end
-	if data.coins < def.price then
-		return false, string.format("%s cuesta %s monedas", def.name, NumberFormat(def.price))
-	end
-	data.coins -= def.price
-	local seconds = Config.buildSeconds(id)
-	local now = os.time()
-	data.mechaBuild = { id = id, start = now, finish = now + seconds }
+	return ok, motivo
+end
+
+-- Respuestas que aseguran que no se ha cobrado. Con cualquier otra (el almacén no contesta) aún no se sabe.
+local SIN_COBRO = { monedas = true, obra = true, cerrado = true, ocupado = true, error = true }
+local DUDA = "El guardado está tardando: estamos comprobando tu compra. No se cobra dos veces"
+
+local function empiezaObra(player, id, seconds)
 	GameService.sync(player)
 	mechaPurchased:Fire(player, id, seconds)
 	sendState(player)
-	return true, string.format("¡Comprado! Tu %s estará listo en %s", def.name, clockText(seconds))
+	task.delay(seconds + 0.2, MechaService.finishBuild, player)
+end
+
+-- Compra sin respuesta clara. Lo que cuenta es la partida viva en cuanto se consigue guardar: si lleva la obra está
+-- comprado, y si no la lleva no se ha cobrado. Hasta saberlo no se vende otro meca ni se dice ninguna de las dos cosas.
+local function aclarar(player, id)
+	comprando[player] = "duda"
+	task.spawn(function()
+		local espera, guardada = 2, false
+		repeat
+			task.wait(espera)
+			espera = math.min(espera * 1.5, 20)
+			local bien, ok = pcall(DataService.save, player)
+			guardada = bien and ok == true
+		until guardada or comprando[player] ~= "duda" or not player.Parent
+		if comprando[player] ~= "duda" then
+			return -- se ha ido: al salir se guarda la partida viva
+		end
+		comprando[player] = nil
+		local data = DataService.get(player)
+		if not data or not player.Parent then
+			return
+		end
+		local b, def = buildOf(data), Config.Mechas[id]
+		if (b and b.id == id) or mechaData(data).tier >= id then
+			notify(player, "Compra comprobada: tu " .. def.name .. " es tuyo")
+			empiezaObra(player, id, if b then math.max(b.finish - os.time(), 0) else 0)
+		else
+			notify(player, "La compra del " .. def.name .. " no se hizo y no se ha cobrado nada. Ya puedes repetirla")
+			sendState(player)
+		end
+	end)
+end
+
+-- visto = { precio = lo que enseñaba el botón }: si ya no es ese, no se cobra nada y se vuelve a preguntar.
+function MechaService.purchase(player, id, visto)
+	local data = DataService.get(player)
+	local def = type(id) == "number" and Config.Mechas[id]
+	if not data or not def then
+		return false, "Ese meca no existe", { motivo = "no" }
+	end
+	if cerrada(player) then
+		return false, VIAJE, { motivo = "cerrado" }
+	elseif comprando[player] == "duda" then
+		return false, DUDA, { motivo = "comprobando" }
+	elseif comprando[player] then
+		return false, "Se está guardando tu compra: espera un momento", { motivo = "ocupado" }
+	end
+	local m = mechaData(data)
+	if id <= m.tier then
+		return false, "Ya tienes el " .. def.name, { motivo = "ya" }
+	end
+	local current = buildOf(data)
+	if current then
+		local quedan = math.max(current.finish - os.time(), 0)
+		if current.id == id then -- la respuesta de antes se perdió: ya está pagado, no se cobra otra vez
+			return true, "Tu " .. def.name .. " ya está en obra", {
+				motivo = "repetida", id = id, precio = def.price, segundos = quedan, fin = workspace:GetServerTimeNow() + quedan,
+			}
+		end
+		return false, string.format("Antes hay que terminar tu %s (faltan %s)", Config.Mechas[current.id].name, clockText(quedan)), { motivo = "obra" }
+	end
+	if id > m.tier + 1 then
+		return false, "Primero compra el " .. Config.Mechas[m.tier + 1].name, { motivo = "orden" }
+	end
+	local precio = def.price
+	local texto, info = Compra.revisar(visto, precio, data.coins)
+	if texto then
+		return false, texto, info
+	end
+	local seconds = Config.buildSeconds(id)
+	comprando[player] = "guardando"
+	local bien, ok, motivo = pcall(confirmar, player, function(d)
+		if d.coins < precio then
+			return false, "monedas"
+		elseif d.mechaBuild then
+			return false, "obra"
+		end
+		local now = os.time()
+		d.coins -= precio
+		d.mechaBuild = { id = id, start = now, finish = now + seconds }
+		return true
+	end)
+	comprando[player] = nil
+	if not bien then
+		warn("[MechaService] compra:", ok)
+	end
+	if not bien or not ok then
+		if bien and motivo == "monedas" then
+			return false, Compra.revisar(visto, precio, data.coins)
+		end
+		if bien and SIN_COBRO[motivo] then
+			-- «cerrado» puede llegar con la partida ya abierta en otro servidor: allí manda lo guardado (la obra o el nivel
+			-- hacen de recibo y no dejan cobrarla otra vez), así que aquí no se afirma nada del cobro.
+			return false, if motivo == "cerrado" then "Estás de viaje o saliendo: al llegar verás aquí si tu meca está en obra"
+				else "Ahora mismo no se puede comprar. No se ha cobrado nada: prueba otra vez", { motivo = motivo }
+		end
+		aclarar(player, id)
+		return false, DUDA, { motivo = "comprobando" }
+	end
+	empiezaObra(player, id, seconds)
+	return true, "¡Comprado! Tu " .. def.name .. " se está montando", {
+		id = id, precio = precio, segundos = seconds, fin = workspace:GetServerTimeNow() + seconds,
+	}
 end
 
 -- Termina la obra si ya ha pasado su tiempo. Se puede llamar las veces que haga falta.
@@ -2288,43 +2437,105 @@ function MechaService.finishBuild(player)
 	local m = mechaData(data)
 	data.mechaBuild = nil
 	m.tier = math.max(m.tier, b.id)
-	if m.equipped < 1 then
-		m.equipped = b.id
+	if not riders[player] and not MecaMina.jinete(player) then
+		m.equipped, m.puesto = b.id, nil -- recién terminado: es el que llevas. Montado no se te cambia bajo los pies
 	end
-	local def = Config.Mechas[b.id]
 	mechaBuilt:Fire(player, b.id)
-	notify(player, string.format("¡Tu %s está terminado! Equípalo en la tienda de mechas", def.name))
+	eventRemote:FireClient(player, "MontajeListo", { id = b.id })
+	notify(player, string.format("¡Tu %s está listo! Súbete y vete a picar", Config.Mechas[b.id].name))
 	GameService.sync(player)
 	sendState(player)
 	return true
 end
 
+-- id = 1 a 8, o el texto de uno de geoda. Los de geoda no suben de nivel ni abren el siguiente.
 function MechaService.equip(player, id)
 	local data = DataService.get(player)
-	local def = Config.Mechas[id]
-	if not data or not def then
-		return false, "Ese mecha no existe"
+	if not data then
+		return false, "Tus datos aún se están cargando", { motivo = "no" }
+	elseif cerrada(player) then
+		return false, VIAJE, { motivo = "cerrado" }
 	end
 	local m = mechaData(data)
-	if id > m.tier then
-		return false, "Aún no tienes el " .. def.name
+	if type(id) == "number" and Config.Mechas[id] then
+		if id > m.tier then
+			return false, "Aún no tienes el " .. Config.Mechas[id].name, { motivo = "orden" }
+		end
+		m.equipped, m.puesto = id, nil
+	elseif MecaMina.tieneGeoda(data, id) then
+		m.puesto = id
+	else
+		return false, "Ese meca no existe", { motivo = "no" }
 	end
-	if m.equipped == id then
-		return true, "Ya llevas equipado el " .. def.name
-	end
-	m.equipped = id
 	refreshMecha(player)
-	return true, def.name .. " equipado. Te espera en tu peana"
+	return true, Catalogo.nombre(id) .. " equipado", { id = id }
 end
 
-local function onBuy(player, id)
-	local _, message = MechaService.purchase(player, tonumber(id) or 0)
-	notify(player, message)
+-- n = número de pintura. id = el meca que se está viendo; sin él, el que llevas. Los ocho del hangar comparten la suya
+-- y cada uno de geoda tiene la propia.
+function MechaService.pintar(player, n, id)
+	local data = DataService.get(player)
+	local pintura = type(n) == "number" and Config.Paints[n]
+	if not data or not pintura then
+		return false, "Esa pintura no existe", { motivo = "no" }
+	elseif cerrada(player) then
+		return false, VIAJE, { motivo = "cerrado" }
+	end
+	local m = mechaData(data)
+	if id == nil then
+		id = MecaMina.puesto(data, m)
+	end
+	local geoda = MecaMina.tieneGeoda(data, id)
+	if geoda then
+		m.pinturas = if type(m.pinturas) == "table" then m.pinturas else {}
+		m.pinturas[id] = n
+	elseif type(id) == "number" and Config.Mechas[id] and id <= m.tier then
+		m.paint = n
+	else
+		return false, "Aún no tienes ese meca: no se puede pintar", { motivo = "no" }
+	end
+	-- Si vas montado en uno de los que cambian de color, se ve al momento.
+	local mina = MecaMina.jinete(player)
+	local montado = if mina then mina.id elseif riders[player] then m.equipped else nil
+	if montado ~= nil and (montado == id or not geoda and type(montado) == "number") then
+		refreshMecha(player)
+	else
+		sendState(player)
+	end
+	return true, Catalogo.nombre(id) .. ": pintura " .. pintura.name, { id = id, pintura = n }
 end
 
-local function onEquip(player, id)
-	local _, message = MechaService.equip(player, tonumber(id) or 0)
-	notify(player, message)
+-- Baja al jugador de su meca, sea el de mina o el gigante, sin romper nada (antes de moverlo de sitio).
+function MechaService.store(player)
+	local rider = riders[player]
+	if rider and not rider.busy then
+		dismount(player, false)
+	end
+	MecaMina.guardar(player)
+end
+
+-- Para avisar de que ha cambiado algo suyo fuera de aquí (por ejemplo, un meca salido de una geoda).
+function MechaService.cambiado(player)
+	sendState(player)
+end
+
+local PEDIR = {
+	Buy = MechaService.purchase,
+	Equip = MechaService.equip,
+	Paint = MechaService.pintar,
+}
+
+-- Unas 25 peticiones por segundo y jugador: de sobra para jugar y poco para abusar.
+local function cabe(player, coste)
+	local now = os.clock()
+	local c = cupos[player] or { n = 40, at = now }
+	cupos[player] = c
+	c.n, c.at = math.min(c.n + (now - c.at) * 25, 40), now
+	if c.n < coste then
+		return false
+	end
+	c.n -= coste
+	return true
 end
 
 -- Las naves de la base de mechas abren la misma tienda que el mostrador.
@@ -2338,13 +2549,13 @@ local function onPaint(player)
 		return
 	end
 	local m = mechaData(data)
-	if m.tier < 1 then
-		notify(player, "Aún no tienes mecha que pintar")
+	local id = MecaMina.puesto(data, m)
+	if not id then
+		notify(player, "Aún no tienes un meca que pintar")
 		return
 	end
-	m.paint = m.paint % #Config.Paints + 1
-	notify(player, "Pintura: " .. Config.Paints[m.paint].name)
-	refreshMecha(player)
+	local _, texto = MechaService.pintar(player, MecaMina.pintura(m, id) % #Config.Paints + 1, id)
+	notify(player, texto)
 end
 
 ------------------------------------------------------------------ MAPA
@@ -2399,7 +2610,7 @@ local function populate(zs, avoid)
 	for _, p in scatter(math.floor(Config.TARGETS_PER_ZONE * density + 0.5), center, reach, reach, math.max(80, biggest * 1.3), avoid, taken) do
 		spawnTarget(zs, lift(p))
 	end
-	for _, def in zone.enemies do
+	for _, def in if enPausa() then {} else zone.enemies do
 		local count = def.boss and def.count or math.floor(def.count * math.min(density, 2.5) + 0.5)
 		for _, p in scatter(count, center, reach, reach, 70, avoid, taken) do
 			spawnEnemy(zs, def, lift(p))
@@ -2482,7 +2693,7 @@ local function buildWorld()
 	-- Un bucle por zona para su evento.
 	for _, zs in zoneState do
 		local event = zs.zone.event
-		if event then
+		if event and not (event.kind == "meteor" and enPausa()) then -- la lluvia hace daño: espera con el combate
 			task.spawn(function()
 				while true do
 					task.wait(event.every * (0.8 + math.random() * 0.4))
@@ -2537,6 +2748,21 @@ function MechaService.start(options)
 	eventRemote = Instance.new("RemoteEvent")
 	eventRemote.Name = "Event" -- servidor -> cliente
 	eventRemote.Parent = remotes
+	requestRemote = Instance.new("RemoteFunction")
+	requestRemote.Name = "Request" -- cliente -> servidor, con respuesta: comprar, equipar y pintar
+	requestRemote.OnServerInvoke = function(player, accion, dato, visto)
+		local hacer = type(accion) == "string" and PEDIR[accion]
+		if not hacer or not cabe(player, 4) then
+			return false, "Espera un momento", { motivo = "ocupado" }
+		end
+		local bien, ok, texto, info = pcall(hacer, player, dato, visto)
+		if not bien then
+			warn("[MechaService]", accion, ok)
+			return false, "Algo ha fallado. Míralo otra vez en un momento", { motivo = "no" }
+		end
+		return ok, texto, info
+	end
+	requestRemote.Parent = remotes
 	remotes.Parent = ReplicatedStorage
 
 	-- La vista previa que se deja en el place (MechaWorld.preview) es solo para mirar en
@@ -2549,9 +2775,21 @@ function MechaService.start(options)
 	folder.Name = "Mechas"
 	folder.Parent = workspace
 	if not (options and options.world == false) then
-		-- El mundo de los mechas es enorme: se construye aparte, cediendo, para no frenar el
-		-- arranque del resto de servicios.
+		-- El mundo de los mechas es enorme (más de 5.000 piezas) y está en la otra punta: no se construye hasta que
+		-- alguien se acerca.
 		task.spawn(function()
+			local function alguienCerca()
+				for _, player in Players:GetPlayers() do
+					local root = rootOf(player)
+					if root and (Config.inSpace(root.Position) or flat(root.Position - Config.MOUNTAIN_ORIGIN.Position).Magnitude < 1300) then
+						return true
+					end
+				end
+				return false
+			end
+			while not alguienCerca() do
+				task.wait(1.5)
+			end
 			local ok, err = pcall(buildWorld)
 			if not ok then
 				warn("[MechaService] error construyendo el mundo de los mechas:", err)
@@ -2559,7 +2797,35 @@ function MechaService.start(options)
 		end)
 	end
 
+	-- El taladro y las chapas de los mecas se tallan una vez aquí; los clientes las clonan. Y con ellas, el hangar de la
+	-- plaza, si el place no lo trae ya puesto.
+	task.spawn(function()
+		local pasos: { any } = { require(Shared.BrocaHelicoidal).publicar, require(Shared.Mecha.MecaForja).publicar }
+		if not (options and options.world == false) then
+			table.insert(pasos, require(script.Parent.HangarMecas).asegurar)
+		end
+		for _, paso in pasos do
+			local ok, err = pcall(paso)
+			if not ok then
+				warn("[MechaService] hangar:", err)
+			end
+		end
+	end)
+	MecaMina.iniciar({
+		datos = mechaData,
+		estado = sendState,
+		avisar = notify,
+		soldar = Models.weld,
+		carpeta = function()
+			return folder
+		end,
+		combate = function(player, activo)
+			combat("setEnabled", player, activo)
+		end,
+	})
+
 	local actions = {
+		Picar = MecaMina.picar,
 		Pad = onPad,
 		Drill = onDrill,
 		Attack = onAttack,
@@ -2570,11 +2836,12 @@ function MechaService.start(options)
 		Combine = onCombine,
 		Return = onReturn,
 		Sync = sendState,
-		Buy = onBuy,
-		Equip = onEquip,
 	}
 	actionRemote.OnServerEvent:Connect(function(player, action, arg)
 		local handler = type(action) == "string" and actions[action]
+		if not handler or not cabe(player, action == "Call" and 6 or 1) then
+			return
+		end
 		-- Mecha combinado: los ataques los lleva el artillero (cuentan como del piloto) y
 		-- el piloto solo mueve. Al choque de taladros pueden darle los dos.
 		local driver = gunnerOf[player]
@@ -2588,9 +2855,7 @@ function MechaService.start(options)
 		elseif rider and rider.gunner and GUNNER_ACTIONS[action] and action ~= "ClashPress" then
 			return
 		end
-		if handler then
-			handler(player, arg)
-		end
+		handler(player, arg)
 	end)
 
 	local function onCharacter(player, character)
@@ -2598,6 +2863,7 @@ function MechaService.start(options)
 		if humanoid then
 			humanoid.Died:Connect(function()
 				gunnerLost(player)
+				MecaMina.guardar(player)
 				dismount(player, true)
 			end)
 		end
@@ -2611,7 +2877,12 @@ function MechaService.start(options)
 			onCharacter(player, character)
 		end)
 		player.CharacterRemoving:Connect(function()
+			MecaMina.guardar(player)
 			dismount(player, false)
+		end)
+		-- Geodas pone este atributo al ganar uno de los suyos: se ve en el hangar sin esperar.
+		player:GetAttributeChangedSignal("MecasGeoda"):Connect(function()
+			sendState(player)
 		end)
 		if player.Character then
 			task.spawn(onCharacter, player, player.Character)
@@ -2624,8 +2895,9 @@ function MechaService.start(options)
 	Players.PlayerRemoving:Connect(function(player)
 		gunnerLost(player)
 		invites[player] = nil
+		MecaMina.guardar(player)
 		dismount(player, false)
-		pendingBuy[player] = nil
+		comprando[player] = nil
 		busyPlayers[player] = nil
 		MechaService.clearDock(player)
 	end)
@@ -2635,8 +2907,12 @@ function MechaService.start(options)
 		while true do
 			for _, player in Players:GetPlayers() do
 				pcall(MechaService.finishBuild, player)
+				local data = DataService.get(player)
+				if data then
+					atributos(player, data, mechaData(data)) -- lo ahorrado para el siguiente va cambiando al vender
+				end
 			end
-			task.wait(5)
+			task.wait(1)
 		end
 	end)
 

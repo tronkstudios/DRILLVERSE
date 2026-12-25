@@ -2,7 +2,9 @@
 
 **[Abrir la versión jugable de Parcelas](parcelas-studio/DRILLVERSE-Parcelas.rbxl)** · [Cómo jugar, conectar Rojo y verificar la copia](parcelas-studio/README.md) · [Banco de sonido de Studio](parcelas-studio/recursos/sonidos/README.md)
 
-La versión de desarrollo de esta rama contiene geodas que se abren al taladrar, ayudantes que venden el mineral de sus mochilas y acabados de invierno. El lugar completo incluye el mapa y los modelos. El código activo está en `parcelas-studio/src/`.
+**P25 · 25 de diciembre de 2026.** La Plaza conecta con doce zonas. Pica en las cuevas por capas, vende la primera carga y contrata al Minibot. Puedes enviar robots a la mina privada, abrir geodas y ensayar habilidades de meca en la sala de práctica. Los enemigos del mapa están en pausa.
+
+[Guía del jugador](parcelas-studio/JUGAR.md) · [Economía](parcelas-studio/economia-p25/Criterios.md) · [Pruebas y estado del guardado](docs/BITACORA.md)
 
 > Trabaja en una copia de ese lugar. Para sincronizar scripts usa únicamente `parcelas-studio/default.project.json`. El resto de esta página documenta los proyectos históricos de la raíz, que siguen disponibles para consulta.
 

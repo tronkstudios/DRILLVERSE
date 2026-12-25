@@ -67,6 +67,14 @@ end
 
 Models.group = group
 
+-- Para las piezas que hace otro módulo (chapas y brocas talladas): cuelgan de la articulación que se está construyendo.
+function Models.adopta(part)
+	if currentGroup then
+		owners[part] = currentGroup
+	end
+	return part
+end
+
 -- Une todo al cuerpo. Las articulaciones usan un Weld "Joint" cuyo C0 anima el cliente.
 -- exact = true: no retoca las medidas (los robots ya evitan las caras coincidentes).
 local function weldAll(model, root, exact)
@@ -383,7 +391,7 @@ end
 local function buildDrill(into, handle, drill)
 	local design = DrillModels.designOf(drill)
 	if design then
-		DrillModels.build(into, handle, design, { box = box, group = group })
+		DrillModels.build(into, handle, design, { box = box, group = group, adopta = Models.adopta })
 	else
 		DRILL_BUILDERS[drill.id](into, handle)
 	end
@@ -397,7 +405,7 @@ function Models.drillTool(drill)
 	tool:SetAttribute("DrillId", drill.id)
 	local handle = P(tool, { Name = "Handle", CFrame = CFrame.new() })
 	buildDrill(tool, handle, drill)
-	weldAll(tool, handle)
+	weldAll(tool, handle, tool:GetAttribute("ArmMounted")) -- las piezas talladas ya vienen a su medida
 	handle.Massless = true
 	handle.Anchored = false
 	-- Eje sobre la mano, broca hacia delante (-Z).
@@ -411,7 +419,9 @@ function Models.drillDisplay(parent, drillId, cf, scale)
 	model.Name = "Expo"
 	local root = P(model, { Name = "Handle", CFrame = CFrame.new() })
 	buildDrill(model, root, Drills[drillId])
-	Settle.fix(model)
+	if not model:GetAttribute("ArmMounted") then
+		Settle.fix(model)
+	end
 	model.PrimaryPart = root
 	model:ScaleTo(scale or 1)
 	model:PivotTo(cf)
@@ -428,8 +438,10 @@ function Models.applySkin(model, skin)
 		local owner = d:IsA("BasePart") and owners[d]
 		if owner and owner.Name == "Bit" then
 			joint = owner
+			-- El fondo de la ranura, en el tono oscuro; la rosca, en el claro: así la espiral se ve siempre.
 			local _, _, value = d.Color:ToHSV()
-			d.Color = skin.shade:Lerp(skin.bright, math.clamp((value - 0.35) / 0.5, 0, 1))
+			local clear = if d.Name == "Alma" then 0 elseif d.Name == "Rosca" then 1 else math.clamp((value - 0.35) / 0.5, 0, 1)
+			d.Color = skin.shade:Lerp(skin.bright, clear)
 			d.Material = skin.material
 			d.Reflectance = skin.reflectance or 0
 			local z = owner.CFrame:PointToObjectSpace(d.Position).Z
@@ -525,6 +537,9 @@ function Models.miner(minerId)
 			weldAll(template, root, true)
 		end
 		template.Name = minerId
+		if not robots().listo() then
+			return template -- aún sin tallar las chapas y la broca: este sirve, pero no se guarda como molde
+		end
 		templates[minerId] = template
 	end
 	return template:Clone()
@@ -559,7 +574,6 @@ local ROCK_SHAPES = {
 	geode = {
 		height = 1.35, radius = 0.95,
 		blocks = { { 1.15, 0.3, 1.1, 0, 0.15, 0, 12 }, { 1.3, 1.15, 0.35, 0, 0.6, 0.5 }, { 0.35, 0.85, 1, 0.58, 0.45, 0.05 }, { 0.35, 0.7, 1, -0.58, 0.4, 0.05 }, { 0.8, 0.3, 0.5, 0, 1.25, 0.45 } },
-		inner = { 0.82, 0.22, 0.85, 0, 0.36, -0.05 },
 		anchors = { { 0, 0.92, 0.02 }, { -0.24, 0.48, -0.12 }, { 0.26, 0.48, -0.16 }, { 0, 0.8, 0.32 }, { 0.3, 0.75, 0.3 } },
 	},
 	slab = {
@@ -594,7 +608,6 @@ function Models.rock(def, tier, position, scale)
 	-- parda con el mineral solo por encima y un ribete oscuro debajo que parecía una peana.
 	local stone, stuff, shine = Looks.body(def)
 	local base = C(position) * A(0, RAD(math.random(0, 23) * 15), 0)
-	local glow = (def.rare or def.glow) and NEON or nil
 	local rock
 	for i, b in shape.blocks do
 		local tone = i == 1 and stone or (i % 2 == 0 and light(stone, 0.12) or dark(stone, 0.12))
@@ -617,65 +630,32 @@ function Models.rock(def, tier, position, scale)
 	-- Épico y legendario: aro brillante del color de la rareza asomando por debajo del ribete.
 	local wide = math.max(first[1], first[3]) * s + 3.2
 	Looks.ring(rock, def.id, base, wide, wide)
-	if shape.inner then
-		local n = shape.inner
-		box(rock, s * n[1], s * n[2], s * n[3], base * C(s * n[4], s * n[5], s * n[6]), dark(Looks.color(def), 0.2), glow)
-	end
-	-- Vetas luminosas en la piedra de los minerales más valiosos.
 	local finish = Looks.finish(def.id)
-	if finish >= 4 and kind ~= "cluster" then
-		local w, h, d = s * first[1], s * first[2], s * first[3]
-		local mid = base * C(s * first[4], s * first[5], s * first[6])
-		local tone = light(Looks.color(def), 0.2)
-		for i, side in finish == 5 and { -1, 1 } or { 1 } do
-			local len, thick = h * 0.42, s * 0.05
-			box(rock, thick, len, 0.16, mid * C(side * w * 0.22, h * 0.14, -side * d / 2), tone, NEON)
-			box(rock, thick, len * 0.8, 0.16, mid * C(side * w * 0.22 + thick, -h * 0.2, -side * d / 2), tone, NEON)
-			box(rock, 0.16, len, thick, mid * C(side * w / 2, h * 0.1, i * d * 0.12), tone, NEON)
-		end
-	end
-	Looks.detail(rock, def, rock) -- motas, vetas, grietas, musgo o nieve del dibujo
+	-- De cerca, el cliente pone encima la figura esculpida (Shared/MineralEsculpido). Esto es lo que se ve de lejos: el
+	-- cuerpo, tres minerales como mucho y, en los raros, el aro y las chispas. Sin corona ni estrellas sueltas.
 	Settle.fix(rock)
-	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks).
-	-- Cuántos salen depende de la rareza (Looks.RUNG): el común lleva 2 y el épico 5.
-	local rung = Looks.rung(def.id)
-	local hero: BasePart? = nil
+	-- Minerales: piezas talladas con la forma y el acabado de cada uno (Shared/MineralLooks). El primero es el grande y el
+	-- único con luz dentro.
+	local minerals = math.min(Looks.rung(def.id).minerals, 3)
 	if kind == "cluster" then -- el propio mineral es la roca
 		for i, c in { { 1.45, 0, 0.05 }, { 1.0, 0.4, 0.2 }, { 0.9, -0.4, 0.12 }, { 0.7, 0.14, -0.36 }, { 0.55, -0.28, -0.36 } } do
-			if i <= rung.minerals then
+			if i <= minerals then
 				local size = s * c[1]
 				local lean = Vector3.new(c[2], 2.4, c[3]).Unit
-				local gem = Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true)
-				hero = hero or gem
+				Looks.grow(rock, def, (base * C(s * c[2], s * 0.3, s * c[3])).Position, base:VectorToWorldSpace(lean), size, i, true, i > 1)
 			end
 		end
 	end
 	for i, a in shape.anchors do
-		if i <= rung.minerals then
+		if i <= minerals then
 			local top = i == 1 or a[2] > shape.height * 0.72 -- el principal, siempre de pie
 			local out = Vector3.new(a[1], top and 1.6 or 0.45, a[3])
 			local size = s * ((i == 1 and Looks.HERO or Looks.SIZE)[finish] - (i - 1) * 0.02)
-			local gem = Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i)
-			if i == 1 and kind ~= "cluster" then
-				hero = gem
-			end
+			Looks.grow(rock, def, (base * C(s * a[1], s * a[2], s * a[3])).Position, base:VectorToWorldSpace(out), size, i, false, i > 1)
 		end
-	end
-	-- Encima del principal: corona de gemas (legendario) y estrellas blancas (raro y mejores).
-	local crownTop = 0
-	if hero then
-		local top = hero.Position + Vector3.yAxis * (hero.Size.Y * 0.5)
-		for k = 1, rung.crown do
-			local angle = RAD(k * 120 + 30)
-			local out = base:VectorToWorldSpace(Vector3.new(math.cos(angle), 1.5, math.sin(angle)))
-			local at = top + base:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle))) * hero.Size.X * 0.32
-			local gem = Looks.grow(rock, def, at - Vector3.yAxis * hero.Size.Y * 0.18, out, s * 0.36, k + 6, false, true)
-			crownTop = math.max(crownTop, gem.Position.Y + gem.Size.Y * 0.5 - position.Y)
-		end
-		Looks.stars(rock, def.id, top + Vector3.yAxis * s * 0.12, s)
 	end
 	rock:SetAttribute("OreColor", Looks.color(def))
-	rock:SetAttribute("Height", math.max(s * shape.height, crownTop))
+	rock:SetAttribute("Height", s * shape.radius * 1.6 * 1.08) -- alto de la figura esculpida (MineralEsculpido.alto)
 	rock:SetAttribute("Radius", s * shape.radius)
 	Looks.aura(rock, def, s * shape.height, position)
 	return rock

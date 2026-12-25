@@ -101,6 +101,13 @@ Legacy.LESSONS = {
 	{ kind = "zone", goal = function() return 12 end, text = "Llega a la zona %d, la cumbre",
 		say = "Arriba dejé de taladrar yo. Tú empieza donde yo paré." },
 }
+-- Con el combate en pausa (Config/Combate) las dos de pelear piden picar: nadie se queda atascado en ellas.
+if not require(script.Parent.Combate).ON then
+	Legacy.LESSONS[4] = { kind = "break", goal = function(era) return 200 + 50 * era end, text = "Rompe %d rocas más",
+		say = "Lo de ahí abajo pesa. Que no te pille con la mochila llena." }
+	Legacy.LESSONS[6] = { kind = "break", goal = function(era) return 300 + 50 * era end, text = "Rompe %d rocas en las cuevas",
+		say = "Yo guardaba las menas por cariño. Tú véndelas y llega más hondo." }
+end
 -- Premio de la lección n (1..7). La última da además vales.
 function Legacy.lessonReward(n, era)
 	return { echoes = n, tuercas = 40 * n * (1 + era), tickets = n == #Legacy.LESSONS and 3 or 0 }

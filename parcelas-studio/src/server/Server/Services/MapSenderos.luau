@@ -25,7 +25,9 @@ local Parcelas = require(game:GetService("ReplicatedStorage"):WaitForChild("Shar
 local Luminarias = require(script.Parent.LuminariaService)
 if Parcelas.ON then
 	Senderos.ROAD = Parcelas.CAMINO
+	Senderos.ROAD2 = Parcelas.CAMINO2
 	Senderos.ZONES[1].text, Senderos.ZONES[2].text = "PARCELA 1", "PARCELA 2"
+	Senderos.ZONES[1].gate, Senderos.ZONES[2].gate = Parcelas.CAMINO[#Parcelas.CAMINO], Parcelas.CAMINO2[#Parcelas.CAMINO2]
 end
 
 local WOOD_DARK = RGB(92, 62, 40)
@@ -191,8 +193,14 @@ function Senderos.build()
 	local placed, skipped = 0, 0
 	local road = Senderos.ROAD
 	local side = 1
-	for i = 1, #road - 1 do
-		local a, b = road[i], road[i + 1]
+	local pieces = {}
+	for _, path in { road, Senderos.ROAD2 } do
+		for i = 1, #path - 1 do
+			table.insert(pieces, { path[i], path[i + 1] })
+		end
+	end
+	for i, piece in pieces do
+		local a, b = piece[1], piece[2]
 		local length = (b - a).Magnitude
 		local dir = (b - a).Unit
 		local normal = V(-dir.Z, 0, dir.X)

@@ -12,6 +12,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Assets = require(Shared.Config.Assets)
 local Fields = require(Shared.Config.Fields)
+local Minerals = require(Shared.Config.Minerals)
+local PicarEventos = require(Shared.PicarEventos)
 
 local player = Players.LocalPlayer
 local RGB = Color3.fromRGB
@@ -57,6 +59,31 @@ function RockFeel.haptic(kind: string)
 			effect.Type = if kind == "break" then Enum.HapticEffectType.GameplayExplosion else Enum.HapticEffectType.GameplayCollision
 			effect.Parent = workspace
 			haptics[kind] = effect
+		end
+		effect:Play()
+	end)
+end
+
+-- Toque corto de cada golpe: se nota la broca en la mano sin llegar a cansar. fuerza de 0 a 1.
+local TICK_GAP = 0.13 -- s: con muchos golpes por segundo no zumba
+local ticks: { [number]: HapticEffect } = {}
+local lastTick = -10
+function RockFeel.tick(fuerza: number)
+	if player:GetAttribute("NoHaptics") or RockFeel.reducedMotion() or os.clock() - lastTick < TICK_GAP then
+		return
+	end
+	lastTick = os.clock()
+	pcall(function()
+		local level = math.clamp(math.ceil(fuerza * 4), 1, 4)
+		local effect = ticks[level]
+		if not effect then
+			effect = Instance.new("HapticEffect")
+			effect.Type = Enum.HapticEffectType.Custom
+			effect:SetWaveformKeys({
+				FloatCurveKey.new(0, level / 4, Enum.KeyInterpolationMode.Linear), FloatCurveKey.new(0.05, 0, Enum.KeyInterpolationMode.Linear),
+			})
+			effect.Parent = workspace
+			ticks[level] = effect
 		end
 		effect:Play()
 	end)
@@ -152,7 +179,7 @@ local materialByColor: { [string]: string } = {}
 local stoneByColor: { [string]: Color3 } = {}
 for _, field in Fields do
 	for _, rock in field.rocks do
-		local material = Assets.RockMaterial[rock.id] or (field.theme == "ice" and "ice") or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
+		local material = Minerals.MATERIAL[rock.id] or Assets.RockMaterial[rock.id] or (field.theme == "ice" and "ice") or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
 		materialById[rock.id] = material
 		materialByColor[rock.color:ToHex()] = material
 		stoneByColor[rock.color:ToHex()] = rock.stone
@@ -168,7 +195,11 @@ function RockFeel.materialOf(rock: Instance): string
 	if (tonumber(rock:GetAttribute("Ice")) or 0) > 0 then
 		return "ice"
 	end
-	return materialById[tostring(rock:GetAttribute("RockId"))] or "stone"
+	return RockFeel.materialOfId(tostring(rock:GetAttribute("RockId")))
+end
+
+function RockFeel.materialOfId(id: string): string
+	return materialById[id] or Minerals.MATERIAL[id] or "stone"
 end
 
 function RockFeel.materialOfColor(color: Color3): string
@@ -209,6 +240,8 @@ end
 function RockFeel.heat(): number
 	return math.clamp((RockFeel.rhythm() - 1) / (RHYTHM_FULL - 1), 0, 1)
 end
+
+PicarEventos.usar({ material = RockFeel.materialOf, materialDe = RockFeel.materialOfId, calor = RockFeel.heat })
 
 local started = false
 function RockFeel.start()

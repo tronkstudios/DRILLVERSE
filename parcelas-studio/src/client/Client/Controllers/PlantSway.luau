@@ -2,12 +2,16 @@
 -- Las piezas llevan la etiqueta "Sway" (la pone MapProps o MapWild al construir el mapa) y
 -- dos atributos: Pivot, el pie de la planta, y Sway, cuántos grados se inclina como mucho.
 -- Todas las hojas de una planta giran juntas alrededor de su pie: la copa no se despega.
+-- Con menos calidad se mueven menos plantas y menos veces; con «reducir movimiento», ninguna.
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
+local RockFeel = require(script.Parent.RockFeel)
+
 local CELL = 64       -- rejilla para buscar rápido las plantas cercanas
-local RANGE = 120     -- más lejos no se mueve nada
-local RATE = 1 / 30   -- se recalcula 30 veces por segundo
+-- Por calidad: más lejos no se mueve nada, y cada cuánto se recalcula.
+local RANGE = { 60, 90, 120 }
+local RATE = { 1 / 15, 1 / 24, 1 / 30 }
 local WIND = Vector3.new(1, 0, 0.45).Unit:Cross(Vector3.yAxis) -- eje del vaivén
 
 local PlantSway = {}
@@ -48,9 +52,11 @@ local function swayed(entry, t)
 end
 
 local elapsed = 0
+local parts, frames = {}, {}
 local function update(dt)
 	elapsed += dt
-	if elapsed < RATE then
+	local tier = RockFeel.tier()
+	if elapsed < RATE[tier] then
 		return
 	end
 	elapsed = 0
@@ -60,15 +66,17 @@ local function update(dt)
 	end
 	local at = camera.CFrame.Position
 	local t = os.clock()
-	local parts, frames = {}, {}
 	local seen = {}
+	table.clear(parts)
+	table.clear(frames)
 	local cx, cz = cellOf(at.X, at.Z)
-	local reach = math.ceil(RANGE / CELL)
+	local range = RANGE[tier]
+	local reach = if RockFeel.reducedMotion() then -1 else math.ceil(range / CELL) -- -1: ninguna, y las que se movían vuelven
 	for i = cx - reach, cx + reach do
 		for j = cz - reach, cz + reach do
 			for _, entry in cells[i .. "," .. j] or {} do
 				local d = entry.pivot - at
-				if d.X * d.X + d.Z * d.Z < RANGE * RANGE and entry.part.Parent then
+				if d.X * d.X + d.Z * d.Z < range * range and entry.part.Parent then
 					seen[entry] = true
 					table.insert(parts, entry.part)
 					table.insert(frames, swayed(entry, t))

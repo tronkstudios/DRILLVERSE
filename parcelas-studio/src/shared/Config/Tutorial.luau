@@ -102,10 +102,19 @@ Tutorial.HINTS = {
 
 -- Qué se dice en cada dispositivo. Solo frases que sirvan al principio o en medio.
 Tutorial.INPUT = {
-	KeyboardAndMouse = { PICAR = "Mantén el {clic} sobre una roca", EQUIPAR = "Pulsa la tecla {1}", USAR = "pulsa {E}" },
-	Touch = { PICAR = "Mantén el {dedo} sobre una roca", EQUIPAR = "Toca el taladro de {abajo}", USAR = "toca el {botón} que sale" },
-	Gamepad = { PICAR = "Mantén {RT / R2} ante una roca", EQUIPAR = "Con {Select}, elige el taladro de abajo", USAR = "pulsa {X / cuadrado}" },
+	KeyboardAndMouse = { PICAR = "Mantén el {clic} sobre una roca", EQUIPAR = "Pulsa la tecla {1}", USAR = "pulsa {E}", TOCA = "Pulsa", ELIGE = "Pulsa", PIEDRA = "Haz {clic} en la piedra", SUBIR = "Pulsa {H}" },
+	Touch = { PICAR = "Mantén el {dedo} sobre una roca", EQUIPAR = "Toca el taladro de {abajo}", USAR = "toca el {botón} que sale", TOCA = "Toca", ELIGE = "Toca", PIEDRA = "Toca la {piedra}", SUBIR = "Toca {MI MECA}" },
+	Gamepad = { PICAR = "Mantén {RT / R2} ante una roca", EQUIPAR = "Con {Select}, elige el taladro de abajo", USAR = "pulsa {X / cuadrado}", TOCA = "Cruceta abajo:", ELIGE = "Elige", PIEDRA = "Mantén {RT / R2} ante la piedra", SUBIR = "Pulsa {LS / L3}" },
 }
+-- [[TOCA]] VENDER = un botón de la pantalla de juego (con mando se llega con la cruceta: PanelNav);
+-- [[ELIGE]] COMPRAR = un botón de una ventana ya abierta. Fuera de los diálogos, con Controles.texto(frase).
+function Tutorial.para(text, device)
+	local names = Tutorial.INPUT[device] or Tutorial.INPUT.KeyboardAndMouse
+	text = string.gsub(text, "%[%[(%u+)%]%]", function(key)
+		return names[key] or key
+	end)
+	return (string.gsub(text, "{(.-)}", "%1"))
+end
 
 -- Rótulos cortos de los focos sobre la pantalla (8 palabras como mucho).
 Tutorial.CALLOUTS = {
@@ -126,7 +135,7 @@ Tutorial.PLACES = {
 	Miners = Vector3.new(54, 4.8, -61),
 	Bujia = Vector3.new(-13, 5.8, 46),
 	Rocks = Vector3.new(-38, 4, 31), -- cantera de bienvenida
-	Meadow = Vector3.new(-160, 10, -350), -- centro de la Pradera Pedrusca
+	Meadow = Vector3.new(-160, 10, -180), -- centro de la Pradera Pedrusca
 }
 
 -- Avisos sueltos después del tutorial: salen una vez y solo cuando importan.
@@ -147,7 +156,7 @@ Tutorial.GUIA = {
 	},
 	-- Al llegar a la Pradera por primera vez.
 	llegada = {
-		{ "Aquí hay {rocas} con tesoros.", "asombro", "gem" },
+		{ "Aquí hay {rocas} con minerales.", "asombro", "gem" },
 		{ "¡Vamos a picar! [[PICAR]].", "alegre", "drill" },
 	},
 	viajar = { { "Sigue la {flecha} y [[USAR]].", "alegre", "arrow" } },
@@ -159,19 +168,19 @@ Tutorial.GUIA = {
 	},
 	llena = {
 		{ "¡Mochila llena!", "asombro", "bag" },
-		{ "Toca {VENDER}.", "alegre", "sell" },
+		{ "[[TOCA]] {VENDER}.", "alegre", "sell" },
 	},
 	robot = {
 		{ "¡Un {robot} amigo! Pica contigo.", "asombro", "robot" },
-		{ "Ahora, a vender. Toca {VENDER}.", "alegre", "sell" },
+		{ "Ahora, a vender. [[TOCA]] {VENDER}.", "alegre", "sell" },
 	},
-	vender = { { "Toca {VENDER}.", "alegre", "sell" } },
+	vender = { { "[[TOCA]] {VENDER}.", "alegre", "sell" } },
 	monedas = { { "¡{Monedas}! ¡Bien hecho!", "asombro", "coins" } },
 	mochila = {
 		{ "¿Una {mochila} más grande?", "pensar", "bag" },
-		{ "Toca {TALADROS}.", "alegre", "drill" },
+		{ "[[TOCA]] {TALADROS}.", "alegre", "drill" },
 	},
-	mochilaTienda = { { "Toca el botón de la {mochila}.", "alegre", "bag" } },
+	mochilaTienda = { { "[[ELIGE]] la {mochila}.", "alegre", "bag" } },
 	mochilaHecha = { { "¡Ahora caben más piedras!", "asombro", "bag" } },
 	taladro = {
 		{ "Junta {monedas}...", "pensar", "coins" },
@@ -181,7 +190,7 @@ Tutorial.GUIA = {
 	volver = { { "Ahora, ¡a la {Pradera}!", "alegre", "arrow" } },
 	mina = {
 		{ "¿Ves las montañas? ¡Son {minas}!", "asombro", "mine" },
-		{ "Dentro hay rocas y tesoros.", "alegre", "gem" },
+		{ "Dentro hay rocas y minerales.", "alegre", "gem" },
 		{ "Sigue la {flecha}.", "alegre", "arrow" },
 	},
 	dentro = { { "¡Estás en la mina! ¡A picar!", "alegre", "drill" } },
@@ -195,22 +204,37 @@ Tutorial.GUIA = {
 
 -- Modo parcelas (Config/Parcelas): una acción, un destino y una frase de 2 a 5 palabras por momento
 -- (encargo de josemi, 24-12). Antes Bujía daba 11 frases y 9 focos seguidos nada más entrar.
---   guía básica:  hola → llegada → primeraRoca → vende → taladro → taladroHecho → fin
+--   guía básica:  hola → llegada → primeraRoca → vende → taladro → taladroHecho → ayudanteAhorra →
+--   robotCompra → ayudanteMira → ayudanteVende → fin (Bujía se queda hasta la primera venta del robot)
 --   ayudas sueltas, una vez en la partida (GuiaService.VISTOS): mochila, robotCompra, robotPon,
 --   geoda y combate. La Caja Fuerte la explica CajaFuerteService con su propia guía.
 if require(script.Parent.Parcelas).ON then
 	local G = Tutorial.GUIA
-	G.hola = { { "¡Soy {Bujía}! Pulsa {Picar} en la piedra.", "alegre", "talk" } }
+	G.hola = { { "¡Soy {Bujía}! [[PIEDRA]].", "alegre", "talk" } }
 	G.llegada = { { "¡{Pica} aquí!", "asombro", "drill" } }
 	G.primeraRoca = { { "¡A tu {mochila}!", "asombro", "bag" } }
-	G.llena = { { "¡Mochila llena! Toca {VENDER}.", "asombro", "sell" } }
+	G.llena = { { "¡Mochila llena! [[TOCA]] {VENDER}.", "asombro", "sell" } }
 	G.vende = { { "¡{Vende} tus piedras!", "alegre", "sell" } }
 	G.taladro = { { "¡Mejora tu {taladro}!", "asombro", "up" } }
 	G.taladroHecho = { { "¡{Prueba} tu taladro!", "asombro", "drill" } }
-	G.fin = { { "¡Ya sabes jugar!", "asombro", "star" } }
+	-- El primer ayudante: ahorrar, comprarlo y verlo vender. Hasta ahí Bujía no se despide.
+	G.ayudanteAhorra = {
+		{ "¡Un {robot} te ayudará!", "asombro", "robot" },
+		{ "{Pica} y vende para comprarlo.", "alegre", "coins" },
+	}
+	G.ayudanteMira = { { "¡Mira! Pica y {vende} solo.", "asombro", "robot" } }
+	G.ayudanteVende = { { "¡Tu robot ha {vendido}!", "asombro", "coins" } }
+	-- Si va de acompañante o tarda en cobrar: qué hacer, sin despedirse ni inventar una venta (Codex, 25-12).
+	G.ayudanteContigo = { { "Va {contigo}. ¡Ponlo a picar!", "pensar", "robot" } }
+	G.ayudanteTarda = { { "Tu robot {tarda} un poco. ¡Pica tú también!", "alegre", "drill" } }
+	G.fin = {
+		{ "¡Ya sabes jugar!", "asombro", "star" },
+		{ "Ahorra para tu primer {meca}.", "alegre", "robot" },
+		{ "¿Dudas? [[TOCA]] {AYUDA}.", "alegre", "info" },
+	}
 	-- Ayudas sueltas
 	G.mochila = { { "¡Más {sitio}!", "alegre", "bag" } }
-	G.robotCompra = { { "Elige tu {robot}.", "alegre", "robot" } }
+	G.robotCompra = { { "¡Ya te llega! [[TOCA]] {ROBOTS}.", "asombro", "robot" } }
 	G.robotPon = { { "¡Ponlo a {picar}!", "alegre", "robot" } }
 	G.geoda = { { "¡Taladra la {geoda}!", "asombro", "gem" } }
 	G.combate = {
@@ -218,7 +242,7 @@ if require(script.Parent.Parcelas).ON then
 		{ "Con {PLAZA} sales.", "alegre", "home" },
 	}
 	-- Atascado: primero late el destino; si sigue igual, esta frase.
-	G.viajar = { { "Pulsa {Picar} en la roca marcada.", "alegre", "drill" } }
+	G.viajar = { { "[[PIEDRA]].", "alegre", "drill" } }
 	G.picar = { { "[[PICAR]].", "alegre", "drill" } }
 	-- «Ver la guía» desde los ajustes con la partida avanzada: repaso corto con círculos, sin premios.
 	G.repaso = {
@@ -229,6 +253,174 @@ if require(script.Parent.Parcelas).ON then
 		{ "Aquí hay {robots}.", "alegre", "robot", "shopRobots", "Robots" },
 	}
 	G.saltar = { { "¡Vale! Estoy en la plaza.", "alegre", "talk" } }
+	-- Capítulos (Config/GuiaCapitulos): una frase al empezar cada paso que lo pide y otra al acabar.
+	G.cuevas = { { "¡Vacía la {capa} y baja!", "asombro", "mine" } }
+	G.cuevasHondo = { { "¡Más {hondo}, más valor!", "asombro", "gem" } }
+	G.viaje = { { "¡A la {parcela} nueva!", "asombro", "map" } }
+	G.ayudantes = { { "¡Tus {ayudantes} trabajan!", "alegre", "robot" } }
+	G.minas = { { "¡Una {mina} solo tuya!", "asombro", "mine" } }
+	G.minasRecoge = { { "Vuelve luego a por el {botín}.", "alegre", "ore" } }
+	G.mecas = { { "¡Mira qué {meca}!", "asombro", "robot" } }
+	G.tuMeca = { { "¡Te llega para un {meca}!", "asombro", "coins" } }
+	G.tuMecaSube = { { "¡{Súbete}!", "asombro", "robot" } }
+	G.capPicar = { { "¡Así se {pica}!", "alegre", "drill" } }
+	G.capVender = { { "¡Buena {venta}!", "alegre", "coins" } }
+	G.capMejorar = { { "¡Taladro mejor, rocas antes!", "alegre", "up" } }
+	G.capAyudantes = { { "¡Cuantos más, más {monedas}!", "alegre", "coins" } }
+	G.capCuevas = { { "¡Seis {capas} por mina!", "asombro", "mine" } }
+	G.capViaje = { { "¡{Rocas} nuevas!", "asombro", "gem" } }
+	G.capMinas = { { "¡Tu {botín}!", "asombro", "coins" } }
+	G.capMecas = { { "¡Pica y {ahorra}!", "alegre", "coins" } }
+	G.capTuMeca = { { "¡Menudo {meca}!", "asombro", "star" } }
+end
+
+------------------------------------------------------------------ LA PARCELA SIGUIENTE
+-- «la Playa de Coral», «el Bosque de Setas», «las Islas Flotantes».
+local MASCULINO = { Bosque = true, ["Volcán"] = true, Desierto = true }
+function Tutorial.conArticulo(name)
+	local first = string.match(name, "^%S+") or ""
+	return (if MASCULINO[first] then "el " elseif string.sub(first, -2) == "as" then "las " else "la ") .. name
+end
+
+-- Qué parcela toca abrir ahora y qué falta. «Abre la parcela 3» con la 2 cerrada no ayuda a nadie (josemi en
+-- Play, 25-12): siempre la siguiente a la última abierta. fields = Config/Fields; drills = Config/Drills.
+-- regiones = Config/Regiones, si está: también hacen falta capas superadas en la mina anterior, y la frase es suya; si
+-- además falta el taladro, se dicen las dos cosas.
+-- { zona, nombre, texto, corto, con }: `corto` = lo mismo en el ancho de un móvil; `con` = parte de las capas, o del precio
+-- contando la mochila, que ya tiene. nil si no quedan.
+function Tutorial.parcela(state, fields, drills, shiny, regiones)
+	local zona = (state.zones or 1) + 1
+	local field = fields[zona]
+	if not field then
+		return nil
+	end
+	local plan = { zona = zona, nombre = Tutorial.conArticulo(field.name), texto = "[[TOCA]] PARCELAS", con = nil }
+	local taladro, sin = nil, nil -- el que pide la puerta, si aún no lo tiene; con artículo y sin él
+	for id, drill in ipairs(drills) do
+		if drill.power >= field.requiredPower then
+			if id > (state.drill or 1) then
+				sin = drill.name
+				taladro = (if string.sub(string.match(sin, "^%S+") or "", -1) == "a" then "la " else "el ") .. sin
+				plan.texto, plan.corto = "Con " .. taladro, sin
+				if id == (state.drill or 1) + 1 and type(state.nextDrillPrice) == "number" then
+					local ahorro = Tutorial.ahorro(state, state.nextDrillPrice, Tutorial.valorMochila(state, shiny or 1))
+					plan.con = ahorro.con
+					plan.texto ..= if ahorro.que == "comprar" then ". [[TOCA]] TALADROS" elseif ahorro.llega then ". ¡Vende y te llega!" else string.format(". Faltan %d monedas", ahorro.faltan)
+				end
+			end
+			break
+		end
+	end
+	if regiones and type(regiones.falta) == "function" and type(regiones.texto) == "function" then
+		local ok, frase, corto, llevo = pcall(function()
+			if regiones.falta(state, zona) ~= "capas" then
+				return nil
+			end
+			local hechas = if type(regiones.capas) == "function" then regiones.capas(state, zona - 1) else nil
+			if not hechas then
+				return regiones.texto(state, zona)
+			end
+			local n = math.ceil(regiones.CAPAS - hechas)
+			local capas, llevo = n .. (if n == 1 then " capa" else " capas"), hechas / regiones.CAPAS
+			if taladro then -- en corto, como el cartel de la puerta (Regiones.cartel)
+				return (if n == 1 then "Falta " else "Faltan ") .. capas .. " y " .. taladro, capas .. " y " .. sin, llevo
+			end
+			return regiones.texto(state, zona), "Pica " .. capas .. " más", llevo
+		end)
+		if ok and type(frase) == "string" and frase ~= "" then
+			plan.texto, plan.corto, plan.con = frase, corto, llevo
+		end
+	end
+	plan.corto = plan.corto or plan.texto
+	return plan
+end
+
+-- El taladro que pide la puerta siguiente, para el taller (josemi, 25-12: «cuánto le falta para el siguiente taladro de la
+-- puerta»). Cuenta solo las monedas en mano, como los botones de la tienda; potencia = Formulas.basePower(state), la que
+-- mira la puerta. nil = ya no quedan puertas.
+-- { zona, nombre, taladro, vale, antes, faltan, capas }: vale = el que lleva ya abre; antes = taladros que hay que comprar
+-- antes que ese; faltan = monedas hasta tenerlo, contando los de antes; capas = las que le quedan por picar.
+function Tutorial.puerta(state, fields, drills, regiones, potencia: number)
+	local zona = (tonumber(state.zones) or 1) + 1
+	local field = fields[zona]
+	if not field then
+		return nil
+	end
+	local lleva = tonumber(state.drill) or 1
+	local plan = {
+		zona = zona, nombre = field.name, taladro = lleva, vale = potencia >= field.requiredPower, antes = 0, faltan = 0,
+		capas = math.max(math.ceil(regiones.CAPAS - regiones.capas(state, zona - 1)), 0),
+	}
+	if plan.vale then
+		return plan
+	end
+	local cuesta = 0
+	for id = lleva + 1, #drills do
+		cuesta += drills[id].price
+		plan.taladro = id
+		if drills[id].power >= field.requiredPower then
+			break
+		end
+	end
+	plan.antes = math.max(plan.taladro - lleva - 1, 0)
+	plan.faltan = math.max(cuesta - (tonumber(state.coins) or 0), 0)
+	return plan
+end
+
+-- Parcela que se abre con ese taladro (el primero que llega a su potencia), o nil: el de mano no abre ninguna.
+function Tutorial.destino(id: number, fields, drills): number?
+	local antes = drills[id - 1]
+	for zona, field in ipairs(fields) do
+		if drills[id].power >= field.requiredPower and antes and antes.power < field.requiredPower then
+			return zona
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------ EL PRIMER AYUDANTE
+-- Cuentas puras del paso «hazte un robot» (josemi en Play, 25-12: con 19 monedas la guía mandaba a la tienda
+-- por un robot de 44). Las usan GuideController y BujiaGuia, para que la tarjeta y Bujía digan lo mismo.
+
+-- Precio del robot más barato que ya se puede comprar. El servidor lo manda siempre en robotPrice, con lo que
+-- cobra la tienda (GameService.snapshot; false = ninguno). `miners` solo llega cuando cambia: vale para un
+-- servidor anterior. Sin ninguno de los dos, el último que se vio. nil = no se sabe.
+function Tutorial.robotPrecio(state, ultimo)
+	if type(state.robotPrice) == "number" then
+		return state.robotPrice
+	elseif state.robotPrice == false then
+		return nil
+	end
+	local best = nil
+	for _, miner in if type(state.miners) == "table" then state.miners else {} do
+		if miner.forSale and type(miner.price) == "number" and (not best or miner.price < best) then
+			best = miner.price
+		end
+	end
+	return best or ultimo
+end
+
+-- Qué toca para tener el primer ayudante y verlo ganar. Nunca manda a comprar sin dinero.
+--   que = "picar", "vender" o "comprar": como Tutorial.ahorro, con `precio` (nil si no se sabe)
+--         "pon"      tiene uno guardado: ponerlo a trabajar      (guardados = robots en el almacén)
+--         "mira"     ya trabaja: verlo picar, cargar y vender
+--         "vendido"  ya ha cobrado una venta (`ganado` monedas): la guía ha cumplido
+-- vendidoAntes = lo que ya habían vendido sus robots en otras partidas (atributo RobotVendido), si se sabe.
+function Tutorial.ayudante(state, shiny, guardados, ultimo, vendidoAntes)
+	local carga = if type(state.cargaRobots) == "table" then state.cargaRobots else {}
+	if (tonumber(state.minerCount) or 0) > 0 then
+		local ganado = math.max(tonumber(carga.sold) or 0, tonumber(vendidoAntes) or 0)
+		return { que = if ganado >= 1 then "vendido" else "mira", ganado = ganado } -- el primer viaje puede valer 0,8: aún no es un cobro
+	elseif (guardados or 0) > 0 then
+		return { que = "pon" }
+	end
+	local price = Tutorial.robotPrecio(state, ultimo)
+	local plan = Tutorial.ahorro(state, price or math.huge, Tutorial.valorMochila(state, shiny))
+	plan.precio = price
+	if not price then
+		plan.faltan = nil
+	end
+	return plan
 end
 
 ------------------------------------------------------------------ UNA SOLA META (HUD)
@@ -275,14 +467,27 @@ end
 -- Rótulo del aro sobre cada botón (2 o 3 palabras).
 Tutorial.GUIA_ROTULOS = {
 	bag = "Tu mochila",
-	viajeVender = "¡Toca aquí!",
-	drills = "¡Toca aquí!",
-	menu = "¡Toca aquí!", -- en pantallas bajas los botones están dentro de «Menú»
+	viajeVender = "¡Aquí!",
+	drills = "¡Aquí!",
+	menu = "¡Aquí!", -- en pantallas bajas los botones están dentro de «Menú»
 	buy = "¡Compra!",
 	mochila = "¡Más sitio!",
 	botas = "¡Corre más!",
 	shopRobots = "¡Tu robot!",
+	robotComprar = "¡Compra!",
+	robotTrabajar = "¡A picar!",
+	robotCerrar = "¡Míralo!",
 	viajeMinas = "¡A picar!",
+	-- Capítulos
+	mina = "¡Aquí!", -- la fila de una parcela en la ventana PARCELAS (mina1, mina2…)
+	mecas = "¡Mecas!",
+	mecaPrecio = "¡Ahorra!",
+	mecaComprar = "¡Compra!",
+	mecaEquipar = "¡Equípalo!",
+	miMeca = "¡Súbete!",
+	minaPestana = "¡Tu mina!",
+	minaEnviar = "¡Envíalo!",
+	minaRecoger = "¡Recoge!",
 }
 
 -- Segundos sin avanzar antes de ayudar: la primera vez late el destino; la segunda, Bujía lo repite.

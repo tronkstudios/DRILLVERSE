@@ -18,6 +18,8 @@ local NumberFormat = require(Shared.NumberFormat)
 local Icons = require(Shared.Icons)
 
 local Controls = require(script.Parent.Controles)
+local MecaMina = require(script.Parent.MecaMinaController) -- el meca de mina (tamaño pequeño, sin combate)
+local Piloto = require(script.Parent.MecaMinaPiloto)
 local player = Players.LocalPlayer
 local Combat = Config.Combat
 local Ride = Config.Ride
@@ -58,6 +60,13 @@ local savedCamera = nil
 local dashing = false
 local shopFrame, renderShop -- tienda de mechas (más abajo)
 local buildEndsAt = 0
+
+-- Combate con mechas (enemigos, pilotos y choque): apagado mientras Config/Combate no diga lo contrario. Si el módulo no
+-- está, también; Config.COMBATE_SIEMPRE lo enciende sin él.
+local function hayCombate()
+	local ajuste = Shared.Config:FindFirstChild("Combate")
+	return (Config :: any).COMBATE_SIEMPRE == true or (ajuste ~= nil and (require(ajuste) :: any).ON ~= false)
+end
 
 local function flat(v)
 	return Vector3.new(v.X, 0, v.Z)
@@ -445,21 +454,22 @@ local function buildGui()
 end
 
 local function refreshHud()
-	hpFrame.Visible = state.mounted
-	local ability = state.mounted and state.ability and Config.Abilities[state.ability]
+	local mina = MecaMina.activo() -- en la mina, ni vida, ni volar, ni fusión, ni poder
+	hpFrame.Visible = state.mounted and not mina
+	local ability = state.mounted and not mina and state.ability and Config.Abilities[state.ability]
 	abilityButton.Visible = ability ~= nil and ability ~= false and not (state.fused and not state.gunner)
 	-- En el espacio siempre se vuela (no hay suelo): sin botón de aterrizar.
 	local root = character()
 	local spaceNow = root ~= nil and Config.inSpace(root.Position)
-	flyButton.Visible = state.mounted and state.canFly == true and not spaceNow
+	flyButton.Visible = state.mounted and not mina and state.canFly == true and not spaceNow
 	flyButton.BackgroundColor3 = flight and RGB(255, 60, 60) or RGB(255, 120, 40)
 	flyButton.Icon.Text = flight and "ATERRIZAR" or "VOLAR"
-	callButton.Visible = state.canFly == true and state.unlocked and not boarding
+	callButton.Visible = state.canFly == true and state.unlocked and not boarding and not MecaMina.manda()
 	callButton.Icon.Text = state.mounted and "GUARDAR" or "MECHA"
 	-- Fusión: separar si vais combinados, aceptar si te han invitado, o invitar al de al lado.
 	local together = state.fused or state.gunner
 	local invited = os.clock() < inviteUntil
-	combineButton.Visible = state.mounted and not flight and not clash and (together or invited or allyNear) or false
+	combineButton.Visible = state.mounted and not mina and not flight and not clash and (together or invited or allyNear) or false
 	combineButton.Icon.Text = together and "SEPARAR" or invited and "ACEPTAR" or "FUSIÓN"
 	combineButton.BackgroundColor3 = invited and not together and RGB(60, 200, 110) or RGB(170, 80, 255)
 	if ability then
@@ -491,7 +501,7 @@ local function refreshPadButton()
 			return
 		end
 	end
-	if not currentPad or clash or dashing then
+	if not currentPad or clash or dashing or MecaMina.activo() then
 		padButton.Visible = false
 		return
 	end
@@ -1259,7 +1269,9 @@ end
 
 local function underPointer()
 	local camera = workspace.CurrentCamera
-	local ray = camera:ViewportPointToRay(pointer.X, pointer.Y)
+	-- El centro del mando va en puntos de la vista entera; ratón y dedo, en los de InputObject.Position (sin la barra de Roblox).
+	local pad = pilotInput and pilotInput.KeyCode == Enum.KeyCode.ButtonR2
+	local ray = if pad then camera:ViewportPointToRay(pointer.X, pointer.Y) else camera:ScreenPointToRay(pointer.X, pointer.Y)
 	local list = {}
 	for model in clickable do
 		table.insert(list, model)
@@ -1316,6 +1328,9 @@ end
 
 local function stepInput(now)
 	hint.Visible = false
+	if MecaMina.activo() or (not state.mounted and not hayCombate()) then
+		return -- el meca de mina pica por su cuenta, y a pie aquí solo se ataca
+	end
 	if not holding or Controls.busy() or clash or dashing or (state.fused and not state.gunner) then
 		return -- en un mecha combinado el piloto solo mueve: ataca el artillero
 	end
@@ -1516,9 +1531,12 @@ end
 local function stepRigs(dt, now)
 	local cameraPosition = workspace.CurrentCamera.CFrame.Position
 	local mine = state.mounted and myMecha() or nil
+	local frameTime = dt
 	for model in animated do
 		local primary = model.PrimaryPart
-		if primary and (primary.Position - cameraPosition).Magnitude < 700 then
+		local mina = MecaMina.esMina(model)
+		local dt = if primary and mina then MecaMina.turno(model, primary, frameTime) else frameTime -- de lejos, uno de cada tres
+		if primary and dt and (primary.Position - cameraPosition).Magnitude < 700 then
 			local rig = rigOf(model)
 			if rig then
 				local speed = flat(primary.AssemblyLinearVelocity).Magnitude
@@ -1540,7 +1558,7 @@ local function stepRigs(dt, now)
 					end
 					speed = 0 -- en el aire no hay zancadas ni pisadas
 				end
-				if model:GetAttribute("Aura") and now - rig.auraAt > 0.06 then
+				if model:GetAttribute("Aura") and not mina and now - rig.auraAt > 0.06 then
 					-- Doble espiral de energía que sube alrededor del mecha definitivo.
 					rig.auraAt = now
 					local pivot = model:GetPivot()
@@ -1613,7 +1631,11 @@ local function stepRigs(dt, now)
 				local foot = math.sin(rig.phase) >= 0 and 1 or -1
 				if foot ~= rig.step then
 					rig.step = foot
-					if speed > 4 and rig.scale >= 0.8 then
+					if mina then
+						if speed > 4 then
+							MecaMina.pisada(model, foot)
+						end
+					elseif speed > 4 and rig.scale >= 0.8 then
 						local at = primary.Position - UP * (model == mine and 0 or 11.2 * rig.scale)
 						if model == mine then
 							at = model:GetPivot().Position
@@ -1736,7 +1758,7 @@ local function stepRigs(dt, now)
 						* CFrame.Angles(sp("lean", lean, 1.2, 0.9), sp("twist", twist), sp("roll", roll, 0.8))
 				end
 				-- Vapor en reposo: soplidos de humo por las toberas de la espalda.
-				if idle > 0.8 and now >= rig.steamAt and #rig.nozzles > 0 then
+				if idle > 0.8 and not mina and now >= rig.steamAt and #rig.nozzles > 0 then
 					rig.steamAt = now + 2.5 + math.random() * 3
 					for _, nozzle in rig.nozzles do
 						for _ = 1, 3 do
@@ -1746,7 +1768,9 @@ local function stepRigs(dt, now)
 						end
 					end
 				end
-				if #rig.spins > 0 then
+				if mina then
+					MecaMina.animar(model, rig, dt, now)
+				elseif #rig.spins > 0 then
 					local fast = (model == mine and now < spinBoostUntil) or (windups[model] and now < windups[model])
 						or (clash and (clash.rider == model or clash.enemy == model))
 					rig.angle = (rig.angle + dt * (fast and 34 or 5)) % (math.pi * 2)
@@ -1788,40 +1812,24 @@ end
 ------------------------------------------------------------------ EVENTOS DEL SERVIDOR
 local events = {}
 
--- Sentado en la cabina no valen las animaciones de andar del personaje: se paran al subir
--- y vuelven al bajar. (La postura de sentado la pone el servidor.)
-local function setPilotAnimations(walking)
-	local char = player.Character
-	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not humanoid or humanoid.RigType ~= Enum.HumanoidRigType.R15 then
-		return
-	end
-	local animate = char:FindFirstChild("Animate")
-	if animate and animate:IsA("LocalScript") then
-		animate.Enabled = walking
-	end
-	if not walking then
-		local animator = humanoid:FindFirstChildOfClass("Animator")
-		if animator then
-			for _, track in animator:GetPlayingAnimationTracks() do
-				track:Stop(0)
-			end
-		end
-	end
-end
-
 function events.State(newState)
 	local wasMounted = state.mounted
-	local wasDriving = state.mounted and not state.gunner
+	local wasTitan = state.mounted and state.modo ~= "mina"
+	local wasDriving = wasTitan and not state.gunner
 	state = newState
+	local titan = state.mounted and state.modo ~= "mina"
 	player:SetAttribute("ConMecha", state.mounted or nil)
 	if wasMounted ~= state.mounted then Controls.cancel() end
-	local driving = state.mounted and not state.gunner
+	local driving = titan and not state.gunner
 	if driving ~= wasDriving then
-		setPilotAnimations(not driving)
+		Piloto.sentar(driving)
 	end
-	if wasMounted ~= state.mounted then
-		applyRideCamera(state.mounted)
+	if wasTitan and not titan then
+		applyRideCamera(false)
+	end
+	MecaMina.estado(state)
+	if titan and not wasTitan then
+		applyRideCamera(true)
 	end
 	if flight and not (state.mounted and state.flying) then
 		stopFlight()
@@ -2018,7 +2026,7 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 	if mine then
 		boarding = true
 		refreshDock() -- quita el de la peana: lo sustituye el de abajo, en el mismo sitio
-		setPilotAnimations(false)
+		Piloto.sentar(true)
 	end
 
 	-- Mecha parado al que trepar (solo en pantalla). El de verdad lo pone el servidor en el
@@ -2160,7 +2168,7 @@ function events.Climb(userId, ground, mechaId, paint, climb, key)
 		end
 		ghost:Destroy()
 		if mine and not mechaOf(userId) then
-			setPilotAnimations(true) -- no llegó a montar: vuelve a andar normal
+			Piloto.sentar(false) -- no llegó a montar: vuelve a andar normal
 		end
 	end
 	connection = RunService.Stepped:Connect(function()
@@ -2700,16 +2708,12 @@ function renderShop()
 	end
 end
 
+-- La tienda de mecas es la ventana del hangar. Se busca aquí dentro para no cerrar un círculo de módulos.
 function MechaController.openShop()
-	if not gui then
-		return
+	local hangar = script.Parent:FindFirstChild("HangarController")
+	if hangar then
+		(require(hangar) :: any).abrir("hud")
 	end
-	if not shopFrame then
-		buildShop()
-	end
-	shopFrame.Visible = true
-	renderShop()
-	actionRemote:FireServer("Sync")
 end
 
 function events.OpenShop()
@@ -2725,17 +2729,24 @@ function MechaController.start()
 		actions = {abilityButton, flyButton, callButton, combineButton}, pad=padButton, clash=clashButton,
 	},function() return state.mounted,flight~=nil,clash~=nil end)
 
+	MecaMina.start(actionRemote)
+
 	track("MechaTarget", "target")
-	track("MechaEnemy", "enemy")
-	track("MechaPilot", "pilot")
+	if hayCombate() then
+		track("MechaEnemy", "enemy")
+		track("MechaPilot", "pilot")
+	end
 	for _, model in CollectionService:GetTagged("Mecha") do
 		animated[model] = true
+		MecaMina.llega(model)
 	end
 	CollectionService:GetInstanceAddedSignal("Mecha"):Connect(function(model)
 		animated[model] = true
+		MecaMina.llega(model)
 	end)
 	CollectionService:GetInstanceRemovedSignal("Mecha"):Connect(function(model)
 		animated[model] = nil
+		MecaMina.seVa(model)
 	end)
 
 	eventRemote.OnClientEvent:Connect(function(name, ...)
@@ -2766,6 +2777,9 @@ function MechaController.start()
 		end
 		if processed or Controls.busy() or boarding then
 			return
+		end
+		if MecaMina.tecla(input) or MecaMina.activo() then
+			return -- en la mina no hay vuelo, fusión ni poder: lo demás es de MecaMinaController
 		end
 		if key == Enum.KeyCode.F or key == Enum.KeyCode.ButtonY then
 			usePad()
@@ -2812,6 +2826,7 @@ function MechaController.start()
 	end)
 
 	local padTimer = 0
+	local moved = false -- la cámara la ha movido este módulo (en la mina y a pie la mueven otros)
 	RunService.RenderStepped:Connect(function(dt)
 		local now = os.clock()
 		local root, humanoid = character()
@@ -2848,7 +2863,7 @@ function MechaController.start()
 				allyNear = near
 				refreshHud()
 			end
-			if state.mounted then
+			if state.mounted and not MecaMina.activo() then
 				applyRideCamera(true) -- el modelo puede llegar después del estado
 			end
 		end
@@ -2868,7 +2883,8 @@ function MechaController.start()
 
 		-- Temblor de cámara (fuera del quick time va por CameraOffset).
 		shake = math.max(shake - dt * 4, 0)
-		if humanoid and (state.mounted or shake > 0 or humanoid.CameraOffset ~= Vector3.zero) then
+		if humanoid and not MecaMina.activo() and (state.mounted or shake > 0 or moved) then
+			moved = state.mounted or shake > 0
 			local base = state.mounted and Vector3.new(0, 3, 0) or Vector3.zero
 			humanoid.CameraOffset = base + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * shake
 		end

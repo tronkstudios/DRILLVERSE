@@ -28,6 +28,7 @@ local MARGIN, GAP = 14, 8
 local MENU = 60 -- botón Menú (HudController)
 local BAND_H, GOAL_H = { wide = 52, small = 46 }, 26 -- banda de recursos y fila de la meta (HudController)
 local gui, scale, right, events, lane, band
+local rowHeight = 0 -- alto de la fila de la mina (MinaNivel), que va bajo la meta mientras estás dentro de una
 local changed = Instance.new("BindableEvent")
 HudLayout.Changed = changed.Event -- se dispara al cambiar el tamaño de pantalla o el estado
 HudLayout.folded = false
@@ -135,7 +136,8 @@ local function jumpTop()
 						local x0, x1 = d.AbsolutePosition.X, d.AbsolutePosition.X + d.AbsoluteSize.X
 						if x1 > left and x0 < edge then
 							local lock=d:FindFirstChild("Objetivo")
-							top = math.min(top, if lock and lock.Visible then lock.AbsolutePosition.Y else d.AbsolutePosition.Y-4)
+							local lesson=d:FindFirstChild("Leccion") -- la tarjeta de «cómo luchar» va aún más arriba
+							top = math.min(top, if lesson and lesson.Visible then lesson.AbsolutePosition.Y elseif lock and lock.Visible then lock.AbsolutePosition.Y else d.AbsolutePosition.Y-4)
 						end
 					end
 				end
@@ -159,6 +161,39 @@ function HudLayout.joystickTop()
 		end
 	end
 	return math.huge
+end
+
+-- En vertical, ¿cabe la fila de la meta entre la banda y el joystick? (la misma cuenta que HudController, showGoal)
+local goalRoom = nil -- lo que decidió place() la última vez
+local function goalFits()
+	local small = HudLayout.compact()
+	return 8 + ((if small then BAND_H.small else BAND_H.wide) + 5 + GOAL_H) * HudLayout.scale() <= HudLayout.joystickTop()
+end
+local place -- más abajo
+
+-- Alto libre (en píxeles de pantalla) para la tarjeta del objetivo: desde la columna hasta los mandos táctiles de
+-- Roblox que le quedan debajo, saltar o el joystick, menos el hueco. Sin nada debajo, math.huge.
+-- Roblox pone sus mandos después que nosotros y los mueve al girar el móvil: si eso cambia el hueco, recoloca.
+function HudLayout.cardRoom()
+	if HudLayout.stacked and goalRoom ~= goalFits() then
+		place()
+	end
+	local touchGui = player.PlayerGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui.Enabled and touchGui:FindFirstChild("TouchControlFrame")
+	if not right or not frame then
+		return math.huge
+	end
+	local edge = right.AbsolutePosition.X + right.AbsoluteSize.X
+	local left = edge - HudLayout.cardWidth() * scale.Scale
+	local top = math.huge
+	for _, name in { "JumpButton", "DynamicThumbstickFrame", "ThumbstickFrame" } do
+		local mando = frame:FindFirstChild(name)
+		if mando and mando.Visible and mando.AbsoluteSize.Y > 0
+			and mando.AbsolutePosition.X < edge and mando.AbsolutePosition.X + mando.AbsoluteSize.X > left then
+			top = math.min(top, mando.AbsolutePosition.Y)
+		end
+	end
+	return top - GAP - right.AbsolutePosition.Y
 end
 
 -- Los eventos (copos, Megaveta) se apartan si la columna los llevaría hasta el botón de saltar.
@@ -197,7 +232,7 @@ local function updateEvents()
 	end
 end
 
-local function place()
+function place()
 	if not gui then
 		return
 	end
@@ -208,6 +243,7 @@ local function place()
 	-- Bajo la barra de Roblox si ésta ocupa la esquina derecha; si no, pegado arriba.
 	local inset = GuiService.TopbarInset
 	local top = if inset.Max.X > 0 and inset.Max.X < viewport().X - 40 then inset.Max.Y + 6 else 8
+	local barTop = top
 	-- Banda de recursos en el hueco entre el Menú (compacto) y la tarjeta; centrada si cabe y,
 	-- si no, más estrecha (hasta BAND_MIN). Si ni así cabe al lado de la tarjeta (móvil en
 	-- vertical), la tarjeta baja bajo la banda y la banda usa todo el ancho que queda.
@@ -225,13 +261,20 @@ local function place()
 	end
 	-- En vertical la columna (tarjeta, eventos, avisos) baja bajo la banda y la meta.
 	if HudLayout.stacked then
-		top = math.max(top, math.ceil(8 + ((if compact then BAND_H.small else BAND_H.wide) + 5 + GOAL_H) * s + GAP))
+		top = math.max(top, math.ceil(8 + ((if compact then BAND_H.small else BAND_H.wide) + 5 + GOAL_H + rowHeight) * s + GAP))
+	end
+	-- Si la fila de la meta no cabe, no sale: su hueco es para la tarjeta.
+	goalRoom = goalFits()
+	if HudLayout.stacked and not goalRoom then
+		top = math.max(barTop, top - math.floor((5 + GOAL_H) * s))
 	end
 	right.Position = UDim2.new(1, -MARGIN, 0, top)
 	-- Al lado de la banda, los eventos (RENACER, copos) no son más anchos que la tarjeta: con la
 	-- tarjeta breve suben hasta la altura de la meta y la pisarían. Lo que no quepa baja de fila.
+	-- De pie tampoco llegan a la columna de herramientas de la izquierda (HotbarController).
 	if events then
-		events.Size = UDim2.fromOffset(if compact and not HudLayout.stacked then HudLayout.cardWidth() else 300, 0)
+		local free = if HudLayout.stacked then size.X - 2 * MARGIN - MENU - GAP else HudLayout.cardWidth() * s
+		events.Size = UDim2.fromOffset(if compact then math.min(300, math.floor(free / s)) else 300, 0)
 	end
 	changed:Fire()
 end
@@ -273,6 +316,16 @@ end
 -- Hasta dónde puede bajar la columna derecha sin llegar al botón de saltar (para los avisos).
 function HudLayout.columnLimit()
 	return jumpTop() - GAP
+end
+
+-- MinaNivel avisa de lo que ocupa su ficha bajo la meta: de pie, la columna baja también eso.
+function HudLayout.setRow(height)
+	if rowHeight ~= height then
+		rowHeight = height
+		if HudLayout.stacked then
+			place()
+		end
+	end
 end
 
 -- HudController registra su banda de recursos: la posición la decide place().

@@ -300,7 +300,8 @@ end
 -- Articulaciones (Motor6D): Waist, HipL/R, KneeL/R, ShoulderL/R, ElbowL/R, DrillSpin(2), WingL/R, Jaw,
 -- AnkleL/R y, si tiene cola, Tail y TailTip. Son 16 o más por mecha.
 -- def.fusion = { main, accent, glow, shoulders, drill }: mitad izquierda del compañero (mecha combinado).
--- La cabina va siempre cerrada, con asiento y palancas; el piloto conduce sentado.
+-- La cabina va cerrada, con asiento y palancas; el piloto conduce sentado. Con def.abierta (modo mina)
+-- va abierta y el avatar se ve entero.
 -- withPilot: pone un muñeco de piloto dentro de la cabina (para los enemigos).
 local DRILL_SHAPES = {
 	cone  = { length = 9.6, width = 4.8, rings = 6, forearm = 3.6 },
@@ -312,6 +313,99 @@ local DRILL_SHAPES = {
 	maul   = { length = 7,  width = 7.4, rings = 4, forearm = 5 },   -- maza corta y gorda
 	needle = { length = 18, width = 2.6, rings = 9, forearm = 2.6 }, -- aguja larguísima
 }
+
+-- CABINA ABIERTA (def.abierta): la del modo mina. El meca mide unos 12 studs y el avatar del jugador
+-- va sentado a la vista, a su tamaño real: la cara del meca queda delante de él, como el morro de un
+-- coche, y detrás solo hay medio respaldo y un arco fino, para que la cámara no lo tape.
+-- Todo en studs y medido desde la tarima (floorY); la cara entera cuelga del motor "Jaw" y se abate
+-- hacia delante para subir y bajar.
+local function openCockpit(model, torso, groups, floorY, def, steel, shade)
+	local main, accent, glow = def.main, def.accent, def.glow
+	local style = def.design and def.design.head or "fin"
+	local neon = { Material = NEON }
+	local dim = RGB(40, 42, 54)
+	local function p(sx, sy, sz, x, y, z, color, extra)
+		return box(model, sx, sy, sz, C(x, floorY + y, z), color, extra)
+	end
+	-- Bañera: tarima, costados bajos con pasamanos y trasera.
+	p(5.2, 0.5, 5, 0, -0.05, 0, shade)
+	for _, side in { -1, 1 } do
+		p(0.5, 1.5, 4.2, side * 2.55, 0.85, 0.1, main)
+		p(0.7, 0.3, 4.4, side * 2.55, 1.72, 0.1, accent)
+		p(0.2, 0.4, 2.2, side * 2.85, 0.9, 0.1, glow, neon)
+	end
+	p(4.6, 1.7, 0.5, 0, 0.95, 2.25, main)
+	-- Asiento con medio respaldo, consola y palancas.
+	p(2.4, 1, 1.4, 0, 0.55, 0.2, dim)
+	p(2.6, 2.6, 0.5, 0, 1.5, 1.15, dim)
+	p(1.4, 0.4, 0.6, 0, 2.95, 1.15, accent)
+	p(2.2, 0.9, 0.5, 0, 1.1, -1.85, steel)
+	p(1.7, 0.2, 0.4, 0, 1.65, -1.85, glow, neon)
+	for _, side in { -1, 1 } do
+		local lever = {
+			p(0.3, 1.8, 0.3, side * 1.5, 1.1, -1.4, RGB(30, 30, 40)),
+			p(0.5, 0.5, 0.5, side * 1.5, 2.2, -1.4, glow, neon),
+		}
+		table.insert(groups, { name = side < 0 and "LeverL" or "LeverR", parts = lever, parent = torso, joint = C(side * 1.5, floorY + 0.2, -1.4) })
+	end
+	-- Arco detrás de los hombros, con dos focos: la cabeza del avatar queda siempre por encima.
+	for _, side in { -1, 1 } do
+		p(0.4, 2, 0.4, side * 2.4, 2.7, 2.25, steel)
+		p(0.8, 0.8, 0.6, side * 2.4, 3.35, 1.75, dim)
+		p(0.6, 0.6, 0.2, side * 2.4, 3.35, 1.4, glow, { Material = NEON, Name = "Foco" })
+	end
+	p(5.2, 0.4, 0.5, 0, 3.8, 2.25, accent)
+	-- La cara: placa, ceja, ojos, dientes y mandíbula. Se abate entera con "Jaw".
+	local face = {
+		p(5.2, 1.5, 0.6, 0, 1, -2.6, main, { Name = "JawPlate" }),
+		p(5.6, 0.4, 0.9, 0, 1.95, -2.65, accent),
+		p(4.2, 0.4, 0.3, 0, 0.05, -2.75, WHITE),
+		p(5, 0.8, 0.7, 0, -0.5, -2.7, accent),
+	}
+	for _, x in { -1.4, 0, 1.4 } do
+		table.insert(face, p(0.15, 0.4, 0.35, x, 0.05, -2.76, RGB(20, 20, 26))) -- juntas de los dientes
+	end
+	if style == "mono" then
+		table.insert(face, p(3.2, 0.7, 0.2, 0, 1.05, -2.95, glow, { Material = NEON, Name = "Eye" }))
+	else
+		for _, side in { -1, 1 } do
+			table.insert(face, p(1.3, 0.7, 0.2, side * 1.25, 1.05, -2.95, glow, { Material = NEON, Name = "Eye" }))
+		end
+		table.insert(face, p(0.5, 0.9, 0.35, 0, 0.95, -2.95, accent))
+	end
+	-- Parabrisas bajo: llega al pecho del avatar, nunca a la cara.
+	table.insert(face, box(model, 4.4, 0.9, 0.15, C(0, floorY + 2.55, -2.45) * CFrame.Angles(math.rad(-18), 0, 0), glow:Lerp(WHITE, 0.5), { Material = Enum.Material.Glass, Transparency = 0.6 }))
+	-- El adorno de cada meca, en la cara o en el arco, sin tapar al avatar.
+	if style == "horns" then
+		for _, side in { -1, 1 } do
+			table.insert(face, p(0.7, 0.7, 1.4, side * 3.05, 1.95, -2.9, WHITE))
+			table.insert(face, p(0.5, 1.3, 0.5, side * 3.05, 2.8, -3.35, WHITE))
+		end
+	elseif style == "jaw" then
+		table.insert(face, p(6, 0.9, 1.1, 0, -0.75, -3.05, accent))
+		for _, side in { -1, 1 } do
+			table.insert(face, p(0.6, 1, 0.5, side * 1.9, 0.05, -3.35, WHITE)) -- colmillos
+		end
+	elseif style == "crown" then
+		for _, side in { -1, 1 } do
+			p(0.5, 1.6, 0.5, side * 2.35, 4.75, 2.25, accent)
+			p(0.4, 0.4, 0.4, side * 2.35, 5.7, 2.25, glow, neon)
+			p(0.5, 1, 0.5, side * 1.2, 4.45, 2.25, accent)
+		end
+	elseif style == "mono" then
+		for _, side in { -1, 1 } do
+			p(0.6, 1.4, 1.8, side * 3.05, 0.9, 0.9, accent)
+		end
+		p(0.25, 1.8, 0.25, 2, 4.85, 2.25, steel)
+		p(0.45, 0.45, 0.45, 2, 5.9, 2.25, glow, neon)
+	else -- "fin": dos aletas en el arco
+		for _, side in { -1, 1 } do
+			p(0.4, 1.4, 1.5, side * 2, 4.65, 2.6, accent)
+			p(0.3, 0.3, 1, side * 2, 5.5, 2.75, glow, neon)
+		end
+	end
+	table.insert(groups, { name = "Jaw", parts = face, parent = torso, joint = C(0, floorY - 0.3, -2.5) })
+end
 
 function MechaModels.mecha(def, scale, withPilot)
 	local s = scale or def.scale or 1
@@ -348,7 +442,8 @@ function MechaModels.mecha(def, scale, withPilot)
 	-- real (u = 1) y sobresale del torso, así que los hombros se separan para dejarle sitio.
 	-- (Los enemigos llevan un piloto bestia que crece con el mecha: su cabina escala igual
 	-- que el cuerpo y nunca quedan cabezones.)
-	local u = withPilot and s or math.max(s, 0.92)
+	local open = def.abierta == true and not withPilot -- cabina abierta (modo mina)
+	local u = withPilot and s or open and 1 or math.max(s, 0.92)
 	local narrowAx = ax
 	ax = math.max(ax, 3 * u / s + 2.2)
 	local legW = design.legs == "heavy" and 1.35 or design.legs == "slim" and 0.8 or 1
@@ -425,125 +520,129 @@ function MechaModels.mecha(def, scale, withPilot)
 			b(gap, 1.6, 1.6, side * (torsoW / 2 - 0.3 + gap / 2), 14.6, 0, steel)
 		end
 	end
-	local wall = 5.4
-	local wallY = 16.2 + wall / 2
-	local glass = { Material = Enum.Material.Glass, Transparency = 0.55 }
-	-- Suelo de la cabina: una tarima que tapa la placa del torso (0,1 por encima, sin caras a ras).
-	box(model, 6 * u, 0.4, 6 * u, C(0, floorY - 0.1, 0), shade)
-	hb(5.4, wall, 0.6, 0, wallY, 2.4, main)
-	hb(0.6, wall, 0.6, -2.4, wallY, -2.4, accent)
-	hb(0.6, wall, 0.6, 2.4, wallY, -2.4, accent)
-	-- La cabina es la cabeza: frente con ojos, dientes y una mandíbula (motor "Jaw") que se
-	-- abre hacia fuera para que entre el piloto. A los lados, solo una rendija de cristal.
-	local headStyle = design.head or "fin"
-	if withPilot then
-		-- Mechas enemigos: visor de cristal, para que se vea a la criatura que lo pilota.
-		hb(4.2, 2.6, 0.3, 0, 20.3, -2.5, glow, glass)
+	if open then
+		openCockpit(model, torso, groups, floorY, def, steel, shade)
 	else
-		hb(4.2, 2.6, 0.4, 0, 20.3, -2.5, main)
-	end
-	if withPilot then
-		hb(4.2, 0.3, 0.2, 0, 21.3, -2.75, accent) -- ceja del visor
-	elseif headStyle == "mono" then
-		hb(3.4, 0.8, 0.2, 0, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" }) -- ojo único
-	else
-		hb(1.3, 0.7, 0.2, -1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
-		hb(1.3, 0.7, 0.2, 1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
-		hb(0.5, 1.6, 0.3, 0, 20.2, -2.85, accent)
-	end
-	for _, x in { -1.5, -0.5, 0.5, 1.5 } do
-		hb(0.6, 0.4, 0.4, x, 18.8, -2.5, WHITE) -- dientes de arriba
-	end
-	hb(4.2, 0.4, 0.1, 0, 18.8, -2.25, RGB(20, 20, 26)) -- fondo oscuro: tapa los huecos entre dientes
-	local jaw = {
-		hb(4.2, 2.4, 0.4, 0, 17.4, -2.5, accent, { Name = "JawPlate" }),
-		hb(3.2, 0.3, 0.2, 0, 18.3, -2.8, glow, neon),
-	}
-	if headStyle == "beak" then
-		table.insert(jaw, hb(1.4, 0.8, 1.6, 0, 17.75, -3.5, GOLD))  -- pico
-		table.insert(jaw, hb(0.8, 0.6, 0.8, 0, 17.75, -4.7, GOLD))
-	end
-	if headStyle == "jaw" then
-		table.insert(jaw, hb(6.2, 1.4, 1.2, 0, 16.9, -3.3, accent)) -- mentón grande
-		table.insert(jaw, hb(0.8, 0.8, 0.5, -1.6, 16.9, -4.15, glow, neon))
-		table.insert(jaw, hb(0.8, 0.8, 0.5, 1.6, 16.9, -4.15, glow, neon))
-	else
-		table.insert(jaw, hb(2.2, 0.9, 0.3, 0, 16.8, -2.85, main))
-	end
-	table.insert(groups, { name = "Jaw", parts = jaw, parent = torso, joint = C(0, floorY, -2.5 * u) })
-	for _, side in { -1, 1 } do
-		hb(0.3, 3, 4.2, side * 2.5, 17.7, 0, main)
-		-- Rendija tintada: brilla un poco pero no deja ver el interior (en los mechas grandes la
-		-- cabina, a escala de piloto, parecía un hueco vacío).
-		hb(0.3, 1.4, 4.2, side * 2.5, 19.9, 0, RGB(18, 22, 32), { Material = Enum.Material.Glass, Transparency = 0.12, Reflectance = 0.25 })
-		hb(0.3, 1, 4.2, side * 2.5, 21.1, 0, main)
-	end
-	local roof = 16.2 + wall + 0.3 -- centro del techo
-	hb(5.4, 0.6, 5.4, 0, roof, 0, main)
-	hb(5.8, 0.8, 1.2, 0, roof + 0.3, -2.4, accent)
-	if not withPilot then
-		-- Asiento, consola y dos palancas de mando (LeverL / LeverR), a tamaño de jugador.
-		local function ib(sx, sy, sz, x, y, z, color, extra)
-			return box(model, sx, sy, sz, C(x, floorY + y, z), color, extra)
+		local wall = 5.4
+		local wallY = 16.2 + wall / 2
+		local glass = { Material = Enum.Material.Glass, Transparency = 0.55 }
+		-- Suelo de la cabina: una tarima que tapa la placa del torso (0,1 por encima, sin caras a ras).
+		box(model, 6 * u, 0.4, 6 * u, C(0, floorY - 0.1, 0), shade)
+		hb(5.4, wall, 0.6, 0, wallY, 2.4, main)
+		hb(0.6, wall, 0.6, -2.4, wallY, -2.4, accent)
+		hb(0.6, wall, 0.6, 2.4, wallY, -2.4, accent)
+		-- La cabina es la cabeza: frente con ojos, dientes y una mandíbula (motor "Jaw") que se
+		-- abre hacia fuera para que entre el piloto. A los lados, solo una rendija de cristal.
+		local headStyle = design.head or "fin"
+		if withPilot then
+			-- Mechas enemigos: visor de cristal, para que se vea a la criatura que lo pilota.
+			hb(4.2, 2.6, 0.3, 0, 20.3, -2.5, glow, glass)
+		else
+			hb(4.2, 2.6, 0.4, 0, 20.3, -2.5, main)
 		end
-		ib(2.4, 1, 1.4, 0, 0.5, 0.2, RGB(40, 42, 54))
-		ib(2.4, 4, 0.5, 0, 2, 1.15, RGB(40, 42, 54))
-		ib(2, 0.4, 0.5, 0, 4.2, 1.15, accent)
-		ib(2.4, 1.4, 0.7, 0, 0.7, -1.75, steel)
-		local screen = ib(2, 0.3, 0.5, 0, 1.55, -1.75, glow, neon)
-		local lamp = Instance.new("PointLight") -- la cabina es cerrada: luz de la consola
-		lamp.Color = glow
-		lamp.Brightness = 1.4
-		lamp.Range = 9
-		lamp.Shadows = false
-		lamp.Parent = screen
+		if withPilot then
+			hb(4.2, 0.3, 0.2, 0, 21.3, -2.75, accent) -- ceja del visor
+		elseif headStyle == "mono" then
+			hb(3.4, 0.8, 0.2, 0, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" }) -- ojo único
+		else
+			hb(1.3, 0.7, 0.2, -1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
+			hb(1.3, 0.7, 0.2, 1, 20.3, -2.8, glow, { Material = NEON, Name = "Eye" })
+			hb(0.5, 1.6, 0.3, 0, 20.2, -2.85, accent)
+		end
+		for _, x in { -1.5, -0.5, 0.5, 1.5 } do
+			hb(0.6, 0.4, 0.4, x, 18.8, -2.5, WHITE) -- dientes de arriba
+		end
+		hb(4.2, 0.4, 0.1, 0, 18.8, -2.25, RGB(20, 20, 26)) -- fondo oscuro: tapa los huecos entre dientes
+		local jaw = {
+			hb(4.2, 2.4, 0.4, 0, 17.4, -2.5, accent, { Name = "JawPlate" }),
+			hb(3.2, 0.3, 0.2, 0, 18.3, -2.8, glow, neon),
+		}
+		if headStyle == "beak" then
+			table.insert(jaw, hb(1.4, 0.8, 1.6, 0, 17.75, -3.5, GOLD))  -- pico
+			table.insert(jaw, hb(0.8, 0.6, 0.8, 0, 17.75, -4.7, GOLD))
+		end
+		if headStyle == "jaw" then
+			table.insert(jaw, hb(6.2, 1.4, 1.2, 0, 16.9, -3.3, accent)) -- mentón grande
+			table.insert(jaw, hb(0.8, 0.8, 0.5, -1.6, 16.9, -4.15, glow, neon))
+			table.insert(jaw, hb(0.8, 0.8, 0.5, 1.6, 16.9, -4.15, glow, neon))
+		else
+			table.insert(jaw, hb(2.2, 0.9, 0.3, 0, 16.8, -2.85, main))
+		end
+		table.insert(groups, { name = "Jaw", parts = jaw, parent = torso, joint = C(0, floorY, -2.5 * u) })
 		for _, side in { -1, 1 } do
-			local lever = {
-				ib(0.3, 1.8, 0.3, side * 1.5, 0.9, -1.4, RGB(30, 30, 40)),
-				ib(0.6, 0.6, 0.6, side * 1.5, 2.1, -1.4, glow, neon),
-			}
-			table.insert(groups, { name = side < 0 and "LeverL" or "LeverR", parts = lever, parent = torso, joint = C(side * 1.5, floorY, -1.4) })
+			hb(0.3, 3, 4.2, side * 2.5, 17.7, 0, main)
+			-- Rendija tintada: brilla un poco pero no deja ver el interior (en los mechas grandes la
+			-- cabina, a escala de piloto, parecía un hueco vacío).
+			hb(0.3, 1.4, 4.2, side * 2.5, 19.9, 0, RGB(18, 22, 32), { Material = Enum.Material.Glass, Transparency = 0.12, Reflectance = 0.25 })
+			hb(0.3, 1, 4.2, side * 2.5, 21.1, 0, main)
 		end
-	end
-	-- Adorno de la cabeza: cambia mucho la silueta.
-	local head = design.head or "fin"
-	if head == "fin" then
-		hb(0.6, 3, 2.2, 0, roof + 1.8, 1.6, accent)
-		hb(0.4, 0.4, 0.4, 0, roof + 3.5, 1.6, glow, neon)
-	elseif head == "horns" then
-		for _, side in { -1, 1 } do
-			hb(0.9, 2.2, 0.9, side * 2.5, roof + 1.4, 1.8, accent)
-			hb(0.9, 0.9, 2.6, side * 2.5, roof + 2.9, 0.9, accent)
-			hb(0.7, 0.7, 0.9, side * 2.5, roof + 2.9, -0.8, glow, neon)
+		local roof = 16.2 + wall + 0.3 -- centro del techo
+		hb(5.4, 0.6, 5.4, 0, roof, 0, main)
+		hb(5.8, 0.8, 1.2, 0, roof + 0.3, -2.4, accent)
+		if not withPilot then
+			-- Asiento, consola y dos palancas de mando (LeverL / LeverR), a tamaño de jugador.
+			local function ib(sx, sy, sz, x, y, z, color, extra)
+				return box(model, sx, sy, sz, C(x, floorY + y, z), color, extra)
+			end
+			ib(2.4, 1, 1.4, 0, 0.5, 0.2, RGB(40, 42, 54))
+			ib(2.4, 4, 0.5, 0, 2, 1.15, RGB(40, 42, 54))
+			ib(2, 0.4, 0.5, 0, 4.2, 1.15, accent)
+			ib(2.4, 1.4, 0.7, 0, 0.7, -1.75, steel)
+			local screen = ib(2, 0.3, 0.5, 0, 1.55, -1.75, glow, neon)
+			local lamp = Instance.new("PointLight") -- la cabina es cerrada: luz de la consola
+			lamp.Color = glow
+			lamp.Brightness = 1.4
+			lamp.Range = 9
+			lamp.Shadows = false
+			lamp.Parent = screen
+			for _, side in { -1, 1 } do
+				local lever = {
+					ib(0.3, 1.8, 0.3, side * 1.5, 0.9, -1.4, RGB(30, 30, 40)),
+					ib(0.6, 0.6, 0.6, side * 1.5, 2.1, -1.4, glow, neon),
+				}
+				table.insert(groups, { name = side < 0 and "LeverL" or "LeverR", parts = lever, parent = torso, joint = C(side * 1.5, floorY, -1.4) })
+			end
 		end
-	elseif head == "crown" then
-		for _, side in { -1, 1 } do
-			hb(0.8, 2, 0.8, side * 2.5, roof + 1.3, 2.3, glow, neon)
-			hb(0.8, 1.4, 0.8, side * 2.5, roof + 1, 0.4, accent)
+		-- Adorno de la cabeza: cambia mucho la silueta.
+		local head = design.head or "fin"
+		if head == "fin" then
+			hb(0.6, 3, 2.2, 0, roof + 1.8, 1.6, accent)
+			hb(0.4, 0.4, 0.4, 0, roof + 3.5, 1.6, glow, neon)
+		elseif head == "horns" then
+			for _, side in { -1, 1 } do
+				hb(0.9, 2.2, 0.9, side * 2.5, roof + 1.4, 1.8, accent)
+				hb(0.9, 0.9, 2.6, side * 2.5, roof + 2.9, 0.9, accent)
+				hb(0.7, 0.7, 0.9, side * 2.5, roof + 2.9, -0.8, glow, neon)
+			end
+		elseif head == "crown" then
+			for _, side in { -1, 1 } do
+				hb(0.8, 2, 0.8, side * 2.5, roof + 1.3, 2.3, glow, neon)
+				hb(0.8, 1.4, 0.8, side * 2.5, roof + 1, 0.4, accent)
+			end
+			hb(1, 3.6, 1, 0, roof + 2.1, 2.3, accent)
+			hb(0.6, 0.6, 0.6, 0, roof + 4.2, 2.3, glow, neon)
+		elseif head == "ears" then
+			for _, side in { -1, 1 } do
+				hb(1.2, 2.6, 0.8, side * 1.9, roof + 1.6, 1.2, accent)
+				hb(0.6, 1.6, 0.2, side * 1.9, roof + 1.5, 0.7, glow, neon)
+			end
+		elseif head == "tusks" then
+			for _, side in { -1, 1 } do
+				hb(1, 1.4, 1.4, side * 3.15, 18.2, -1.2, accent)
+				hb(0.7, 0.7, 2.2, side * 3.15, 18.2, -3, WHITE)
+				hb(0.7, 1.2, 0.7, side * 3.15, 19.15, -3.75, WHITE)
+			end
+		elseif head == "beak" then
+			hb(0.8, 2.4, 3, 0, roof + 1.5, 0.6, accent) -- cresta de plumas
+			hb(0.4, 0.6, 0.6, 0, roof + 3, 0.6, glow, neon)
+		elseif head == "mono" then
+			hb(1, 2.2, 2.4, -3.2, wallY, 0.6, accent)
+			hb(1, 2.2, 2.4, 3.2, wallY, 0.6, accent)
+			hb(0.4, 2.6, 0.4, 3.2, wallY + 2.4, 0.6, steel)
+		elseif head == "jaw" then
+			hb(0.4, 3.4, 0.4, -2.4, roof + 2, 2.2, steel)
+			hb(0.4, 2.4, 0.4, 2.4, roof + 1.5, 2.2, steel)
 		end
-		hb(1, 3.6, 1, 0, roof + 2.1, 2.3, accent)
-		hb(0.6, 0.6, 0.6, 0, roof + 4.2, 2.3, glow, neon)
-	elseif head == "ears" then
-		for _, side in { -1, 1 } do
-			hb(1.2, 2.6, 0.8, side * 1.9, roof + 1.6, 1.2, accent)
-			hb(0.6, 1.6, 0.2, side * 1.9, roof + 1.5, 0.7, glow, neon)
-		end
-	elseif head == "tusks" then
-		for _, side in { -1, 1 } do
-			hb(1, 1.4, 1.4, side * 3.15, 18.2, -1.2, accent)
-			hb(0.7, 0.7, 2.2, side * 3.15, 18.2, -3, WHITE)
-			hb(0.7, 1.2, 0.7, side * 3.15, 19.15, -3.75, WHITE)
-		end
-	elseif head == "beak" then
-		hb(0.8, 2.4, 3, 0, roof + 1.5, 0.6, accent) -- cresta de plumas
-		hb(0.4, 0.6, 0.6, 0, roof + 3, 0.6, glow, neon)
-	elseif head == "mono" then
-		hb(1, 2.2, 2.4, -3.2, wallY, 0.6, accent)
-		hb(1, 2.2, 2.4, 3.2, wallY, 0.6, accent)
-		hb(0.4, 2.6, 0.4, 3.2, wallY + 2.4, 0.6, steel)
-	elseif head == "jaw" then
-		hb(0.4, 3.4, 0.4, -2.4, roof + 2, 2.2, steel)
-		hb(0.4, 2.4, 0.4, 2.4, roof + 1.5, 2.2, steel)
 	end
 
 	-- Hombros. Cada hombro, con su brazo, gira sobre el torso (ShoulderL / ShoulderR).
@@ -586,6 +685,10 @@ function MechaModels.mecha(def, scale, withPilot)
 
 	-- Brazo derecho: taladro. El grupo "Drill" gira sobre su eje (motor DrillSpin).
 	local shape = DRILL_SHAPES[design.drill or "cone"] or DRILL_SHAPES.cone
+	if open then
+		-- En pequeño, el taladro es lo que manda: más gordo y nunca más largo de lo que cabe en una cueva.
+		shape = { length = math.min(shape.length * 1.15, 13), width = shape.width * 1.35, rings = shape.rings, forearm = shape.forearm * 1.15 }
+	end
 	local drill = Instance.new("Model")
 	drill.Name = "Drill"
 	drill.Parent = model

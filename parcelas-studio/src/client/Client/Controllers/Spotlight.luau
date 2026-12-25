@@ -21,7 +21,7 @@ local Spotlight = {}
 local gui, root, ring, ringCorner, ringStroke, callout, calloutText, tip, seam
 local shades = {}
 local active = nil -- { key, target, untilTime, dim, born }
-local cache = {}
+local cache = {} -- clave -> { object, marcado = lo encontró su atributo, at = cuándo se buscó }
 
 ------------------------------------------------------------------ BUSCAR ELEMENTOS
 local function playerGui()
@@ -56,7 +56,16 @@ local function shop()
 	return hud() and hud():FindFirstChild("DrillShop")
 end
 
+local function robotsWindow()
+	return hud() and hud():FindFirstChild("Miners")
+end
+
 local FINDERS = {
+	-- MI MECA, para subirse a él (MecaMinaController, lote de mecas).
+	miMeca = function()
+		local propia = playerGui() and playerGui():FindFirstChild("MecaMinaHud")
+		return propia and propia:FindFirstChild("MiMeca")
+	end,
 	bag = bagBox,
 	coins = function()
 		local bag = bagBox()
@@ -74,6 +83,10 @@ local FINDERS = {
 	quests = function() return byLabel(playerGui(), "Misiones") end,
 	tabBuy = function() return byLabel(shop(), "COMPRAR TALADROS") end,
 	close = function() return byLabel(shop(), "X") end,
+	-- Ventana ROBOTS: por si su módulo aún no marca los botones con el atributo Tutorial.
+	robotComprar = function() return robotsWindow() and robotsWindow():FindFirstChild("Hacer_comprar", true) end,
+	robotTrabajar = function() return robotsWindow() and robotsWindow():FindFirstChild("Hacer_sacar", true) end,
+	robotCerrar = function() return robotsWindow() and robotsWindow():FindFirstChild("Cerrar", true) end,
 	buy = function()
 		local list = shop() and shop():FindFirstChildWhichIsA("ScrollingFrame", true)
 		for _, card in list and list:GetChildren() or {} do
@@ -84,26 +97,6 @@ local FINDERS = {
 	end,
 }
 
-function Spotlight.find(key)
-	local found = cache[key]
-	if found and playerGui() and found:IsDescendantOf(playerGui()) then
-		return found
-	end
-	found = nil
-	for _, d in playerGui() and playerGui():GetDescendants() or {} do
-		if d:IsA("GuiObject") and d:GetAttribute("Tutorial") == key then
-			found = d
-			break
-		end
-	end
-	if not found and FINDERS[key] then
-		local ok, result = pcall(FINDERS[key])
-		found = ok and result or nil
-	end
-	cache[key] = found
-	return found
-end
-
 local function onScreen(target)
 	local node = target
 	while node and node:IsA("GuiObject") do
@@ -113,6 +106,60 @@ local function onScreen(target)
 		node = node.Parent
 	end
 	return node ~= nil and (not node:IsA("ScreenGui") or node.Enabled) and target.AbsoluteSize.X > 1
+end
+
+-- Una ventana puede tener dos piezas con la misma clave, la de PC y la de móvil, y pasarse el atributo al cambiar el
+-- tamaño: gana la que se ve. Lo ya encontrado vale mientras siga siendo ella; si no, se vuelve a buscar dos veces por
+-- segundo como mucho, que hay que mirar toda la interfaz.
+local AGAIN = 0.5
+function Spotlight.find(key)
+	local saved = cache[key]
+	if saved and playerGui() and saved.object:IsDescendantOf(playerGui()) then
+		local same = not saved.marcado or saved.object:GetAttribute("Tutorial") == key
+		if (same and onScreen(saved.object)) or os.clock() - saved.at < AGAIN then
+			return saved.object
+		end
+	end
+	local found = nil
+	for _, d in playerGui() and playerGui():GetDescendants() or {} do
+		if d:IsA("GuiObject") and d:GetAttribute("Tutorial") == key then
+			found = found or d
+			if onScreen(d) then
+				found = d
+				break
+			end
+		end
+	end
+	local marcado = found ~= nil
+	-- mina2 = la fila de esa parcela en la ventana PARCELAS (TravelController).
+	local fila = string.match(key, "^mina(%d+)$")
+	if not found and fila then
+		local minas = hud() and hud():FindFirstChild("Minas")
+		found = minas and minas:FindFirstChild("Mina" .. fila, true)
+	end
+	if not found and FINDERS[key] then
+		local ok, result = pcall(FINDERS[key])
+		found = ok and result or nil
+	end
+	cache[key] = found and { object = found, marcado = marcado, at = os.clock() } or nil
+	return found
+end
+
+-- Si está más arriba o más abajo en su lista, la lista va hasta él. Una vez por visita: después manda el jugador.
+local function bringIntoView(target)
+	local list = target.Parent
+	while list and list:IsA("GuiObject") and not list:IsA("ScrollingFrame") do
+		list = list.Parent
+	end
+	if not list or not list:IsA("ScrollingFrame") then
+		return
+	end
+	local top = target.AbsolutePosition.Y - list.AbsolutePosition.Y
+	local below = top + target.AbsoluteSize.Y - list.AbsoluteSize.Y
+	local move = if top < 0 then top - 8 elseif below > 0 then math.min(below + 8, top) else 0
+	if move ~= 0 then
+		list.CanvasPosition = Vector2.new(list.CanvasPosition.X, math.max(list.CanvasPosition.Y + move, 0))
+	end
 end
 
 ------------------------------------------------------------------ SITIO DEL RÓTULO
@@ -283,6 +330,14 @@ local function update()
 		node=node.Parent
 	end
 	local seen=not covered and onScreen(target)
+	if not seen then
+		active.since=nil
+	elseif not active.since then
+		active.since=os.clock()
+	elseif active.since>0 and os.clock()-active.since>.35 then -- con la ventana ya quieta
+		active.since=0
+		bringIntoView(target)
+	end
 	local view=shown(target)
 	seen=seen and view[3]-view[1]>10 and view[4]-view[2]>10
 	root.Visible = seen
@@ -369,6 +424,10 @@ function Spotlight.show(key, text, options)
 	end
 	if active and active.key == key and active.target == target then
 		active.untilTime = os.clock() + (options.seconds or 6)
+		if text and calloutText.Text ~= text then -- cambia el control (ratón, mando) con el aro puesto
+			calloutText.Text = text
+			active.sizes, active.scanAt = {}, 0
+		end
 		return true
 	end
 	active = { key = key, target = target, untilTime = os.clock() + (options.seconds or 6), dim = options.dim, circle = options.circle, born = os.clock(), scanAt = 0, sizes = {} }

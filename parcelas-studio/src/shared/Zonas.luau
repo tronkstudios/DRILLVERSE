@@ -7,7 +7,9 @@ local Fields = require(script.Parent.Config.Fields)
 
 local Zonas = {}
 Zonas.HALF = 70 -- media anchura de una zona cuadrada (MapBuilder.HALF)
+Zonas.PUERTA = 68 -- por el lado de la entrada, la zona acaba en su puerta: quien toca por fuera una cerrada no está dentro
 Zonas.HEIGHT = 60
+Zonas.FONDO = 78 -- hacia abajo llega más: la sexta capa de una mina está a 60 studs (mapa/4-cuevas.luau)
 
 local function flat(a, b): number
 	local x, z = a.X - b.X, a.Z - b.Z
@@ -36,7 +38,8 @@ end
 
 function Zonas.inside(field, position: Vector3): boolean
 	local d = position - field.center
-	if math.abs(d.X) <= Zonas.HALF and math.abs(d.Z) <= Zonas.HALF and math.abs(d.Y) < Zonas.HEIGHT then
+	local out = if field.entry == "W" then -d.X else d.X -- hacia la puerta
+	if out <= Zonas.PUERTA and out >= -Zonas.HALF and math.abs(d.Z) <= Zonas.HALF and d.Y < Zonas.HEIGHT and d.Y > -Zonas.FONDO then
 		return true
 	end
 	return Zonas.inArea(field, position)

@@ -13,6 +13,7 @@ local Products = require(Shared.Config.Products)
 local Rebirth = require(Shared.Config.Rebirth)
 local LuckyBlock = require(Shared.Config.LuckyBlock)
 local Parcelas = require(Shared.Config.Parcelas)
+local Regiones = require(Shared.Config.Regiones)
 
 local Formulas = {}
 
@@ -82,8 +83,9 @@ function Formulas.hitsPerSecond(data)
 		* Rebirth.mult(data, "Speed") * LuckyBlock.boost(data, "speed")
 end
 
-function Formulas.backpackCapacity(data)
-	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * data.upgrades.Backpack) * Legacy.effects(data).backpack * Rebirth.mult(data, "Backpack"))
+-- more: niveles de más, para decir cuánto cabrá con la siguiente mejora.
+function Formulas.backpackCapacity(data, more)
+	return math.floor((Formulas.BASE_BACKPACK + Upgrades.Backpack.perLevel * (data.upgrades.Backpack + (more or 0))) * Legacy.effects(data).backpack * Rebirth.mult(data, "Backpack"))
 end
 
 -- Suerte de las tiradas de roca (Config/Drops): puntos que se suman a las filas «lucky».
@@ -189,7 +191,8 @@ function Formulas.walkSpeed(data)
 end
 
 -- Una zona se abre con la potencia y con los encargos de la anterior. Una vez
--- abierta, se queda abierta. En modo parcelas (Config/Parcelas) basta la potencia.
+-- abierta, se queda abierta. En modo parcelas (Config/Parcelas), con la potencia y las seis capas de la
+-- anterior, contadas por jugador (Config/Regiones; josemi, 25-12).
 function Formulas.fieldUnlocked(data, fieldId)
 	local field = Fields[fieldId]
 	if not field then
@@ -201,7 +204,10 @@ function Formulas.fieldUnlocked(data, fieldId)
 	if data.zones ~= fieldId - 1 or Formulas.basePower(data) < field.requiredPower then
 		return false
 	end
-	return Parcelas.ON or Formulas.missionsDone(data, fieldId - 1)
+	if Parcelas.ON then
+		return Regiones.capas(data, fieldId - 1) >= Regiones.CAPAS
+	end
+	return Formulas.missionsDone(data, fieldId - 1)
 end
 
 ------------------------------------------------------------------ CÁPSULAS
@@ -231,11 +237,11 @@ function Formulas.gachaLuck(data)
 	return math.min(luck, Gacha.LUCK_CAP), parts
 end
 
--- Precio en monedas de una tirada: según tu zona más alta dentro de la región de la cápsula.
-function Formulas.capsulePrice(data, capsuleId)
-	local capsule = Gacha.CAPSULES[capsuleId]
-	local zone = math.clamp(data.zones, capsule.firstZone, capsule.lastZone)
-	return math.floor((Drills[zone].price * Gacha.PRICE + Gacha.PRICE_BASE) * Legacy.effects(data).capsulePrice)
+-- Precio en monedas de una geoda: según la zona más alta que has abierto, igual en las tres colecciones.
+-- El único descuento es el del mutador Fiebre de La Estirpe. Segundo valor: el precio sin descuento.
+function Formulas.capsulePrice(data, _capsuleId)
+	local normal = Gacha.precio(data.zones)
+	return math.floor(normal * Legacy.effects(data).capsulePrice), normal
 end
 
 function Formulas.capsuleUnlocked(data, capsuleId)
@@ -269,10 +275,11 @@ function Formulas.roleBonus(data, role, escorts)
 end
 
 -- Precio en monedas de un robot de tienda: según el taladro de su zona y su rareza (el común, x1;
--- el raro, x3; el épico, x8: Miners.RARITY[r].price).
+-- el raro, x2; el épico, x3: Miners.RARITY[r].price).
 function Formulas.minerPrice(def, data)
 	local zone = if data then math.clamp(data.zones, 1, #Fields) else def.zone
-	return math.floor(Miners.SHOP_POWER * Fields[zone].requiredPower * (Miners.RARITY[def.rarity].price or 1))
+	local first = if zone == 1 then Miners.SHOP_FIRST else 1
+	return Miners.round(Miners.SHOP_POWER * first * Fields[zone].requiredPower * (Miners.RARITY[def.rarity].price or 1) * Miners.grade(def))
 end
 
 -- Los comunes salen en la tienda cuando abres su zona.
@@ -324,9 +331,12 @@ function Formulas.minerCombatPower(data, minerId)
 end
 
 -- Coste en tuercas del siguiente nivel (todos los robots de ese tipo suben juntos).
--- Sin tope: el nivel n cuesta 20 x n^1,6 (nivel 10: unas 800; nivel 50: unas 10.000).
+-- El nivel n cuesta 20 x n^1,6 (nivel 10: unas 800). nil = ya está en Miners.MAX_LEVEL, el mismo tope que con monedas.
 function Formulas.minerUpgradeCost(data, minerId)
 	local level = data.minerLevels[minerId] or 0
+	if level >= Miners.MAX_LEVEL then
+		return nil
+	end
 	return math.floor(Miners.UPGRADE_BASE * (level + 1) ^ Miners.UPGRADE_POWER)
 end
 

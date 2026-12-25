@@ -9,12 +9,16 @@ local SoundController = require(Controllers:WaitForChild("SoundController"))
 local MusicController = require(Controllers:WaitForChild("MusicController"))
 local AudioSettings = require(Controllers:WaitForChild("AudioSettings"))
 local IntroController = require(Controllers:WaitForChild("IntroController"))
+local SonidoEventos = require(Controllers:WaitForChild("SonidoEventos"))
+local SonidoMundo = require(Controllers:WaitForChild("SonidoMundo"))
 local Miners = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Miners"))
 local Firmas = require(ReplicatedStorage.Shared:WaitForChild("Firmas"))
+local Sonidos = require(ReplicatedStorage.Shared.Config:WaitForChild("Sonidos"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 AudioSettings.start()
-task.spawn(SoundController.preload)
+task.spawn(SoundController.preload, SonidoEventos.mecas) -- los mecas, cuando ya se sabe qué archivos han cargado
+Sonidos.alLlegar(SonidoEventos.start) -- capas de la mina y Bloque de la Suerte
 
 -- Todo sonido sin grupo (combate, mechas, vagonetas, pasos) pasa por Efectos: así el volumen y
 -- silenciar funcionan con todo.
@@ -155,3 +159,4 @@ while if IntroController.inLogos then IntroController.inLogos() else IntroContro
 	task.wait(0.25)
 end
 MusicController.start()
+Sonidos.alLlegar(SonidoMundo.start) -- pasos, cascadas y sonidos sueltos de cada zona

@@ -11,6 +11,7 @@ local Combat = require(Shared.Config.Combat)
 local CombatFormulas = require(Shared.CombatFormulas)
 local NumberFormat = require(Shared.NumberFormat)
 local VFX = require(script.Parent.VFX)
+local Ataques = require(script.Parent.AtaquesEnemigos)
 
 local player = Players.LocalPlayer
 local EnemyView = {}
@@ -288,36 +289,7 @@ local function attach(model: Instance)
 			highlight.FillColor = (def and def.unblockable) and Color3.fromRGB(255, 150, 30) or Color3.fromRGB(255, 60, 60)
 			highlight.OutlineColor = highlight.FillColor
 			VFX.tween(highlight, model:GetAttribute("WindupTime") or Combat.WINDUP_TIME, { FillTransparency = 0.35 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			if attack == "Burrow" then
-				VFX.dust(ground, Color3.fromRGB(150, 120, 90), 40)
-				VFX.cubeBurst(ground + Vector3.new(0, 0.5, 0), { Color3.fromRGB(120, 95, 70), Color3.fromRGB(90, 75, 60) }, 10, 18, ground.Y)
-			end
-		elseif state == "Strike" and (view.attack == "Slam" or view.attack == "Nova" or view.attack == "Burrow" or view.attack == "Spin") then
-			-- Ataques de área: onda en el suelo, polvo y cascotes.
-			local def = Combat.Attacks[view.attack]
-			local radius = (def and def.radius or 8) + size / 2
-			local accent = model:GetAttribute("Accent")
-			local color = typeof(accent) == "Color3" and accent or Combat.ENEMY_ENERGY
-			local spin = view.attack == "Spin"
-			task.delay((def and def.strike or 0.3) * (spin and 0.3 or 0.45), function()
-				if not model.Parent then
-					return
-				end
-				local at = model:GetPivot().Position
-				local flat = CFrame.lookAt(at + Vector3.new(0, spin and size * 0.5 or 0.4, 0), at + Vector3.new(0, 6, 0))
-				VFX.ring(flat, color, size, radius * 2, 0.35)
-				VFX.ring(flat, Color3.new(1, 1, 1), size * 0.6, radius * 1.6, 0.25)
-				if not spin then
-					VFX.dust(at, Color3.fromRGB(150, 120, 90), 50)
-					VFX.scorch(at + Vector3.new(0, 0.15, 0), radius * 1.2, 2.5)
-					VFX.cubeBurst(at + Vector3.new(0, 0.5, 0), { Color3.fromRGB(120, 95, 70), Color3.fromRGB(90, 75, 60), color }, 16, 26, at.Y)
-					local distance = (workspace.CurrentCamera.CFrame.Position - at).Magnitude
-					if distance < 80 then
-						VFX.shake(distance < radius + 12 and 1.1 or 0.5, 0.4)
-					end
-				end
-			end)
-			VFX.tween(highlight, 0.25, { FillTransparency = 1, OutlineTransparency = 1 })
+			Ataques.carga(model, root, size, attack, view.windup)
 		elseif state == "Roar" then
 			highlight.FillColor = Color3.fromRGB(255, 90, 60)
 			highlight.OutlineColor = Color3.new(1, 1, 1)
@@ -325,16 +297,7 @@ local function attach(model: Instance)
 			highlight.OutlineTransparency = 0
 			VFX.tween(highlight, Combat.BOSS.roarTime, { FillTransparency = 1, OutlineTransparency = 1 })
 		elseif state == "Strike" then
-			local tip = root:FindFirstChild("Tip")
-			if tip and tip:IsA("Attachment") then
-				local forward = root.CFrame.LookVector
-				VFX.sparks(tip.WorldPosition, Combat.ENEMY_ENERGY, 14, 35)
-				VFX.ring(CFrame.lookAt(tip.WorldPosition, tip.WorldPosition + forward), Combat.ENEMY_ENERGY, 0.5, size * 1.4, 0.3)
-				for _ = 1, 4 do
-					local offset = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * size * 0.6
-					VFX.streak(tip.WorldPosition + offset - forward * 2, forward, Combat.ENEMY_ENERGY, size * 1.2, 0.2)
-				end
-			end
+			Ataques.golpe(model, root, size, view.attack) -- cada ataque tiene su dibujo (AtaquesEnemigos)
 			VFX.tween(highlight, 0.25, { FillTransparency = 1, OutlineTransparency = 1 })
 		elseif state ~= "Clash" then
 			VFX.tween(highlight, 0.2, { FillTransparency = 1, OutlineTransparency = 1 })
@@ -724,7 +687,7 @@ local function refreshPlates()
 	local origin = camera.CFrame.Position
 	local near = {}
 	-- Para la línea de visión solo cuentan el mapa y el terreno.
-	local ignore = { workspace:FindFirstChild("CombatEnemies"), player.Character, workspace:FindFirstChild("Mechas") }
+	local ignore = { workspace:FindFirstChild("CombatEnemies"), player.Character, workspace:FindFirstChild("Mechas"), workspace:FindFirstChild("PracticaCombate") }
 	local list = {}
 	for _, item in ignore do
 		if item then
@@ -761,7 +724,76 @@ local function refreshPlates()
 	end
 end
 
+-- Carteles (cuatro veces por segundo) y movimiento de todos los que hay a la vista. Con el combate de siempre no
+-- para; con un rival adoptado (la sala de práctica), solo mientras esté.
+local started, loop = false, nil
+local function frame(dt: number)
+	for model, view in views do
+		if not model.Parent then
+			views[model] = nil
+			continue
+		end
+		local now = os.clock()
+		if now < view.freezeUntil then
+			continue
+		end
+		local state = view.state
+		local motor = view.motor
+		-- La broca gira siempre; más rápido cuando carga, golpea o choca.
+		if motor and motor:IsA("Motor6D") then
+			local fast = state == "Windup" or state == "Strike" or state == "Clash"
+			local rev=if state=="Windup" then 15+34*math.min(1,(now-view.stateStart)/view.windup)^2 elseif fast then 52 else 10
+			view.angle += dt * rev
+			motor.Transform = CFrame.Angles(0, 0, view.angle)
+		end
+
+		animate(view, dt, now)
+	end
+end
+local function run()
+	if loop then
+		return
+	end
+	local nextPlates = 0
+	loop = RunService.RenderStepped:Connect(function(dt)
+		if os.clock() >= nextPlates then
+			nextPlates = os.clock() + 0.25
+			refreshPlates()
+		end
+		frame(dt)
+	end)
+end
+
+-- Un rival que no pone el servidor: el mismo cartel, los mismos gestos y avisos, sin etiqueta ni remotos.
+function EnemyView.adopta(model: Model): boolean
+	attach(model)
+	run()
+	return views[model] ~= nil
+end
+function EnemyView.suelta(model: Model)
+	views[model] = nil
+	if loop and not started and next(views) == nil then
+		loop:Disconnect()
+		loop = nil
+	end
+end
+-- Acusa un golpe: se encoge, se clava un instante y parpadea. Las chispas y el número los pone quien pega.
+function EnemyView.encaja(model: Model, heavy: boolean, seconds: number?)
+	local view = views[model]
+	if not view then
+		return
+	end
+	view.squash = if heavy then 1 else 0.7
+	view.freezeUntil = os.clock() + (seconds or (if heavy then 0.12 else 0.06))
+	if view.state ~= "Windup" then
+		view.highlight.FillColor = Color3.new(1, 1, 1)
+		view.highlight.FillTransparency = 0.45
+		VFX.tween(view.highlight, 0.14, { FillTransparency = 1 })
+	end
+end
+
 function EnemyView.start(remotes)
+	started = true
 	CollectionService:GetInstanceAddedSignal(ENEMY_TAG):Connect(function(model)
 		task.spawn(attach, model)
 	end)
@@ -775,36 +807,7 @@ function EnemyView.start(remotes)
 		end
 	end)
 	remotes.Hit.OnClientEvent:Connect(onHit)
-	task.spawn(function()
-		while true do
-			refreshPlates()
-			task.wait(0.25)
-		end
-	end)
-
-	-- La broca gira siempre; más rápido cuando carga, golpea o choca.
-	RunService.RenderStepped:Connect(function(dt)
-		for model, view in views do
-			if not model.Parent then
-				views[model] = nil
-				continue
-			end
-			local now = os.clock()
-			if now < view.freezeUntil then
-				continue
-			end
-			local state = view.state
-			local motor = view.motor
-			if motor and motor:IsA("Motor6D") then
-				local fast = state == "Windup" or state == "Strike" or state == "Clash"
-				local rev=if state=="Windup" then 15+34*math.min(1,(now-view.stateStart)/view.windup)^2 elseif fast then 52 else 10
-				view.angle += dt * rev
-				motor.Transform = CFrame.Angles(0, 0, view.angle)
-			end
-
-			animate(view, dt, now)
-		end
-	end)
+	run()
 end
 
 -- Enemigo más cercano al jugador (o nil) y su distancia.

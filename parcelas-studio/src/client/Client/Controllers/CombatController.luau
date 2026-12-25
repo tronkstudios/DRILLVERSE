@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Combat = require(Shared.Config.Combat)
+local Combate = require(Shared.Config.Combate)
 local Fields = require(Shared.Config.Fields)
 local CombatFormulas = require(Shared.CombatFormulas)
 local Target = require(script.Parent.Objetivo)
@@ -22,6 +23,9 @@ local Telegraphs = require(CombatFolder.Telegraphs)
 local Moves = require(CombatFolder.Moves)
 local Abilities = require(CombatFolder.Abilities)
 local Poses = require(CombatFolder.Poses)
+local AvisoAtaque = require(CombatFolder.AvisoAtaque)
+local Ataques = require(CombatFolder.AtaquesEnemigos)
+local Leccion = require(script.Parent.LeccionCombate)
 local HudLayout = require(script.Parent.HudLayout)
 local Bar = require(script.Parent.BarraCombate)
 
@@ -322,6 +326,7 @@ local function afterimage(character: Model)
 	end
 end
 
+local threat = nil -- golpe que viene hacia ti (AvisoAtaque)
 local function dodgeFx(who: Player)
 	local character = who.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -356,6 +361,10 @@ local function dodge()
 	hold,queued=nil,nil
 	ui.bar.pulse(3)
 	remotes.Dodge:FireServer()
+	Leccion.hecho("esquiva")
+	if threat then
+		AvisoAtaque.bien()
+	end
 	-- Hacia donde te mueves; si estás quieto, hacia atrás.
 	local direction = humanoid.MoveDirection
 	if direction.Magnitude < 0.1 then
@@ -368,6 +377,7 @@ local function dodge()
 end
 
 -- Guardia: se mantiene pulsada. Levantarla justo antes del golpe es una parada.
+local GUARD_TURN = 24 -- studs
 local function setBlocking(on: boolean)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -383,7 +393,14 @@ local function setBlocking(on: boolean)
 	end
 	blocking = on
 	hold,queued=nil,nil
-	if on then ui.bar.pulse(2) end
+	if on then
+		ui.bar.pulse(2)
+		-- La guardia solo para de frente: te gira hacia el rival más cercano.
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local enemy, distance = nil, math.huge
+		if root then enemy, distance = Target.pick(root.Position) end
+		if enemy and distance <= GUARD_TURN then turn(root, enemy) end
+	end
 	remotes.Block:FireServer(on)
 	if humanoid then
 		if on then
@@ -438,6 +455,8 @@ local function onGuard(who: Player, kind: string, _attackerModel: Model?, attack
 			Poses.play(attacker.Character, "Stun")
 		end
 		if who == player then
+			Leccion.hecho("guardia")
+			AvisoAtaque.bien()
 			VFX.slam("¡PARADA!", Color3.fromRGB(255, 240, 200), 0.7, 0.36)
 			VFX.fovPunch(-7, 0.3)
 			VFX.shake(0.5, 0.2)
@@ -451,6 +470,8 @@ local function onGuard(who: Player, kind: string, _attackerModel: Model?, attack
 		VFX.sound("Parry",position,.77,.48)
 		shieldFx(character, energy, 4.5)
 		if who == player then
+			Leccion.hecho("guardia")
+			AvisoAtaque.bien()
 			VFX.shake(0.3, 0.12)
 		end
 	elseif kind == "break" then
@@ -501,10 +522,25 @@ local function cycle()
   if target then turn(root,target) end
  end
 end
+-- EnCombate en el jugador (solo en su cliente): hay un enemigo cerca, o lo ha habido hace un momento.
+-- Lo usan la música (MusicController) y los avisos que esperan a que acabe la pelea (AvisoCentral).
+local COMBAT_NEAR,COMBAT_HOLD=45,5
+local combatUntil=0
+local function noteCombat(near)
+ local now=os.clock()
+ if near then combatUntil=now+COMBAT_HOLD end
+ local on=now<combatUntil
+ if (player:GetAttribute("EnCombate")==true)~=on then player:SetAttribute("EnCombate",on or nil) end
+end
 local function updateActions()
  local character=player.Character
  local root=character and character:FindFirstChild("HumanoidRootPart")
  local human=character and character:FindFirstChildOfClass("Humanoid")
+ local alive=root and human and human.Health>0 and not character:GetAttribute("OnRails")
+ local close=alive and select(2,Target.pick(root.Position))<COMBAT_NEAR
+ noteCombat(close)
+ Leccion.mira(close and free() and not player:GetAttribute("CercaPeana") or false)
+ threat=AvisoAtaque.mira(if alive and free() then root else nil,blocking)
  if not free() or not root or not human or human.Health<=0 or player:GetAttribute("CercaPeana") then
   if character then Poses.setCombat(character,false,nil) end
   ui.bar.hide()
@@ -558,7 +594,7 @@ local function updateActions()
  elseif target and left==0 and def then tip=def.name.." · "..(if dist<=(def.length or def.range or def.radius or 0) then "listo" else "acércate")
  end
  local t=if move then math.max(Moves.left(move),lastAttack+Combat.ATTACK_COOLDOWN*.5-now) else math.max(0,lastAttack+Combat.ATTACK_COOLDOWN-now)
- ui.bar.render({target=target,count=count,inReach=ready,combo=combo,tip=tip,names=names,danger=if danger and not charge then (if warning.unblockable then 3 else 2) else nil,pending=pending,blocking=blocking,
+ ui.bar.render({target=target,count=count,inReach=ready,combo=combo,tip=tip,names=names,lesson=Leccion.boton(),danger=if danger and not charge then (if warning.unblockable then 3 else 2) else nil,pending=pending,blocking=blocking,
   charge=charge and math.min(1,charge/Combat.Moves.Pierce.chargeTime),charged=charged,
   left={if charge then 0 else t,guardLeft,dodgeLeft,left},
   duration={if move then Combat.Moves[move].cooldown else Combat.ATTACK_COOLDOWN,2,Combat.DODGE_COOLDOWN,if def then def.cooldown else 1}})
@@ -637,15 +673,6 @@ local function buildUi()
 	end)
 	ui.pvp = pvp
 
-	-- Viñeta roja al recibir daño.
-	local hurt = Instance.new("Frame")
-	hurt.Size = UDim2.fromScale(1, 1)
-	hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
-	hurt.BackgroundTransparency = 1
-	hurt.BorderSizePixel = 0
-	hurt.Parent = gui
-	ui.hurt = hurt
-
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 
@@ -687,6 +714,10 @@ local function updateHud()
 end
 
 function CombatController.start()
+	if not Combate.ON then
+		VFX.start() -- las sacudidas y destellos los usa todo el juego
+		return -- combate en pausa: ni barra, ni teclas, ni avisos
+	end
 	remotes = ReplicatedStorage:WaitForChild("CombatRemotes")
 	local map = {}
 	for _, name in { "Attack", "Mash", "TogglePvP", "Dodge", "Ability", "Block", "Guard", "Swing", "Hit", "PlayerHit", "ClashStart", "ClashProgress", "ClashEnd", "Finisher", "Shatter", "Quake", "Telegraph", "Projectile", "Boss", "Move" } do
@@ -704,6 +735,14 @@ function CombatController.start()
 	Finisher.start(remotes)
 	Abilities.start(remotes)
 	Poses.start()
+	AvisoAtaque.start()
+	Leccion.start(ui.bar.sitio)
+	player:GetAttributeChangedSignal("PracticarCombate"):Connect(function()
+		if player:GetAttribute("PracticarCombate") then AvisoAtaque.repasar() end
+	end)
+	remotes.Hit.OnClientEvent:Connect(function(_, _, who)
+		if who == player then Leccion.hecho("golpe") end
+	end)
 	remotes.Guard.OnClientEvent:Connect(onGuard)
 
 	local attacker, defender
@@ -793,7 +832,7 @@ function CombatController.start()
 	end)
 
 	-- Un enemigo golpea a un jugador.
-	remotes.PlayerHit.OnClientEvent:Connect(function(who, _enemyModel, damage, guard)
+	remotes.PlayerHit.OnClientEvent:Connect(function(who, enemyModel, damage, guard)
 		if typeof(who) ~= "Instance" or not who:IsA("Player") then
 			return
 		end
@@ -812,8 +851,7 @@ function CombatController.start()
 		end
 		if who == player then
 			VFX.shake(0.8, 0.3)
-			ui.hurt.BackgroundTransparency = 0.55
-			VFX.tween(ui.hurt, 0.4, { BackgroundTransparency = 1 })
+			Ataques.herido(enemyModel) -- bordes rojos, más fuertes por donde ha venido el golpe
 		end
 	end)
 

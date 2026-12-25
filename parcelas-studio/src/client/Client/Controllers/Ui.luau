@@ -60,7 +60,7 @@ function Ui.close(panel, onClick)
 	local zoom = panel:FindFirstChildOfClass("UIScale")
 	if zoom then
 		local function fit()
-			local size = math.clamp(math.ceil(44 / math.max(zoom.Scale, 0.1)), 50, 80)
+			local size = math.clamp(math.ceil(44 / math.max(zoom.Scale, 0.1)), 50, 120) -- 120: a 568 x 220 pedía 92 y se quedaba en 38 px
 			button.Size = UDim2.fromOffset(size, size)
 			label.TextSize = math.round(size * 0.48)
 			local art = button:FindFirstChild("Esmalte")

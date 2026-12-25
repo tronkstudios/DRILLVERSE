@@ -25,7 +25,7 @@ local WEIGHT = { 48, 27, 15, 8, 2 }
 local Fields = {
 	-------------------------------------------------------------- Región 1: Superficie
 	{
-		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 8, -350), entry = "E",
+		name = "Pradera Pedrusca", region = 1, requiredPower = 1, theme = "meadow", center = V(-160, 8, -180), entry = "E",
 		-- Mapa propio, lejos del campamento (19-12, Josemi: cada sitio es un mapa aparte).
 		-- mines = su mina grande por plantas, dentro de una montaña: peak = cima desde el centro, r y h = radio
 		-- y altura. Ver Zonas.mines y Zonas.PLANTAS.
@@ -45,7 +45,7 @@ local Fields = {
 		missions = { { kind = "break", goal = 12 }, { kind = "ore", ore = "Cobre", goal = 3 }, { kind = "mechanic", goal = 4, text = "Rompe rocas marcadas" } },
 	},
 	{
-		name = "Bosque de Setas", region = 1, requiredPower = 8, theme = "mushroom", center = V(160, 2, -350), entry = "W",
+		name = "Bosque de Setas", region = 1, requiredPower = 8, theme = "mushroom", center = V(160, 10, -180), entry = "W",
 		-- Mapa propio: el bosque de setas gigantes. Ver la zona 1.
 		area = {
 			center = V(5000, 4, -100), half = V(256, 0, 256),
@@ -103,7 +103,7 @@ local Fields = {
 	{
 		name = "Cueva de Cristal", region = 2, requiredPower = 130, theme = "crystal", center = V(-160, -38, -1030), entry = "E",
 		ground = RGB(146, 112, 214), accent = RGB(196, 110, 255), soil = RGB(104, 76, 160), stone = RGB(84, 64, 132),
-		mechanic = "weakpoint", hint = "Apunta al cubo brillante de la roca: hace el triple de daño",
+		mechanic = "weakpoint", hint = "Apunta a la gema brillante de la roca: hace el triple de daño",
 		rocks = {
 			{ id = "Amatista", shape = "cluster", ore = "shards",  color = RGB(176, 72, 255),  stone = RGB(92, 70, 140) },
 			{ id = "Fluorita", shape = "stack",   ore = "blocks",  color = RGB(110, 255, 170), stone = RGB(78, 66, 120) },

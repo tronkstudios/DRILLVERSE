@@ -14,6 +14,7 @@ local Fields = require(Shared.Config.Fields)
 local Mapas = require(Shared.Config.Mapas)
 local Formulas = require(Shared.Formulas)
 local Parcelas = require(Shared.Config.Parcelas)
+local Regiones = require(Shared.Config.Regiones)
 
 local BosqueService = {}
 BosqueService.GAP = 3 -- segundos entre viajes por pisar una puerta
@@ -35,8 +36,8 @@ function BosqueService.lockText(data, id: any): string?
 	if (data.zones or 1) < id - 1 then
 		return string.format("Antes abre %s", Fields[id - 1].name)
 	end
-	if Parcelas.ON then -- en modo parcelas solo cuenta la potencia
-		return Parcelas.lockText(field.requiredPower)
+	if Parcelas.ON then -- en modo parcelas, las seis capas de la anterior y su taladro
+		return Regiones.texto(data, id)
 	end
 	local parts = {}
 	if Formulas.basePower(data) < field.requiredPower then

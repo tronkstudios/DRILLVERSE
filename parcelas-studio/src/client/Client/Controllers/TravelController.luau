@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Icons = require(Shared.Icons)
 local Parcelas = require(Shared.Config.Parcelas)
+local Regiones = require(Shared.Config.Regiones)
 local HudLayout = require(script.Parent.HudLayout)
 local SoundController = require(script.Parent.SoundController)
 local Ui = require(script.Parent.Ui)
@@ -254,7 +255,7 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 			local zones = state and state.zones or 1
 			if id > zones then
 				rows[id].button.shake()
-				callbacks.toast(if Parcelas.ON then Parcelas.lockText(Fields[id].requiredPower) else "Esa mina aún está cerrada")
+				callbacks.toast(Parcelas.ON and state and Regiones.texto(state, id) or "Esa mina aún está cerrada")
 				return
 			end
 			window.close()
@@ -291,11 +292,11 @@ function TravelController.create(gui: Instance, callbacks: { toast: (string) -> 
 			r.button.setTextColor(if open then Color3.new(1, 1, 1) else COLORS.soft)
 			r.lock.Visible = not open
 		end
-		list.CanvasPosition = Vector2.zero
 	end
 
 	local function openMines()
 		renderMines()
+		list.CanvasPosition = Vector2.zero -- solo al abrir: con cada cambio de la partida se iba arriba mientras elegías
 		window.open()
 	end
 	player:GetAttributeChangedSignal("UltimaMina"):Connect(function()

@@ -1,6 +1,14 @@
 -- Piezas con las que se construyen los robots (RobotKinds, RobotExtras y RobotModels).
 -- Las coordenadas se dibujan mirando a -Z.
+-- Las chapas en ángulo son las de los mecas (MecaForja) y la broca, el mismo cono en espiral (BrocaHelicoidal).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Models = require(script.Parent.Models)
+local function modulo(carpeta: Instance?, nombre: string): any
+	local nodo = carpeta and carpeta:FindFirstChild(nombre)
+	return nodo and require(nodo)
+end
+local Broca = modulo(script.Parent, "BrocaHelicoidal")
+local Forja = modulo(script.Parent:FindFirstChild("Mecha"), "MecaForja")
 
 local C, A, RAD, RGB = CFrame.new, CFrame.Angles, math.rad, Color3.fromRGB
 local MATERIAL = {
@@ -20,6 +28,25 @@ local serial = 0 -- cada pieza crece unas centésimas distintas: así no hay car
 
 function Parts.begin(m)
 	model, origin, serial = m, Vector3.zero, 0
+end
+
+-- Servidor, una vez al arrancar: talla las chapas y las brocas (unas décimas de segundo). Los clientes las copian.
+function Parts.publicar()
+	if Forja then
+		Forja.publicar()
+	end
+	if Broca then
+		Broca.publicar()
+	end
+end
+-- ¿Ya están? Si pasa medio minuto y no llegan, se da por buena la reserva (bloques y discos).
+local since: number? = nil
+function Parts.listo(): boolean
+	if (not Forja or ReplicatedStorage:FindFirstChild("PiezasMeca") ~= nil) and (not Broca or ReplicatedStorage:FindFirstChild("BrocasTalladas") ~= nil) then
+		return true
+	end
+	since = since or os.clock()
+	return os.clock() - (since :: number) > 30
 end
 
 -- Bloque: tamaño, centro, color, material ("N" neón, "G" cristal, "M" metal) y giro en grados.
@@ -49,6 +76,7 @@ Parts.B = B
 function Parts.R(sx, sy, sz, x, y, z, color, mat)
 	local options=table.clone(mat and MATERIAL[mat] or {})
 	options.Talla="Suave"
+	options.Reflectance=.05 -- esmalte
 	return Models.box(model,sx,sy,sz,C(origin)*C(x,y,z),color,options)
 end
 
@@ -74,8 +102,41 @@ function Parts.piece(cf, sx, sy, sz, color, mat, style)
 	return part
 end
 
-function Parts.bit(cf, length, width, color, tip, mat)
-	return Models.bit(model, C(origin) * cf, length, width, color, tip, mat and MATERIAL[mat])
+-- Chapa de superrobot (formas de MecaForja: bloque, placa, hombrera, pecho, bota, pie, rodillera, ojo, punta, hoja…).
+-- left = la del lado izquierdo, en las que no son iguales por los dos lados.
+function Parts.chapa(form: string, cf, sx: number, sy: number, sz: number, color, mat: string?, left: boolean?, name: string?)
+	local where = C(origin) * cf
+	if not Forja then
+		local part = Parts.piece(where, sx, sy, sz, color, mat, if form == "ojo" then "Visor" elseif form == "punta" or form == "hoja" then "Ala" else "Bisel")
+		part.Name = name or part.Name
+		return part
+	end
+	local part = Forja.pieza(form, Vector3.new(sx, sy, sz), where, left)
+	part.Material, part.Color, part.Reflectance = Enum.Material.SmoothPlastic, color, 0.06
+	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
+	for key, value in mat and MATERIAL[mat] or {} do
+		(part :: any)[key] = value
+	end
+	part.CastShadow = mat ~= "N" and mat ~= "G" and sx * sy * sz > 0.25
+	part.Name = name or "Part"
+	part.Parent = model
+	return Models.adopta(part)
+end
+
+-- Broca cónica en espiral, de una pieza, desde cf hacia delante. left = rosca al revés (gira al revés).
+function Parts.bit(cf, length, width, color, tip, mat, left: boolean?, groove)
+	local where = C(origin) * cf
+	if not Broca then
+		return Models.bit(model, where, length / (1 + 0.65 / 7), width, color, tip, mat and MATERIAL[mat])
+	end
+	local joint = Models.group(model, "Bit", where, function()
+		local colors = { cuerpo = color, helice = groove or Parts.dark(color, 0.62), punta = tip, aro = Parts.GOLD }
+		for _, part in Broca.poner(model, where, length, width, colors, { zurda = left, neon = mat == "N", aro = false }) do
+			Models.adopta(part)
+		end
+	end)
+	joint:SetAttribute("Giro", if left then -1 else 1)
+	return joint
 end
 
 function Parts.emitter(parent, name, props)

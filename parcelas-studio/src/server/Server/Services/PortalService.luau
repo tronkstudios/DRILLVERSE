@@ -151,7 +151,8 @@ function PortalService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		busy[player] = nil
 	end)
-	if not World.IS_WORLD then
+	-- El mundo abierto es de combate: con el combate en pausa su puerta espera sin botón.
+	if not World.IS_WORLD and require(Shared.Config.Combate).ON then
 		PortalService.buildMainGate()
 	end
 end

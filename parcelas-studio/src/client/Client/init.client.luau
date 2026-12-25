@@ -45,7 +45,7 @@ local LuckPanel = require(Controllers:WaitForChild("LuckPanel"))
 LuckPanel.start() -- panel de Tesoros con las probabilidades (se abre desde la Mochila)
 -- Renacer, ventas de robots y Bloque de la Suerte (docs/minas-interiores, docs/regiones). Esperan a sus
 -- remotos en su propio hilo: si el servidor aún no los tiene, el resto del arranque no se para.
-for _, name in { "RenacerController", "RenacerFx", "VentaRobotsController", "SuerteController", "LanternController", "GeodaPuesto" } do
+for _, name in { "RenacerController", "RenacerFx", "VentaRobotsController", "SuerteController", "LanternController", "GeodaPuesto", "Fx", "EventoController", "MinaNivel", "ExploracionController" } do
 	task.spawn(function()
 		local ok, err = pcall(function()
 			require(Controllers:WaitForChild(name)).start()
@@ -61,6 +61,9 @@ ZoneController.start()
 QuestController.start()
 WaveController.start()
 MechaController.start()
+task.spawn(function() -- hangar de mecas: catálogo, compra y equipar
+	require(Controllers:WaitForChild("HangarController")).start()
+end)
 local PortalController = require(Controllers:WaitForChild("PortalController"))
 PortalController.start() -- puerta al mundo abierto
 local HotbarController = require(Controllers:WaitForChild("HotbarController"))
@@ -102,3 +105,15 @@ end
 -- Todos escuchan ya: pide el estado completo. El primero llegó cuando solo escuchaba
 -- DrillController y el HUD (monedas, mochila) y la guía de Bujía se quedaban vacíos.
 game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("State"):FireServer("ready")
+
+-- Combate de práctica (pruebas internas). Con PRACTICA en false no se carga nada suyo.
+if require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Combate).PRACTICA then
+	task.spawn(function()
+		local ok, err = pcall(function()
+			require(Controllers:WaitForChild("PracticaController")).start()
+		end)
+		if not ok then
+			warn("[PracticaController]", err)
+		end
+	end)
+end

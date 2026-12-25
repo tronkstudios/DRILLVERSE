@@ -13,6 +13,7 @@ local Zonas = require(Shared.Zonas)
 local Mapas = require(Shared.Config.Mapas)
 local Parcelas = require(Shared.Config.Parcelas)
 local MapBuilder = require(script.Parent.MapBuilder)
+local MinaNiveles = require(script.Parent.MinaNiveles)
 
 local V, RGB = Vector3.new, Color3.fromRGB
 
@@ -38,6 +39,10 @@ MapService.fields = {}     -- [id] = modelo de la zona (con su carpeta Rocks)
 MapService.chests = {}     -- cofres escondidos (atributo Chest = zona)
 
 local defs = setmetatable({}, { __mode = "k" }) -- [roca] = definición de su mineral
+-- Minerales que no están en Config/Fields (la perla de la marea, la geoda gigante), por su nombre.
+-- `defs` es débil y el recolector puede soltar una entrada aunque la roca siga en el mapa: sin esta
+-- lista, el último golpe a una perla fallaba y la piedra se quedaba a medias, sin dejarse picar.
+local special = {}
 
 local FIELD_RESPAWN = 4
 
@@ -59,9 +64,26 @@ function MapService.parcelAt(position)
 	return nil
 end
 
+-- Los sitios con la vista limpia de esa zona, del mejor al peor y siempre lejos de las rocas de la orilla (atributo
+-- «Llegadas», de mapa/9-llegadas.luau). Vacía si el mapa no los trae.
+function MapService.arrivalSpots(id): { CFrame }
+	local map = workspace:FindFirstChild("Map")
+	local model = map and Fields[id] and map:FindFirstChild(Fields[id].name)
+	local text, list = model and model:GetAttribute("Llegadas"), {}
+	for x, y, z, turn in string.gmatch(if type(text) == "string" then text else "", "(-?[%d%.]+),(-?[%d%.]+),(-?[%d%.]+),(-?%d+)") do
+		local at, c = V(tonumber(x), tonumber(y), tonumber(z)), Fields[id].center
+		table.insert(list, CFrame.lookAt(at, V(c.X, at.Y, c.Z)) * CFrame.Angles(0, math.rad(tonumber(turn) :: number), 0))
+	end
+	return list
+end
+
 -- Sitio de llegada dentro de una parcela: junto a su puerta, mirando al centro (sin consultar el mundo).
 function MapService.parcelArrival(id)
 	local field = Fields[id]
+	local best = MapService.arrivalSpots(id)[1]
+	if best then
+		return best + V(0, 1, 0)
+	end
 	local side = if field.entry == "W" then -1 else 1
 	local at = field.center + V(side * (Zonas.HALF - 14), 4, 0)
 	return CFrame.lookAt(at, V(field.center.X, at.Y, field.center.Z))
@@ -88,8 +110,9 @@ end
 
 ------------------------------------------------------------------ ROCAS
 -- planta = planta de la mina grande (Zonas.PLANTAS): abajo salen más los valiosos. nil = al aire libre.
-function MapService.pickRock(field, planta)
-	local weights = planta and Zonas.PLANTAS[planta]
+-- pesos = los del nivel de la mina (Config/Niveles), si los hay.
+function MapService.pickRock(field, planta, pesos)
+	local weights = pesos or planta and Zonas.PLANTAS[planta]
 	local total = 0
 	for i, rock in field.rocks do
 		total += if weights then weights[i] else rock.weight
@@ -164,13 +187,16 @@ end
 --   temp = true: no vuelve a salir al romperse, planta = planta de la mina (decide qué minerales salen).
 function MapService.spawnRock(field, position, folder, opts)
 	opts = opts or {}
-	local def = opts.def or MapService.pickRock(field, opts.planta)
+	local def = opts.def or MapService.pickRock(field, opts.planta, opts.pesos)
 	local hp, value = def.hp, def.value
 	if opts.stats then
 		hp, value = opts.stats(def)
 	end
 	local rock = Models.rock(def, field.id, position, opts.scale)
 	defs[rock] = def
+	if opts.def then
+		special[def.id] = def
+	end
 	rock:SetAttribute("FieldId", field.id)
 	rock:SetAttribute("RockId", def.id)
 	rock:SetAttribute("MaxHP", hp)
@@ -189,14 +215,19 @@ end
 
 -- Definición del mineral de una roca, también de las rocas que ya venían en el mapa.
 function MapService.defOf(rock)
-	if not defs[rock] then
-		for _, def in Fields[rock:GetAttribute("FieldId")].rocks do
-			if def.id == rock:GetAttribute("RockId") then
-				defs[rock] = def
-			end
+	local def = defs[rock]
+	if def then
+		return def
+	end
+	local id, field = rock:GetAttribute("RockId"), Fields[rock:GetAttribute("FieldId")]
+	for _, other in if field then field.rocks else {} do
+		if other.id == id then
+			def = other
 		end
 	end
-	return defs[rock]
+	def = def or special[id]
+	defs[rock] = def
+	return def
 end
 
 local RESPAWN_CLEAR = 5.5 -- studs
@@ -212,9 +243,14 @@ local function someoneAt(position)
 end
 
 function MapService.respawnLater(rock)
+	if MinaNiveles.has(rock) then -- las minas van por filas: al picar la última, bajan de nivel
+		MinaNiveles.broken(rock)
+		return
+	end
 	local field = Fields[rock:GetAttribute("FieldId")]
 	local position = rock:GetAttribute("SpawnPos")
 	local folder, temp, planta = rock.Parent, rock:GetAttribute("Temp"), rock:GetAttribute("Planta")
+	local rim = rock:GetAttribute("Orilla") -- las de la orilla de la cueva (MinaNiveles) lo siguen siendo
 	rock:Destroy()
 	if temp then
 		return
@@ -226,6 +262,7 @@ function MapService.respawnLater(rock)
 		end
 		if folder and folder.Parent then
 			local new, place = MapService.spawnRock(field, position, folder, { planta = planta })
+			new:SetAttribute("Orilla", rim)
 			place()
 			if MapService.onRespawn then -- las mecánicas de zona visten las rocas nuevas
 				MapService.onRespawn(field, new)
@@ -330,6 +367,9 @@ function MapService.start()
 	if spawn then
 		MapService.spawnCFrame = CFrame.new(spawn.Position + V(0, 4, 0)) * spawn.CFrame.Rotation
 		RESCUE[1].cf = MapService.spawnCFrame
+	end
+	if Parcelas.ON then
+		MinaNiveles.start(MapService)
 	end
 end
 

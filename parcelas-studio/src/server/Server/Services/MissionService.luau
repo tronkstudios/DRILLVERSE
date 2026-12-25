@@ -17,12 +17,16 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Miners = require(Shared.Config.Miners)
 local Quests = require(Shared.Config.Quests)
+local Parcelas = require(Shared.Config.Parcelas)
 local Gacha = require(Shared.Config.Gacha)
 local Legacy = require(Shared.Config.Legacy)
 local Formulas = require(Shared.Formulas)
 local NumberFormat = require(Shared.NumberFormat)
+local Compra = require(Shared.Compra)
+local hayRegiones, Regiones = pcall(require, Shared.Config:FindFirstChild("Regiones")) -- del integrador: puede no estar
 
 local DataService = require(script.Parent.DataService)
+local EncargosService = require(script.Parent.EncargosService)
 local Onboarding = require(script.Parent.Onboarding)
 
 local MissionService = {}
@@ -75,12 +79,8 @@ function MissionService.addXp(player, data, amount)
 end
 
 ------------------------------------------------------------------ ROBODÉX
--- Apunta el robot y da el premio de cada 10 entradas nuevas.
-local function addToDex(player, data, robotId)
-	if data.dex[robotId] then
-		return
-	end
-	data.dex[robotId] = true
+-- El premio de cada 10 entradas, si aún no se ha cobrado (data.dexClaimed: cada uno, una sola vez).
+local function dexRewards(player, data)
 	local milestones = math.floor(Formulas.dexCount(data) / Gacha.DEX_STEP)
 	while data.dexClaimed < milestones do
 		data.dexClaimed += 1
@@ -100,6 +100,30 @@ local function addToDex(player, data, robotId)
 		end
 		notify(player, string.format("Robodéx: %d robots. Premio: %s y +1 %% de suerte", data.dexClaimed * Gacha.DEX_STEP, table.concat(parts, ", ")))
 	end
+end
+
+-- Apunta el robot y da el premio de cada 10 entradas nuevas.
+local function addToDex(player, data, robotId)
+	if data.dex[robotId] then
+		return
+	end
+	data.dex[robotId] = true
+	dexRewards(player, data)
+end
+
+-- Apunta los robots que ya tienes y no salían, y da lo pendiente. Comprar con monedas no pasaba por aquí: con 9
+-- especies y una compra, la décima aparecía al volver a entrar y sin premio (Codex, 25-12). Lo llama MinerService
+-- cada vez que cambian tus robots, y playerLoaded al entrar.
+function MissionService.apuntar(player, data)
+	for _, list in { data.miners, data.stored } do
+		for id, count in list do
+			if count > 0 and Miners.byId[id] then
+				addToDex(player, data, id)
+				Onboarding.log(player, data, "first_robot") -- venga de donde venga; se apunta una sola vez
+			end
+		end
+	end
+	dexRewards(player, data)
 end
 
 ------------------------------------------------------------------ ROBOTS Y CAJAS
@@ -235,7 +259,7 @@ local function checkMythics(player, data)
 			chains += 1
 		end
 	end
-	if chains >= #Fields and not data.mythics.Viviente then
+	if (chains >= #Fields or EncargosService.completos(data) >= #Fields) and not data.mythics.Viviente then
 		data.mythics.Viviente = true
 		MissionService.grantRobot(player, data, "Viviente", "mythic")
 	end
@@ -299,6 +323,26 @@ local function matches(quest, kind, info)
 		return false
 	end
 	return true
+end
+
+-- Bujía da un premio cada dos zonas (3, 5, 7...), pero se abren de una en una. Se nombra siempre la siguiente
+-- cerrada y se cuenta desde el premio anterior: con la 2 cerrada decía «Abre la parcela 3» (Codex, 25-12).
+-- Devuelve el texto, las que lleva, las que son y qué falta ahora mismo (Regiones.texto), si se sabe.
+local function zoneQuest(data, npc, step, quest)
+	local from = 1
+	for i = step - 1, 1, -1 do
+		if npc.chain[i].kind == "zone" then
+			from = npc.chain[i].goal
+			break
+		end
+	end
+	local nextId = math.min(data.zones + 1, quest.goal)
+	local falta
+	if hayRegiones and Regiones.texto and data.zones < quest.goal then
+		local ok, text = pcall(Regiones.texto, data, nextId)
+		falta = ok and type(text) == "string" and text ~= "" and text or nil
+	end
+	return Quests.abreZona(nextId), math.clamp(data.zones - from, 0, quest.goal - from), quest.goal - from, falta
 end
 
 ------------------------------------------------------------------ PERSONAJES
@@ -376,6 +420,9 @@ function MissionService.talk(player, npcId)
 	local data = DataService.get(player)
 	local npc = Quests.byId[npcId]
 	if not data or not npc then
+		return
+	elseif not DataService.abierta(player) then -- el premio se daría aquí y al llegar no estaría; allí se puede volver a pedir
+		GameService.notify(player, GameService.DE_VIAJE)
 		return
 	end
 	local status = MissionService.npcStatus(data, npc)
@@ -503,7 +550,7 @@ local function advanceBoard(player, data, fieldId, index, amount)
 		tuercas = math.floor(tuercas * Legacy.effects(data).tuercas)
 		data.tuercas += tuercas
 		MissionService.addXp(player, data, 30 + 10 * fieldId)
-		notify(player, string.format("¡Encargo nivel %d! +%s monedas y %d tuercas", level, NumberFormat(coins), tuercas))
+		notify(player, string.format("¡Meta de la parcela! Premio: %s monedas y %d tuercas", NumberFormat(coins), tuercas))
 		if level % Quests.BOARD.CRATE_EVERY == 0 then
 			MissionService.openCrate(player, data, Quests.REGION_CRATE[Fields[fieldId].region])
 		end
@@ -554,11 +601,18 @@ local function feed(player, data, kind, info)
 	if autoAdvanceAll(player, data) then
 		changed = true
 	end
+	if EncargosService.avisa(player, data, kind, info) then
+		checkMythics(player, data)
+		changed = true
+	end
 	return changed
 end
 
 -- kind: "break" (romper rocas), "ore" (conseguir un mineral) o "mechanic".
-function MissionService.progress(player, data, fieldId, kind, ore, amount)
+-- plaza = piedra de bienvenida (StarterQuarry): vale para Bujía y las misiones del día, pero no para las metas
+-- de la parcela. Antes se llegaba a la Pradera con 5 de 12 rocas hechas sin haber picado allí ninguna.
+-- fila = capa de la mina en la que estaba la roca (Config/Niveles), para los encargos de bajar.
+function MissionService.progress(player, data, fieldId, kind, ore, amount, plaza, fila)
 	local field = Fields[fieldId]
 	if not field or fieldId > data.zones then
 		return
@@ -568,11 +622,11 @@ function MissionService.progress(player, data, fieldId, kind, ore, amount)
 		amount *= specialistBoost(data, fieldId)
 	end
 	for i, mission in field.missions do
-		if mission.kind == kind and (kind ~= "ore" or mission.ore == ore) then
+		if not plaza and mission.kind == kind and (kind ~= "ore" or mission.ore == ore) then
 			advanceBoard(player, data, fieldId, i, amount)
 		end
 	end
-	feed(player, data, kind, { zone = fieldId, ore = ore, amount = amount })
+	feed(player, data, kind, { zone = if plaza then 0 else fieldId, ore = ore, amount = amount, fila = fila }) -- la plaza no es ninguna zona
 	MissionService.tryUnlock(player, data)
 	MissionService.sync(player)
 end
@@ -622,17 +676,28 @@ end
 ------------------------------------------------------------------ ROBOTS: TUERCAS Y ALMACÉN
 local actions = {}
 
-function actions.Upgrade(player, data, id)
+-- Tuercas del siguiente nivel, o nil si ya está al máximo (el mismo tope que en la tienda: RobotWork.upgradeCost).
+local function tuercasPara(data, id)
+	return if (data.minerLevels[id] or 0) >= Miners.MAX_LEVEL then nil else Formulas.minerUpgradeCost(data, id)
+end
+
+-- visto = { precio = las tuercas que enseñaba la ficha }: dos toques seguidos pagaban 20 + 60 y subían dos niveles.
+-- Si no coincide no se cobra; onRobotRequest manda la ficha con el precio de ahora.
+function actions.Upgrade(player, data, id, visto)
 	local def = Miners.byId[id]
 	if not def or ((data.miners[id] or 0) + (data.stored[id] or 0)) == 0 then
 		return false, "Primero consigue ese robot"
 	end
-	local cost = Formulas.minerUpgradeCost(data, id)
+	local cost = tuercasPara(data, id)
 	if not cost then
 		return false, "Nivel máximo"
 	end
-	if data.tuercas < cost then
-		return false, "Te faltan tuercas"
+	local wrong, info = Compra.revisar(visto, cost, data.tuercas)
+	if wrong then
+		if info.motivo == "monedas" then
+			wrong = "Te faltan " .. NumberFormat(info.falta) .. " tuercas"
+		end
+		return false, wrong, info
 	end
 	data.tuercas -= cost
 	data.minerLevels[id] = (data.minerLevels[id] or 0) + 1
@@ -678,24 +743,38 @@ function actions.Scrap(player, data, id)
 	return true, string.format("%s desguazado: +%d tuercas", def.name, tuercas)
 end
 
-local function onRobotRequest(player, action, id)
+local function onRobotRequest(player, action, id, visto)
 	local data = DataService.get(player)
 	local handler = actions[action]
 	if not data or not handler or type(id) ~= "string" then
 		return false
+	elseif not DataService.abierta(player) then -- ya se ha guardado para irse: decía que sí y al llegar no estaba (josemi, 25-12)
+		return false, GameService.DE_VIAJE -- la mochila enseña lo que se le contesta
 	end
-	local ok, message = handler(player, data, id)
+	local ok, message, info = handler(player, data, id, visto)
 	if ok then
 		GameService.sync(player)
+	end
+	if ok or info then
 		MissionService.sync(player)
 	end
-	return ok, message
+	return ok, message, info
 end
 
 ------------------------------------------------------------------ ESTADO PARA EL CLIENTE
+-- Con las parcelas, los doce personajes de zona no están en el mapa: ni la tarjeta ni la ventana pueden mandar
+-- «Habla con Abuelo Azadón». Lo que llevaran hecho sigue guardado, y si vuelven al mapa, vuelven sus misiones.
+local enMapa = {}
+local function ausente(npc)
+	return Parcelas.ON and type(npc.place) == "number" and not enMapa[npc.id]
+end
+
 function MissionService.snapshot(data)
 	local npcs = {}
 	for _, npc in Quests.NPCS do
+		if ausente(npc) then
+			continue
+		end
 		local status = MissionService.npcStatus(data, npc)
 		local info = { status = status }
 		if npc.repeatable then
@@ -711,6 +790,9 @@ function MissionService.snapshot(data)
 				info.text = MissionService.questText(quest, goalOf(data, quest))
 				info.progress, info.goal = questProgress(data, quest, entry.progress), goalOf(data, quest)
 				info.reward = quest.reward
+				if quest.kind == "zone" then
+					info.text, info.progress, info.goal, info.falta = zoneQuest(data, npc, entry.step, quest)
+				end
 			end
 		end
 		npcs[npc.id] = info
@@ -723,7 +805,7 @@ function MissionService.snapshot(data)
 				active = active, stored = stored, followers = data.followers[def.id] or 0,
 				level = data.minerLevels[def.id] or 0,
 				power = Formulas.minerPower(data, def.id),
-				upgradeCost = Formulas.minerUpgradeCost(data, def.id) or false,
+				upgradeCost = tuercasPara(data, def.id) or false,
 			}
 		end
 	end
@@ -742,6 +824,7 @@ function MissionService.snapshot(data)
 		robots = robots,
 		slots = Formulas.mineSlots(data),
 		used = Formulas.minerCount(data),
+		encargos = EncargosService.snapshot(data),
 	}
 end
 
@@ -798,8 +881,9 @@ function MissionService.migrate(data)
 			end
 		end
 	end
-	-- Las zonas ya abiertas tienen hecho el nivel 1 aunque no quede apuntado.
-	for fieldId = 1, data.zones - 1 do
+	-- Las zonas ya abiertas tienen hecho el nivel 1 aunque no quede apuntado. Con las parcelas no: se abren sin
+	-- las metas, así que quien volvía con 11 de 12 se encontraba 11 de 30 y sin su premio (Codex, 25-12).
+	for fieldId = 1, if Parcelas.ON then 0 else data.zones - 1 do
 		local key = tostring(fieldId)
 		data.boardLevels[key] = data.boardLevels[key] or { 0, 0, 0 }
 		data.missions[key] = data.missions[key] or { 0, 0, 0 }
@@ -816,6 +900,9 @@ function MissionService.migrate(data)
 		end
 	end
 	data.dexClaimed = math.max(data.dexClaimed, 0)
+	-- Los huecos del Robodéx se perdían al dar el relevo de era. Como los de misión se suman a ellos, tener menos de los
+	-- cobrados solo puede ser eso: se devuelven.
+	data.questSlots = math.max(data.questSlots or 0, Gacha.dexSlots(data))
 	-- Robots que ya no existen: se quitan.
 	for _, list in { data.miners, data.stored, data.followers } do
 		for id in list do
@@ -837,8 +924,10 @@ function MissionService.playerLoaded(player, data)
 		data.quests[guide.id] = { step = 1, progress = 0 }
 	end
 	Onboarding.playerLoaded(player, data, isNew)
+	MissionService.apuntar(player, data)
 	-- Quien tenía cumplida y sin cobrar una misión automática la cobra ahora, una vez.
 	autoAdvanceAll(player, data)
+	EncargosService.playerLoaded(player, data)
 	checkMythics(player, data)
 	MissionService.sync(player)
 end
@@ -868,10 +957,12 @@ function MissionService.start(game_)
 	robots.OnServerInvoke = onRobotRequest
 	robots.Parent = folder
 	remotes.Robots = robots
+	EncargosService.start(game_, MissionService)
 end
 
 -- Para los personajes del mapa (QuestNpcs).
 function MissionService.bindNpc(prompt, npcId)
+	enMapa[npcId] = true
 	prompt.Triggered:Connect(function(player)
 		MissionService.talk(player, npcId)
 	end)

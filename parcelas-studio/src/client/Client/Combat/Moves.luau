@@ -65,6 +65,10 @@ local function stopChargeFx(who: Player)
 end
 
 local effects = {}
+-- Solo el dibujo y el gesto de cada movimiento: Moves.dibuja.Charge(jugador), .Pierce(jugador, carga, giga), .Sweep(jugador)...
+-- Los usa la sala de práctica, que no pasa por el servidor.
+Moves.dibuja = effects
+Moves.apagaCarga = stopChargeFx
 
 -- Cargando: el taladro de energía crece en la punta y el suelo se levanta.
 function effects.Charge(who: Player)

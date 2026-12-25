@@ -114,7 +114,7 @@ local function buildMine(page)
 	end)
 	local note = UiKit.label(page, {
 		Size = UDim2.new(1, -40, 0, 40), Position = UDim2.fromOffset(20, 236), TextWrapped = true, TextColor3 = COLORS.soft,
-		Text = "Los robots que dejas en tu mina siguen trabajando a menor ritmo cuando te vas, hasta 8 horas. Cuentan los de la mina, no los que te acompañan.",
+		Text = "Los robots que dejas en tus parcelas y en tu mina siguen picando cuando te vas, más despacio y hasta 8 horas. Los que van contigo, no.",
 	}, true)
 	UiKit.new("UITextSizeConstraint", { MaxTextSize = 17 }, note)
 end
@@ -175,7 +175,7 @@ local function render()
 	extraLabel.Text = state.extra and "¡Las tres hechas! Mañana hay más" or "Haz las tres y llévate " .. state.extraTexto
 
 	local full = state.deposito >= state.depositoTope
-	mine.title.Text = if state.deposito <= 0 then "Depósito vacío" elseif full then "¡Depósito lleno!" else "Tu mina ha trabajado sin ti"
+	mine.title.Text = if state.deposito <= 0 then "Depósito vacío" elseif full then "¡Depósito lleno!" else "Tus robots han picado sin ti"
 	mine.set(state.deposito / math.max(state.depositoTope, 1), NumberFormat(state.deposito) .. " / " .. NumberFormat(state.depositoTope))
 	mine.button.setText(state.deposito > 0 and "Recoger " .. NumberFormat(math.min(state.deposito, state.depositoTope)) .. " monedas" or "Se llena cuando no juegas")
 	mine.button.setColor(state.deposito > 0 and COLORS.green or COLORS.grey)

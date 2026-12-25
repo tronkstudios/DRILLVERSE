@@ -4,6 +4,7 @@
 -- tema, sus objetivos, sus enemigos y un evento propio para que no sean repetitivas.
 -- Poder del mecha = poder de tu taladro * multiplier del mecha.
 local RGB = Color3.fromRGB
+local Catalogo = require(script.Parent.MecaCatalogo)
 
 local Config = {}
 
@@ -74,8 +75,7 @@ Config.Combat = {
 	PILOT_REWARD = 0.25,     -- fracción extra de la recompensa del mecha
 }
 
--- Mechas del jugador (uno por zona). El primero es gratis al tener el taladro de entrada.
--- El precio se calcula solo: unos 10 minutos de ingresos con el mecha anterior.
+-- Mechas del jugador (uno por zona). El precio, la obra y lo que hacen al picar están en MecaCatalogo.
 Config.Mechas = {
 	{ id = 1, name = "Chatarrero",      size = "XS", ability = "Embestida", multiplier = 20,     scale = 0.8,
 	  design = { build = "slim", legs = "slim", head = "fin", shoulders = "block", back = "thrusters", drill = "cone" },
@@ -103,10 +103,9 @@ Config.Mechas = {
 	  main = RGB(255, 215, 60), accent = RGB(30, 30, 40), glow = RGB(255, 255, 255) },
 }
 -- TALLAS. Solo XL y XXL salen al espacio y vuelan; el resto va por el suelo.
--- Al comprar un mecha se construye en tu parcela durante BUILD_SECONDS[talla] segundos.
+-- Al comprar un meca se monta a la vista en el hangar durante MecaCatalogo.LISTA[id].obra segundos.
 Config.SIZES = { "XS", "S", "M", "L", "XL", "XXL" }
 Config.FLY_SIZES = { XL = true, XXL = true }
-Config.BUILD_SECONDS = { XS = 30, S = 60, M = 120, L = 240, XL = 420, XXL = 600 }
 
 function Config.sizeOf(id)
 	local def = Config.Mechas[id]
@@ -114,7 +113,7 @@ function Config.sizeOf(id)
 end
 
 function Config.buildSeconds(id)
-	return Config.BUILD_SECONDS[Config.sizeOf(id)] or 60
+	return Catalogo.LISTA[id] and Catalogo.LISTA[id].obra or 60
 end
 
 function Config.canFlySize(id)
@@ -274,7 +273,6 @@ Config.Sounds = {
 	glitch      = { id = 0, file = "glitch_001.ogg", fallback = S .. "electronicpingshort.wav", speed = 0.6, volume = 0.5 },
 }
 
-Config.PRICE_SECONDS = 1500 -- precio = poder del mecha anterior * este número
 
 -- ZONAS. Números relativos al poder con el que se entra en la zona (se convierten abajo):
 --   targets: hits = golpes para romperlo al entrar; la recompensa es 1 moneda por punto de vida.
@@ -482,14 +480,18 @@ Config.TARGET_RESPAWN = 10
 Config.BOSS_RESPAWN = 120
 Config.BOSS_REWARD_MULT = 4
 Config.ENEMY_REWARD_PER_POWER = 24 -- recompensa de un enemigo = su poder * esto
-Config.VALUE_PER_HP = 1            -- monedas por punto de vida de un objetivo
+-- Lo que paga cada golpe dado a un objetivo. Va por golpes y no por vida: un meca muy por encima de la zona la rompe
+-- antes, pero no imprime monedas. Unas 600 K por segundo, lo de una buena mina con el taladro que abre esta fase.
+Config.PAGA_GOLPE = 240000
+function Config.pagaGolpe(zone)
+	return Config.PAGA_GOLPE * (1 + 0.12 * (zone.requiredMecha - 1))
+end
 
 ---------------------------------------------------------------- CÁLCULOS
 -- Convierte los números relativos de arriba en vida, poder y recompensas reales.
 Config.ZoneById = {}
 for i, mecha in Config.Mechas do
-	local previous = Config.Mechas[i - 1]
-	mecha.price = previous and math.floor(Config.ENTRY_DRILL_POWER * previous.multiplier * Config.PRICE_SECONDS) or 0
+	mecha.price = Catalogo.LISTA[i].precio
 end
 -- PILOTOS ENEMIGOS. Los mechas enemigos los conducen bestias (diseños propios de esta fase,
 -- hechos en MechaModels): cada zona tiene su especie y su jefe es el caudillo de esa especie.
@@ -539,7 +541,6 @@ end
 local function resolveTarget(target, entry, sizeScale)
 	target.size = math.floor(target.size * sizeScale / 2 + 0.5) * 2 -- los objetivos crecen con los mechas
 	target.hp = math.floor(entry * target.hits)
-	target.value = math.floor(target.hp * Config.VALUE_PER_HP * (target.valueMult or 1))
 end
 for _, zone in Config.Zones do
 	Config.ZoneById[zone.id] = zone

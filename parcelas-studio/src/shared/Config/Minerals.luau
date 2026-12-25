@@ -90,4 +90,26 @@ for _, item in require(script.Parent.Treasures).LIST do
 	Minerals.DESCRIPTION[item.id] = item.text
 end
 
+-- De qué está hecho cada mineral al picarlo: chispas, fragmentos, rebote del taladro y (si Sonido quiere)
+-- sonido. Antes salía de la zona o de la forma de su veta y la arcilla, la corteza y la arenisca soltaban
+-- chispas de metal, y las cinco rocas de media docena de zonas se sentían igual.
+--   stone cascote y polvo   metal chispas largas   crystal astillas   ice esquirlas y vaho
+--   lava brasas y humo      cosmic fragmentos que casi flotan
+Minerals.MATERIAL = {
+	["Piedra"] = "stone", ["Arcilla"] = "stone", ["Carbón"] = "stone", ["Cobre"] = "metal", ["Oro"] = "metal",
+	["Musgorita"] = "stone", ["Corteza"] = "stone", ["Esporita"] = "stone", ["Jade"] = "crystal", ["Seta lunar"] = "cosmic",
+	["Concha"] = "crystal", ["Coral rosa"] = "crystal", ["Aguamarina"] = "crystal", ["Ámbar"] = "crystal", ["Perla gigante"] = "crystal",
+	["Granito"] = "stone", ["Hierro"] = "metal", ["Plata"] = "metal", ["Malaquita"] = "crystal", ["Diamante"] = "crystal",
+	["Amatista"] = "crystal", ["Fluorita"] = "crystal", ["Cuarzo"] = "crystal", ["Zafiro"] = "crystal", ["Ópalo"] = "cosmic",
+	["Estaño"] = "metal", ["Plomo"] = "metal", ["Pirita"] = "metal", ["Granate"] = "crystal", ["Oro antiguo"] = "metal",
+	["Escarcha"] = "ice", ["Cobalto"] = "metal", ["Topacio azul"] = "crystal", ["Platino"] = "metal", ["Corazón helado"] = "ice",
+	["Obsidiana"] = "crystal", ["Azufre"] = "lava", ["Rubí"] = "crystal", ["Magmita"] = "lava", ["Corazón de lava"] = "lava",
+	["Arenisca"] = "stone", ["Turquesa"] = "stone", ["Lapislázuli"] = "crystal", ["Cornalina"] = "crystal", ["Ojo del faraón"] = "metal",
+	["Nubita"] = "cosmic", ["Peridoto"] = "crystal", ["Cuarzo rosa"] = "crystal", ["Celestita"] = "crystal", ["Pluma solar"] = "cosmic",
+	["Chatarra"] = "metal", ["Circuitos"] = "metal", ["Acero negro"] = "metal", ["Titanio"] = "metal", ["Chip cuántico"] = "cosmic",
+	["Pizarra"] = "stone", ["Galvanita"] = "metal", ["Electrum"] = "metal", ["Cristal de rayo"] = "crystal", ["Ojo del huracán"] = "cosmic",
+	-- Rocas que no están en Config/Fields: sonaban y saltaban como piedra.
+	["Perla"] = "crystal", ["Geoda gigante"] = "crystal",
+}
+
 return Minerals

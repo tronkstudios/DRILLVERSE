@@ -3,7 +3,7 @@
 --   · "Comprar taladros": el siguiente taladro arriba, bien grande (precio, barra de monedas y un
 --     botón), y debajo el escaparate con el modelo 3D de cada taladro girando.
 -- Uso (desde el HUD):
---   local shop = DrillShop.create(screenGui, { request = request })   -- request(action, arg) del HUD
+--   local shop = DrillShop.create(screenGui, { request = request })   -- request(action, arg, visto, hecho) del HUD
 --   shop.render(state)          -- con cada estado que llega del servidor
 --   shop.frame.Visible = true   -- abrir (se anima sola); shop.open("Buy") abre una pestaña concreta
 --
@@ -15,6 +15,11 @@
 --     etiqueta SIGUIENTE en la cuadrícula y, al abrir, la cuadrícula se desplaza hasta él.
 --   * Si no llegan las monedas, el botón dice «Faltan N», tiembla y sale un cartel abajo con la
 --     misma cuenta («Te faltan N monedas»). El servidor sigue decidiendo precios y compras.
+--   * Un toque, un cobro (josemi, 25-12): se pide lo que enseña el botón y, hasta que contestan, no se pide otra
+--     vez desde ninguno de los sitios donde se compra (CompraTaller).
+--   * Lo que confundía a quien empieza (josemi, 25-12): las mejoras van en dos grupos, las de este taladro
+--     (Potencia y Velocidad, que vuelven a cero con uno nuevo) y las que se quedan; bajo el título, el taladro
+--     que pide la puerta y cuánto falta; y que no hace falta el máximo. Solo informa: no bloquea ninguna compra.
 --   * Tutorial: se conservan las marcas que usa (texto «COMPRAR TALADROS» y «X», una sola
 --     cuadrícula con LayoutOrder = id del taladro) y el atributo AbrirEn del marco.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +28,9 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Drills = require(Shared.Config.Drills)
+local Fields = require(Shared.Config.Fields)
+local Regiones = require(Shared.Config.Regiones)
+local Tutorial = require(Shared.Config.Tutorial)
 local Upgrades = require(Shared.Config.Upgrades)
 local Formulas = require(Shared.Formulas)
 local function bonus(value)
@@ -36,6 +44,7 @@ local Ui = require(script.Parent.Ui)
 local Filigrana = require(script.Parent.Filigrana)
 local Motion = require(script.Parent.Motion)
 local SaltoBars = require(script.Parent.SaltoBars)
+local CompraTaller = require(script.Parent.CompraTaller)
 
 local DrillShop = {}
 
@@ -72,7 +81,15 @@ local C = {
 	text = Color3.fromRGB(255, 255, 255),
 	dim = Color3.fromRGB(196, 210, 226),
 	ink = Color3.fromRGB(10, 16, 28),
+	soft = Color3.fromRGB(255, 222, 130), -- lo que se va con el taladro, y la meta
+	kept = Color3.fromRGB(150, 230, 160), -- lo que se queda
 }
+
+-- Lo que hay que saber antes de gastar. Es verdad para los 13 cambios de taladro (pruebas/ui/taller_claro).
+local SOLO = "Solo de este taladro: con uno nuevo vuelven a cero"
+local SIEMPRE = "Tuyas para siempre: no se pierden al cambiar"
+local ULTIMO = "Es el último taladro: estas ya no se pierden"
+local MAXIMO = "No hace falta el máximo"
 
 -- Qué se enseña de cada mejora (icono y texto del efecto por nivel).
 local UPGRADE_INFO = {
@@ -251,7 +268,32 @@ local function lacking(n: number): string
 	return "Te faltan " .. NumberFormat(n) .. (if n == 1 then " moneda" else " monedas")
 end
 
-function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string, arg: any?) -> () })
+-- El taladro de la puerta siguiente, en una frase. corta = en vez del nombre del sitio, «la puerta».
+local function doorText(state, short: boolean): string?
+	local door = Tutorial.puerta(state, Fields, Drills, Regiones, Formulas.basePower(state))
+	if not door then
+		return nil
+	end
+	local place = "Para " .. (if short then "la puerta" else door.nombre)
+	if door.vale then
+		return place .. ", tu taladro ya vale." .. (if door.capas > 0 then string.format(" Pica %d %s más", door.capas, if door.capas == 1 then "capa" else "capas") else "")
+	end
+	return place .. ": " .. Drills[door.taladro].name .. ". "
+		.. (if door.faltan <= 0 then "¡Ya te llega!" elseif short then "Faltan " .. NumberFormat(door.faltan) else lacking(door.faltan))
+end
+
+-- Para qué sirve el taladro siguiente: «Para Bosque de Setas», o «Abre…» si a esa puerta ya solo le falta él.
+local function purpose(state): string?
+	local id = state.drill + 1
+	local zone = Drills[id] and Tutorial.destino(id, Fields, Drills)
+	local door = Tutorial.puerta(state, Fields, Drills, Regiones, Formulas.basePower(state))
+	if zone and zone > (tonumber(state.zones) or 1) then
+		return (if door and door.zona == zone and door.capas == 0 then "Abre " else "Para ") .. Fields[zone].name
+	end
+	return if door and door.antes > 0 then "Y luego, el de la puerta" else nil
+end
+
+function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string, arg: any?, visto: any?, hecho: any?) -> () })
 	local shop = {}
 	local spinners: { (number) -> () } = {}
 	local state = nil
@@ -287,7 +329,16 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	stroke(header, 3)
 	local headerIcon = Icons.new(header, "drill", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(12, 6) })
 	local headerTitle = label(header, { Name = "Titulo", Size = UDim2.new(1, -290, 0, 32), Position = UDim2.fromOffset(60, 10), Text = "TIENDA DE TALADROS", MaxTextSize = 27 })
-	Filigrana.cabecera(header, headerIcon, headerTitle, 0.4)
+	local headerX = Filigrana.cabecera(header, headerIcon, headerTitle, 0.4)
+	-- Bajo el título, la meta: el taladro que pide la puerta (en COMPRAR, qué pasa con las mejoras al cambiar).
+	local headerGoal = label(header, { Name = "Meta", Size = UDim2.new(1, -290, 0, 18), Position = UDim2.new(0, headerX, 0.5, 4), TextColor3 = C.soft, MaxTextSize = 14, Outline = false, ZIndex = 3, Visible = false })
+	local function setGoal(text: string?)
+		headerGoal.Visible = text ~= nil
+		headerGoal.Text = text or ""
+		headerTitle.AnchorPoint = Vector2.new(0, 0.5)
+		headerTitle.Size = UDim2.new(1, -290, 0, if text then 26 else 32)
+		headerTitle.Position = UDim2.new(0, headerX, 0.5, if text then -9 else 0)
+	end
 
 	local wallet = new("Frame", { Name = "Monedas", Size = UDim2.fromOffset(150, 38), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -56, 0.5, 0), BackgroundColor3 = C.well, BorderSizePixel = 0, ZIndex = 3 }, header)
 	corner(wallet, 19)
@@ -336,6 +387,40 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end)
 	end
 
+	---------------------------------------------------------------- comprar
+	local paint: () -> () -- repinta lo que se ve, sin más
+	-- El taladro siguiente: botón superior, tarjeta y móvil.
+	local function buyDrill(button: GuiObject)
+		local drill = state and Drills[state.drill + 1]
+		if not drill then
+			return
+		elseif state.coins < drill.price then
+			nope(button)
+			say(lacking(drill.price - state.coins) .. " para comprarlo")
+			return
+		end
+		CompraTaller.pide(callbacks.request, "Drill", drill.id, { precio = drill.price }, function()
+			nope(button)
+		end)
+	end
+	local function upgradeSeen(kind: string, cost: number)
+		return { precio = cost, nivel = state.upgrades[kind] or 0 }
+	end
+	local function buyUpgrade(button: GuiObject, kind: string)
+		local cost = state and state.upgradeCosts[kind]
+		if not cost then
+			callbacks.request("Upgrade", kind) -- al tope: no compra nada, el servidor contesta por qué
+			return
+		elseif state.coins < cost then
+			nope(button)
+			say(lacking(cost - state.coins) .. " para mejorar")
+			return
+		end
+		CompraTaller.pide(callbacks.request, "Upgrade", kind, upgradeSeen(kind, cost), function()
+			nope(button)
+		end)
+	end
+
 	---------------------------------------------------------------- pestañas
 	local pages: { [string]: Frame } = {}
 	local tabs: { [string]: TextButton } = {}
@@ -343,6 +428,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local asked: string? = nil -- pestaña pedida con shop.open al abrir (gana a la de arranque)
 	local scrollToNext: () -> ()
 	local compactTab: ((string) -> ())? = nil -- lo pone la versión compacta
+	local function paintGoal()
+		if state then
+			setGoal(if currentTab == "Buy" and Drills[state.drill + 1] then "Al cambiar, Potencia y Velocidad vuelven a cero" else doorText(state, true))
+		end
+	end
 	local function selectTab(key: string)
 		currentTab = key
 		if compactTab then
@@ -353,6 +443,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			tabs[name].BackgroundColor3 = if name == key then C.blue else C.card
 			tabs[name].Position = UDim2.new(tabs[name].Position.X.Scale, tabs[name].Position.X.Offset, 0, if name == key then 66 else 68)
 		end
+		paintGoal()
 		if key == "Buy" and frame.Visible then
 			task.defer(scrollToNext)
 		end
@@ -373,60 +464,73 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local current = new("Frame", { Size = UDim2.new(0, 210, 1, 0), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
 	plate(current, 14)
 	label(current, { Size = UDim2.new(1, -20, 0, 16), Position = UDim2.fromOffset(10, 6), Text = "TU TALADRO", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
-	local currentHolder = new("Frame", { Size = UDim2.new(1, -20, 0, 116), Position = UDim2.fromOffset(10, 24), BackgroundTransparency = 1 }, current)
-	local currentName = label(current, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 144), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 20 })
-	local powerStat = statLine(current, "up", 174)
-	local speedStat = statLine(current, "clock", 206)
+	local currentHolder = new("Frame", { Size = UDim2.new(1, -20, 0, 80), Position = UDim2.fromOffset(10, 24), BackgroundTransparency = 1 }, current)
+	local currentName = label(current, { Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 106), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 20 })
+	local powerStat = statLine(current, "up", 133)
+	local speedStat = statLine(current, "clock", 163)
+	local advice = label(current, { Name = "Consejo", Size = UDim2.new(1, -16, 0, 32), Position = UDim2.fromOffset(8, 193), Text = MAXIMO .. ": el taladro nuevo ya pica más", TextColor3 = C.kept, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 13, Outline = false })
 	local currentSpin: ((number) -> ())? = nil
 
 	-- Atajo al taladro nuevo: lleva a la pestaña de comprar (allí se ve qué cambia y se paga).
-	local nextButton, nextTitle = juicyButton(current, { Size = UDim2.new(1, -20, 0, 60), Position = UDim2.new(0, 10, 1, -68), BackgroundColor3 = C.blue }, nil, function()
+	local nextButton, nextTitle = juicyButton(current, { Size = UDim2.new(1, -20, 0, 78), Position = UDim2.new(0, 10, 1, -84), BackgroundColor3 = C.blue }, nil, function()
 		selectTab("Buy")
 	end, 17)
 	nextTitle.Size = UDim2.new(1, -28, 0, 26)
-	nextTitle.Position = UDim2.fromOffset(14, 7)
-	local nextSub = label(nextButton, { Size = UDim2.new(1, -28, 0, 18), Position = UDim2.fromOffset(14, 33), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 14, Outline = false, ZIndex = 2 })
+	nextTitle.Position = UDim2.fromOffset(14, 6)
+	local nextSub = label(nextButton, { Size = UDim2.new(1, -28, 0, 18), Position = UDim2.fromOffset(14, 32), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 14, Outline = false, ZIndex = 2 })
+	local nextFor = label(nextButton, { Name = "Destino", Size = UDim2.new(1, -12, 0, 17), Position = UDim2.fromOffset(6, 52), TextColor3 = C.soft, TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 13, Outline = false, ZIndex = 2 })
 
 	local upgradeRows = {}
 	local kinds = {}
 	for kind in Upgrades do
 		table.insert(kinds, kind)
 	end
+	-- Primero las que se van con el taladro y luego las que se quedan (Upgrades[kind].keep).
 	table.sort(kinds, function(a, b)
+		local ka, kb = Upgrades[a].keep == true, Upgrades[b].keep == true
+		if ka ~= kb then
+			return kb
+		end
 		return Upgrades[a].order < Upgrades[b].order
 	end)
 	-- Con cinco mejoras (las Botas del modo parcelas) las filas se aprietan para caber en la página.
 	local tight = #kinds > 4
-	local rowHeight = if tight then 54 else 66
-	local tileSize, tileY = if tight then 42 else 50, if tight then 6 else 8
-	for i, kind in kinds do
+	local rowHeight = if tight then 50 else 62
+	local tileSize, tileY = if tight then 40 else 48, if tight then 5 else 7
+	local rowY, group = 0, nil
+	local soloTitle
+	for _, kind in kinds do
+		local keeps = Upgrades[kind].keep == true
+		if group ~= keeps then
+			rowY += if group == nil then 0 else 2
+			group = keeps
+			local title = label(upgradePage, { Name = if keeps then "Siempre" else "Solo", Size = UDim2.new(1, -230, 0, 18), Position = UDim2.fromOffset(228, rowY), Text = if keeps then SIEMPRE else SOLO, TextColor3 = if keeps then C.kept else C.soft, MaxTextSize = 14, Outline = false })
+			if not keeps then
+				soloTitle = title
+			end
+			rowY += 20
+		end
 		local info = UPGRADE_INFO[kind] or { icon = "up", effect = "", color = C.blue }
-		local row = new("Frame", { Size = UDim2.new(1, -222, 0, rowHeight), Position = UDim2.fromOffset(222, (i - 1) * (rowHeight + 6)), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
+		local row = new("Frame", { Size = UDim2.new(1, -222, 0, rowHeight), Position = UDim2.fromOffset(222, rowY), BackgroundColor3 = C.card, BorderSizePixel = 0 }, upgradePage)
+		rowY += rowHeight + 4
 		plate(row, 14)
 		local tile = new("Frame", { Size = UDim2.fromOffset(tileSize, tileSize), Position = UDim2.fromOffset(8, tileY), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
 		corner(tile, 12)
 		stroke(tile, 2)
 		Icons.new(tile, info.icon, { Size = UDim2.fromOffset(tileSize - 14, tileSize - 14), Position = UDim2.fromOffset(7, 7) })
 		local textWidth = UDim2.new(1, -202, 0, if tight then 20 else 22)
-		local title = label(row, { Size = textWidth, Position = UDim2.fromOffset(66, if tight then 3 else 5), MaxTextSize = 18 })
-		label(row, { Size = UDim2.new(1, -202, 0, if tight then 14 else 16), Position = UDim2.fromOffset(66, if tight then 23 else 27), Text = info.effect, TextColor3 = C.dim, MaxTextSize = 13, Outline = false })
-		local bar = new("Frame", { Size = UDim2.new(1, -202, 0, if tight then 8 else 10), Position = UDim2.fromOffset(66, if tight then 40 else 48), BackgroundColor3 = C.well, BorderSizePixel = 0 }, row)
+		local title = label(row, { Size = textWidth, Position = UDim2.fromOffset(66, if tight then 2 else 4), MaxTextSize = 18 })
+		local effect = label(row, { Size = UDim2.new(1, -202, 0, if tight then 14 else 16), Position = UDim2.fromOffset(66, if tight then 22 else 26), Text = info.effect, TextColor3 = C.dim, MaxTextSize = 13, Outline = false })
+		local bar = new("Frame", { Size = UDim2.new(1, -202, 0, if tight then 7 else 10), Position = UDim2.fromOffset(66, if tight then 38 else 46), BackgroundColor3 = C.well, BorderSizePixel = 0 }, row)
 		corner(bar, 5)
 		local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = info.color, BorderSizePixel = 0 }, bar)
 		corner(fill, 5)
 		local buy, buyText, buyIcon
-		buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(122, math.min(BUTTON, rowHeight - 8)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, "coin", function()
-			local cost = state and state.upgradeCosts[kind]
-			if cost and state.coins < cost then
-				nope(buy)
-				say(lacking(cost - state.coins) .. " para mejorar")
-				return
-			end
-			callbacks.request("Upgrade", kind)
+		buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(122, math.min(BUTTON, rowHeight - 6)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) }, "coin", function()
+			buyUpgrade(buy, kind)
 		end, 20)
-		upgradeRows[kind] = { title = title, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
+		upgradeRows[kind] = { title = title, effect = effect, fill = fill, buy = buy, buyText = buyText, buyIcon = buyIcon }
 	end
-	label(upgradePage, { Size = UDim2.new(1, -222, 0, 18), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 222, 1, 0), Text = if tight then "Con taladro nuevo se reinician Potencia y Velocidad. Lo demás se conserva." else "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 13, Outline = false, TextXAlignment = Enum.TextXAlignment.Center })
 
 	---------------------------------------------------------------- página: comprar
 	local buyPage = pages.Buy
@@ -448,16 +552,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local barText = label(barBack, { Size = UDim2.new(1, -16, 1, -6), Position = UDim2.fromOffset(8, 3), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 15, Outline = true, ZIndex = 3 })
 	local bannerBuy, bannerBuyText
 	bannerBuy, bannerBuyText = juicyButton(banner, { Size = UDim2.fromOffset(160, BUTTON), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 9) }, "coin", function()
-		local drill = state and Drills[state.drill + 1]
-		if not drill then
-			return
-		end
-		if state.coins < drill.price then
-			nope(bannerBuy)
-			say(lacking(drill.price - state.coins) .. " para comprarlo")
-			return
-		end
-		callbacks.request("Drill")
+		buyDrill(bannerBuy)
 	end, 20)
 
 	local list = new("ScrollingFrame", {
@@ -501,12 +596,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				return
 			end
 			if drill.id == state.drill + 1 then
-				if state.coins < drill.price then
-					nope(buy)
-					say(lacking(drill.price - state.coins) .. " para comprarlo")
-					return
-				end
-				callbacks.request("Drill")
+				buyDrill(buy)
 			elseif drill.id > state.drill + 1 then
 				nope(buy)
 				say("Antes toca comprar: " .. Drills[state.drill + 1].name)
@@ -592,13 +682,27 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 
 		-- MEJORAR: tu taladro, las cuatro mejoras y el atajo al taladro nuevo.
 		local upList = lists.Upgrade
-		local mine = box(upList, 52, 1)
+		local mine = box(upList, 52, 0)
+		mine.Name = "Mio"
 		compact.mineName = label(mine, { Size = UDim2.new(1, -16, 0, 24), Position = UDim2.fromOffset(8, 4), MaxTextSize = 20 })
 		compact.mineStats = label(mine, { Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 29), TextColor3 = C.dim, MaxTextSize = 15, Outline = false })
+		compact.goal = label(mine, { Name = "Meta", Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 29), TextColor3 = C.soft, MaxTextSize = 15, Outline = false, TextWrapped = true, Visible = false })
+		-- Un cartel encabeza cada grupo, como en la completa.
+		local function heading(name: string, text: string, order: number, color: Color3): TextLabel
+			return label(upList, { Name = name, Size = UDim2.new(1, -8, 0, 20), Text = text, TextColor3 = color, MaxTextSize = 14, Outline = false, TextWrapped = true, LayoutOrder = order })
+		end
+		compact.solo = heading("Solo", SOLO .. ". " .. MAXIMO .. ".", 1, C.soft)
 		compact.rows = {}
-		for i, kind in kinds do
+		local order, kept = 1, false
+		for _, kind in kinds do
+			order += 1
+			if Upgrades[kind].keep and not kept then
+				kept = true
+				compact.siempre = heading("Siempre", SIEMPRE, order, C.kept)
+				order += 1
+			end
 			local info = UPGRADE_INFO[kind] or { icon = "up", effect = "", color = C.blue }
-			local row = box(upList, 64, 1 + i)
+			local row = box(upList, 64, order)
 			local tile = new("Frame", { Size = UDim2.fromOffset(44, 44), Position = UDim2.fromOffset(8, 10), BackgroundColor3 = info.color, BorderSizePixel = 0 }, row)
 			corner(tile, 10)
 			stroke(tile, 2)
@@ -607,13 +711,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local sub = label(row, { Size = UDim2.new(1, -68, 0, 18), Position = UDim2.fromOffset(60, 34), TextColor3 = C.dim, MaxTextSize = 16, Outline = false })
 			local buy, buyText, buyIcon
 			buy, buyText, buyIcon = juicyButton(row, { Size = UDim2.fromOffset(116, 48), Position = UDim2.fromOffset(0, 0) }, "coin", function()
-				local cost = state and state.upgradeCosts[kind]
-				if cost and state.coins < cost then
-					nope(buy)
-					say(lacking(cost - state.coins) .. " para mejorar")
-					return
-				end
-				callbacks.request("Upgrade", kind)
+				buyUpgrade(buy, kind)
 			end, 20)
 			compact.rows[kind] = { row = row, title = title, sub = sub, buy = buy, buyText = buyText, buyIcon = buyIcon }
 		end
@@ -625,8 +723,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compact.shortcut = shortcut
 		compact.shortcutTitle = shortcutTitle
 		compact.shortcutSub = label(shortcut, { Size = UDim2.new(1, -28, 0, 20), Position = UDim2.fromOffset(14, 33), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 16, Outline = false, ZIndex = 2 })
-		local upNote = label(upList, { Size = UDim2.new(1, -8, 0, 44), Text = if tight then "Con taladro nuevo se reinician Potencia y Velocidad. Lo demás se conserva." else "Con taladro nuevo se reinician Potencia y Velocidad. Mochila y Suerte se conservan.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 21 })
+		local upNote = label(upList, { Size = UDim2.new(1, -8, 0, 40), Text = "El taladro nuevo, sin mejoras, ya pica más que este al máximo.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 21 })
 		upNote.Name = "Nota"
+		compact.note = upNote
 
 		-- COMPRAR: el taladro siguiente bien grande y debajo la lista de todos.
 		local buyList = lists.Buy
@@ -649,20 +748,11 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		compact.hint = label(card, { Name = "Aviso", Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 118), TextXAlignment = Enum.TextXAlignment.Center, MaxTextSize = 17, Outline = false })
 		local cardBuy, cardBuyText
 		cardBuy, cardBuyText = juicyButton(card, { Name = "Comprar", Size = UDim2.new(1, -16, 0, BUTTON), Position = UDim2.fromOffset(8, 144) }, "coin", function()
-			local drill = state and Drills[state.drill + 1]
-			if not drill then
-				return
-			end
-			if state.coins < drill.price then
-				nope(cardBuy)
-				say(lacking(drill.price - state.coins) .. " para comprarlo")
-				return
-			end
-			callbacks.request("Drill")
+			buyDrill(cardBuy)
 		end, 22)
 		compact.cardBuy = cardBuy
 		compact.cardBuyText = cardBuyText
-		local buyNote = label(buyList, { Size = UDim2.new(1, -8, 0, 36), Text = "Al cambiar de taladro, Potencia y Velocidad vuelven a 0.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 })
+		local buyNote = label(buyList, { Size = UDim2.new(1, -8, 0, 40), Text = "Al cambiar de taladro, Potencia y Velocidad vuelven a cero. Lo demás se queda.", TextColor3 = C.dim, MaxTextSize = 14, Outline = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 })
 		buyNote.Name = "Nota"
 
 		compact.drills = {}
@@ -678,11 +768,46 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			compact.drills[drill.id] = { row = row, name = name, stroke = row:FindFirstChildOfClass("UIStroke"), tag = tag, tagText = tagText }
 		end
 
+		-- Tu taladro y lo que pide la puerta: en dos líneas si hay ancho; si no, una debajo de otra. También decide
+		-- cuánto ocupa el primer cartel. Cambia con la pantalla y con lo que toque decir.
+		local content = 0
+		function compact.arrangeGoal(width: number?)
+			content = width or content
+			if content <= 0 or not state then
+				return
+			end
+			local wide = content >= 420
+			local text = doorText(state, wide and content < 530)
+			compact.goal.Visible = text ~= nil
+			compact.goal.Text = text or ""
+			if wide then
+				compact.mineName.Size = UDim2.new(0.5, -12, 0, 24)
+				compact.mineStats.Size = UDim2.new(0.5, -12, 0, 24)
+				compact.mineStats.Position = UDim2.new(0.5, 4, 0, 4)
+				compact.mineStats.TextXAlignment = Enum.TextXAlignment.Right
+				compact.goal.Size = UDim2.new(1, -16, 0, 18)
+				compact.goal.Position = UDim2.fromOffset(8, 30)
+				mine.Size = UDim2.new(1, 0, 0, if text then 52 else 32)
+			else
+				compact.mineName.Size = UDim2.new(1, -16, 0, 24)
+				compact.mineStats.Size = UDim2.new(1, -16, 0, 18)
+				compact.mineStats.Position = UDim2.fromOffset(8, 29)
+				compact.mineStats.TextXAlignment = Enum.TextXAlignment.Left
+				compact.goal.Size = UDim2.new(1, -16, 0, 36)
+				compact.goal.Position = UDim2.fromOffset(8, 50)
+				mine.Size = UDim2.new(1, 0, 0, if text then 92 else 52)
+			end
+			local last = Drills[state.drill + 1] == nil
+			compact.solo.Text = if last then ULTIMO else SOLO .. ". " .. MAXIMO .. "."
+			compact.solo.Size = UDim2.new(1, -8, 0, if last or content >= 530 then 20 else 36)
+			compact.note.Visible = not last
+		end
+
 		-- Coloca la cabecera, las pestañas y las filas según el espacio libre (en píxeles reales).
 		function compact.arrange(space: Vector2)
 			local inner = space.X - COMPACT_MARGIN * 2 - COMPACT_PAD * 2
 			local content = inner - 6 -- barra de desplazamiento
-			local wideBar = inner >= 480
+			local wideBar = inner >= 440 -- con 480 de pantalla, dos filas de cabecera dejaban la lista en 104 de alto
 			local top
 			if wideBar then
 				-- [MEJORAR][COMPRAR][monedas] ............ [X]
@@ -716,6 +841,8 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				page.Position = UDim2.fromOffset(0, top)
 				page.Size = UDim2.new(1, 0, 1, -top)
 			end
+
+			compact.arrangeGoal(content)
 
 			-- Mejoras: en una línea si cabe el botón al lado; si no, el botón debajo, a lo ancho.
 			local wideRows = content >= 420
@@ -788,6 +915,21 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	-- Desplaza la cuadrícula hasta el taladro que toca (o el último, si ya los tienes todos).
 	-- En la compacta el taladro siguiente va arriba del todo: basta con volver al principio.
 	local compactMode = false
+	-- Quien pide «Mejorar» al abrir (el puesto de la Mochila y la guía) viene por la Mochila, que en móvil queda bajo
+	-- el borde: la lista baja hasta ella. Con las medidas puestas, no las del dibujo, que aún no está hecho.
+	local function scrollToBag()
+		local target = compact.rows.Backpack
+		if not (compactMode and frame.Visible and currentTab == "Upgrade" and target) then
+			return
+		end
+		local y = 0
+		for _, item in compact.lists.Upgrade:GetChildren() do
+			if item:IsA("GuiObject") and item.Visible and item.LayoutOrder < target.row.LayoutOrder then
+				y += item.Size.Y.Offset + 8
+			end
+		end
+		compact.lists.Upgrade.CanvasPosition = Vector2.new(0, math.max(y - 28, 0)) -- 28: su cartel también se ve
+	end
 	scrollToNext = function()
 		if not state or not frame.Visible then
 			return
@@ -819,6 +961,17 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		parts.buyIcon.Visible = iconName ~= nil -- Filigrana.conjunto vuelve a centrar lo que quede
 	end
 
+	-- Qué da la mejora. La Mochila, con su cuenta hecha («Caben 25 → 35»): josemi no veía que esta
+	-- fila era la que daba más sitio.
+	local function effectText(kind: string): string
+		local info = UPGRADE_INFO[kind]
+		if kind == "Backpack" and state.backpackCapacity then
+			local now = NumberFormat(state.backpackCapacity)
+			return if state.backpackNext then "Caben " .. now .. "  →  " .. NumberFormat(state.backpackNext) else "Caben " .. now
+		end
+		return if info then info.effect else ""
+	end
+
 	-- Lo que dice cada mejora (lo comparten las dos versiones).
 	local function upgradeView(kind: string)
 		local up = Upgrades[kind]
@@ -826,17 +979,21 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		local cost = state.upgradeCosts[kind]
 		local cap = (state.upgradeCaps and state.upgradeCaps[kind]) or Formulas.upgradeCap(state, kind)
 		local view = { level = level, cap = cap, title = string.format("%s  ·  Nv. %d/%d", up.name, level, cap) }
-		local info = UPGRADE_INFO[kind]
+		view.effect = effectText(kind)
 		if not cost then
 			view.button, view.color, view.icon = if level < up.maxLevel then "Otro taladro" else "MÁXIMO", C.grey, nil
 			view.sub = if level < up.maxLevel then "Sube más con un taladro nuevo" else "Al máximo"
+		elseif CompraTaller.pidiendo("Upgrade", kind, upgradeSeen(kind, cost)) then
+			view.button, view.color, view.icon = CompraTaller.ESPERA, C.grey, nil
+			view.sub = view.effect
 		elseif state.coins >= cost then
 			-- Una sola acción verde: lo que puedes pagar ya. Si no, cuánto te falta.
 			view.button, view.color, view.icon = NumberFormat(cost), C.green, "coin"
-			view.sub = if info then info.effect else ""
+			view.sub = view.effect
 		else
-			view.button, view.color, view.icon = "Faltan " .. NumberFormat(cost - state.coins), C.grey, "coin"
-			view.sub = "Precio " .. NumberFormat(cost) .. (if info then "  ·  " .. info.effect else "")
+			-- Sin la moneda: con ella, «Faltan 403.77K» se quedaba en letra de 8.
+			view.button, view.color, view.icon, view.lacks = "Faltan " .. NumberFormat(cost - state.coins), C.grey, nil, true
+			view.sub = "Precio " .. NumberFormat(cost) .. (if view.effect ~= "" then "  ·  " .. view.effect else "")
 		end
 		return view
 	end
@@ -849,14 +1006,16 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end
 		local missing = upcoming.price - state.coins
 		local ready = missing <= 0
+		local waiting = CompraTaller.pidiendo("Drill", upcoming.id, { precio = upcoming.price })
 		return {
 			drill = upcoming,
 			missing = missing,
 			ready = ready,
+			waiting = waiting,
 			ratio = math.clamp(state.coins / upcoming.price, 0, 1),
 			bar = NumberFormat(state.coins) .. " / " .. NumberFormat(upcoming.price),
-			button = if ready then "COMPRAR " .. NumberFormat(upcoming.price) else "Faltan " .. NumberFormat(missing),
-			color = if ready then C.green else C.grey,
+			button = if waiting then CompraTaller.ESPERA elseif ready then "COMPRAR " .. NumberFormat(upcoming.price) else "Faltan " .. NumberFormat(missing),
+			color = if ready and not waiting then C.green else C.grey,
 			hint = if ready then "¡Ya puedes comprarlo!" else lacking(missing),
 		}
 	end
@@ -871,6 +1030,7 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local _, spin = showcase(currentHolder, Drills[state.drill], { Size = UDim2.fromScale(1, 1) })
 			currentSpin = spin
 		end
+		paintGoal()
 		currentName.Text = state.drillName
 		powerStat.Text = "Potencia " .. NumberFormat(state.power, true)
 		speedStat.Text = string.format("%.2f golpes/s", state.hitsPerSecond)
@@ -883,19 +1043,27 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 				row.shownLevel = view.level
 				TweenService:Create(row.fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(math.min(view.level / view.cap, 1), 1) }):Play()
 			end
+			if row.effect.Text ~= view.effect then
+				row.effect.Text = view.effect
+				row.effect.TextColor3 = if kind == "Backpack" then C.text else C.dim
+			end
 			setButton(row, view.button, view.color, view.icon)
 		end
 
 		-- El taladro que toca: atajo en «Mejorar» y tarjeta grande en «Comprar».
 		local nextOne = nextView()
+		advice.Visible = nextOne ~= nil
+		soloTitle.Text = if nextOne then SOLO else ULTIMO
 		if nextOne then
+			local use = purpose(state)
 			nextButton.Visible = true
+			nextFor.Text = use or ""
 			nextButton.BackgroundColor3 = if nextOne.ready then C.green else C.blue
 			nextTitle.Text = if nextOne.ready then "¡TALADRO NUEVO!" else "TALADRO NUEVO"
 			nextSub.Text = if nextOne.ready then "Ya puedes comprarlo" else lacking(nextOne.missing)
 			nextSub.TextColor3 = if nextOne.ready then C.text else C.dim
 
-			bannerTag.Text = "SIGUIENTE TALADRO"
+			bannerTag.Text = "Siguiente taladro" .. (if use then "  ·  " .. string.lower(string.sub(use, 1, 1)) .. string.sub(use, 2) else "")
 			bannerName.Text = nextOne.drill.name
 			bannerBars.set(state.leap)
 			if bannerShown ~= nextOne.drill.id then
@@ -936,7 +1104,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			elseif id < state.drill then
 				setButton(parts, "SUPERADO", C.grey, nil)
 			elseif isNext then
-				if state.coins >= drill.price then
+				if nextOne and nextOne.waiting then
+					setButton(parts, CompraTaller.ESPERA, C.grey, nil)
+				elseif state.coins >= drill.price then
 					setButton(parts, NumberFormat(drill.price), C.green, "Coin")
 				else
 					setButton(parts, "Faltan " .. NumberFormat(drill.price - state.coins), C.grey, "Coin")
@@ -952,13 +1122,14 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 	local compactDrill: ((number) -> ())? = nil
 	local function renderCompact()
 		compact.wallet.Text = NumberFormat(state.coins)
+		compact.arrangeGoal()
 		compact.mineName.Text = state.drillName
 		compact.mineStats.Text = "Potencia " .. NumberFormat(state.power, true) .. "  ·  " .. string.format("%.2f golpes/s", state.hitsPerSecond)
 		for kind, r in compact.rows do
 			local view = upgradeView(kind)
 			r.title.Text = view.title
 			r.sub.Text = view.sub
-			r.sub.TextColor3 = if view.color == C.grey and view.icon then C.gold else C.dim
+			r.sub.TextColor3 = if view.lacks then C.gold else C.dim
 			setButton(r, view.button, view.color, view.icon)
 		end
 
@@ -970,9 +1141,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			compact.shortcut.BackgroundColor3 = if nextOne.ready then C.green else C.blue
 			compact.shortcutTitle.Text = (if nextOne.ready then "¡TALADRO NUEVO!" else "TALADRO NUEVO") .. "  >"
 			compact.shortcutSub.Text = if nextOne.ready then "Ya puedes comprarlo" else lacking(nextOne.missing)
-			compact.cardTag.Text = "SIGUIENTE TALADRO"
+			compact.cardTag.Text = purpose(state) or "SIGUIENTE TALADRO"
 			compact.cardName.Text = nextOne.drill.name
-			compact.cardPower.Text = "Potencia " .. NumberFormat(nextOne.drill.power, true) .. "  (ahora " .. NumberFormat(Drills[state.drill].power, true) .. ")"
+			compact.cardPower.Text = "Potencia " .. NumberFormat(nextOne.drill.power, true) .. " (ahora " .. NumberFormat(Drills[state.drill].power, true) .. ")"
 			compact.bars.set(state.leap)
 			compact.barFill.Size = UDim2.new(nextOne.ratio, -6, 1, -6)
 			compact.barFill.Visible = state.coins > 0
@@ -1018,6 +1189,19 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 		end
 	end
 
+	paint = function()
+		-- Cerrada no se repinta: el estado llega varias veces por segundo mientras picas y
+		-- aquí hay 14 tarjetas, 4 filas y sus animaciones. Se pone al día al abrirse.
+		if not state or not frame.Visible then
+			return
+		elseif compactMode then
+			renderCompact()
+		else
+			renderFull()
+		end
+	end
+	CompraTaller.alCambiar(paint) -- también si la compra se ha pedido desde la mochila
+
 	function shop.render(newState)
 		-- Taladro recién comprado: la tienda se aparta sola para verlo encajar en la mano y probarlo.
 		if state and newState.drill > state.drill and frame.Visible then
@@ -1028,15 +1212,9 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			end)
 		end
 		state = newState
-		-- Cerrada no se repinta: el estado llega varias veces por segundo mientras picas y
-		-- aquí hay 14 tarjetas, 4 filas y sus animaciones. Se pone al día al abrirse.
+		paint()
 		if not frame.Visible then
 			return
-		end
-		if compactMode then
-			renderCompact()
-		else
-			renderFull()
 		end
 		-- Al comprar un taladro, la lista salta al siguiente.
 		if scrolledFor ~= state.drill and currentTab == "Buy" then
@@ -1115,8 +1293,13 @@ function DrillShop.create(gui: ScreenGui, callbacks: { request: (action: string,
 			local wanted = asked or frame:GetAttribute("AbrirEn")
 			asked = nil
 			local upcoming = state and Drills[state.drill + 1]
+			compact.lists.Upgrade.CanvasPosition = Vector2.zero
 			if type(wanted) == "string" and pages[wanted] then
 				selectTab(wanted)
+				if wanted == "Upgrade" then
+					task.defer(scrollToBag)
+					task.delay(0.1, scrollToBag) -- la primera vez, la lista aún no sabe lo que mide
+				end
 			elseif upcoming and state and state.coins >= upcoming.price then
 				selectTab("Buy")
 			else

@@ -4,6 +4,7 @@
 --   * Destello blanco corto, «¡RENACISTE!» que entra con rebote y estrellas que salen en corona.
 --   * Dura 1,6 s, no captura toques y no tapa el juego más de lo necesario: se puede seguir.
 --   * Con «reducir movimiento»: sin destello ni estrellas; el cartel aparece y se va.
+--   * Con «reducir destellos»: todo menos el destello blanco.
 -- Los demás jugadores ya reciben un aviso del servidor («¡X ha renacido!»).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Icons = require(Shared.Icons)
 local Motion = require(script.Parent.Motion)
+local RockFeel = require(script.Parent.RockFeel)
 local SoundController = require(script.Parent.SoundController)
 local UiKit = require(script.Parent.UiKit)
 
@@ -36,7 +38,7 @@ function RenacerFx.play(times: number?)
 	gui:ClearAllChildren()
 	gui.Enabled = true
 	local reduced = Motion.reduced()
-	if not reduced then
+	if not reduced and not RockFeel.reducedFlashes() then
 		local flash = UiKit.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.35, BorderSizePixel = 0, Active = false }, gui)
 		Motion.tween(flash, 0.3, { BackgroundTransparency = 1 })
 	end

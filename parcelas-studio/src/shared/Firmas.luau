@@ -13,6 +13,7 @@ local Fields = require(Config.Fields)
 local Treasures = require(Config.Treasures)
 local LuckyBlock = require(Config.LuckyBlock)
 local Miners = require(Config.Miners)
+local Sonidos = require(Config.Sonidos)
 
 local Firmas = {}
 local T = Assets.Takes
@@ -41,6 +42,24 @@ for name, id in Assets.Propios.instrumentos do
 		INSTRUMENTS[name] = { { id, 0, 1 }, 1, INSTRUMENTS[name][3], INSTRUMENTS[name][4] }
 	end
 end
+
+-- Con los sonidos propios instalados, la orquesta entera es la nuestra, afinada en do. Si llegan tarde, las partituras que
+-- ya estaban escritas para la otra se vuelven a escribir la próxima vez que se pidan.
+local scores, escritas = {}, {}
+local function afina()
+	for name in table.clone(INSTRUMENTS) do
+		INSTRUMENTS[name] = Sonidos.instrumento(name) or INSTRUMENTS[name]
+	end
+	for name in escritas do
+		scores[name] = nil
+	end
+end
+afina()
+Sonidos.alLlegar(function(tarde: boolean)
+	if tarde then
+		afina()
+	end
+end)
 
 -- Cómo suena la melodía según de qué está hecho el mineral, y qué adorno lleva si es raro.
 local TIMBRE = {
@@ -156,11 +175,10 @@ local function register(name, score, volume)
 	return name
 end
 
-local scores = {}
 Firmas.scores = scores -- partituras ya escritas (pruebas y tools/audio)
 local function once(name, write, volume)
 	if not scores[name] then
-		scores[name] = write()
+		scores[name], escritas[name] = write(), true
 		register(name, scores[name], volume)
 	end
 	return name
@@ -173,6 +191,12 @@ for fieldIndex, field in Fields do
 		local material = Assets.RockMaterial[rock.id] or Assets.ThemeMaterial[field.theme] or Assets.OreMaterial[rock.ore] or "stone"
 		ores[rock.id] = { field = fieldIndex, rarity = math.clamp(rarity, 1, 5), region = field.region or 1, timbre = TIMBRE[material] or TIMBRE.stone }
 	end
+end
+
+-- Tono de la zona de un mineral, en semitonos: lo que lleva nota al picarlo va en ese tono.
+function Firmas.keyOf(id): number
+	local ore = ores[id]
+	return if ore then cycle(KEYS, ore.field) else 0
 end
 
 local function oreTune(ore, from, key)
@@ -276,13 +300,14 @@ function Firmas.forLucky(id)
 	for index, prize in LuckyBlock.PRIZES do
 		if prize.id == id then
 			return once("suerte_" .. id, function()
-				local score = newScore()
-				for i, at in { 0, 0.14, 0.24 } do
+				local score, own = newScore(), Sonidos.listos()
+				local from = if own then 0.8 else 0.34 -- el estallido propio ya gira y acaba en do: el premio le contesta
+				for i, at in if own then {} else { 0, 0.14, 0.24 } do
 					add(score, "madera", 12 + i, at, 0.8)
 				end
-				add(score, LUCKY_OBJECT[prize.kind] or "monedas", 0, 0.34, 0.9)
+				add(score, LUCKY_OBJECT[prize.kind] or "monedas", 0, from, 0.9)
 				local rarity = rarityOf(prize.rarity)
-				return compose(score, { tune = cycle(TUNES[rarity], index), key = cycle(KEYS, index + 6), step = STEP[rarity], from = 0.34, timbre = { "campana" }, rarity = rarity, grade = math.min(rarity + 2, 7) })
+				return compose(score, { tune = cycle(TUNES[rarity], index), key = if own then 0 else cycle(KEYS, index + 6), step = STEP[rarity], from = from, timbre = { "campana" }, rarity = rarity, grade = math.min(rarity + 2, 7) })
 			end)
 		end
 	end

@@ -9,14 +9,16 @@
 --   actor:light(0)      -- 0 = silueta negra, 1 = su color
 --   actor:eyes("on")    -- "off", "on" o "happy"; con la silueta apagada solo brillan ellos
 --   actor:peek(true)    -- solo cuerpo y cabeza (dentro de la caja no caben brazos ni patas)
--- Posturas, de 0 a 1: fold (plegado), squash (agachado, con peso), drill (trabaja), joy (celebra),
+-- Posturas, de 0 a 1: fold (plegado), squash (agachado, con peso), drill (trabaja), joy (celebra), alza (los taladros al cielo),
 -- punch (puñetazo de los de combate: articulación "Arm").
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Models = require(ReplicatedStorage:WaitForChild("Shared").Models)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Models = require(Shared.Models)
+local Bag = require(Shared.MochilaMinero)
 
 local C, A = CFrame.new, CFrame.Angles
-local sin, abs = math.sin, math.abs
+local sin, cos, abs = math.sin, math.cos, math.abs
 local SHADOW = Color3.fromRGB(12, 13, 22)
 local STEPS = 12 -- la silueta se aclara a saltos: no se repinta cada pieza en cada fotograma
 local HIDDEN = { LegL = true, LegR = true, Wheel = true, ArmL = true, ArmR = true, Bit = true, Orbit = true, Prop = true }
@@ -33,6 +35,12 @@ end
 function EscenaRobot.new(robot: string | Model, size: number, fit: number?)
 	local model = if typeof(robot) == "Instance" then robot else Models.miner(robot)
 	model:PivotTo(CFrame.identity)
+	-- Con su mochila puesta, como en la mina. Antes de leer las uniones, para que cuelgue del cuerpo.
+	local body = if typeof(robot) == "string" then model:FindFirstChild("Body") else nil
+	local spine = body and body:FindFirstChild("Joint")
+	if spine then
+		Bag.mount(model, body, spine.C0)
+	end
 	local _, bounds = model:GetBoundingBox()
 	local scale = math.clamp(size / math.max(bounds.X, bounds.Y, bounds.Z, 0.1), 0.05, 20)
 	if fit then
@@ -107,6 +115,9 @@ function EscenaRobot.new(robot: string | Model, size: number, fit: number?)
 	if floor == math.huge then
 		floor = 0
 	end
+	for _, node in self.order do -- ¿lleva taladro también en el brazo izquierdo?
+		self.both = self.both or (node.name == "Bit" and node.parent.name == "ArmL")
+	end
 	-- Origen de la escena: el punto del suelo bajo el centro del robot.
 	self.origin = C(-middle.X, -floor, -middle.Z)
 	self.height = 2 * (middle.Y - floor)
@@ -145,14 +156,16 @@ local function pose(self, node, p)
 		if self.flyer then
 			return C(0, fold * 0.7 * s - pump, 0)
 		end
-		return C(0, 0, -pump) * A(joy * 1.05 - fold * 1.35 - squash * 0.25 + sin(t * 2.1 + 0.6) * 0.05, 0, 0)
+		return C(0, 0, -pump) * A(math.max(joy * 1.05, (p.alza or 0) * 1.6) - fold * 1.35 - squash * 0.25 + sin(t * 2.1 + 0.6) * 0.05, 0, 0)
+	elseif name == "ArmL" and self.both then -- el otro taladro, a contratiempo
+		return C(0, 0, -drill * (0.12 - 0.12 * sin(t * 17)) * s) * A(math.max(joy * 1.05, (p.alza or 0) * 1.6) - fold * 1.35 - squash * 0.25 + sin(t * 2.1) * 0.05, 0, 0)
 	elseif name == "ArmL" then
-		return A(joy * 1.5 - fold * 1.35 - squash * 0.25 + drill * 0.25 + sin(t * 2.1) * 0.06, 0, 0)
+		return A(math.max(joy * 1.5, (p.alza or 0) * 1.6) - fold * 1.35 - squash * 0.25 + drill * 0.25 + sin(t * 2.1) * 0.06, 0, 0)
 	elseif name == "LegL" or name == "LegR" then
 		local stride = (if name=="LegR" then 1 else -1)*(p.stride or 0)
 		return C(0, (fold*.5 + (p.tuck or 0)*.26)*s, stride*.34*s) * A(stride*.28,0,-stride*.1)
 	elseif name == "Bit" then
-		return A(0, 0, if node.index % 2 == 0 then self.spin else -self.spin)
+		return A(0, 0, (node.part:GetAttribute("Giro") or (if node.index % 2 == 0 then 1 else -1)) * self.spin)
 	elseif name == "Prop" then
 		return A(0, (if node.index % 2 == 0 then 1 else -1) * t * 24, 0)
 	elseif name == "Orbit" then
@@ -164,7 +177,7 @@ end
 function EscenaRobot:place(ground: CFrame, p, dt: number?)
 	dt = dt or 0
 	self.clock += dt
-	self.spin = (self.spin + dt * (2 + (p.drill or 0) * 26)) % (math.pi * 2)
+	self.spin = (self.spin + dt * (2 + math.max(p.drill or 0, p.alza or 0) * 26)) % (math.pi * 2)
 	self.root.world = ground * self.origin
 	for _, item in self.root.parts do
 		item.part.CFrame = self.root.world * item.at

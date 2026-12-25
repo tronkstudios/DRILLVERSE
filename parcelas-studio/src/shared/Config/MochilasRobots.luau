@@ -1,9 +1,14 @@
 -- Una mochila por ayudante. La clave persiste aunque se reconstruyan sus piezas.
 -- Solo se guardan las menas y su valor. El recorrido visual vive en el servidor.
 local Packs = {}
-Packs.CAPACITY = 12 -- tres rocas normales
-Packs.FIRST = 4
-Packs.EVERY = 18
+Packs.CAPACITY = 12
+-- Un mineral cada ORE segundos: la mochila se llena en 48 s y el viaje completa el minuto. Así cada venta trae
+-- lo que la ventana dice que gana ese robot por minuto (antes, un goteo de +5, +7 y +7; josemi, 25-12).
+Packs.ORE = 4
+Packs.ORE_FIRST = .7 -- la primera carga de la partida, seguida: se ve el ciclo entero en 15 segundos
+Packs.GIFT = 40 -- y trae ya lo de 40 segundos (una sola vez): que la primera venta se note
+Packs.FIRST = 4 -- segundos desde el primer mineral hasta salir: la primera vez, y con lo que quedó de otro día
+Packs.EVERY = 80 -- con la mochila sin llenar, como mucho esto
 Packs.PICK = .85
 Packs.DROP = 1.05
 Packs.SPEED = 17

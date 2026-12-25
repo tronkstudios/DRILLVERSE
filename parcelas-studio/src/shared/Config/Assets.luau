@@ -113,7 +113,8 @@ Assets.Sounds = {
 	error = { gap = 0.6, layers = { { takes = { { 15675075163, 0, 1.6 } }, volume = 0.9, speed = 0.85, vary = 0 } } },
 	-- Mochila llena / no se puede picar. gap 1 s: suena al momento en cada pulsación nueva
 	-- (DrillController) y el aviso del servidor que llega justo después no lo repite.
-	bag_full = { gap = 1, priority = 3, layers = { { takes = { { 9113259885, 0.24, 2.5 } }, volume = 1, vary = 0.02, cut = 0.7 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 0.8, speed = 0.7, vary = 0, delay = 0.18 } } },
+	-- «No, no»: dos golpes graves que bajan (josemi, 25-12: «el sonido más como de denegación»).
+	bag_full = { gap = 0.4, priority = 3, layers = { { takes = { { 15675075163, 0, 1.6 } }, volume = 0.9, speed = 0.66, vary = 0, cut = 0.13 }, { takes = { { 15675075163, 0, 1.6 } }, volume = 1, speed = 0.5, vary = 0, delay = 0.15, cut = 0.3 } } },
 	-- Premios. reveal_1 ... reveal_5 = común, poco común, raro, épico, legendario (o mejor)
 	-- Misión hecha o premio: redoble de madera, monedas y una nota alta (antes era el mismo «tarán» que
 	-- la racha grande, la zona nueva y subir de nivel).

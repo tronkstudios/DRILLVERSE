@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Gacha = require(Shared.Config.Gacha)
 local Legacy = require(Shared.Config.Legacy)
 local Miners = require(Shared.Config.Miners)
 local Products = require(Shared.Config.Products)
@@ -20,6 +21,7 @@ local Formulas = require(Shared.Formulas)
 
 local DataService = require(script.Parent.DataService)
 local MissionService = require(script.Parent.MissionService)
+local MinaNiveles = require(script.Parent.MinaNiveles)
 
 local LegacyService = {}
 local GameService
@@ -111,8 +113,16 @@ function LegacyService.reset(data, relic)
 	data.stored = {}
 	data.mine = { Level = 0, Slots = 0, Respawn = 0, ExtraSlots = data.mine.ExtraSlots, Escort = 0 }
 	data.zones = 1
-	-- Los huecos de misiones se vuelven a ganar (los del pase VIP los suma Formulas.mineSlots).
-	data.questSlots = 0
+	data.capas = {} -- otra vida: las capas se vuelven a picar (Config/Regiones)
+	-- Los huecos de misiones se vuelven a ganar (los del pase VIP los suma Formulas.mineSlots). Los del Robodéx no: sus
+	-- premios se cobran una vez en la vida, así que se quedan.
+	data.questSlots = Gacha.dexSlots(data)
+	-- A dónde estaba enviado cada tipo de robot, tampoco pasa: el Minibot que llegaba después amanecía en la mina
+	-- privada sin que nadie lo enviara.
+	if type(data.minasPrivadas) == "table" then
+		data.minasPrivadas.robots = {}
+	end
+	data.robotMine = nil
 	data.missions = {}
 	data.boardLevels = {}
 	data.quests = {}
@@ -189,6 +199,7 @@ function actions.Pass(player, data, arg)
 	local lost = { coins = data.coins, drill = data.drill, zones = data.zones, robots = robots }
 	local relicLevel = relic and data.minerLevels[relic] or 0
 	LegacyService.reset(data, relic)
+	MinaNiveles.olvida(player) -- ni lo que llevaba de la fila a medias
 	legacy.gen += 1
 	legacy.era += 1
 	legacy.name = heir.name
@@ -443,7 +454,19 @@ local function onRequest(player, action, arg)
 	if not data or not handler then
 		return false
 	end
+	if action ~= "Info" and not DataService.abierta(player) then -- ya se ha guardado para irse: aquí se diría que sí y allí no estaría
+		return false, "Estás de viaje. Prueba otra vez al llegar"
+	end
+	-- El relevo no se cruza con una compra a medio guardar: si fallaba, sus monedas volvían a la era nueva, y si tardaba,
+	-- su robot entraba en ella. Y mientras el relevo se guarda no empieza ninguna (josemi, 25-12).
+	local aparte = action == "Pass"
+	if aparte and not DataService.apartar(player) then
+		return false, "Guardando tu partida. Prueba otra vez en unos segundos"
+	end
 	local ok, success, result = pcall(handler, player, data, arg)
+	if aparte then -- también si ha fallado: si no, no podría volver a comprar
+		DataService.soltar(player)
+	end
 	if not ok then
 		warn("[LegacyService]", success)
 		return false

@@ -1,9 +1,13 @@
--- Minas privadas: reparte las parcelas, pone el nombre del dueño y mantiene sus rocas.
+-- Minas privadas: reparte las ocho minas del valle, pone el nombre del dueño y mantiene sus rocas.
 -- Las rocas llevan el atributo OwnerId: solo las pican su dueño y sus robots.
+-- Modo parcelas: sin rocas. La mina se da al abrir la segunda parcela y ahí pican los robots que manda su dueño
+-- (MinerService). Si las ocho están ocupadas, se da la primera que quede libre.
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Fields = require(Shared.Config.Fields)
 local Formulas = require(Shared.Formulas)
 local Models = require(Shared.Models)
+local RobotWork = require(Shared.RobotWork)
+local PARCELAS = require(Shared.Config.Parcelas).ON
 
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
@@ -19,7 +23,7 @@ local owned = {} -- [Player] = { plot, folder, rocks = { [sitio] = roca } }
 
 local function fill(player)
 	local state, data = owned[player], DataService.get(player)
-	if not state or not data then
+	if not state or not data or PARCELAS then
 		return
 	end
 	local field = Fields[Formulas.mineTier(data)]
@@ -37,11 +41,29 @@ local function fill(player)
 	end
 end
 
-function PlotService.assign(player)
-	-- Modo parcelas: no hay mina privada (las del valle antiguo siguen en el mapa). Sin esto los
-	-- robots se iban a picar allí, lejos del jugador, en vez de a su parcela.
-	if owned[player] or require(game:GetService("ReplicatedStorage").Shared.Config.Parcelas).ON then
-		return
+-- Para las guías: una pieza invisible en la entrada, con el dueño apuntado.
+local function guide(player, plot)
+	local point = Instance.new("Part")
+	point.Name = "PuntoGuia"
+	point.Size = Vector3.new(1, 1, 1)
+	point.Transparency = 1
+	point.Anchored, point.CanCollide, point.CanQuery, point.CanTouch = true, false, false, false
+	point.CFrame = plot.cf * CFrame.new(0, MapService.PLOT_FLOOR + 3, -20)
+	point:SetAttribute("Punto", "minaPrivada")
+	point:SetAttribute("Dueno", player.UserId)
+	return point
+end
+
+-- Da una mina al jugador si le toca y queda alguna. Contesta true si se la acaba de dar.
+function PlotService.assign(player): boolean
+	if owned[player] then
+		return false
+	end
+	if PARCELAS then
+		local data = DataService.get(player)
+		if not data or RobotWork.seats(data) == 0 then
+			return false
+		end
 	end
 	local taken = {}
 	for _, state in owned do
@@ -54,12 +76,26 @@ function PlotService.assign(player)
 			folder.Parent = plot.model
 			owned[player] = { plot = plot, folder = folder, rocks = {}, waiting = {} }
 			plot.model:SetAttribute("OwnerId", player.UserId)
-			Models.rewrite(plot.sign, "Mina de " .. player.DisplayName)
+			if plot.sign then
+				Models.rewrite(plot.sign, "Mina de " .. player.DisplayName)
+			end
+			if PARCELAS then
+				guide(player, plot).Parent = folder
+			end
 			fill(player)
-			return
+			return true
 		end
 	end
-	warn("[PlotService] No quedan minas libres: pon el máximo de jugadores en " .. #MapService.plots)
+	if not PARCELAS then
+		warn("[PlotService] No quedan minas libres: pon el máximo de jugadores en " .. #MapService.plots)
+	end
+	return false
+end
+
+-- Dónde aparecer al viajar a tu mina: dentro de la entrada, mirando a tus robots. nil si no tienes.
+function PlotService.arrival(player): CFrame?
+	local state = owned[player]
+	return state and state.plot.cf * CFrame.new(0, MapService.PLOT_FLOOR + 3, -17) * CFrame.Angles(0, math.pi, 0) or nil
 end
 
 function PlotService.release(player)
@@ -68,7 +104,9 @@ function PlotService.release(player)
 		owned[player] = nil
 		state.folder:Destroy()
 		state.plot.model:SetAttribute("OwnerId", nil)
-		Models.rewrite(state.plot.sign, "MINA LIBRE")
+		if state.plot.sign then
+			Models.rewrite(state.plot.sign, "MINA LIBRE")
+		end
 	end
 end
 

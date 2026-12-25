@@ -20,7 +20,7 @@ return {
 	upgrades = {
 		-- Reequilibrado del 17-12-2026 (misma escala que los taladros nuevos):
 		--   Nivel: 250, 500, 1.000... el 10 cuesta 256.000 y el último unos 1.000 millones.
-		--   Huecos: cada robot más es lo que más rinde en la mina: 400, 1.600, 6.400, 25.600 y 102.400.
+		--   Huecos: cada robot más es lo que más rinde en la mina: 100, 1.500, 22.500, 337.500, 5 y 76 millones...
 		--   Rocas más rápidas: de 200 a 39.700.   Acompañantes: 5.000, 40.000 y 320.000.
 		Level   = { name = "Nivel de mina",     price = 250, growth = 2.0, maxLevel = 23, order = 1 },
 		Slots   = { name = "Huecos de robots",  price = 100, growth = 15, maxLevel = 7,  order = 2 },

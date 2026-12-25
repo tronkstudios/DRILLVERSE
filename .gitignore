@@ -20,3 +20,6 @@ __pycache__/
 
 # Respaldo completo aprobado por el equipo (24-12-2026)
 !parcelas-studio/DRILLVERSE-Parcelas.rbxl
+
+# Pruebas de efectos de Parcelas P25
+!/parcelas-studio/pruebas/fx/

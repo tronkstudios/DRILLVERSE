@@ -15,6 +15,17 @@ local Fields = require(script.Parent.Fields)
 
 local Quests = {}
 
+-- «Abre el Bosque de Setas»: el nombre de la zona con su artículo, para dar la orden.
+local ARTICULO = { "la", "el", "la", "la", "la", "la", "la", "el", "el", "las", "la", "la" }
+function Quests.abreZona(id)
+	return "Abre " .. (ARTICULO[id] or "la") .. " " .. Fields[id].name
+end
+-- «Viaja al Bosque de Setas», «Viaja a la Playa de Coral».
+function Quests.viajaZona(id)
+	local art = ARTICULO[id] or "la"
+	return "Viaja " .. (if art == "el" then "al" else "a " .. art) .. " " .. Fields[id].name
+end
+
 ------------------------------------------------------------------ CAJAS
 Quests.CRATES = {
 	Chatarra   = { name = "Caja de Chatarra",   region = 1, color = Color3.fromRGB(200, 120, 70),  odds = { C = 55, R = 35, E = 10 } },
@@ -98,12 +109,12 @@ if require(script.Parent.Parcelas).ON then
 		q("sell", 1, "Vende en el puesto verde", { coins = 60 }, { auto = true }),
 		q("drill", 2, "Compra el Taladro de mano", { tuercas = 20 }, { auto = true }),
 		q("robots", 1, "Hazte un robot", { tuercas = 30 }, { auto = true }),
-		q("zone", 3, "Abre la parcela 3", { crate = "Chatarra" }, { auto = true }),
-		q("zone", 5, "Abre la parcela 5", { crate = "Engranajes" }, { auto = true }),
-		q("zone", 7, "Abre la parcela 7", { crate = "Engranajes", tuercas = 80 }, { auto = true }),
-		q("zone", 9, "Abre la parcela 9", { crate = "Estelar" }, { auto = true }),
-		q("zone", 11, "Abre la parcela 11", { crate = "Estelar", tuercas = 150 }, { auto = true }),
-		q("zone", 12, "Llega a la última parcela", { crate = "Estelar", tuercas = 250 }, { auto = true }),
+		q("zone", 3, "Abre la Playa de Coral", { crate = "Chatarra" }, { auto = true }),
+		q("zone", 5, "Abre la Cueva de Cristal", { crate = "Engranajes" }, { auto = true }),
+		q("zone", 7, "Abre la Gruta Helada", { crate = "Engranajes", tuercas = 80 }, { auto = true }),
+		q("zone", 9, "Abre el Desierto de Ruinas", { crate = "Estelar" }, { auto = true }),
+		q("zone", 11, "Abre la Chatarrería de Robots", { crate = "Estelar", tuercas = 150 }, { auto = true }),
+		q("zone", 12, "Llega a la Cumbre de la Tormenta", { crate = "Estelar", tuercas = 250 }, { auto = true }),
 	}
 end
 
@@ -170,7 +181,7 @@ end
 -- Míticos: se dan solos al cumplir esto.
 Quests.MYTHICS = {
 	{ robot = "Nucleo", text = "Completa el álbum de raros" },
-	{ robot = "Viviente", text = "Acaba las cadenas de los 12 personajes de zona" },
+	{ robot = "Viviente", text = "Completa los encargos de las 12 zonas" }, -- o las cadenas de sus personajes
 }
 
 return Quests

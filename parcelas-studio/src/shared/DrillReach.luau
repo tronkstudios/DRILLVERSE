@@ -16,6 +16,15 @@ DrillReach.STALL_PROGRESS = 0.25 -- studs que tiene que ganar para contar como �
 DrillReach.CONTACT_SLACK = 0.35 -- margen para golpear la cara más cercana
 DrillReach.STALL_SLACK = 2.5 -- pegado a la roca sin poder acercarse más: golpea igual
 
+DrillReach.LEVEL_DOWN = 5 -- studs bajo el centro del personaje (2 bajo sus pies): más abajo es otra planta
+DrillReach.LEVEL_UP = 5
+
+-- ¿Está la roca a la altura del personaje? 0 = sí, -1 = queda debajo, 1 = queda encima. y = centro del personaje
+-- cuando pisa el suelo; bottom y top = lo que ocupa la roca ahora mismo.
+function DrillReach.level(y: number, bottom: number, top: number): number
+	return if top < y - DrillReach.LEVEL_DOWN then -1 elseif bottom > y + DrillReach.LEVEL_UP then 1 else 0
+end
+
 -- Cosas que cuelgan de la roca y no son roca (la flecha de la racha flota por encima).
 local SKIP = { Mark = true }
 
@@ -114,11 +123,16 @@ function DrillReach.decide(touchGap: number, surfaceGap: number, reach: number, 
 end
 
 ------------------------------------------------------------------ REGLAS DEL SERVIDOR
--- Las usa GameService.onDrill. Están aquí, junto al alcance del cliente, para que los dos midan la
--- misma roca: el radio que se ve (atributo Radius), no el ancho de la pieza principal, que en el
--- cobre es una losa de 4,5 studs dentro de un racimo de 8.
+-- Las usa GameService.onDrill, y DrillController para no mandar golpes que no van a contar. Los dos miden la misma
+-- roca: el radio que se ve (atributo Radius), no el ancho de la pieza principal, que en el cobre es una losa de 4,5
+-- studs dentro de un racimo de 8.
+-- En altura se mide desde el pie de la roca, y el radio no cuenta: antes una roca grande alargaba el brazo hasta otra
+-- capa (Codex, 25-12: desde la orilla del Desierto se picaba la fila de abajo). El centro del personaje está a 3 studs
+-- del suelo y, en lo alto de un salto, a 10,2; con las capas a 12 studs, desde la de arriba queda a 15 o más.
 DrillReach.SERVER_REACH = 14 -- brazo y taladro (unos 6) + STALL_SLACK + lo que se anda en 0,2 s de retraso
-DrillReach.SERVER_HEIGHT = 14 -- igual que la búsqueda «delante del personaje» del cliente
+DrillReach.SERVER_ABOVE = 12.5 -- studs del centro del personaje sobre el pie de la roca
+DrillReach.SERVER_BELOW = 6 -- y por debajo: la roca en un escalón. Desde la capa de abajo son 9
+DrillReach.SERVER_TOP = 3.7 -- subido a ella, sobre su punta: las gigantes pasan de los 9 studs
 DrillReach.CADENCE_MARGIN = 0.9 -- a la larga, como mucho un 11 % más rápido que el taladro
 DrillReach.CADENCE_BURST = 2 -- golpes que pueden llegar juntos tras un tirón de la red
 
@@ -127,8 +141,22 @@ function DrillReach.radiusOf(rock: BasePart): number
 	return math.max(radius, rock.Size.X / 2, rock.Size.Z / 2)
 end
 
-function DrillReach.inServerRange(from: Vector3, center: Vector3, radius: number): boolean
-	return math.abs(from.Y - center.Y) <= DrillReach.SERVER_HEIGHT + radius and flatGap(from, center) <= DrillReach.SERVER_REACH + radius
+-- Altura del suelo en el que se apoya la roca.
+function DrillReach.footOf(rock: BasePart): number
+	local spawn = rock:GetAttribute("SpawnPos")
+	return if typeof(spawn) == "Vector3" then spawn.Y else rock.Position.Y - rock.Size.Y / 2
+end
+
+-- ¿Cuenta un golpe a esa roca dado desde `from` (centro del personaje)? slack = studs de más o de menos en todo.
+function DrillReach.counts(from: Vector3, rock: BasePart, slack: number?): boolean
+	local margin = slack or 0
+	local radius = DrillReach.radiusOf(rock) + margin
+	local gap, up = flatGap(from, rock.Position), from.Y - DrillReach.footOf(rock)
+	if gap > DrillReach.SERVER_REACH + radius or up < -DrillReach.SERVER_BELOW - margin then
+		return false
+	end
+	local height = tonumber(rock:GetAttribute("Height")) or rock.Size.Y
+	return up <= DrillReach.SERVER_ABOVE + margin or gap <= radius and up <= height + DrillReach.SERVER_TOP + margin
 end
 
 -- Ritmo de golpes con hucha: cada golpe cuesta 1 y la hucha se llena al ritmo del taladro. Dos

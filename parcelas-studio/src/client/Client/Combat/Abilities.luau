@@ -67,6 +67,15 @@ local function near(position: Vector3, distance: number): boolean
 	return (workspace.CurrentCamera.CFrame.Position - position).Magnitude < distance
 end
 
+-- Menos piezas en móvil, y muchas menos con «reducir movimiento»: la forma del efecto se conserva.
+local function amount(count: number): number
+	return if VFX.quiet() then math.ceil(count * 0.3) elseif VFX.small then math.ceil(count * 0.5) else count
+end
+-- Tramos de una grieta o de un rayo: en móvil, la mitad y más largos.
+local function pieces(count: number): number
+	return if VFX.small or VFX.quiet() then math.ceil(count * 0.5) else count
+end
+
 ------------------------------------------------------------------ EFECTOS
 local effects = {}
 local ROCK = Color3.fromRGB(112, 92, 72)
@@ -89,7 +98,8 @@ local function afterimage(character: Model?, color: Color3, time: number)
 		return
 	end
 	for _, part in character:GetChildren() do
-		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 0.9 then
+		-- En móvil, solo las piezas grandes: la silueta se sigue leyendo.
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 0.9 and not (VFX.small and part.Size.Y < 0.9) then
 			local ghost = VFX.part({ Size = part.Size * 1.04, CFrame = part.CFrame, Color = color, Transparency = 0.5 })
 			VFX.tween(ghost, time, { Transparency = 1, Size = part.Size * 0.8 })
 			task.delay(time + 0.05, ghost.Destroy, ghost)
@@ -100,7 +110,7 @@ end
 -- Grieta en el suelo: tramos oscuros quebrados con luz dentro, que se abren
 -- uno detrás de otro desde el centro.
 local function crack(from: Vector3, angle: number, length: number, color: Color3, life: number)
-	local segments = 4
+	local segments = pieces(4)
 	local position = from
 	for i = 1, segments do
 		angle += (math.random() - 0.5) * 0.7
@@ -152,7 +162,9 @@ local function spike(spot: Vector3, color: Color3, height: number, width: number
 		local vein = VFX.part({ Size = Vector3.new(width * 1.02, height * 0.18, width * 1.02), CFrame = down * CFrame.new(0, height * 0.2, 0), Color = color })
 		VFX.tween(rock, 0.12, { CFrame = up }, Enum.EasingStyle.Back)
 		VFX.tween(vein, 0.12, { CFrame = up * CFrame.new(0, height * 0.2, 0) }, Enum.EasingStyle.Back)
-		VFX.dust(spot, Color3.fromRGB(160, 130, 100), 6)
+		if not VFX.small then
+			VFX.dust(spot, Color3.fromRGB(160, 130, 100), 6)
+		end
 		task.delay(0.75, function()
 			VFX.tween(rock, 0.45, { CFrame = down, Transparency = 0.6 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			VFX.tween(vein, 0.3, { Transparency = 1 })
@@ -166,7 +178,7 @@ end
 
 -- Motas de energía que se juntan en un punto (carga antes del golpe).
 local function gather(point: Vector3, color: Color3, radius: number, time: number, count: number)
-	for _ = 1, count do
+	for _ = 1, amount(count) do
 		local away = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
 		away = away.Magnitude > 0.01 and away.Unit or Vector3.xAxis
 		local size = 0.2 + math.random() * 0.25
@@ -195,13 +207,15 @@ function effects.Quake(who: Player, def, origin: Vector3, _dir: Vector3, _points
 		VFX.scorch(floor + Vector3.new(0, 0.12, 0), def.radius * 0.9, 3)
 		VFX.dust(floor, Color3.fromRGB(150, 120, 90), 40)
 		local start = math.random() * math.pi * 2
-		for i = 1, 7 do
-			crack(floor, start + i / 7 * math.pi * 2, def.radius * (0.8 + math.random() * 0.35), color, 2.2)
+		local cracks = amount(7)
+		for i = 1, cracks do
+			crack(floor, start + i / cracks * math.pi * 2, def.radius * (0.8 + math.random() * 0.35), color, 2.2)
 		end
 		-- Primera oleada cerca, segunda en el borde: se ve cómo avanza la onda.
 		for wave, info in { { 0.45, 6, 2.4 }, { 0.9, 10, 3.4 } } do
-			for i = 1, info[2] do
-				local angle = start + (i + wave * 0.5) / info[2] * math.pi * 2
+			local spikes = amount(info[2])
+			for i = 1, spikes do
+				local angle = start + (i + wave * 0.5) / spikes * math.pi * 2
 				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
 				local height = info[3] * (0.75 + math.random() * 0.5)
 				spike(floor + out * def.radius * info[1], color, height, 0.9 + math.random() * 0.6, (wave - 1) * 0.1 + math.random() * 0.03, out)
@@ -228,22 +242,24 @@ local function drillRun(who: Player, def, origin: Vector3, dir: Vector3, color: 
 		local base = origin + dir * (distance * eased - length * 0.3)
 		drill:update(CFrame.lookAt(base, base + dir), 0.6 + alpha * 0.4, alpha * 50, math.max(alpha - 0.75, 0) * 4)
 		local now = os.clock()
-		if now >= nextGhost then
-			nextGhost = now + 0.05
+		if now >= nextGhost and not VFX.quiet() then
+			nextGhost = now + (if VFX.small then 0.3 else 0.05)
 			afterimage(who.Character, color, 0.28)
 		end
 		if now >= nextFx then
-			nextFx = now + 0.05
+			nextFx = now + (if VFX.small then 0.1 else 0.05)
 			local tip = base + dir * length
 			VFX.ring(CFrame.lookAt(tip, tip + dir), color, radius * 0.5, radius * 3.5, 0.3)
 			local out = Vector3.new(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5) * radius * 3
-			VFX.lightning(tip, tip + out, color, 4, radius * 0.4, 0.12)
+			VFX.lightning(tip, tip + out, color, pieces(4), radius * 0.4, 0.12)
 			for _, s in { -1, 1 } do
 				VFX.streak(base + side * s * radius * 1.2, -dir, WHITE, radius * 5, 0.2)
 			end
 			local floor = groundBelow(base + dir * length * 0.5)
 			VFX.dust(floor, Color3.fromRGB(170, 150, 130), 4)
-			VFX.cubeBurst(floor, { ROCK, ROCK_DARK }, 1, 12, floor.Y, -dir)
+			if not VFX.small then
+				VFX.cubeBurst(floor, { ROCK, ROCK_DARK }, 1, 12, floor.Y, -dir)
+			end
 		end
 	end, function()
 		drill:destroy()
@@ -300,19 +316,20 @@ function effects.Giga(who: Player, def, origin: Vector3, dir: Vector3, _points, 
 		local finish = origin + dir * def.length
 		local floor = groundBelow(finish)
 		VFX.scorch(floor + Vector3.new(0, 0.1, 0), 18, 4)
-		for _ = 1, 6 do
-			VFX.lightning(finish, finish + Vector3.new(math.random(-16, 16), math.random(0, 14), math.random(-16, 16)), color, 6, 2, 0.22)
+		for _ = 1, amount(6) do
+			VFX.lightning(finish, finish + Vector3.new(math.random(-16, 16), math.random(0, 14), math.random(-16, 16)), color, pieces(6), 2, 0.22)
 		end
 		local start = math.random() * math.pi * 2
-		for i = 1, 6 do
-			crack(floor, start + i / 6 * math.pi * 2, 9 + math.random() * 4, color, 2.4)
+		local cracks, spikes = amount(6), pieces(amount(8))
+		for i = 1, cracks do
+			crack(floor, start + i / cracks * math.pi * 2, 9 + math.random() * 4, color, 2.4)
 		end
-		for i = 1, 8 do
-			local angle = start + i / 8 * math.pi * 2
+		for i = 1, spikes do
+			local angle = start + i / spikes * math.pi * 2
 			local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
 			spike(floor + out * 7, color, 3.5 + math.random() * 1.5, 1.2 + math.random() * 0.6, math.random() * 0.06, out)
 		end
-		VFX.cubeBurst(finish, { ROCK, ROCK_DARK, color, WHITE }, 14, 34, floor.Y, dir)
+		VFX.cubeBurst(finish, { ROCK, ROCK_DARK, color, WHITE }, if VFX.small then 6 else 14, 34, floor.Y, dir)
 		for i = 0, 2 do
 			task.delay(i * 0.07, VFX.ring, CFrame.lookAt(floor + Vector3.new(0, 0.3, 0), floor + Vector3.new(0, 5, 0)), i == 1 and WHITE or color, 3, 30 + i * 6, 0.55)
 		end
@@ -325,9 +342,9 @@ end
 
 -- Rayo quebrado con ramitas que salen hacia los lados.
 local function branchingBolt(from: Vector3, to: Vector3, color: Color3)
-	VFX.lightning(from, to, color, 7, 1.1, 0.22)
-	VFX.lightning(from, to, WHITE, 5, 0.5, 0.14)
-	for _ = 1, 2 do
+	VFX.lightning(from, to, color, pieces(7), 1.1, 0.22)
+	VFX.lightning(from, to, WHITE, pieces(5), 0.5, 0.14)
+	for _ = 1, pieces(2) do
 		local at = from:Lerp(to, 0.3 + math.random() * 0.4)
 		local out = Vector3.new(math.random() - 0.5, math.random() * 0.6, math.random() - 0.5) * 6
 		VFX.lightning(at, at + out, color, 3, 0.6, 0.16)
@@ -354,7 +371,7 @@ function effects.Chain(who: Player, _def, origin: Vector3, dir: Vector3, points:
 		VFX.star(from, WHITE, 10, 0.25)
 		if #points == 0 then
 			-- Sin objetivos: descarga hacia delante.
-			for _ = 1, 3 do
+			for _ = 1, pieces(3) do
 				branchingBolt(from, from + dir * 12 + Vector3.new(math.random(-3, 3), math.random(-1, 4), math.random(-3, 3)), color)
 			end
 			return
@@ -407,7 +424,7 @@ function effects.Whirl(who: Player, def, origin: Vector3, _dir: Vector3, _points
 			VFX.dust(floor, Color3.fromRGB(190, 180, 170), 8)
 		end
 		if now >= nextGust then
-			nextGust = now + 0.04
+			nextGust = now + (if VFX.small then 0.1 else 0.04)
 			-- Rayas que suben en espiral (el remolino) y cascotes despedidos.
 			local a = angle + math.random() * 0.6
 			local r = def.radius * (0.35 + math.random() * 0.4)
@@ -465,8 +482,9 @@ function effects.Laser(who: Player, def, origin: Vector3, dir: Vector3, _points,
 		VFX.star(from, WHITE, 18, 0.35)
 		VFX.ring(CFrame.lookAt(from, from + dir), WHITE, 1, 10, 0.3)
 		-- Anillos que recorren el haz de punta a punta.
-		for i = 0, 8 do
-			local at = from + dir * def.length * i / 8
+		local rings = amount(8)
+		for i = 0, rings do
+			local at = from + dir * def.length * i / rings
 			task.delay(i * 0.025, function()
 				VFX.ring(CFrame.lookAt(at, at + dir), i % 2 == 0 and color or WHITE, 1, 6, 0.3)
 				VFX.sparks(at, color, 6, 22)
@@ -507,7 +525,7 @@ local POSE = {
 	Laser = "Beam",
 }
 
-local function onAbilityFx(who: Player, abilityName: string, origin: Vector3, dir: Vector3, points)
+local function onAbilityFx(who: Player, abilityName: string, origin: Vector3, dir: Vector3, points, color: Color3?)
 	local def = Combat.Abilities[abilityName]
 	-- Las especiales de los Brainbots reutilizan el efecto de una habilidad (def.fx).
 	local effect = effects[abilityName] or (def and def.fx and effects[def.fx])
@@ -518,8 +536,12 @@ local function onAbilityFx(who: Player, abilityName: string, origin: Vector3, di
 	local style = Abilities.styleOf(who.Character)
 	Poses.play(who.Character, POSE[abilityName] or POSE[def.fx] or "Point")
 	VFX.sound(if abilityName=="Quake" or abilityName=="Giga" then "Slam" else "Clash", origin)
-	effect(who, def, origin, dir, type(points) == "table" and points or {}, style.energy)
+	effect(who, def, origin, dir, type(points) == "table" and points or {}, color or style.energy)
 end
+-- Solo el dibujo, el gesto y el sonido (la sala de práctica: allí no hay servidor que confirme).
+Abilities.dibuja = onAbilityFx
+Abilities.sombra = afterimage
+Abilities.IMPACTO = IMPACT -- segundos hasta que el golpe se ve
 
 ------------------------------------------------------------------ USO
 -- Los efectos, el desplazamiento y la recarga arrancan con la confirmación del servidor.

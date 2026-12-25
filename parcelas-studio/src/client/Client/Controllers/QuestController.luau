@@ -16,6 +16,7 @@ local IconosTexto = require(Shared.IconosTexto)
 local NumberFormat = require(Shared.NumberFormat)
 local Ui = require(script.Parent.Ui)
 local CrateOpening = require(script.Parent.CrateOpening)
+local EncargosController = require(script.Parent.EncargosController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -92,8 +93,26 @@ local function paintAll()
 end
 
 ------------------------------------------------------------------ LISTA DE MISIONES
+-- Al elegir una fila con el mando, la lista la enseña entera.
+local function reveal(frame)
+	local top = frame.AbsolutePosition.Y - list.AbsolutePosition.Y
+	local below = top + frame.AbsoluteSize.Y - list.AbsoluteSize.Y
+	if top < 0 then
+		list.CanvasPosition += Vector2.new(0, top - 6)
+	elseif below > 0 then
+		list.CanvasPosition += Vector2.new(0, below + 6)
+	end
+end
+
 local function newRow(index)
-	local row = { frame = Ui.frame(list, { Size = UDim2.new(1, -14, 0, 76), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
+	-- La fila es un botón para poder elegirla con el mando: PanelNav solo deja el foco en botones y, sin ninguno en
+	-- la lista, no se podía bajar por ella.
+	local row = { frame = Ui.make("TextButton", list, { Text = "", AutoButtonColor = false, BorderSizePixel = 0, Size = UDim2.new(1, -14, 0, 76), BackgroundColor3 = COLORS.row, LayoutOrder = index }) }
+	Ui.make("UIStroke", row.frame, { Thickness = 3, Color = COLORS.ink, LineJoinMode = Enum.LineJoinMode.Round, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	Ui.make("UICorner", row.frame, { CornerRadius = UDim.new(0, 10) })
+	row.frame.SelectionGained:Connect(function()
+		reveal(row.frame)
+	end)
 	row.name = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 20), Position = UDim2.fromOffset(58, 3), TextColor3 = GOLD })
 	row.text = Ui.text(row.frame, { Size = UDim2.new(1, -66, 0, 18), Position = UDim2.fromOffset(58, 23), TextWrapped = true })
 	local back = Ui.make("Frame", row.frame, { Size = UDim2.new(1, -160, 0, 9), Position = UDim2.fromOffset(58, 45), BackgroundColor3 = COLORS.panel, BorderSizePixel = 0 })
@@ -152,7 +171,7 @@ local function refreshList()
 	for i, item in items do
 		local row = rows[i] or newRow(i)
 		local info, npc = item.info, item.npc
-		row.frame.LayoutOrder = i
+		row.frame.LayoutOrder = if info.status == "ready" then i else 2 * EncargosController.ORDEN + i -- los encargos, en medio
 		row.frame.Visible = true
 		local prize = if info.status == "new" then nil elseif info.reward then IconosTexto.premio(info.reward) elseif npc.repeatable then IconosTexto.texto("tuercas") else nil
 		paintRowIcons(row, IconosTexto.personaje(npc.id) or "questAvailable", prize)
@@ -265,12 +284,33 @@ local function closeDialog()
 	talk.npcId = nil
 end
 
+-- En pantallas estrechas la caja mide menos de ancho y lo que haga falta de alto: así no se encoge entera y la letra
+-- no baja de 14 píxeles reales (a 320 de ancho se quedaba en 9,5; Codex, 25-12).
+local function fitDialog()
+	local wide = math.min(760, math.floor((Ui.available(dialog).X - 18) / 0.58))
+	local narrow = wide < 760
+	local face, left, letter = if narrow then 104 else 150, if narrow then 132 else 182, if narrow then 26 else 24
+	portraitView.Parent.Size = UDim2.fromOffset(face, face)
+	nameTab.Position = UDim2.fromOffset(left - 6, -26)
+	dialogText.TextSize = letter
+	dialogText.Position = UDim2.fromOffset(left, 26)
+	dialogText.Size = UDim2.new(1, -left - 28, 1, -64)
+	pageLabel.Position = UDim2.new(0, left, 1, -32)
+	local tall = 176
+	if narrow then
+		local need = game:GetService("TextService"):GetTextSize(dialogText.Text, letter, Enum.Font.FredokaOne, Vector2.new(wide - left - 32, 2000))
+		tall = math.max(tall, math.ceil(need.Y * 1.12) + 68)
+	end
+	dialog.Size = UDim2.fromOffset(wide, tall)
+end
+
 local function showPage(index)
 	talk.page = index
 	talk.token += 1
 	local token = talk.token
 	local text = talk.pages[index]
 	dialogText.Text = text
+	fitDialog()
 	dialogText.MaxVisibleGraphemes = 0
 	pageLabel.Text = #talk.pages > 1 and (index .. "/" .. #talk.pages) or ""
 	nextHint.Visible = false
@@ -390,6 +430,11 @@ local function buildDialog(gui)
 	nextHint.Size = UDim2.fromOffset(190, 26)
 	nextArrow = Ui.icon(nextHint, "arrow", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 6, 0.5, 0) })
 	nextClose = Ui.icon(nextHint, "close", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 6, 0.5, 0), Visible = false })
+	Ui.onResize(dialog, function() -- girar el móvil con alguien hablando
+		if dialog.Visible then
+			fitDialog()
+		end
+	end)
 	-- Toda la caja es un botón
 	local hit = Ui.make("TextButton", dialog, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 })
 	hit.Activated:Connect(advance)
@@ -500,6 +545,19 @@ function QuestController.start()
 	Ui.make("UIListLayout", list, { Padding = UDim.new(0, 9), SortOrder = Enum.SortOrder.LayoutOrder })
 	Ui.make("UIPadding", list, { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingBottom = UDim.new(0, 5) })
 
+	EncargosController.monta(list, panel, function()
+		panel.Visible = true
+		closeDialog()
+		player:SetAttribute("OpenPanel", "Misiones")
+	end, reveal)
+
+	-- Se cierre como se cierre (X, un diálogo, otra ventana), al ocultarse suelta OpenPanel, y solo si sigue
+	-- siendo suyo. Con la X se quedaba puesto y ya no se podía picar (Codex, 25-12).
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible and player:GetAttribute("OpenPanel") == "Misiones" then
+			player:SetAttribute("OpenPanel", nil)
+		end
+	end)
 	-- Solo un panel de la derecha abierto a la vez.
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		if player:GetAttribute("OpenPanel") == "Robots" then
@@ -517,6 +575,7 @@ function QuestController.start()
 	remotes:WaitForChild("QuestState").OnClientEvent:Connect(function(newState)
 		state = newState
 		refreshList()
+		EncargosController.pinta(state)
 		paintAll()
 		if state.level then
 			levelLabel.Text = string.format("Nivel %d · +%d %%", state.level, (state.level - 1) * 2)

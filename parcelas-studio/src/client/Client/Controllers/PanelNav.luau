@@ -221,6 +221,16 @@ function PanelNav.start()
 	CollectionService:GetInstanceRemovedSignal("PanelGrande"):Connect(function() task.defer(refresh) end)
 	local function goToHud()
 		if GuiService.SelectedObject or openPanels()[1] or not Controls.pad() or player:GetAttribute("DialogoNpc") then return end
+		-- Con el aviso del centro a la vista, la cruceta lleva a sus botones (vender, más sitio, comprar).
+		local aviso=player:GetAttribute("AvisoCentro") and player.PlayerGui:FindFirstChild("DrillverseAvisoCentral")
+		local suyo=aviso and buttons(aviso)[1]
+		if suyo then GuiService.SelectedObject=suyo return end
+		-- Si la guía señala un botón, derecha a ese: cruceta abajo y A.
+		local ok,Spotlight=pcall(require,script.Parent.Spotlight)
+		local key=ok and Spotlight.current and Spotlight.current()
+		local marked=key and Spotlight.find(key)
+		if marked and not marked:IsA("GuiButton") then marked=marked:FindFirstChildWhichIsA("GuiButton",true) end
+		if eligible(marked) then GuiService.SelectedObject=marked return end
 		local hud=player.PlayerGui:FindFirstChild("DrillverseHUD")
 		local first=hud and hud:FindFirstChild("Taladros",true)
 		if not eligible(first) then first=hud and hud:FindFirstChild("Menu",true) end

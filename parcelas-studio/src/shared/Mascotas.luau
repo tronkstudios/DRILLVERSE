@@ -145,57 +145,67 @@ local function hand(x,y,z,s,colour)
 	end
 	soft(x+.295*s,y+.04*s,z-.15*s,.22*s,.25*s,.39*s,gray)
 end
+-- Superrobot: chapas en ángulo, hombreras y un taladro en cada antebrazo (RobotKinds).
+local function plate(form,x,y,z,w,h,d,color,r,mat,s,name)
+	return Parts.chapa(form,C(x,y,z)*(r or CFrame.identity),w,h,d,color,mat,(s or 1)<0,name)
+end
 local function drill(x,y,z,s,tone,c,range,vertical)
-	local opts={accent=tone,eye=c,body=navy,tool="drill",tier=1}
 	local cf=C(x,y,z)
 	if vertical then cf*=R(-90,0,0) end
-	Kinds.tool(opts,cf,s,range)
-	local lamp=cf*C(0,.768*s,.07*s)
-	local light=Parts.piece(lamp,s*.40,s*.08,s*.34,aqua,"N","Sello")
-	light.Name="BateriaLuz"
+	Kinds.tool({accent=tone,eye=c,body=navy,tool="drill",tier=3},cf,s,range)
+end
+local function pad(x,y,z,s,tone,rank)
+	Kinds.shoulder({accent=tone,body=navy,eye=aqua,tier=rank or 2},x,y,z,s)
 end
 local function wrist(x,y,z,s,tint,rim)
 	roll(x,y+.16*s,z+.68*s,s*.68,s*.57,tint)
 	soft(x,y+.05*s,z+.34*s,s*.46,s*.49,s*.73,navy,R(-18,0,0))
 	button(x,y,z+.25*s,s*.645,s*.25,rim)
 end
-local function worker(x,y,reach,tone,fist,scale,z)
+local function worker(x,y,reach,tone,fist,scale,z,tint)
 	local s=scale or 1
 	z=z or -1.08
 	for _,dir in dirs do
 		J(if dir==1 then "ArmR" else "ArmL",dir*x,y+.25,0,function()
-			wrist(x*dir,y,z,s,tone,gold)
-			if dir==1 then
-				drill(x,y,z,s,orange,aqua,reach)
-			elseif fist then fist(-x,y,z) else hand(-x,y,z,s,tone) end
+			pad(dir*(x+.12),y+.5*s,0,.94*s,tint or tone)
+			if dir==1 or not fist then
+				drill(x*dir,y,z+.36*s,.94*s,tone,aqua,reach)
+			else
+				wrist(x*dir,y,z,s,tone,gold)
+				fist(-x,y,z)
+			end
 		end)
 	end
 end
 
--- Referencia 01. Cabina de mensajero, doble rodaje, casco y bufanda de tela.
+-- El primer ayudante (lámina 01 y referencia de la geoda): casco cobalto con cuernos de oro, visor de dos ojos, hombreras
+-- rojas, un pecho que sonríe, bufanda al viento y un taladro de oro en cada brazo. Pequeño y simpático.
 local function mini()
+	local look={accent=flame,body=ocean,top=ocean,sleeve=ocean,eye=aqua,tier=3,crest=true}
 	tracks(.86,-1.05,.48,0,aqua)
 	J("Body",0,-.55,0,function()
-		box(0,-.89,0,1.83,.57,1.53,ocean)
-		box(0,-1.08,-.78,1.22,.42,.29,orange)
-		box(0,-1.08,-.96,.79,.142,.08,lemon,nil,"Faro","N")
-		soft(0,-.39,0,1.72,.91,1.21,ocean)
-		box(0,-.39,-.55,.93,.73,.32,gold)
-		gem(0,-.40,-.73,.39)
-		pack(-1.04,-.35,.61,.96)
-		scarf(.025,0,1.81,flame)
+		soft(0,-.86,0,1.5,.5,1.34,navy)
+		plate("pecho",0,-.30,0,2.04,1.08,1.46,ocean)
+		Kinds.chest({accent=lemon,body=ocean,eye=aqua,tier=4},-.31,-.72,1.66,.92)
+		scarf(.215,.03,1.6,flame)
 		J("Head",0,.44,0,function()
-			soft(0,.693,0,2.235,1.228,1.79,white)
-			for _,i in dirs do box(i*1.045,.64,-.10,.17,.49,.5,orange) end
-			eyes(.675,-.871,1.89,.91,aqua)
-			box(0,1.27,0,2.35,.175,1.93,orange)
-			soft(0,1.38,0,2.16,.22,1.65,gold)
-			for _,i in dirs do box(i*.666,1.46,0,.37,.31,1.70,orange) end
-			soft(0,1.47,-.72,.57,.45,.43,ink)
-			box(0,1.485,-.942,.39,.246,.089,lemon,nil,"Luz","N")
-			hat(1.63,2.15)
+			soft(0,.62,0,2.02,1.06,1.66,white)
+			plate("casco",0,1.13,.03,2.34,.86,1.98,ocean)
+			eyes(.6,-.83,1.74,.8,aqua)
+			for _,i in dirs do
+				roll(i*1.06,.62,-.02,.7,.24,flame)
+				roll(i*1.19,.62,-.02,.42,.1,gold,nil,"M")
+				plate("bloque",i*.62,.13,-.74,.58,.2,.3,gold,R(0,0,-i*12),"M",i) -- mandíbula
+			end
+			Kinds.brow(look,1.1,-.93,1.86)
+			hat(1.54,2.15)
 		end)
-		worker(1.125,-.402,2.7,white,function(x,y,z) hand(x,y,z,.953,gray) end,.90,-.985)
+		for _,s in dirs do
+			J(if s>0 then "ArmR" else "ArmL",s*1.12,-.152,0,function()
+				Kinds.shoulder(look,s*1.36,.1,0,.96)
+				Kinds.tool(look,C(s*1.26,-.36,-.68),.92,2.7)
+			end)
+		end
 	end)
 end
 
@@ -228,8 +238,8 @@ local function mole()
 		end)
 		for _,s in dirs do
 			J(if s==1 then "ArmR" else "ArmL",s*1.04,.01,0,function()
-				wrist(1.201*s,-.30,-1.12,1.20,gold,orange)
-				drill(1.201*s,-.37,-1.192,1.116,gold,aqua,3.027)
+				pad(1.42*s,.2,-.05,1.12,gold)
+				drill(1.36*s,-.32,-.94,1.08,orange,aqua,3.027)
 			end)
 		end
 	end)
@@ -264,7 +274,7 @@ local function bee()
 				soft(s*.532,-.664,-.934,.414,.376,.897,navy,R(-20,-s*31,0))
 				soft(s*.338,-.754,-1.203,.322,.295,.355,gold)
 			end
-			drill(0,-1.138,-1.076,.956,orange,lemon,2.867,true)
+			drill(0,-1.2,-1.03,.98,orange,lemon,2.867,true)
 		end)
 	end)
 end
@@ -276,19 +286,15 @@ local function titan(royal)
 	local trim=if royal then lemon else orange
 	for _,s in dirs do suspension(s,.621,-.57,.087,.871,1.259) end
 	J("Body",0,-.21,0,function()
-		soft(0,-.093,0,2.426,1.621,1.792,navy)
-		soft(0,-.564,-.026,1.743,.877,1.53,shell)
-		box(0,-.293,-.825,1.527,.94,.33,shell)
+		soft(0,-.62,0,1.62,.82,1.42,navy)
+		plate("pecho",0,-.02,0,3.24,1.94,2.06,shell)
+		Kinds.chest({accent=trim,body=shell,eye=aqua,tier=5,big=true},-.03,-1.0,2.56,1.52)
 		for _,s in dirs do
-			box(s*.798,.167,-.781,.83,.44,.49,gold,R(0,0,s*29))
-			button(s*.896,.21,-1.03,.185,.092,alu)
-			roll(s*1.01,-.54,0,.62,.21,trim)
+			roll(s*.86,-.62,0,.62,.21,trim)
 			if royal then
 				for i=0,3 do crystal(s*(.55+i*.43),1.885-i*.269,.814,.766,2.076,R(-14,0,-s*(14+i*12))) end
 			end
 		end
-		part("Diamante",0,-.283,-1.025,1.489,1.278,.605,gold)
-		gem(0,-.182,-1.269,.932)
 		J("Head",0,.625,0,function()
 			soft(0,1.154,-.172,2.152,1.527,1.707,shell)
 			for _,s in dirs do
@@ -316,21 +322,9 @@ local function titan(royal)
 		for _,s in dirs do
 			local x=s*1.72
 			J(if s>0 then "ArmR" else "ArmL",s*1.396,.259,0,function()
-				roll(s*1.46,.192,.044,1.091,.94,navy)
-				soft(x,.503,0,1.21,.651,1.337,gold)
-				button(x,.016,-.664,.907,1.074,gray)
-				roll(x*1.183,.162,-.477,.535,.431,trim)
-				if s>0 then
-					button(x,.059,-1.153,1.412,.796,trim)
-					button(x,.059,-1.496,1.266,.343,ink)
-					button(x,.059,-1.691,1.171,.147,aqua,"N")
-					drill(x,-.684,-1.479,1.55,trim,aqua,4.087)
-				else
-					soft(x,-.26,-1.146,1.46,1.36,1.461,shell)
-					box(x,-.051,-1.539,1.49,.586,.943,gold,R(0,0,-13))
-					for _,k in dirs do button(x+.503*k,-.05-.116*k,-2.015,.184,.089,alu) end
-					hand(x,-.586,-1.893,2.075,alu)
-				end
+				Kinds.shoulder({accent=shell,body=navy,eye=aqua,tier=if royal then 6 else 4},s*1.98,.72,0,1.62)
+				soft(s*1.9,-.02,0,.7,.9,.74,navy)
+				Kinds.tool({accent=trim,sleeve=if royal then flame else ocean,body=navy,eye=aqua,tool="drill",tier=if royal then 5 else 4},C(s*1.94,-.5,-1.02),1.5,4.087)
 			end)
 		end
 	end)
@@ -366,19 +360,12 @@ local function crab(hammer)
 			end
 			hat(1.775,1.924)
 		end)
-		worker(1.491,-.016,2.94,coral,function(x,y,z)
+		worker(1.491,-.016,2.94,coral,if hammer then function(x,y,z)
 			hand(x,y,z,1.04,coral)
-			if hammer then
-				box(x-.133,.236,z-.17,.177,1.844,.164,navy,R(0,0,15))
-				roll(x-.357,1.135,z-.17,.845,1.143,gray,R(0,0,15))
-				for _,s in dirs do roll(x-.357+.407*s,1.135+.11*s,z-.17,.934,.174,gold,R(0,0,15)) end
-			else
-				for _,s in dirs do
-					soft(x+.183*s,y-.11,z-.526,.442,.58,.916,coral,R(-14,17*s,0))
-					part("Ala",x+.144*s,y-.203,z-1.026,.294,.614,.479,gold,R(-89,20*s,0))
-				end
-			end
-		end,1.025,-1.049)
+			box(x-.133,.236,z-.17,.177,1.844,.164,navy,R(0,0,15))
+			roll(x-.357,1.135,z-.17,.845,1.143,gray,R(0,0,15))
+			for _,s in dirs do roll(x-.357+.407*s,1.135+.11*s,z-.17,.934,.174,gold,R(0,0,15)) end
+		end else nil,1.025,-1.049)
 	end)
 end
 local function shroom()
@@ -409,7 +396,7 @@ local function shroom()
 			hat(2.436,2.912)
 		end)
 		pack(-.656,-.185,.703,.884)
-		worker(1.022,-.379,2.653,white,function(x,y,z) hand(x,y,z,1.067,leaf) end,.939,-.977)
+		worker(1.022,-.379,2.653,leaf,nil,.939,-.977,rose)
 	end)
 end
 local function excavator()
@@ -428,8 +415,8 @@ local function excavator()
 			hat(1.359,1.83)
 		end)
 		J("ArmR",1.303,-.161,0,function()
-			wrist(1.309,-.193,-1.203,1.096,orange,gold)
-			drill(1.309,-.193,-1.203,1.023,gold,aqua,2.94)
+			pad(1.5,.2,-.45,.98,flame)
+			drill(1.42,-.193,-1.0,1.0,orange,aqua,2.94)
 		end)
 		J("ArmL",-.89,.015,.595,function()
 			box(-.93,1.03,.83,.49,2.139,.483,gold,R(3,0,-11))
@@ -546,14 +533,12 @@ local function mascot(id)
 			end
 			hat(2.164,1.832)
 		end)
-		worker(1.172,-.286,if croc then 3.268 else 2.855,skin,function(x,y,z)
+		worker(1.172,-.286,if croc then 3.268 else 2.855,skin,if octo then function(x,y,z)
 			hand(x,y,z,1.117,skin)
-			if octo then
-				box(x-.267,y+.569,z,.143,1.222,.171,navy,R(0,0,21))
-				button(x-.486,y+1.179,z,.807,.224,gold)
-				button(x-.486,y+1.179,z-.118,.222,.17,white)
-			end
-		end,1.036,if croc then -1.392 else -1.083)
+			box(x-.267,y+.569,z,.143,1.222,.171,navy,R(0,0,21))
+			button(x-.486,y+1.179,z,.807,.224,gold)
+			button(x-.486,y+1.179,z-.118,.222,.17,white)
+		end else nil,1.036,if croc then -1.392 else -1.083,if rooster or peng then flame else orange)
 	end)
 end
 local function toaster()
@@ -582,7 +567,7 @@ local function toaster()
 		end)
 		J("ArmR",.77,-.32,-.38,function()
 			soft(.531,-.854,-.963,.483,.514,1.132,ocean,R(-19,-36,0))
-			drill(0,-1.08,-.977,1.148,orange,aqua,3.04,true)
+			drill(0,-1.18,-.86,1.1,orange,aqua,3.04,true)
 		end)
 	end)
 end

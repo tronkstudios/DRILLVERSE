@@ -14,7 +14,10 @@ local Legacy = require(Shared.Config.Legacy)
 local Skins = require(Shared.Config.Skins)
 local Drops = require(Shared.Config.Drops)
 local Formulas = require(Shared.Formulas)
+local RobotWork = require(Shared.RobotWork)
+local Compra = require(Shared.Compra)
 local Parcelas = require(Shared.Config.Parcelas)
+local Regiones = require(Shared.Config.Regiones)
 local Models = require(Shared.Models)
 local DrillReach = require(Shared.DrillReach)
 local Salto = require(Shared.Salto)
@@ -24,6 +27,7 @@ local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
 local CartService = require(script.Parent.CartService)
 local MechanicsService = require(script.Parent.MechanicsService)
+local MinaNiveles = require(script.Parent.MinaNiveles)
 local MissionService = require(script.Parent.MissionService)
 local Onboarding = require(script.Parent.Onboarding)
 local PlotService = require(script.Parent.PlotService)
@@ -49,6 +53,9 @@ local FULL_NOTICE_GAP = 2
 -- Vida que se considera cero: el daño puede llevar decimales (multiplicadores, críticos) y una
 -- roca con 0,0000001 de vida enseñaba «1» y pedía otro golpe más.
 local HP_EPSILON = 1e-3
+-- Quien está picando ahora mismo con su taladro. Sus robots también llaman a damageRock con su nombre, pero lo que
+-- quitan ellos no cuenta para sus capas (MinaNiveles).
+local enPersona
 local lastRescue = {}
 local SYNC_INTERVAL = 0.2 -- como mucho 5 fotos de estado por segundo y jugador
 local syncDirty = {}
@@ -81,14 +88,23 @@ end
 
 local dropRng = Random.new()
 
--- Rareza del mineral dentro de su zona: 1 común ... 5 legendario (su posición en Fields).
+-- Rareza del mineral dentro de su zona: 1 común ... 5 legendario (su posición en Fields). nil si no es de la
+-- zona (perlas y geodas gigantes).
 local function rarityOf(fieldId, def)
-	for i, other in Fields[fieldId].rocks do
+	for i, other in if Fields[fieldId] then Fields[fieldId].rocks else {} do
 		if other.id == def.id then
 			return i
 		end
 	end
-	return 1
+	return nil
+end
+
+-- Qué roca se ha roto, para el sonido y los efectos del cliente (Shared/PicarEventos).
+local function brokenInfo(rock, def, player)
+	return {
+		mineral = def.id, rareza = rarityOf(rock:GetAttribute("FieldId"), def), nivel = rock:GetAttribute("Fila") or 1,
+		de = player and player.UserId, privada = rock:GetAttribute("OwnerId") ~= nil, misteriosa = rock:GetAttribute("Vein") == true,
+	}
 end
 
 local function snapshot(data, last)
@@ -116,6 +132,17 @@ local function snapshot(data, last)
 			forSale = Formulas.minerForSale(data, def),
 		}
 	end
+	-- El robot más barato que ya puede comprar, con el mismo precio que cobra la tienda. Va en todos los envíos:
+	-- la tabla `miners` se omite cuando no cambia (robotCache) y la guía no puede depender de ella.
+	local cheapest, robotPrice
+	for _, def in Miners.list do
+		if Formulas.minerForSale(data, def) then
+			local price = Formulas.minerPrice(def, data)
+			if not robotPrice or price < robotPrice then
+				cheapest, robotPrice = def, price
+			end
+		end
+	end
 	local mineCosts = {}
 	for kind in Mine.upgrades do
 		mineCosts[kind] = Formulas.mineUpgradeCost(data, kind) or false
@@ -133,8 +160,12 @@ local function snapshot(data, last)
 		hitsPerSecond = Formulas.hitsPerSecond(data),
 		backpackCount = data.backpackCount,
 		backpackCapacity = Formulas.backpackCapacity(data),
+		backpackNext = upgradeCosts.Backpack and Formulas.backpackCapacity(data, 1) or false, -- lo que cabrá con otra mejora
 		backpack = data.backpack, -- contenido, para el menú de la mochila
 		miners = minerInfo,
+		robotId = cheapest and cheapest.id or false,
+		robotName = cheapest and cheapest.name or false,
+		robotPrice = robotPrice or false,
 		minerCount = Formulas.minerCount(data),
 		minerSlots = Formulas.mineSlots(data),
 		mine = data.mine,
@@ -145,6 +176,7 @@ local function snapshot(data, last)
 		escortCount = Formulas.escortCount(data),
 		maxEscorts = Formulas.maxEscorts(data),
 		zones = data.zones,
+		capas = data.capas, -- las que ha picado él en cada mina: qué falta para la siguiente (Config/Regiones)
 		missions = data.missions,
 		album = data.album,
 		multiplier = Formulas.coinMultiplier(data),
@@ -192,6 +224,7 @@ function GameService.syncNow(player)
 		end
 	end
 	remotes.State:FireClient(player, packet)
+	player:SetAttribute("MisCapas", math.floor(Regiones.capas(data, data.zones) * 20 + 1e-6) / 20)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
 		stats.Monedas.Value = data.coins
@@ -263,25 +296,31 @@ function GameService.damageRock(rock, damage, player)
 		return nil
 	end
 	MechanicsService.damaged(player, rock, damage)
-	local hp = rock:GetAttribute("HP") - damage
+	local vida = rock:GetAttribute("HP")
+	local hp = vida - damage
+	MinaNiveles.golpe(if enPersona == player then player else nil, rock, if hp > HP_EPSILON then damage else vida)
 	if hp > HP_EPSILON then
 		rock:SetAttribute("HP", hp)
 		MapService.updateRockLabel(rock)
 		return nil
 	end
+	-- La ficha se busca antes de quitar la etiqueta: si algo falla aquí, la roca se puede volver a picar.
+	-- Una roca sin ficha se rompe igual, con su color y su valor.
+	local def = MapService.defOf(rock)
+		or { id = rock:GetAttribute("RockId") or "Piedra", color = rock.Color, value = rock:GetAttribute("Value") or 0 }
+	local value = rock:GetAttribute("Value") or def.value
+	local info = brokenInfo(rock, def, player) -- antes de que VeinService borre la veta
 	rock:RemoveTag("Rock")
 	VeinService.rockBroken(player, rock) -- premio sorpresa si era una veta misteriosa
-	local def = MapService.defOf(rock)
-	local value = rock:GetAttribute("Value") or def.value
 	local ownerId = rock:GetAttribute("OwnerId")
 	if ownerId then
 		local owner = Players:GetPlayerByUserId(ownerId)
 		if owner then
-			remotes.RockBroken:FireClient(owner, rock.Position, def.color)
+			remotes.RockBroken:FireClient(owner, rock.Position, def.color, info)
 		end
 		PlotService.rockBroken(rock)
 	else
-		remotes.RockBroken:FireAllClients(rock.Position, def.color)
+		remotes.RockBroken:FireAllClients(rock.Position, def.color, info)
 		MapService.respawnLater(rock)
 	end
 	return def, value
@@ -370,7 +409,8 @@ function GameService.collect(player, data, rock, def, value)
 	end
 	remotes.Drops:FireClient(player, {
 		ore = def.id, color = def.color, value = value, position = rock:GetAttribute("SpawnPos") or rock.Position,
-		rarity = rarityOf(fieldId, def), album = albumNew, full = data.backpackCount >= capacity, results = shown,
+		rarity = rarityOf(fieldId, def) or 1, album = albumNew, full = data.backpackCount >= capacity, results = shown,
+		nivel = rock:GetAttribute("Fila") or 1,
 	})
 	if gained == 0 and data.backpackCount >= capacity then
 		GameService.notify(player, "¡Mochila llena! Pulsa VENDER para vaciarla")
@@ -381,20 +421,24 @@ function GameService.collect(player, data, rock, def, value)
 		MissionService.event(player, data, "shiny", { zone = fieldId, amount = shinies })
 	end
 	if not rock:GetAttribute("OwnerId") then
-		MissionService.progress(player, data, fieldId, "break")
-		MissionService.progress(player, data, fieldId, "ore", def.id)
+		local plaza = rock:GetAttribute("Starter") == true -- piedra de bienvenida: no suma en las metas de la parcela
+		MissionService.progress(player, data, fieldId, "break", nil, nil, plaza, rock:GetAttribute("Fila"))
+		MissionService.progress(player, data, fieldId, "ore", def.id, nil, plaza)
 	end
 end
 
-local function giveDrill(player)
+local tallando: { [Player]: boolean } = {} -- a quién se le debe el cambio por el taladro con la broca buena
+local function giveDrill(player, cambio: boolean?)
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
+	local enMano = not cambio -- al cambiarlo solo se equipa si lo llevaba en la mano
 	for _, container in { player:FindFirstChild("Backpack"), player.Character } do
 		if container then
 			for _, item in container:GetChildren() do
 				if item:IsA("Tool") and item:GetAttribute("DrillId") then
+					enMano = enMano or container == player.Character
 					item:Destroy()
 				end
 			end
@@ -407,8 +451,20 @@ local function giveDrill(player)
 	tool.Parent = player:WaitForChild("Backpack")
 	-- Equiparlo directamente para que se pueda taladrar sin pulsar 1.
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
+	if humanoid and enMano then
 		humanoid:EquipTool(tool)
+	end
+	-- Con el servidor recién arrancado la broca aún se está tallando (Shared/BrocaHelicoidal) y el taladro sale con la de
+	-- reserva. Se da ya, para que nadie se quede con las manos vacías, y se cambia por el bueno en cuanto esté.
+	if not tallando[player] and not ReplicatedStorage:FindFirstChild("BrocasTalladas") then
+		tallando[player] = true
+		task.spawn(function()
+			local lista = ReplicatedStorage:WaitForChild("BrocasTalladas", 30)
+			tallando[player] = nil
+			if lista and player.Parent then
+				giveDrill(player, true)
+			end
+		end)
 	end
 end
 
@@ -433,9 +489,13 @@ local function tally(player, reason)
 	end
 end
 
-local function onDrill(player, rock, weakHit)
+local function pica(player, rock, weakHit)
 	local data = DataService.get(player)
 	if not data then
+		return
+	end
+	if player:GetAttribute("MecaMontado") then -- montado pica el meca (MecaMina), no la herramienta: no se suman
+		tally(player, "meca")
 		return
 	end
 	if typeof(rock) ~= "Instance" or not rock:IsA("BasePart") or not rock:HasTag("Rock") then
@@ -454,7 +514,7 @@ local function onDrill(player, rock, weakHit)
 	end
 
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	if not root or not DrillReach.inServerRange(root.Position, rock.Position, DrillReach.radiusOf(rock)) then
+	if not root or not DrillReach.counts(root.Position, rock) then
 		tally(player, "lejos")
 		return
 	end
@@ -464,17 +524,17 @@ local function onDrill(player, rock, weakHit)
 	if ownerId then
 		if ownerId ~= player.UserId then
 			tally(player, "ajena")
-			GameService.notify(player, if lucky then "Este Prisma de la Suerte es de otro jugador" else "Esta mina es de otro jugador")
+			GameService.notify(player, if lucky then "Este Bloque de la Suerte es de otro jugador" else "Esta mina es de otro jugador")
 			return
 		end
 	elseif not Formulas.fieldUnlocked(data, fieldId) then
 		tally(player, "cerrada")
-		GameService.notify(player, "Esta zona está cerrada: mira lo que pide su puerta")
+		GameService.notify(player, Parcelas.ON and Regiones.texto(data, fieldId) or "Esta zona está cerrada: mira lo que pide su puerta")
 		return
 	end
 	-- Mochila llena: el taladro no pica (antes rompía la roca y tiraba lo que soltaba). Un aviso
 	-- cada FULL_NOTICE_GAP segundos como mucho, aunque se mantenga pulsado.
-	if not lucky and data.backpackCount >= Formulas.backpackCapacity(data) then
+	if not lucky and not rock:GetAttribute("Megaveta") and data.backpackCount >= Formulas.backpackCapacity(data) then
 		tally(player, "llena")
 		if now - (fullNotice[player] or -math.huge) >= FULL_NOTICE_GAP then
 			fullNotice[player] = now
@@ -544,6 +604,40 @@ local function onDrill(player, rock, weakHit)
 	if def then
 		GameService.sync(player)
 	end
+end
+
+-- Lo que pica el jugador, a mano o subido a su meca, cuenta como suyo en la fila de la mina (MinaNiveles).
+function GameService.enPersona(player, golpe, ...)
+	enPersona = player
+	local ok, err = pcall(golpe, ...)
+	enPersona = nil
+	if not ok then
+		error(err, 0)
+	end
+end
+
+local function onDrill(player, rock, weakHit)
+	GameService.enPersona(player, pica, player, rock, weakHit)
+end
+
+-- Capas que ha picado él mismo en la mina que toca (Config/Regiones). Al juntar las seis se mira si ya puede pasar.
+local function aporta(player, zona, cuanto)
+	local data = DataService.get(player)
+	if not data or data.zones ~= zona or not Fields[zona + 1] then
+		return -- las de antes ya cuentan enteras, y en la última no hay más que abrir
+	end
+	local antes, ahora = Regiones.sumar(data, zona, cuanto)
+	player:SetAttribute("MisCapas", math.floor(ahora * 20 + 1e-6) / 20) -- de 5 en 5 centésimas: no cambia en cada golpe
+	if math.floor(ahora) == math.floor(antes) then
+		return
+	end
+	if ahora >= Regiones.CAPAS then
+		MissionService.tryUnlock(player, data)
+		if data.zones == zona then
+			GameService.notify(player, "¡Seis capas! " .. (Regiones.texto(data, zona + 1) or ""))
+		end
+	end
+	GameService.sync(player)
 end
 
 -- Venta de la mochila. Tres vías llegan aquí: el ProximityPrompt de cada mostrador, la
@@ -709,13 +803,19 @@ end
 
 local handlers = {}
 
-function handlers.Drill(player, data)
+-- Taladro y mejoras: un toque, un cobro (josemi, 25-12: con 960 monedas, dos toques en «COMPRAR 60» cobraban 60 y 900).
+-- El taller manda lo que enseñaba el botón: drillId y visto = { precio }; en las mejoras, kind y visto = { precio, nivel }.
+-- Solo se cobra eso. Si ya está comprado (segundo toque) o falta algo, ni cobra ni riñe: onRequest manda el estado de ahora.
+function handlers.Drill(player, data, drillId, visto)
 	local nextDrill = Drills[data.drill + 1]
 	if not nextDrill then
-		return false, "Ya tienes el mejor taladro (¡pronto más!)"
+		return false, "Ya tienes el mejor taladro (¡pronto más!)", { motivo = "cerrado" }
+	elseif drillId ~= nextDrill.id or type(visto) ~= "table" then
+		return false, nil, { motivo = "repetida" }
 	end
-	if data.coins < nextDrill.price then
-		return false, "Te faltan monedas"
+	local wrong, info = Compra.revisar(visto, nextDrill.price, data.coins)
+	if wrong then
+		return false, wrong, info
 	end
 	data.coins -= nextDrill.price
 	data.drill = nextDrill.id
@@ -733,16 +833,19 @@ function handlers.Drill(player, data)
 	return true
 end
 
-function handlers.Upgrade(player, data, kind)
+function handlers.Upgrade(player, data, kind, visto)
 	if type(kind) ~= "string" or not Upgrades[kind] then
 		return false
 	end
 	local cost = Formulas.upgradeCost(data, kind)
 	if not cost then
-		return false, if (data.upgrades[kind] or 0) < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo"
+		return false, if (data.upgrades[kind] or 0) < Upgrades[kind].maxLevel then "Compra el siguiente taladro para seguir subiéndola" else "Nivel máximo", { motivo = "cerrado" }
+	elseif type(visto) ~= "table" or visto.nivel ~= (data.upgrades[kind] or 0) then
+		return false, nil, { motivo = "repetida" }
 	end
-	if data.coins < cost then
-		return false, "Te faltan monedas"
+	local wrong, info = Compra.revisar(visto, cost, data.coins)
+	if wrong then
+		return false, wrong, info
 	end
 	data.coins -= cost
 	data.upgrades[kind] = (data.upgrades[kind] or 0) + 1
@@ -761,23 +864,55 @@ function GameService.applyWalkSpeed(player, data)
 	end
 end
 
-function handlers.BuyMiner(player, data, minerId)
+-- visto = { precio = lo que ponía el botón }: abrir una parcela cambia los precios, y con la tienda abierta se
+-- anunciaban 44 y se cobraban 180 (josemi, 25-12). Si ya no cuesta eso no se cobra nada: se refresca y se vuelve a pedir.
+function handlers.BuyMiner(player, data, minerId, visto)
+	if type(minerId) == "table" then -- también vale { id, precio } en un argumento
+		minerId, visto = minerId.id, minerId
+	end
 	local def = type(minerId) == "string" and Formulas.minerDef(minerId)
 	if not def or not Formulas.minerForSale(data, def) then
-		return false
-	end
-	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
-		return false, "No caben más robots: guarda uno en el almacén o amplía los huecos"
+		return false, nil, { motivo = "cerrado" }
 	end
 	local price = Formulas.minerPrice(def, data)
-	if data.coins < price then
-		return false, "Te faltan monedas"
+	-- visto.tengo = cuántos de ese tipo enseñaba la tienda: el reintento de una compra que sí entró no compra otro.
+	if type(visto) == "table" and visto.tengo ~= nil and visto.tengo ~= (data.miners[def.id] or 0) + (data.stored[def.id] or 0) then
+		require(script.Parent.MinerService).pushState(player, true)
+		return false, nil, { motivo = "repetida" }
+	end
+	local wrong, info = Compra.revisar(visto, price, data.coins)
+	if wrong then
+		if info.motivo == "precio" then
+			require(script.Parent.MinerService).pushState(player, true)
+		end
+		return false, wrong, info
+	end
+	-- Con el equipo lleno releva a otro, con su nivel, si así gana más el equipo entero; ese descansa en el almacén. Si no
+	-- mejora, solo se vende para la colección (visto.coleccion, que manda la tienda tras avisar) y va él al almacén.
+	local rests, shelf = nil, false
+	if Formulas.minerCount(data) >= Formulas.mineSlots(data) then
+		rests = RobotWork.weakest(data, def.id)
+		if not rests then
+			shelf = type(visto) == "table" and visto.coleccion == true and (data.miners[def.id] or 0) + (data.stored[def.id] or 0) == 0
+			if not shelf then
+				return false, "Con ese no ganarías más: haz sitio para otro", { motivo = "lleno" }
+			end
+		end
 	end
 	data.coins -= price
-	data.miners[def.id] = (data.miners[def.id] or 0) + 1
+	if rests then
+		RobotWork.relieve(data, rests, def.id)
+	elseif shelf then
+		data.stored[def.id] = 1
+	else
+		data.miners[def.id] = (data.miners[def.id] or 0) + 1
+	end
 	minerChanged:Fire(player)
 	MissionService.tryUnlock(player, data) -- el paso «hazte un robot» de Bujía se cobra al momento
-	return true, "¡" .. def.name .. " ya trabaja para ti!"
+	if rests then
+		return true, "¡" .. def.name .. " sale a trabajar! " .. Miners.byId[rests].name .. " descansa"
+	end
+	return true, if shelf then "¡" .. def.name .. ", a tu colección! Descansa en el almacén" else "¡" .. def.name .. " ya trabaja para ti!"
 end
 
 -- Subir de nivel un robot ahora cuesta tuercas: lo hace MissionService (remote "Robots").
@@ -794,7 +929,7 @@ function handlers.SetFollower(player, data, arg)
 			return false, "No tienes más robots de ese tipo en la mina"
 		end
 		if Formulas.escortCount(data) >= Formulas.maxEscorts(data) then
-			return false, "Ya te acompañan todos los que puedes llevar: amplíalo en tu mina"
+			return false, "Ya te acompañan todos los que puedes llevar"
 		end
 		data.followers[def.id] = following + 1
 	else
@@ -817,7 +952,10 @@ function handlers.SetSkin(player, data, skinId)
 	return true
 end
 
-function handlers.UpgradeMine(player, data, kind)
+function handlers.UpgradeMine(player, data, kind, visto)
+	if type(kind) == "table" then
+		kind, visto = kind.id, kind
+	end
 	if type(kind) ~= "string" or not Mine.upgrades[kind] then
 		return false
 	end
@@ -825,14 +963,30 @@ function handlers.UpgradeMine(player, data, kind)
 	if not cost then
 		return false, "Nivel máximo"
 	end
-	if data.coins < cost then
-		return false, "Te faltan monedas"
+	-- visto = { precio, sitio }: solo se cobra lo que enseñaba el botón. Sin precio no se cobra nada (josemi, 25-12), y un
+	-- sitio que no es el siguiente ya lo compró el primer toque.
+	if kind == "Slots" and type(visto) == "table" and visto.sitio ~= nil and visto.sitio ~= Formulas.mineSlots(data) + 1 then
+		return false, nil, { motivo = "repetida" }
+	end
+	local wrong, info = Compra.revisar(visto, cost, data.coins)
+	if wrong then
+		return false, wrong, info
 	end
 	data.coins -= cost
 	data.mine[kind] += 1
 	if kind == "Level" then
 		PlotService.refresh(player)
 		return true, "¡Tu mina sube al nivel " .. data.mine.Level + 1 .. "!"
+	elseif kind == "Slots" then
+		-- Con robots parados en el almacén, uno ocupa el sitio nuevo él solo: el mismo que anunciaba la tienda.
+		local best = RobotWork.suplente(data)
+		if best then
+			data.stored[best] -= 1
+			data.miners[best] = (data.miners[best] or 0) + 1
+			minerChanged:Fire(player)
+			return true, "¡" .. Formulas.minerDef(best).name .. " sale a trabajar!"
+		end
+		return true, "¡Ya cabe otro robot!"
 	end
 	return true
 end
@@ -868,19 +1022,24 @@ local function openChest(player, chest)
 	GameService.sync(player)
 end
 
-local function onRequest(player, action, arg)
+-- visto: el precio que enseñaba el botón (Shared.Compra). Contesta ok, texto, info.
+GameService.DE_VIAJE = "Estás de viaje: prueba otra vez al llegar"
+local function onRequest(player, action, arg, visto)
 	local data = DataService.get(player)
 	local handler = type(action) == "string" and handlers[action]
 	if not data or not handler then
 		return false
+	elseif not DataService.abierta(player) then -- ya se ha guardado para irse: lo que cobrara o diera aquí se perdería
+		GameService.notify(player, GameService.DE_VIAJE)
+		return false, GameService.DE_VIAJE
 	end
-	local success, message = handler(player, data, arg)
+	local success, message, info = handler(player, data, arg, visto)
 	if message then
 		GameService.notify(player, message)
 	end
 	GameService.syncNow(player) -- el cliente espera el resultado de su compra
 	MissionService.sync(player) -- robots que te siguen, taladro, nivel de mina...
-	return success
+	return success, message, info
 end
 
 local function onPlayerAdded(player)
@@ -965,6 +1124,8 @@ function GameService.start()
 	MissionService.start(GameService)
 	MechanicsService.start(GameService)
 	LuckyService.start(GameService)
+	MinaNiveles.aporta = aporta
+	MinaNiveles.mudada = LuckyService.mudado
 	VentaRobotsService.start(GameService)
 
 	-- Tiendas de la plaza, puestos de venta de las regiones y cofres.
@@ -994,11 +1155,15 @@ function GameService.start()
 		GameService.bindSellPoint(pad)
 	end
 
-	-- Puesto de mejoras de cada mina: solo para su dueño.
+	-- Taller de cada mina: solo para su dueño. En el modo parcelas abre la ventana ROBOTS por MI MINA.
 	for _, plot in MapService.plots do
 		plot.prompt.Triggered:Connect(function(player)
 			if PlotService.ownerOf(plot.id) == player then
-				remotes.OpenShop:FireClient(player, "Mine")
+				if Parcelas.ON then
+					remotes.OpenShop:FireClient(player, "Miners", "mina")
+				else
+					remotes.OpenShop:FireClient(player, "Mine")
+				end
 			else
 				GameService.notify(player, "Esta mina no es la tuya")
 			end

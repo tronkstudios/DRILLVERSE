@@ -1,5 +1,22 @@
 # Bitácora técnica de DRILLVERSE
 
+## 25-12-2026 · Parcelas P25
+
+[Guía del jugador](../parcelas-studio/JUGAR.md) · [Pruebas reproducibles](../parcelas-studio/README.md) · [Economía](../parcelas-studio/economia-p25/Criterios.md)
+
+La entrega consolidada P25 actualiza el archivo de Studio y sus fuentes sobre `dd71011`. Las once cuevas tienen seis capas cada una. Islas Flotantes conserva su recorrido de plataformas. Cambian las mochilas, la venta automática, las minas privadas, las geodas, el hangar y la sala de práctica. Se mantienen los enemigos del mapa en pausa. El banco de Studio incorpora 437 efectos y pistas OGG. Los 31 ambientes opcionales siguen separados.
+
+### Comprobaciones al integrar
+
+- El lugar conserva la huella de P25. El verificador encontró los 394 scripts activos en sus rutas y 33 scripts de respaldo. Ninguna diferencia tras normalizar saltos de línea. Compilación de Luau y Rojo correcta.
+- En la carpeta `pruebas/` pasaron 41 de 41 grupos de servidor, 7 de 7 de cliente, 10 de 10 de audio, 14 de 14 de práctica y 11 de 11 de efectos. Exploración del cliente pasó 23 de 23 comprobaciones. Se sustituyeron rutas privadas por configuración local en utilidades de prueba. Los ensayos se ejecutaron fuera de Studio.
+- Las cinco baterías anteriores de `parcelas-studio/tests/probar.py` pasan en `dd71011` y fallan con P25. Revisar las diferencias de geodas, ayudantes, mochilas, avisos y precios. Entre otras cosas, el diseño nuevo retira los vales automáticos diarios y por tiempo. Se conservan las expectativas anteriores para contrastarlas.
+- Los dos proyectos históricos de la raíz compilan. De sus 14 pruebas, se repiten en ambas versiones los fallos `test_persistent_levels` y `test_progress`, con otras dos omitidas.
+
+### Antes de ampliar el acceso
+
+El ensayo ampliado de guardado de la entrega registró 191 casos correctos de 197 en un almacén simulado. Revisar una sobreocupación heredada, cuatro avisos tardíos y un caso antiguo de la prima de ausencia. Verificar el guardado real al reconectar dos cuentas en una experiencia de prueba separada. Quedan por validar la cooperación simultánea, el rendimiento en móvil, la navegación a la mina del robot y los botones en ventanas bajas. Los sonidos propios necesitan identificadores y permisos de Roblox para el cliente público. Esta integración no publica en Roblox ni toca partidas.
+
 ## 24-12-2026 · Geodas, ayudantes e interfaces de Parcelas
 
 El lugar completo y las fuentes de Parcelas se entregan juntos. Se conserva el trazado de las 22 zonas del mapa. La caja fuerte se retira de la plaza, los ayudantes venden sus propias cargas y los datos de lotes anteriores se recuperan al migrar. Los recursos de sonido para Studio tienen una [guía local](../parcelas-studio/recursos/sonidos/README.md).
